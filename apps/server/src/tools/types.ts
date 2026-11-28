@@ -65,6 +65,8 @@ export interface ToolServices {
   chatStudies?: ChatStudies;
   /** Speaks a text with JARVIS's voice as a WhatsApp voice note. */
   voiceNotes?: Pick<VoiceNoteMaker, "make">;
+  /** WhatsApp chats whose @jarvis answer is being written: the answer goes out by itself, so the send tools refuse to write there. */
+  answeringChats?: Set<string>;
   /** The name the videos' spoken intro uses («el asistente personal de …»). */
   ownerName?: string;
 }

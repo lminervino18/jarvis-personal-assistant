@@ -27,7 +27,7 @@ import { warpHealer } from "./downloads/warp-control.js";
 import { YtDlpUpdater } from "./downloads/ytdlp-updater.js";
 import { DriveUploads } from "./integrations/drive/drive-uploads.js";
 import { MomentFinder } from "./downloads/moment-finder.js";
-import { ownerMentionPrompt, sarcasticReplier, WhatsAppWatcher, type MentionRequest } from "./integrations/whatsapp/watcher.js";
+import { ownerAnswer, ownerMentionPrompt, sarcasticReplier, WhatsAppWatcher, type MentionRequest } from "./integrations/whatsapp/watcher.js";
 import { BridgeMonitor } from "./integrations/whatsapp/bridge-monitor.js";
 import { Welcome } from "./welcome/welcome.js";
 import { registerWelcomeRoutes } from "./welcome/welcome-routes.js";
@@ -166,6 +166,7 @@ const services: ToolServices = {
   db,
   timezone: config.timezone,
   backupRetentionDays: Number(process.env.BACKUP_RETENTION_DAYS ?? 30),
+  answeringChats: new Set<string>(),
   statusSources: [gmail.statusSource, whatsapp, youtube, connections.statusSource, ...(gmail.driveStatus ? [gmail.driveStatus] : [])],
   drive: gmail.drive ? { ...gmail.drive, ...(driveUploads ? { uploads: driveUploads } : {}) } : undefined,
   gmail: gmail.service,
@@ -341,14 +342,18 @@ const orchestrator = new ConversationOrchestrator({
 ownerMention.turn = async (request) => {
   const conversation = store.resolveOrCreate();
   const turnId = randomUUID();
-  await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
-  const answer = store
-    .turnMessages(turnId)
-    .filter((item) => item.role === "assistant")
-    .map((item) => item.text)
-    .join("\n\n")
-    .trim();
-  return answer || undefined;
+  services.answeringChats?.add(request.chatId);
+  try {
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+  } finally {
+    services.answeringChats?.delete(request.chatId);
+  }
+  return ownerAnswer(
+    store
+      .turnMessages(turnId)
+      .filter((item) => item.role === "assistant")
+      .map((item) => item.text),
+  );
 };
 const devices = new DeviceStore(db);
 

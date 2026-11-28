@@ -291,6 +291,17 @@ describe("whatsapp_send", () => {
     expect(outboxRows(db)).toEqual([]);
   });
 
+  it("refuses to send to the chat whose @jarvis answer goes out by itself", async () => {
+    const { db, ctx } = setup();
+    connect(db);
+    liveChat(db);
+    const jid = "5490000000001@s.whatsapp.net";
+    ctx.services.answeringChats = new Set([jid]);
+    const result = await runTool(ctx, tool("whatsapp_send"), { chatId: jid, text: "hola" });
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(outboxRows(db)).toEqual([]);
+  });
+
   it("sends notes to the owner's own chat without a card, even after reading third-party content", async () => {
     const { db, ctx } = setup();
     connect(db);

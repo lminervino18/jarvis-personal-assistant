@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AttachmentStore } from "../../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../../db/database.js";
-import { deliveryOf, JARVIS_MARK, mentionsJarvis, noTokensText, ownerMentionPrompt, saysAbajo, WhatsAppWatcher, type MentionRequest } from "./watcher.js";
+import { deliveryOf, JARVIS_MARK, mentionsJarvis, noTokensText, ownerAnswer, ownerMentionPrompt, saysAbajo, WhatsAppWatcher, type MentionRequest } from "./watcher.js";
 
 const MARTI = "5491100000001@s.whatsapp.net";
 const GROUP = "120363000000000001@g.us";
@@ -174,6 +174,7 @@ describe("watching WhatsApp", () => {
     expect(asked[0]).toMatchObject({ chatId: GROUP, chatName: "Los pibes", isGroup: true, mention: { fromOwner: true } });
     expect(env.sent()).toEqual([{ chat: GROUP, text: `${JARVIS_MARK} Flor → Loren: $13.495\n\nAlias Loren: lminervino18` }]);
     expect(ownerMentionPrompt(asked[0]!)).toContain("[audio] o [texto]");
+    expect(ownerMentionPrompt(asked[0]!)).toContain("no la mandes con whatsapp_send, whatsapp_voice_note");
   });
 
   it("answers with the same funny voice note when Claude has no quota left, made once", async () => {
@@ -208,5 +209,13 @@ describe("watching WhatsApp", () => {
     env.message(MARTI, "@jarvis hola");
     await env.watcher.tick();
     expect(env.sent()).toEqual([]);
+  });
+});
+
+describe("ownerAnswer", () => {
+  it("is the message that closes the turn, not a step along the way", () => {
+    expect(ownerAnswer(["Dejame leer el grupo.", "[audio] Listo, ahí va."])).toBe("[audio] Listo, ahí va.");
+    expect(ownerAnswer(["[audio] Hola.", "  "])).toBeUndefined();
+    expect(ownerAnswer([])).toBeUndefined();
   });
 });

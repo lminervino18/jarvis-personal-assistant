@@ -317,7 +317,13 @@ export function ownerMentionPrompt(request: MentionRequest): string {
     "- [audio] casi siempre (charla, chistes, confirmaciones): una a tres frases, como se habla, sin links ni listas.",
     "- [texto] cuando lleva un link, un video o una página que creaste, el reparto de un Tricount, varios números o una lista.",
     "Si necesitás lo que se habló en ese chat, leelo con whatsapp_get_messages.",
+    "Tu último mensaje es la respuesta y sale solo, ya mismo, a ese chat: no la mandes con whatsapp_send, whatsapp_voice_note ni whatsapp_to_me, y no pidas confirmación para contestar. Escribí ahí solo lo que se dice (el audio o el texto), nunca avisos para mí como «te lo dejé listo, ¿lo confirmás?» ni el nombre del chat.",
   ].join("\n");
+}
+
+/** The answer to the owner's @jarvis: only the message that closes the turn, never a step along the way. */
+export function ownerAnswer(assistantMessages: string[]): string | undefined {
+  return assistantMessages.at(-1)?.trim() || undefined;
 }
 
 const REPLY_TIMEOUT_MS = 60_000;
