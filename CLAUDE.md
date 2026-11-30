@@ -34,9 +34,10 @@ Run `pnpm check` (lint, typecheck, test, build) before every commit.
 - The production assistant only gets the tools in `apps/server/src/tools/index.ts`. Never give it shell, filesystem, Docker or deployment access.
 - Delegated work lives in `apps/server/src/tasks` and `work.db` (migrations in `apps/server/src/db/work-migrations`, same single owner as the other migrations).
   - The runner owns state, limits and retries; models only plan, execute and review.
-  - Agents never get personal data, personal tokens or credentials for external systems.
+  - Agents never get personal data, personal tokens or credentials for external systems. The one exception (owner's decision, 2026-11-30): the app builder gets copies of the files the owner explicitly attaches to an app, and nothing else (`docs/apps.md`).
   - Agents only run on Sonnet or Haiku with explicit models.
   - By the owner's decision (2026-11-25), build tasks and development tasks publish on their own once the independent reviewer approves: JARVIS to production through the signed publisher, the owner's repositories onto their base branch, other repositories as a pull request, new projects as a private repository plus a Vercel site. Any other external action an agent needs is still an owner approval by tap.
+  - Apps (2026-11-30): the owner asks in the chat for any web app; a Claude Code session in the runner builds it in its own folder, a reviewer subagent checks it, and it publishes by itself as an isolated container on the same VPS under a secret link. Apps are disposable: taking one down archives its code and data (`docs/apps.md`).
   - Construir (2026-11-28) is a Claude Code session with full permissions in the runner that talks with the owner, builds, has a reviewer subagent check the change and publishes through the same publisher, with no approvals or spending caps (`docs/build-mode.md`).
 
 ## Git
