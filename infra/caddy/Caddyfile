@@ -36,6 +36,16 @@
 }
 
 {$PAGES_DOMAIN} {
+	@app path_regexp app ^/a/([a-z0-9]{24})(/.*)?$
+	handle @app {
+		reverse_proxy app-{re.app.1}:8080 {
+			flush_interval -1
+			transport http {
+				dial_timeout 3s
+			}
+		}
+	}
+
 	handle /especial/* {
 		reverse_proxy especial:8090 {
 			flush_interval -1
@@ -61,7 +71,7 @@
 		output stdout
 		format filter {
 			fields {
-				request>uri regexp ^/especial/[^/?]+|\?.*$ ""
+				request>uri regexp ^/(especial|a)/[^/?]+|\?.*$ ""
 				request>headers>Cookie delete
 				request>remote_ip delete
 				request>client_ip delete

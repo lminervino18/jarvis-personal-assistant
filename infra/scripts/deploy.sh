@@ -22,6 +22,7 @@ build_cache_limit=${JARVIS_BUILD_CACHE_LIMIT:-10GB}
 switch_tag() {
   write_var JARVIS_PREVIOUS_TAG "$(read_var JARVIS_TAG)"
   write_var JARVIS_TAG "$1"
+  docker network inspect jarvis_apps >/dev/null 2>&1 || docker network create jarvis_apps >/dev/null
   docker compose up -d --wait
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
