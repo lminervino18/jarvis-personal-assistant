@@ -2,6 +2,7 @@ import type { Card } from "@jarvis/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CardActions } from "./actions.js";
+import { appProgress } from "./AppCard.js";
 import { CardView } from "./Cards.js";
 import { personPick } from "./PersonChoiceCard.js";
 import { playerStatusLabel } from "./youtube-api.js";
@@ -214,5 +215,34 @@ describe("person choice card", () => {
     expect(html.match(/Es esta/g)).toHaveLength(2);
     expect(personPick(card.options[0]!)).toBe("Es Lu Gómez (+5491100000001).");
     expect(personPick(card.options[1]!)).toBe("Es Lucía (99887766@lid).");
+  });
+});
+
+describe("app card", () => {
+  type AppData = Extract<Card, { kind: "app" }>;
+  const app = (over: Partial<AppData>): AppData => ({ kind: "app", appId: 3, title: "Cumple de Juli", status: "building", steps: [], links: [], updatedAt: "2026-11-30T12:00:00.000Z", ...over });
+
+  it("shows the builder's steps while the app is built", () => {
+    const html = render(app({ activity: "Escribiendo el cambio…", steps: [{ text: "Armar la galería", status: "completed" }, { text: "Probar", status: "in_progress" }] }));
+    expect(html).toContain("Construyéndose · 1 de 2 pasos");
+    expect(html).toContain("Escribiendo el cambio…");
+    expect(html).toContain('data-status="in_progress"');
+    expect(html).not.toContain("Abrir");
+  });
+
+  it("offers the link and the role links once it is live", () => {
+    const html = render(app({ status: "live", url: "https://p.example.test/a/abc/", links: [{ label: "Panel", url: "https://p.example.test/a/abc/panel" }], summary: "Una galería." }));
+    expect(html).toContain('href="https://p.example.test/a/abc/"');
+    expect(html).toContain(">Panel</a>");
+    expect(html).toContain("Una galería.");
+  });
+
+  it("says it was archived when taken down", () => {
+    expect(render(app({ status: "stopped" }))).toContain("quedó archivada como recuerdo");
+  });
+
+  it("moves the progress bar with the steps", () => {
+    expect(appProgress(app({ steps: [{ text: "a", status: "completed" }, { text: "b", status: "pending" }] }))).toBeCloseTo(0.425);
+    expect(appProgress(app({ status: "deploying" }))).toBe(0.95);
   });
 });

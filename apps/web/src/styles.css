@@ -730,6 +730,45 @@ button {
   background: var(--cyan);
 }
 
+.app-steps {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.app-steps li {
+  display: flex;
+  gap: 8px;
+  color: var(--secondary);
+}
+
+.app-steps li::before {
+  content: "○";
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.app-steps li[data-status="in_progress"] {
+  color: inherit;
+}
+
+.app-steps li[data-status="in_progress"]::before {
+  content: "●";
+  color: var(--cyan);
+}
+
+.app-steps li[data-status="completed"]::before {
+  content: "✓";
+  color: var(--cyan);
+}
+
+.app-summary {
+  margin-top: 10px;
+  white-space: pre-wrap;
+}
+
 .video-send {
   display: grid;
   gap: 8px;

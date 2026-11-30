@@ -17,6 +17,8 @@ const MAX_TARBALL_BYTES = 600 * 1024 * 1024;
 const MAX_INPUT_BYTES = 4 * 1024 * 1024 * 1024;
 const PACK_TIMEOUT_MS = 10 * 60_000;
 
+export type AppCardData = Extract<Card, { kind: "app" }>;
+
 export interface AppFiles {
   attachmentIds?: string[];
   transferIds?: string[];
@@ -89,6 +91,30 @@ export class AppService {
 
   folder(app: App): string {
     return join(this.deps.workDir, "apps", String(app.id));
+  }
+
+  /** The app as the owner sees it in the chat; the links only while it is live. */
+  card(app: App): AppCardData {
+    const live = app.status === "live";
+    return {
+      kind: "app",
+      appId: app.id,
+      title: app.title,
+      status: app.status,
+      ...(app.activity && !live && app.status !== "stopped" ? { activity: app.activity } : {}),
+      steps: app.steps.map((step) => ({ text: step.content, status: step.status })),
+      ...(live ? { url: this.url(app) } : {}),
+      links: live ? app.links.map((link) => ({ label: link.label, url: this.url(app, link.path) })) : [],
+      ...(app.summary ? { summary: app.summary } : {}),
+      ...(app.error && app.status === "failed" ? { error: app.error } : {}),
+      ...(app.pending ? { pendingChanges: true } : {}),
+      updatedAt: app.updatedAt,
+    };
+  }
+
+  cardById(id: number): AppCardData | undefined {
+    const app = this.deps.store.get(id);
+    return app ? this.card(app) : undefined;
   }
 
   find(ref: string): App | undefined {
@@ -166,7 +192,7 @@ export class AppService {
       const message = error instanceof Error ? error.message : String(error);
       log.warn({ app: app.id, err: message.slice(0, 200) }, "app packing failed");
       store.update(app.id, { status: "failed", error: `No pude empaquetarla: ${message.slice(0, 300)}`, activity: undefined }, now);
-      this.notify(app, `failed:pack:${now.getTime()}`, `No pude publicar «${app.title}»: ${message.slice(0, 200)}.`, []);
+      this.notify(app, `failed:pack:${now.getTime()}`, `No pude publicar «${app.title}»: ${message.slice(0, 200)}.`, [this.card(store.require(app.id))]);
     }
   }
 
@@ -176,16 +202,14 @@ export class AppService {
     const result = spool.result(app.deployRequestId);
     if (!result || result.status === "stopped") return;
     if (result.status === "failed") {
-      store.update(app.id, { status: "failed", error: result.message ?? "el servidor no pudo arrancarla", activity: undefined }, now);
-      this.notify(app, `failed:${app.deployRequestId}`, `«${app.title}» no arrancó en el servidor: ${result.message ?? "sin detalle"}. Pedime que la arregle con app_update.`, []);
+      const failed = store.update(app.id, { status: "failed", error: result.message ?? "el servidor no pudo arrancarla", activity: undefined }, now);
+      this.notify(app, `failed:${app.deployRequestId}`, `«${app.title}» no arrancó en el servidor: ${result.message ?? "sin detalle"}. Pedime que la arregle con app_update.`, [this.card(failed)]);
       return;
     }
     const version = app.version + 1;
     const live = store.update(app.id, { status: app.pending ? "queued" : "live", version, liveAt: now.toISOString(), error: undefined, activity: undefined }, now);
-    const links = live.links.map((link): Card => ({ kind: "link", url: this.url(live, link.path), title: `${live.title} · ${link.label}`, description: "App de JARVIS" }));
-    const main: Card = { kind: "link", url: this.url(live), title: live.title, description: "App de JARVIS" };
     const verb = version > 1 ? "Actualicé" : "Ya está andando";
-    this.notify(live, `live:${version}`, `${verb} «${live.title}»: ${this.url(live)}${live.summary ? `\n\n${live.summary}` : ""}`, [main, ...links]);
+    this.notify(live, `live:${version}`, `${verb} «${live.title}»: ${this.url(live)}`, [this.card(live)]);
   }
 
   private followStop(app: App, now: Date): void {
@@ -201,8 +225,8 @@ export class AppService {
       store.update(app.id, { stopRequestId: undefined, error: result.message ?? "no se pudo bajar" }, now);
       return;
     }
-    store.update(app.id, { status: "stopped", archive: result.archive, stoppedAt: now.toISOString(), activity: undefined }, now);
-    this.notify(app, "stopped", `Di de baja «${app.title}». El link ya no anda y quedó archivada como recuerdo.`, []);
+    const stopped = store.update(app.id, { status: "stopped", archive: result.archive, stoppedAt: now.toISOString(), activity: undefined }, now);
+    this.notify(app, "stopped", `Di de baja «${app.title}». El link ya no anda y quedó archivada como recuerdo.`, [this.card(stopped)]);
   }
 
   private resolveFiles(files: AppFiles, now: Date): { name: string; path?: string; data?: Buffer }[] {

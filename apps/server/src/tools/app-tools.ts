@@ -16,7 +16,7 @@ const STATUS: Record<App["status"], string> = {
   stopped: "dada de baja",
 };
 const IN_BACKGROUND =
-  "Se construye en segundo plano: puede tardar de unos minutos a media hora según lo que pidió. Decile al dueño que le avisás con el link cuando esté y seguí la charla; no prometas el link antes.";
+  "Se construye en segundo plano: puede tardar de unos minutos a media hora según lo que pidió. En el chat ya aparece una tarjeta con el progreso en vivo y el link cuando esté. Decile al dueño en una frase que arrancó y seguí la charla; no prometas el link antes.";
 
 function service(ctx: ToolContext): AppService | undefined {
   return ctx.services.apps;
@@ -55,6 +55,7 @@ export const appCreate = defineTool({
     if (!apps?.available()) return unavailable();
     try {
       const app = apps.create(input, ctx.now());
+      ctx.emitCard(apps.card(app));
       return ok(SOURCE, [view(apps, app)], { note: IN_BACKGROUND });
     } catch (error) {
       return refused(error);
@@ -72,6 +73,7 @@ export const appUpdate = defineTool({
     if (!app) return fail("not_found", "No encuentro esa app. Usá app_list para ver las que hay.");
     try {
       const updated = apps.update(app, input.change, input, ctx.now());
+      ctx.emitCard(apps.card(updated));
       return ok(SOURCE, [view(apps, updated)], { note: IN_BACKGROUND });
     } catch (error) {
       return refused(error);
@@ -100,6 +102,7 @@ export const appStop = defineTool({
     const app = apps.find(input.app);
     if (!app) return fail("not_found", "No encuentro esa app. Usá app_list para ver las que hay.");
     const stopped = apps.stop(app, ctx.now());
+    ctx.emitCard(apps.card(stopped));
     return ok(SOURCE, [view(apps, stopped)], { note: stopped.status === "stopped" ? "Ya está dada de baja." : "Se está dando de baja en segundo plano; el dueño recibe un aviso cuando termina." });
   },
 });

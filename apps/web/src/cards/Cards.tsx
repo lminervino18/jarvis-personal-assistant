@@ -5,6 +5,7 @@ import type { CardActions } from "./actions.js";
 import { QrCode } from "./QrCode.js";
 import { YoutubeCard } from "./YoutubeCard.js";
 import { ChartCard } from "./ChartCard.js";
+import { AppCard } from "./AppCard.js";
 import { VideoCard } from "./VideoCard.js";
 import { MediaChoiceCard } from "./MediaChoiceCard.js";
 import { PersonChoiceCard } from "./PersonChoiceCard.js";
@@ -452,5 +453,7 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
       return <MediaChoiceCard card={card} />;
     case "person_choice":
       return <PersonChoiceCard card={card} actions={actions} />;
+    case "app":
+      return <AppCard card={card} />;
   }
 }

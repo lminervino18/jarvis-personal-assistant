@@ -224,6 +224,24 @@ export const PersonChoiceCard = z.object({
     .max(3),
 });
 
+/** A web app JARVIS builds and runs, as the owner sees it in the chat: live progress while it is built, then its links. */
+export const AppCard = z.object({
+  kind: z.literal("app"),
+  appId: z.number().int().positive(),
+  title: z.string(),
+  status: z.enum(["queued", "building", "built", "deploying", "live", "failed", "stopping", "stopped"]),
+  activity: z.string().optional(),
+  steps: z.array(z.object({ text: z.string(), status: z.enum(["pending", "in_progress", "completed"]) })).max(30),
+  /** Only while the app is live: the secret link and the role links. */
+  url: z.string().optional(),
+  links: z.array(z.object({ label: z.string(), url: z.string() })).max(20),
+  summary: z.string().optional(),
+  error: z.string().optional(),
+  /** Changes the owner asked for that will be built after the current version. */
+  pendingChanges: z.boolean().optional(),
+  updatedAt: IsoDateTime,
+});
+
 export const Card = z.discriminatedUnion("kind", [
   YoutubeCard,
   SourcesCard,
@@ -241,5 +259,6 @@ export const Card = z.discriminatedUnion("kind", [
   VideoCard,
   MediaChoiceCard,
   PersonChoiceCard,
+  AppCard,
 ]);
 export type Card = z.infer<typeof Card>;

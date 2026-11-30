@@ -65,6 +65,7 @@ import { PageService } from "./pages/page-service.js";
 import { PageStore } from "./pages/page-store.js";
 import { buildPagesServer } from "./pages/pages-server.js";
 import { PublicationSpool } from "./publisher/spool.js";
+import { registerAppRoutes } from "./apps/app-routes.js";
 import { AppService } from "./apps/app-service.js";
 import { AppSpool } from "./apps/app-spool.js";
 import { AppStore } from "./apps/app-store.js";
@@ -408,6 +409,7 @@ const app = await buildApp({
       transferRoutes.sweep().catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "transfer sweep failed"));
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
+    if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     registerDeviceRoutes(instance, helpers, {
       devices,
       connection: {

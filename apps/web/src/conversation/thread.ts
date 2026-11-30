@@ -216,6 +216,8 @@ export function cardIdentity(card: Card): string | null {
       return `task:${card.taskId}`;
     case "video":
       return `video:${card.videoId}`;
+    case "app":
+      return `app:${card.appId}`;
     default:
       return null;
   }
@@ -265,9 +267,9 @@ function settleTurn(state: ThreadState, turnId: string): ThreadState {
   return { ...state, transcript, messages: replaceAt(state.messages, index, { ...message, streaming: false }) };
 }
 
-const SINGLE_INSTANCE_KINDS = new Set<Card["kind"]>(["confirm", "youtube", "task", "video"]);
+const SINGLE_INSTANCE_KINDS = new Set<Card["kind"]>(["confirm", "youtube", "task", "video", "app"]);
 /** Kinds shown at their newest mention instead of their first (a video moves down to its «listo» notice). */
-const FOLLOW_LATEST_KINDS = new Set<Card["kind"]>(["video"]);
+const FOLLOW_LATEST_KINDS = new Set<Card["kind"]>(["video", "app"]);
 
 /**
  * Confirmation, player, task and video cards are shown once with the latest version received (e.g. a

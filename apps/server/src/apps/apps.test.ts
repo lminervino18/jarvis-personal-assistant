@@ -122,9 +122,10 @@ describe("app service", () => {
     await service.sync(now);
     expect(store.require(app.id)).toMatchObject({ status: "live", version: 1 });
     const [message] = messages();
-    const payload = JSON.parse(message!.payload_json) as { text: string; cards: { url: string }[] };
+    const payload = JSON.parse(message!.payload_json) as { text: string; cards: { kind: string; url: string; links: { url: string }[] }[] };
     expect(payload.text).toContain(`https://p.example.test/a/${app.secret}/`);
-    expect(payload.cards.map((card) => card.url)).toEqual([`https://p.example.test/a/${app.secret}/`, `https://p.example.test/a/${app.secret}/panel?t=x`]);
+    expect(payload.cards).toHaveLength(1);
+    expect(payload.cards[0]).toMatchObject({ kind: "app", status: "live", url: `https://p.example.test/a/${app.secret}/`, links: [{ url: `https://p.example.test/a/${app.secret}/panel?t=x` }] });
   });
 
   it("takes an app down: at once if it never ran, through the host if it did", async () => {
@@ -151,6 +152,17 @@ describe("app service", () => {
     await service.sync(now);
     expect(store.require(app.id).status).toBe("queued");
     expect(() => service.update(service.stop(store.require(app.id), now), "y", {}, now)).toThrow(/dada de baja/);
+  });
+
+  it("shows the owner a card with links only while the app is live", () => {
+    const { service, store } = setup();
+    const app = service.create({ title: "Galería", brief: "x" }, now);
+    store.update(app.id, { status: "building", steps: [{ content: "Armar", status: "in_progress" }], activity: "Armando", links: [{ label: "Panel", path: "panel" }] }, now);
+    expect(service.cardById(app.id)).toMatchObject({ kind: "app", status: "building", activity: "Armando", steps: [{ text: "Armar", status: "in_progress" }], links: [] });
+    expect(service.cardById(app.id)?.url).toBeUndefined();
+    store.update(app.id, { status: "live", version: 1 }, now);
+    expect(service.cardById(app.id)).toMatchObject({ url: `https://p.example.test/a/${app.secret}/`, links: [{ label: "Panel", url: `https://p.example.test/a/${app.secret}/panel` }] });
+    expect(service.cardById(999)).toBeUndefined();
   });
 
   it("makes plain slugs", () => {
