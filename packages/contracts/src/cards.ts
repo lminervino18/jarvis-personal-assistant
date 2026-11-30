@@ -242,6 +242,29 @@ export const AppCard = z.object({
   updatedAt: IsoDateTime,
 });
 
+export const EditStatus = z.enum(["queued", "analyze", "plan", "prepare", "render", "verify", "ready", "failed", "cancelled"]);
+export type EditStatus = z.infer<typeof EditStatus>;
+
+/** A video JARVIS edits from the owner's raw files: progress, then a light copy to watch and the full file to download. */
+export const EditCard = z.object({
+  kind: z.literal("edit"),
+  editId: z.uuid(),
+  version: z.number().int().positive(),
+  title: z.string().max(80),
+  status: EditStatus,
+  progress: z.number().min(0).max(1),
+  portrait: z.boolean(),
+  durationMs: z.number().int().nonnegative().optional(),
+  preview: z.uuid().optional(),
+  thumbnail: z.uuid().optional(),
+  size: z.number().int().nonnegative().optional(),
+  notes: z.array(z.string().max(300)).max(8).default([]),
+  warnings: z.array(z.string().max(300)).max(10).default([]),
+  error: z.string().max(400).optional(),
+  updatedAt: IsoDateTime,
+});
+export type EditCard = z.infer<typeof EditCard>;
+
 export const Card = z.discriminatedUnion("kind", [
   YoutubeCard,
   SourcesCard,
@@ -257,6 +280,7 @@ export const Card = z.discriminatedUnion("kind", [
   TableCard,
   AttachmentCard,
   VideoCard,
+  EditCard,
   MediaChoiceCard,
   PersonChoiceCard,
   AppCard,

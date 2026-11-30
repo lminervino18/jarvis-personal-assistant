@@ -1,9 +1,14 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { openMigratedDatabase } from "./db/database.js";
+import { EDIT_LEASE_MS, EditPipeline } from "./edits/edit-pipeline.js";
+import { EditStore } from "./edits/edit-store.js";
+import { run } from "./edits/media.js";
 import { createLogger } from "./logger.js";
+import { ClaudeAgentRuntime } from "./runtime/claude-runtime.js";
+import { TransferStore } from "./transfers/transfer-store.js";
 import { narratorFromEnv } from "./videos/narrator.js";
 import { LEASE_MS, VideoPipeline } from "./videos/video-pipeline.js";
 import { defaultExec } from "./videos/video-qa.js";
@@ -16,6 +21,12 @@ const Env = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   VIDEO_BUNDLE_DIR: z.string().default("/app/video-bundle"),
   VIDEO_POLL_SECONDS: z.coerce.number().int().min(1).max(60).default(3),
+  TIMEZONE: z.string().default("America/Argentina/Buenos_Aires"),
+  CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
+  CLAUDE_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
+  EDITOR_MODEL: z.string().optional().transform((value) => value || undefined),
+  EDITOR_FACES_SCRIPT: z.string().default("/app/editor/faces.py"),
+  EDITOR_FACES_MODEL: z.string().default("/app/editor/face_detection_yunet_2023mar.onnx"),
 });
 
 const env = Env.parse(process.env);
@@ -43,6 +54,40 @@ const pipeline = narrator
     })
   : undefined;
 
+const edits = new EditStore(db);
+const claude = env.CLAUDE_CODE_OAUTH_TOKEN
+  ? new ClaudeAgentRuntime({
+      workspaceDir: "/tmp/editor-claude",
+      configDir: "/home/jarvis/.claude-editor",
+      oauthToken: env.CLAUDE_CODE_OAUTH_TOKEN,
+      timezone: env.TIMEZONE,
+      model: env.CLAUDE_MODEL,
+      maxTurns: 1,
+      allowOverage: false,
+      systemPrompt: () => "",
+      toolsetFor: () => {
+        throw new Error("the video editor has no tools");
+      },
+    })
+  : undefined;
+if (!claude) logger.error("video editor needs CLAUDE_CODE_OAUTH_TOKEN; edits stay queued");
+const editor = claude
+  ? new EditPipeline({
+      db,
+      store: edits,
+      attachments: new AttachmentStore(db, join(dataDir, "attachments")),
+      transfers: { store: new TransferStore(db), dir: join(dataDir, "transfers") },
+      run,
+      ...(stt instanceof OpenAiCompatibleStt ? { transcriber: stt } : {}),
+      complete: (request, signal) => claude.complete(request, signal),
+      model: env.EDITOR_MODEL ?? env.CLAUDE_MODEL,
+      editsDir: join(dataDir, "edits"),
+      bundleDir: env.VIDEO_BUNDLE_DIR,
+      ...(existsSync(env.EDITOR_FACES_SCRIPT) && existsSync(env.EDITOR_FACES_MODEL) ? { faces: { script: env.EDITOR_FACES_SCRIPT, model: env.EDITOR_FACES_MODEL } } : {}),
+      log: logger,
+    })
+  : undefined;
+
 let stopping = false;
 let timer: NodeJS.Timeout | undefined;
 let cycle: Promise<void> = Promise.resolve();
@@ -55,6 +100,13 @@ async function runCycle(): Promise<void> {
       logger.info({ videoId: version.videoId, version: version.version, attempt: version.attempts }, "video started");
       const beat = setInterval(() => writeFileSync(heartbeat, String(Date.now())), 15_000);
       await pipeline.run(version).finally(() => clearInterval(beat));
+      return;
+    }
+    const edit = editor ? edits.claimNext(new Date(), EDIT_LEASE_MS) : undefined;
+    if (edit && editor) {
+      logger.info({ editId: edit.editId, version: edit.version, attempt: edit.attempts }, "edit started");
+      const beat = setInterval(() => writeFileSync(heartbeat, String(Date.now())), 15_000);
+      await editor.run(edit).finally(() => clearInterval(beat));
     }
   } catch (error) {
     logger.error({ err: error instanceof Error ? error.message : "unknown" }, "video cycle failed");

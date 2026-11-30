@@ -1,0 +1,105 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { openMigratedDatabase } from "../db/database.js";
+import { EditPlan } from "./edit-plan.js";
+import { EditStore } from "./edit-store.js";
+import type { Material } from "./material.js";
+import { describeMaterial, planEdit } from "./planner.js";
+import { PlanError } from "./resolve.js";
+
+const sources = [{ kind: "attachment" as const, id: "a", name: "toma.mov" }];
+const at = (minute: number) => new Date(Date.UTC(2026, 10, 30, 12, minute));
+
+const plan = EditPlan.parse({ title: "Reel", clips: [{ id: "a", source: "v1", in: 0.9, out: 3 }], notes: ["Saqué los silencios"] });
+
+describe("edit store", () => {
+  it("takes a queued edit, follows its stages and shows it ready on the card", () => {
+    const store = new EditStore(openMigratedDatabase(":memory:"));
+    const created = store.create({ title: "Video editado", instructions: "un reel", sources }, at(0));
+    const claimed = store.claimNext(at(1), 60_000);
+    expect(claimed).toMatchObject({ editId: created.editId, status: "analyze", attempts: 1 });
+    expect(store.claimNext(at(1), 60_000)).toBeUndefined();
+    expect(store.stage(created.editId, 1, "render", 0.5, at(2), 60_000)).toBe(true);
+    store.savePlan(created.editId, 1, plan, at(2));
+    expect(store.finish(created.editId, 1, { durationMs: 2100, file: "/x/final.mp4", size: 10, notes: plan.notes, warnings: [], checks: [], renderSeconds: 9 }, at(3))).toBe(true);
+    expect(store.card(created.editId)).toMatchObject({ kind: "edit", title: "Reel", status: "ready", portrait: true, durationMs: 2100, notes: ["Saqué los silencios"] });
+  });
+
+  it("cancels the version in progress when the owner asks for changes, keeping the files", () => {
+    const store = new EditStore(openMigratedDatabase(":memory:"));
+    const created = store.create({ title: "Video", instructions: "un reel", sources }, at(0));
+    store.claimNext(at(1), 60_000);
+    const revised = store.revise(created.editId, "más corto", [{ kind: "transfer", id: "t", name: "tema.mp3" }, ...sources], at(2));
+    expect(revised).toMatchObject({ version: 2, status: "queued", changes: "más corto" });
+    expect(store.version(created.editId, 1)?.status).toBe("cancelled");
+    expect(store.stage(created.editId, 1, "render", 0.5, at(3), 60_000)).toBe(false);
+    expect(store.get(created.editId)?.sources.map((source) => source.name)).toEqual(["toma.mov", "tema.mp3"]);
+  });
+
+  it("retries a crash once and then fails for good", () => {
+    const store = new EditStore(openMigratedDatabase(":memory:"));
+    const created = store.create({ title: "Video", instructions: "un reel", sources }, at(0));
+    store.claimNext(at(1), 60_000);
+    expect(store.fail(created.editId, 1, "se cortó", true, at(2))).toBe("queued");
+    store.claimNext(at(3), 60_000);
+    expect(store.fail(created.editId, 1, "se cortó", true, at(4))).toBe("failed");
+  });
+});
+
+describe("planner", () => {
+  const material: Material = {
+    assets: [
+      {
+        id: "v1",
+        kind: "video",
+        name: "toma.mov",
+        file: "/nowhere/toma.mov",
+        sha256: "x",
+        duration: 6,
+        width: 1080,
+        height: 1920,
+        rotation: 0,
+        hdr: false,
+        hasAudio: true,
+        words: [
+          { text: "hola", start: 1, end: 1.4 },
+          { text: "che", start: 1.5, end: 1.9 },
+        ],
+        speech: [[1, 1.9]],
+        faces: [],
+        flags: [],
+      },
+    ],
+  };
+
+  it("describes each file with what is said and when", () => {
+    expect(describeMaterial(material)).toContain("v1 · video «toma.mov» · 0:06 (6.0 s) · 1080x1920 vertical");
+    expect(describeMaterial(material)).toContain("[1.0–1.9] hola che");
+  });
+
+  it("sends the problems back to the model until the plan can be made", async () => {
+    const prompts: string[] = [];
+    const answers = ['{"title":"x","clips":[{"id":"a","source":"v9","in":0,"out":1}]}', `Acá va: ${JSON.stringify(plan)}`];
+    const run = async (_command: string, args: string[]) => {
+      writeFileSync(args.at(-1) as string, "jpg");
+      return { stdout: "", stderr: "" };
+    };
+    const scratch = mkdtempSync(join(tmpdir(), "jarvis-planner-"));
+    const result = await planEdit(
+      { run, scratch, complete: async (request) => (prompts.push(request.prompt), answers.shift() ?? "") },
+      { instructions: "un reel", material, signal: new AbortController().signal },
+    );
+    rmSync(scratch, { recursive: true, force: true });
+    expect(result.title).toBe("Reel");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("«v9», que no es un video ni una foto del material");
+  });
+
+  it("gives up with the problems after a few tries", async () => {
+    const run = async () => ({ stdout: "", stderr: "" });
+    const failed = await planEdit({ run, scratch: "/tmp", complete: async () => "no sé" }, { instructions: "x", material: { assets: [] }, signal: new AbortController().signal }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(PlanError);
+  });
+});

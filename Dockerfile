@@ -70,13 +70,21 @@ CMD ["node", "dist/main.js"]
 FROM runtime AS video
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2t64 fonts-noto-color-emoji fonts-dejavu-core \
+ && apt-get install -y --no-install-recommends libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2t64 fonts-noto-color-emoji fonts-dejavu-core python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/editor \
+ && /opt/editor/bin/pip install --no-cache-dir opencv-python-headless==4.14.0.94 numpy==2.4.6
+ADD --checksum=sha256:8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4 \
+    https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
+    /app/editor/face_detection_yunet_2023mar.onnx
+COPY infra/editor/faces.py /app/editor/faces.py
+RUN chmod 644 /app/editor/face_detection_yunet_2023mar.onnx /app/editor/faces.py
 RUN node -e "import('@remotion/renderer').then((renderer) => renderer.ensureBrowser())"
 COPY --from=build /src/packages/video/dist/bundle ./video-bundle
 COPY infra/scripts/verify-video-render.mjs ./scripts/
 ENV VIDEO_BUNDLE_DIR=/app/video-bundle \
-    VIDEO_HEARTBEAT_FILE=/tmp/video-heartbeat
+    VIDEO_HEARTBEAT_FILE=/tmp/video-heartbeat \
+    PATH=/opt/editor/bin:$PATH
 USER jarvis
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["node", "-e", "const t=Number(require('fs').readFileSync(process.env.VIDEO_HEARTBEAT_FILE,'utf8'));process.exit(Date.now()-t<120000?0:1)"]
