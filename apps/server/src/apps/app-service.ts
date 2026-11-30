@@ -155,7 +155,7 @@ export class AppService {
     const partial = `${target}.part`;
     try {
       mkdirSync(spool.requestsDir, { recursive: true });
-      await exec("tar", ["-czf", partial, "-C", join(this.folder(app), "app"), "."], { timeout: PACK_TIMEOUT_MS });
+      await exec("tar", ["-czf", partial, "--exclude=./.claude", "-C", join(this.folder(app), "app"), "."], { timeout: PACK_TIMEOUT_MS });
       if (statSync(partial).size > MAX_TARBALL_BYTES) throw new Error("la app pesa más de 600 MB comprimida");
       const tarSha256 = await sha256File(partial);
       renameSync(partial, target);
