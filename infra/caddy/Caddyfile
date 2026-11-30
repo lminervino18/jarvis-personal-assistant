@@ -36,11 +36,22 @@
 }
 
 {$PAGES_DOMAIN} {
-	encode zstd gzip
+	handle /especial/* {
+		reverse_proxy especial:8090 {
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+			}
+		}
+	}
 
-	reverse_proxy server:8081 {
-		transport http {
-			dial_timeout 5s
+	handle {
+		encode zstd gzip
+
+		reverse_proxy server:8081 {
+			transport http {
+				dial_timeout 5s
+			}
 		}
 	}
 
@@ -50,7 +61,7 @@
 		output stdout
 		format filter {
 			fields {
-				request>uri regexp \?.*$ ""
+				request>uri regexp ^/especial/[^/?]+|\?.*$ ""
 				request>headers>Cookie delete
 				request>remote_ip delete
 				request>client_ip delete
