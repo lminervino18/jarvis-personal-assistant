@@ -8,6 +8,16 @@
 			idle 2m
 		}
 	}
+	log default {
+		output stdout
+		format filter {
+			fields {
+				request>uri regexp ^/(especial|a)/[^/?]+|\?.*$ ""
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+			}
+		}
+	}
 }
 
 {$JARVIS_DOMAIN} {
@@ -73,6 +83,7 @@
 			fields {
 				request>uri regexp ^/(especial|a)/[^/?]+|\?.*$ ""
 				request>headers>Cookie delete
+				resp_headers>Location delete
 				request>remote_ip delete
 				request>client_ip delete
 			}
