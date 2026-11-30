@@ -65,6 +65,9 @@ import { PageService } from "./pages/page-service.js";
 import { PageStore } from "./pages/page-store.js";
 import { buildPagesServer } from "./pages/pages-server.js";
 import { PublicationSpool } from "./publisher/spool.js";
+import { AppService } from "./apps/app-service.js";
+import { AppSpool } from "./apps/app-spool.js";
+import { AppStore } from "./apps/app-store.js";
 import { SystemMessageFeed } from "./push/live-feed.js";
 import { AgendaStatusSource, PushStatusSource } from "./push/status.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
@@ -83,6 +86,7 @@ import { Outbox } from "./worker/outbox.js";
 import type { TaskActionOutcome } from "./ws/client-connection.js";
 
 const PUBLICATION_SYNC_MS = 5_000;
+const APP_SYNC_MS = 3_000;
 
 function cardOutcome(service: TaskService, outcome: TaskOutcome): TaskActionOutcome {
   return outcome.ok ? { ok: true, card: service.card(outcome.task), message: outcome.message } : { ok: false, message: outcome.message };
@@ -244,6 +248,21 @@ const pages = config.pages
   ? new PageService({ store: new PageStore(db), attachments, runtime, outbox: new Outbox(db), baseUrl: config.pages.baseUrl, model: config.pages.model, log: logger })
   : undefined;
 services.pages = pages;
+if (workDb && config.tasks?.publish && config.pages) {
+  const apps = new AppService({
+    store: new AppStore(workDb),
+    spool: new AppSpool(join(config.tasks.publish.dir, "apps"), config.tasks.publish.signingKey),
+    workDir: config.tasks.workDir,
+    baseUrl: config.pages.baseUrl,
+    outbox: new Outbox(db),
+    attachments,
+    transfers: { store: transfers, dir: transfersDir },
+    maxActive: Number(process.env.APPS_MAX_ACTIVE ?? 4),
+    log: logger,
+  });
+  services.apps = apps;
+  setInterval(() => void apps.sync(new Date()).catch((error: unknown) => logger.warn({ err: String(error).slice(0, 200) }, "app sync failed")), APP_SYNC_MS).unref();
+}
 const fileLinks = new FileLinks(db);
 services.fileLinks = fileLinks;
 services.filesBaseUrl = config.pages?.baseUrl;

@@ -1,6 +1,7 @@
 import { fileTools } from "./file-tools.js";
 import type { ToolName } from "@jarvis/contracts";
 import { agreementsTools } from "./agreements-tools.js";
+import { appTools } from "./app-tools.js";
 import { calendarTools } from "./calendar-tools.js";
 import { contactsTools } from "./contacts-tools.js";
 import { displayTools } from "./display-tools.js";
@@ -36,6 +37,7 @@ export const allTools: readonly AnyToolDefinition[] = [
   ...taskTools,
   ...displayTools,
   ...pageTools,
+  ...appTools,
   ...fileTools,
   ...videoTools,
   ...imageTools,

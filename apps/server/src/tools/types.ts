@@ -7,6 +7,7 @@ import type { FileLinks } from "../files/file-links.js";
 import type { WhatsAppFiles } from "../files/whatsapp-files.js";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { PageService } from "../pages/page-service.js";
+import type { AppService } from "../apps/app-service.js";
 import type { Card, IntegrationProvider, ToolInput, ToolName, ToolResult } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
 import type { GmailService } from "../integrations/gmail/gmail-service.js";
@@ -48,6 +49,8 @@ export interface ToolServices {
   /** Prepares GitHub repositories and new projects as targets for delegated tasks. */
   repoProjects?: RepoProjects;
   pages?: PageService;
+  /** Web apps an agent builds and the host runs, each under its own secret link. */
+  apps?: AppService;
   attachments?: AttachmentStore;
   whatsappFiles?: WhatsAppFiles;
   fileLinks?: FileLinks;

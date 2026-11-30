@@ -439,6 +439,22 @@ export const toolInputs = {
     payments: z.array(z.object({ from: SplitPerson, to: SplitPerson, amount: SplitAmount })).max(100).optional().describe("Transferencias que ya se hicieron para saldar"),
     aliases: z.record(z.string().max(40), z.string().trim().min(1).max(60)).optional().describe("Alias bancarios: nombre → alias; quedan guardados para los próximos repartos"),
   },
+  app_create: {
+    title: z.string().trim().min(1).max(60).describe("Nombre corto de la app, por ejemplo «Cumple de Juli»"),
+    brief: z.string().trim().min(1).max(8000).describe("Todo lo que el dueño pidió, con sus palabras: qué es, para quién, qué tiene que hacer, estilo y detalles"),
+    attachmentIds: z.array(z.uuid()).max(50).optional().describe("Adjuntos del chat o archivos bajados de WhatsApp (whatsapp_get_file) que la app tiene que usar"),
+    transferIds: z.array(z.uuid()).max(50).optional().describe("Archivos de Transferencias (transfer_list) que la app tiene que usar, en calidad original"),
+  },
+  app_update: {
+    app: z.string().trim().min(1).max(60).describe("El slug o el número de la app (app_list)"),
+    change: z.string().trim().min(1).max(8000).describe("Qué cambiar, con las palabras del dueño"),
+    attachmentIds: z.array(z.uuid()).max(50).optional(),
+    transferIds: z.array(z.uuid()).max(50).optional(),
+  },
+  app_list: {},
+  app_stop: {
+    app: z.string().trim().min(1).max(60).describe("El slug o el número de la app (app_list)"),
+  },
   page_list: {},
   page_responses: {
     slug: PageSlug,
@@ -468,6 +484,7 @@ export const untrustedContentTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "drive_upload_status",
   "transfer_list",
   "transfer_suggest",
+  "app_list",
 ]);
 
 /** Built-in Claude tools the runtime may expose. They are all treated as untrusted sources. */
@@ -515,6 +532,9 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "transfer_convert",
   "transfer_send",
   "transfer_edit",
+  "app_create",
+  "app_update",
+  "app_stop",
 ]);
 
 export const ToolErrorCode = z.enum([

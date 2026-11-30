@@ -1,0 +1,291 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { afterEach, describe, expect, it } from "vitest";
+import { AttachmentStore } from "../attachments/attachment-store.js";
+import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import type { Exec } from "../publisher/publisher.js";
+import type { TransferStore } from "../transfers/transfer-store.js";
+import { spawnExec } from "../util/spawn-exec.js";
+import { Outbox } from "../worker/outbox.js";
+import { AppBuilder, contractProblems } from "./app-builder.js";
+import { AppHost } from "./app-host.js";
+import { AppError, AppService, newSecret, slugify } from "./app-service.js";
+import { AppSpool, signAppRequest, verifyAppRequest, type AppRequest } from "./app-spool.js";
+import { AppStore } from "./app-store.js";
+
+const KEY = "k".repeat(40);
+const silent = { info: () => {}, warn: () => {} };
+const dirs: string[] = [];
+afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+function temp(): string {
+  const dir = mkdtempSync(join(tmpdir(), "jarvis-apps-"));
+  dirs.push(dir);
+  return dir;
+}
+
+function setup(maxActive = 4) {
+  const root = temp();
+  const workDb = openMigratedDatabase(":memory:", workMigrations);
+  const db = openMigratedDatabase(":memory:");
+  const store = new AppStore(workDb);
+  const spoolDir = join(root, "publish", "apps");
+  for (const part of ["requests", "results", "archive"]) mkdirSync(join(spoolDir, part), { recursive: true });
+  const spool = new AppSpool(spoolDir, KEY);
+  const attachments = new AttachmentStore(db, join(root, "attachments"));
+  const transfersDir = join(root, "transfers");
+  mkdirSync(transfersDir, { recursive: true });
+  writeFileSync(join(transfersDir, "up1"), "zip-bytes");
+  const transferStore = { get: (id: string) => (id === "7f8c1c43-4d43-4b8c-9b5c-111111111111" ? { id, name: "chat.zip", size: 9, uploadId: "up1" } : undefined) } as unknown as TransferStore;
+  const service = new AppService({
+    store,
+    spool,
+    workDir: join(root, "work"),
+    baseUrl: "https://p.example.test",
+    outbox: new Outbox(db),
+    attachments,
+    transfers: { store: transferStore, dir: transfersDir },
+    maxActive,
+    log: silent,
+  });
+  const messages = () => db.prepare("SELECT kind, payload_json FROM outbox WHERE kind = 'chat_message' ORDER BY created_at").all() as { payload_json: string }[];
+  return { root, store, spool, service, attachments, workDb, messages };
+}
+
+const now = new Date("2026-11-30T12:00:00Z");
+
+describe("app store", () => {
+  it("queues the request, hands it to one builder and puts interrupted work back", () => {
+    const { store } = setup();
+    const app = store.create({ slug: "cumple", title: "Cumple", secret: newSecret(), request: "una web" }, now);
+    expect(app.status).toBe("queued");
+    const claimed = store.claim(now);
+    expect(claimed).toMatchObject({ id: app.id, status: "building", working: "una web" });
+    expect(claimed?.pending).toBeUndefined();
+    expect(store.claim(now)).toBeUndefined();
+    store.enqueue(app.id, "más grande", now);
+    expect(store.require(app.id)).toMatchObject({ status: "building", pending: "más grande" });
+    expect(store.requeueInterrupted(now)).toBe(1);
+    expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una web\n\nmás grande" });
+  });
+
+  it("waits for a usage limit before claiming again", () => {
+    const { store } = setup();
+    const app = store.create({ slug: "a", title: "A", secret: newSecret(), request: "x" }, now);
+    store.update(app.id, { resumeAt: "2026-11-30T13:00:00.000Z" }, now);
+    expect(store.claim(now)).toBeUndefined();
+    expect(store.claim(new Date("2026-11-30T13:00:01Z"))?.id).toBe(app.id);
+  });
+});
+
+describe("app service", () => {
+  it("copies only the attached files into the app's input folder", () => {
+    const { service, attachments, root } = setup();
+    const photo = attachments.save({ name: "foto.jpg", mediaType: "image/jpeg", data: Buffer.from("jpg") }, now)!;
+    const app = service.create({ title: "Cumple de Juli", brief: "galería", attachmentIds: [photo.id], transferIds: ["7f8c1c43-4d43-4b8c-9b5c-111111111111"] }, now);
+    expect(app.slug).toBe("cumple-de-juli");
+    expect(app.secret).toMatch(/^[a-z0-9]{24}$/);
+    const input = join(root, "work", "apps", String(app.id), "input");
+    expect(readdirSync(input).sort()).toEqual(["chat.zip", "foto.jpg"]);
+    expect(readFileSync(join(input, "chat.zip"), "utf8")).toBe("zip-bytes");
+    expect(service.url(app, "/panel?t=1")).toBe(`https://p.example.test/a/${app.secret}/panel?t=1`);
+    expect(service.create({ title: "Cumple de Juli", brief: "otra" }, now).slug).toBe("cumple-de-juli-2");
+  });
+
+  it("refuses unknown files and too many active apps", () => {
+    const { service } = setup(1);
+    expect(() => service.create({ title: "A", brief: "x", attachmentIds: [randomUUID()] }, now)).toThrow(AppError);
+    service.create({ title: "A", brief: "x" }, now);
+    expect(() => service.create({ title: "B", brief: "y" }, now)).toThrow(/Ya hay 1 apps/);
+  });
+
+  it("ships a built app as a signed tarball and tells the owner when it is live", async () => {
+    const { service, store, spool, root, messages } = setup();
+    const app = service.create({ title: "Juego", brief: "un juego" }, now);
+    const code = join(root, "work", "apps", String(app.id), "app");
+    writeFileSync(join(code, "server.mjs"), "console.log(1)");
+    store.claim(now);
+    store.update(app.id, { status: "built", summary: "Un juego para la noche.", links: [{ label: "Panel", path: "panel?t=x" }] }, now);
+    await service.sync(now);
+    const shipped = store.require(app.id);
+    expect(shipped.status).toBe("deploying");
+    const request = JSON.parse(readFileSync(join(spool.requestsDir, `${shipped.deployRequestId}.json`), "utf8")) as AppRequest;
+    expect(request).toMatchObject({ kind: "deploy", appId: app.id, secret: app.secret, version: 1 });
+    expect(verifyAppRequest(KEY, request)).toBe(true);
+    const listing = execFileSync("tar", ["-tzf", spool.tarPath(request.id)], { encoding: "utf8" });
+    expect(listing).toContain("server.mjs");
+    writeFileSync(join(spool.resultsDir, `${request.id}.json`), JSON.stringify({ id: request.id, status: "live", at: now.toISOString() }));
+    await service.sync(now);
+    expect(store.require(app.id)).toMatchObject({ status: "live", version: 1 });
+    const [message] = messages();
+    const payload = JSON.parse(message!.payload_json) as { text: string; cards: { url: string }[] };
+    expect(payload.text).toContain(`https://p.example.test/a/${app.secret}/`);
+    expect(payload.cards.map((card) => card.url)).toEqual([`https://p.example.test/a/${app.secret}/`, `https://p.example.test/a/${app.secret}/panel?t=x`]);
+  });
+
+  it("takes an app down: at once if it never ran, through the host if it did", async () => {
+    const { service, store, spool, messages } = setup();
+    const draft = service.create({ title: "Borrador", brief: "x" }, now);
+    expect(service.stop(draft, now).status).toBe("stopped");
+    const live = service.create({ title: "Viva", brief: "x" }, now);
+    store.update(live.id, { status: "live", version: 2 }, now);
+    expect(service.stop(store.require(live.id), now).status).toBe("stopping");
+    await service.sync(now);
+    const stopId = store.require(live.id).stopRequestId!;
+    const request = JSON.parse(readFileSync(join(spool.requestsDir, `${stopId}.json`), "utf8")) as AppRequest;
+    expect(request).toMatchObject({ kind: "stop", appId: live.id, version: 2 });
+    writeFileSync(join(spool.resultsDir, `${stopId}.json`), JSON.stringify({ id: stopId, status: "stopped", archive: "app-2.tar.gz", at: now.toISOString() }));
+    await service.sync(now);
+    expect(store.require(live.id)).toMatchObject({ status: "stopped", archive: "app-2.tar.gz" });
+    expect(messages().at(-1)?.payload_json).toContain("Di de baja");
+  });
+
+  it("sends changes asked during a build after the current version is live", async () => {
+    const { service, store } = setup();
+    const app = service.create({ title: "X", brief: "x" }, now);
+    store.update(app.id, { status: "live", version: 1, pending: "más azul" }, now);
+    await service.sync(now);
+    expect(store.require(app.id).status).toBe("queued");
+    expect(() => service.update(service.stop(store.require(app.id), now), "y", {}, now)).toThrow(/dada de baja/);
+  });
+
+  it("makes plain slugs", () => {
+    expect(slugify("¡Cumple de Juli! 2026")).toBe("cumple-de-juli-2026");
+    expect(slugify("***")).toBe("app");
+  });
+});
+
+describe("app spool", () => {
+  it("refuses a request whose fields changed after signing", () => {
+    const base = { id: randomUUID(), kind: "deploy" as const, appId: 1, secret: newSecret(), version: 1, tarSha256: "a".repeat(64), requestedAt: now.toISOString() };
+    const request = { ...base, signature: signAppRequest(KEY, base) };
+    expect(verifyAppRequest(KEY, request)).toBe(true);
+    expect(verifyAppRequest(KEY, { ...request, secret: newSecret() })).toBe(false);
+    expect(verifyAppRequest("x".repeat(40), request)).toBe(false);
+  });
+});
+
+describe("app host", () => {
+  function host() {
+    const root = temp();
+    const spoolDir = join(root, "spool");
+    const runtimeDir = join(root, "runtime");
+    const spool = new AppSpool(spoolDir, KEY);
+    for (const part of ["requests", "results"]) mkdirSync(join(spoolDir, part), { recursive: true });
+    const calls: string[][] = [];
+    const exec: Exec = async (command, args, options) => {
+      if (command === "tar") return spawnExec(command, args, options);
+      calls.push([command, ...args]);
+      if (args[0] === "inspect") return { code: 0, output: "true\n" };
+      return { code: 0, output: "" };
+    };
+    const appHost = new AppHost({ spoolDir, runtimeDir, signingKey: KEY, image: "node:24-slim", network: "jarvis_apps", memory: "256m", cpus: "0.5", user: "1002:1002" }, exec, silent, async () => {});
+    const deploy = (secret: string, tamper = false) => {
+      const code = join(root, "code");
+      mkdirSync(code, { recursive: true });
+      writeFileSync(join(code, "server.mjs"), "x");
+      const id = randomUUID();
+      execFileSync("tar", ["-czf", spool.tarPath(id), "-C", code, "."]);
+      const sha = execFileSync("sha256sum", [spool.tarPath(id)], { encoding: "utf8" }).split(" ")[0]!;
+      spool.submit({ id, kind: "deploy", appId: 9, secret, version: 1, tarSha256: tamper ? "b".repeat(64) : sha, requestedAt: now.toISOString() });
+      return id;
+    };
+    return { appHost, spool, runtimeDir, spoolDir, calls, deploy };
+  }
+
+  it("starts a signed app hardened on the apps network and reports it live", async () => {
+    const { appHost, spool, runtimeDir, calls, deploy } = host();
+    const secret = newSecret();
+    const id = deploy(secret);
+    await appHost.runPending();
+    expect(spool.result(id)?.status).toBe("live");
+    expect(existsSync(join(runtimeDir, "9", "app", "server.mjs"))).toBe(true);
+    const run = calls.find((call) => call[1] === "run")!;
+    expect(run).toEqual(expect.arrayContaining(["--read-only", "--cap-drop", "ALL", "--network", "jarvis_apps", `app-${secret}`, "--user", "1002:1002", `BASE_PATH=/a/${secret}`, "node:24-slim"]));
+    expect(run.join(" ")).toContain(`${join(runtimeDir, "9", "app")}:/app:ro`);
+    expect(existsSync(spool.tarPath(id))).toBe(false);
+  });
+
+  it("refuses unsigned requests and tampered tarballs", async () => {
+    const { appHost, spool, spoolDir, calls, deploy } = host();
+    const id = deploy(newSecret(), true);
+    const forged = randomUUID();
+    writeFileSync(join(spoolDir, "requests", `${forged}.json`), JSON.stringify({ id: forged, kind: "stop", appId: 1, secret: newSecret(), version: 1, requestedAt: now.toISOString(), signature: "0".repeat(64) }));
+    await appHost.runPending();
+    expect(spool.result(id)).toMatchObject({ status: "failed" });
+    expect(spool.result(forged)).toBeUndefined();
+    expect(calls.some((call) => call[1] === "run")).toBe(false);
+  });
+
+  it("archives code and data when an app is taken down", async () => {
+    const { appHost, spool, spoolDir, runtimeDir, deploy } = host();
+    const secret = newSecret();
+    deploy(secret);
+    await appHost.runPending();
+    writeFileSync(join(runtimeDir, "9", "data", "votos.json"), "{}");
+    const stopId = randomUUID();
+    spool.submit({ id: stopId, kind: "stop", appId: 9, secret, version: 1, requestedAt: now.toISOString() });
+    await appHost.runPending();
+    const result = spool.result(stopId)!;
+    expect(result.status).toBe("stopped");
+    expect(existsSync(join(runtimeDir, "9"))).toBe(false);
+    const listing = execFileSync("tar", ["-tzf", join(spoolDir, "archive", result.archive!)], { encoding: "utf8" });
+    expect(listing).toContain("data/votos.json");
+    expect(listing).toContain("app/server.mjs");
+  });
+});
+
+describe("app builder", () => {
+  const init = { type: "system", subtype: "init", session_id: "s1" } as unknown as SDKMessage;
+  const say = (text: string) => ({ type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "text", text }] } }) as unknown as SDKMessage;
+
+  function makeBuilder(script: (builder: AppBuilder, appId: number) => AsyncGenerator<SDKMessage>) {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const prompts: string[] = [];
+    const ref: { builder?: AppBuilder } = {};
+    const queryFn = ((input: { prompt: string }) => {
+      prompts.push(input.prompt);
+      const id = store.withStatus("building")[0]!.id;
+      return Object.assign(script(ref.builder!, id), { interrupt: async () => {} }) as unknown as Query;
+    }) as never;
+    ref.builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn });
+    return { store, builder: ref.builder, prompts, root };
+  }
+
+  it("publishes an app that meets the contract", async () => {
+    const { store, builder, prompts, root } = makeBuilder(async function* (self, id) {
+      yield init;
+      writeFileSync(join(root, "work", "apps", String(id), "app", "server.mjs"), "x");
+      expect(self.publish(id, { resumen: "Listo", links: [{ label: "Panel", path: "/panel" }, { label: "Afuera", path: "https://x.test" }] })).toContain("Listo");
+      yield say("Lo estoy publicando");
+    });
+    const app = store.create({ slug: "a", title: "A", secret: newSecret(), request: "una galería" }, now);
+    await builder.tick();
+    expect(prompts[0]).toContain("una galería");
+    expect(store.require(app.id)).toMatchObject({ status: "built", summary: "Listo", sessionId: "s1", links: [{ label: "Panel", path: "panel" }] });
+  });
+
+  it("marks the app failed when the session ends without publishing", async () => {
+    const { store, builder } = makeBuilder(async function* () {
+      yield init;
+      yield say("No pude entender qué hacer con el archivo.");
+    });
+    const app = store.create({ slug: "b", title: "B", secret: newSecret(), request: "x" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "failed", error: "No pude entender qué hacer con el archivo." });
+  });
+
+  it("checks the production contract", () => {
+    const dir = temp();
+    expect(contractProblems(dir)).toEqual(["falta app/server.mjs"]);
+    writeFileSync(join(dir, "server.mjs"), "x");
+    mkdirSync(join(dir, "node_modules", "sharp"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "sharp", "sharp.node"), "x");
+    expect(contractProblems(dir)[0]).toContain("módulo nativo");
+  });
+});
