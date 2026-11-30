@@ -13,7 +13,13 @@ export interface EditRenderRequest {
   shouldStop(): boolean;
 }
 
-async function renderOnce(request: EditRenderRequest): Promise<void> {
+const TRANSIENT = /timeout|timed out|ffmpeg|epipe|stdin|write after end|pending|killed|sigkill/i;
+const FIRST_TRY = { cacheBytes: 256 * 1024 * 1024, parallelEncoding: true };
+const LIGHT_TRY = { cacheBytes: 64 * 1024 * 1024, parallelEncoding: false };
+
+export const isTransientRenderError = (error: unknown): boolean => TRANSIENT.test(error instanceof Error ? error.message : "");
+
+async function renderOnce(request: EditRenderRequest, attempt: { cacheBytes: number; parallelEncoding: boolean }): Promise<void> {
   const { cancelSignal, cancel } = makeCancelSignal();
   const timer = setTimeout(cancel, request.timeoutMs);
   try {
@@ -29,7 +35,8 @@ async function renderOnce(request: EditRenderRequest): Promise<void> {
       jpegQuality: 92,
       concurrency: 1,
       timeoutInMilliseconds: 180_000,
-      offthreadVideoCacheSizeInBytes: 256 * 1024 * 1024,
+      offthreadVideoCacheSizeInBytes: attempt.cacheBytes,
+      disallowParallelEncoding: !attempt.parallelEncoding,
       outputLocation: request.output,
       inputProps,
       cancelSignal,
@@ -47,13 +54,16 @@ async function renderOnce(request: EditRenderRequest): Promise<void> {
 
 /**
  * Composites the picture to a ProRes intermediate, without sound, one frame at a time so a call on
- * the same box keeps its CPU. A frame that times out with 4K material is retried once before failing.
+ * the same box keeps its CPU. A frame that times out, or an encoder that dies on a heavy frame, is
+ * retried twice, the retries with less memory (smaller video cache, encoding after rendering).
  */
 export async function renderEdit(request: EditRenderRequest): Promise<void> {
-  try {
-    await renderOnce(request);
-  } catch (error) {
-    if (request.shouldStop() || !/timeout|timed out/i.test(error instanceof Error ? error.message : "")) throw error;
-    await renderOnce(request);
+  const attempts = [FIRST_TRY, LIGHT_TRY, LIGHT_TRY];
+  for (const [index, attempt] of attempts.entries()) {
+    try {
+      return await renderOnce(request, attempt);
+    } catch (error) {
+      if (index === attempts.length - 1 || request.shouldStop() || !isTransientRenderError(error)) throw error;
+    }
   }
 }
