@@ -2,7 +2,7 @@
 
 The owner asks JARVIS in the chat for any web app: a live game with several phones, a gallery that takes uploads, a tool that keeps data, anything that needs a server, multimedia or real time. A Claude Code session builds it with a developer's freedom, an independent reviewer checks it, and it publishes by itself as an isolated container on the same VPS under a secret link. Apps are disposable: when the owner is done, taking one down archives its code and data as a memory.
 
-Status: *implemented* and *tested with fixtures* (store, service, spool, host with a fake Docker, builder with a scripted session). Routing *validated with real service* on the production Caddy image (2026-11-30). The first real app is pending.
+Status: *implemented*, *tested with fixtures* (store, service, spool, host with a fake Docker, builder with a scripted session) and *validated with real service* (2026-11-30). A test app (a like button with live updates by SSE and data in `DATA_DIR`) was built by the runner in about a minute, published and served over HTTPS under its secret path. Its data survived a container restart. The owner got the chat message and push. It was then taken down: container removed, link answering 502, archive with code and data. The chat tools themselves are covered by unit tests; the test app was queued directly in `work.db`.
 
 ## Owner decisions (2026-11-30)
 
