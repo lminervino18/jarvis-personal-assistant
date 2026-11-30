@@ -6,6 +6,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import { EditPlan } from "./edit-plan.js";
 import { EditStore } from "./edit-store.js";
 import type { Material } from "./material.js";
+import { trustedWords } from "./analyze.js";
 import { describeMaterial, planEdit } from "./planner.js";
 import { PlanError } from "./resolve.js";
 
@@ -48,6 +49,16 @@ describe("edit store", () => {
   });
 });
 
+describe("transcription", () => {
+  it("drops words squeezed together over music and keeps the ones said", () => {
+    const squeezed = [2.62, 2.64, 2.66, 2.68].map((start, index) => ({ text: ["la", "primera", "vez", "que"][index] as string, start, end: start + 0.02 }));
+    const said = [{ text: "hola", start: 5, end: 5.4 }];
+    const { words, dropped } = trustedWords({ words: [...squeezed, ...said], segments: [] }, [[0, 10]]);
+    expect(words.map((word) => word.text)).toEqual(["hola"]);
+    expect(dropped).toHaveLength(4);
+  });
+});
+
 describe("planner", () => {
   const material: Material = {
     assets: [
@@ -76,7 +87,7 @@ describe("planner", () => {
 
   it("describes each file with what is said and when", () => {
     expect(describeMaterial(material)).toContain("v1 · video «toma.mov» · 0:06 (6.0 s) · 1080x1920 vertical");
-    expect(describeMaterial(material)).toContain("[1.0–1.9] hola che");
+    expect(describeMaterial(material)).toContain("[1.0–1.9] hola@1.00 che@1.50");
   });
 
   it("sends the problems back to the model until the plan can be made", async () => {

@@ -27,15 +27,24 @@ function clock(seconds: number): string {
 
 const overlaps = (word: TimedWord, speech: readonly Span[]) => speech.some(([from, to]) => word.end > from - 0.25 && word.start < to + 0.25);
 
+/** Words squeezed into a few hundredths of a second each, three or more in a row: the recognizer inventing over noise. */
+function squeezed(words: readonly TimedWord[], index: number): boolean {
+  const short = (at: number) => {
+    const word = words[at];
+    return word !== undefined && word.end - word.start < 0.06;
+  };
+  return short(index) && ((short(index - 1) && short(index - 2)) || (short(index - 1) && short(index + 1)) || (short(index + 1) && short(index + 2)));
+}
+
 /**
  * Keeps the words said over detected speech; text the recognizer writes over noise or music,
  * like «Gracias por ver el video», is dropped and noted.
  */
 export function trustedWords(transcribed: TranscribedWords, speech: readonly Span[]): { words: TimedWord[]; dropped: string[] } {
-  const doubtful = transcribed.segments.filter((segment) => segment.noSpeech > 0.6 && segment.logprob < -0.8);
+  const doubtful = transcribed.segments.filter((segment) => (segment.noSpeech > 0.6 && segment.logprob < -0.8) || segment.logprob < -1.2);
   const dropped: string[] = [];
-  const words = transcribed.words.filter((word) => {
-    const invented = !overlaps(word, speech) || doubtful.some((segment) => word.start >= segment.start - 0.05 && word.end <= segment.end + 0.05);
+  const words = transcribed.words.filter((word, index) => {
+    const invented = !overlaps(word, speech) || squeezed(transcribed.words, index) || doubtful.some((segment) => word.start >= segment.start - 0.05 && word.end <= segment.end + 0.05);
     if (invented) dropped.push(word.text);
     return !invented;
   });
@@ -110,13 +119,9 @@ export async function analyzeAsset(deps: AnalyzeDeps, input: { id: string; name:
     try {
       await speechCopy(deps.run, input.file, copy);
       const transcribed = await deps.transcriber.transcribeWords({ data: readFileSync(copy), mediaType: "audio/ogg", fileName: `${input.id}.ogg` }, ACCENT_PROMPT);
-      if (probed.kind === "audio") {
-        asset.words = transcribed.words;
-      } else {
-        const { words, dropped } = trustedWords(transcribed, asset.speech);
-        asset.words = refineWords(words, asset.speech);
-        if (dropped.length) flags.push(`descarté ${dropped.length} palabras que la transcripción inventó sobre ruido («${dropped.slice(0, 6).join(" ")}»)`);
-      }
+      const { words, dropped } = trustedWords(transcribed, asset.speech);
+      asset.words = probed.kind === "audio" ? words : refineWords(words, asset.speech);
+      if (dropped.length) flags.push(`descarté ${dropped.length} palabras que la transcripción inventó sobre ruido o música («${dropped.slice(0, 6).join(" ")}»)`);
     } catch (error) {
       flags.push(`no se pudo transcribir: ${error instanceof Error ? error.message.slice(0, 120) : "error"}`);
     } finally {
