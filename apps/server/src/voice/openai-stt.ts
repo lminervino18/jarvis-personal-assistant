@@ -41,6 +41,11 @@ export interface OpenAiSttOptions {
  * (OpenAI, Groq, or a local faster-whisper server). The audio so far is uploaded as one WAV at each
  * pause (to judge whether the owner finished) and when the turn ends; there are no partial transcripts.
  */
+export interface TranscribedWords {
+  words: { text: string; start: number; end: number }[];
+  segments: { start: number; end: number; text: string; noSpeech: number; logprob: number }[];
+}
+
 export class OpenAiCompatibleStt implements SpeechToTextService {
   readonly provider: string;
 
@@ -124,6 +129,43 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
         ? [{ start: segment.start, end: segment.end, text: segment.text.trim() }]
         : [],
     );
+  }
+
+  /**
+   * A recording transcribed word by word, with the phrases and how sure the recognizer was that
+   * each one has speech, so text it invents over noise can be dropped. The prompt carries the accent.
+   */
+  async transcribeWords(file: { data: Uint8Array; mediaType: string; fileName: string }, prompt?: string, signal?: AbortSignal): Promise<TranscribedWords> {
+    const form = new FormData();
+    form.set("file", new Blob([file.data], { type: file.mediaType }), file.fileName);
+    form.set("model", this.options.model);
+    form.set("response_format", "verbose_json");
+    form.append("timestamp_granularities[]", "word");
+    form.append("timestamp_granularities[]", "segment");
+    form.set("temperature", "0");
+    if (this.options.language) form.set("language", this.options.language);
+    if (prompt) form.set("prompt", prompt);
+    const timeout = AbortSignal.timeout(SEGMENTS_TIMEOUT_MS);
+    const response = await (this.options.fetch ?? fetch)(`${this.options.baseUrl}/audio/transcriptions`, {
+      method: "POST",
+      headers: this.options.apiKey ? { authorization: `Bearer ${this.options.apiKey}` } : {},
+      body: form,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) throw new Error(`${this.provider} transcription failed with status ${response.status}`);
+    const body = (await response.json()) as {
+      words?: { word?: unknown; start?: unknown; end?: unknown }[];
+      segments?: { start?: unknown; end?: unknown; text?: unknown; no_speech_prob?: unknown; avg_logprob?: unknown }[];
+    };
+    const words = (body.words ?? []).flatMap((word) =>
+      typeof word.word === "string" && typeof word.start === "number" && typeof word.end === "number" && word.word.trim() ? [{ text: word.word.trim(), start: word.start, end: word.end }] : [],
+    );
+    const segments = (body.segments ?? []).flatMap((segment) =>
+      typeof segment.start === "number" && typeof segment.end === "number" && typeof segment.text === "string"
+        ? [{ start: segment.start, end: segment.end, text: segment.text.trim(), noSpeech: typeof segment.no_speech_prob === "number" ? segment.no_speech_prob : 0, logprob: typeof segment.avg_logprob === "number" ? segment.avg_logprob : 0 }]
+        : [],
+    );
+    return { words, segments };
   }
 
   private buildForm(pcm: Uint8Array, format: AudioFormat): FormData {
