@@ -37,7 +37,8 @@ Statuses: `queued → building → built → deploying → live`, plus `failed`,
 | Server side | `apps/app-service.ts` | Copies files, ships built apps, follows results, notifies through the outbox. Never builds or runs anything. |
 | Spool | `apps/app-spool.ts` | `/srv/jarvis-publish/apps/{requests,results,done,archive}`, signed with `PUBLISH_SIGNING_KEY`. |
 | Host | `apps/app-host.ts`, `apps-host-main.ts`, units in `infra/agents/install-host-runner.sh` | The only code that runs Docker for apps. Refuses unsigned requests and tarballs whose hash differs. |
-| Tools | `tools/app-tools.ts` | `app_create`, `app_update`, `app_stop` are state-changing; `app_list` is third-party content (summaries derive from attached files). |
+| Tools | `tools/app-tools.ts` | `app_create`, `app_update`, `app_stop` are state-changing; `app_list` is third-party content (summaries derive from attached files). They show the app card. |
+| Card | `apps/app-routes.ts`, `apps/web/src/cards/AppCard.tsx` | The chat polls `GET /api/apps/:id` (owner only) every 4 s while the app is built, published or taken down: steps, current activity, then «Abrir» and the role links. The live and take-down notices carry the same card, which moves down to them. |
 | Routing | `infra/caddy/Caddyfile` | `@app path_regexp ^/a/([a-z0-9]{24})` → `app-{re.app.1}:8080`. Caddy joins `jarvis_apps`; access logs drop the secret. |
 
 ## App contract
@@ -59,11 +60,11 @@ Statuses: `queued → building → built → deploying → live`, plus `failed`,
 ## Operating
 
 - Live apps: `docker ps --filter label=jarvis.app`. Logs: `docker logs app-<secret>`.
-- Archives: `/srv/jarvis-publish/apps/archive/app-<id>-<date>-<request>.tar.gz`. They are not in the restic backup.
+- Archives: `/srv/jarvis-publish/apps/archive/app-<id>-<date>-<request>.tar.gz`, a few KB to a few MB each (code without `node_modules`, plus data). The backup job mounts the folder read-only at `/app-archives` and adds it to every restic snapshot, so an archive survives the VPS. To get one back: `docker compose run --rm backup restic restore latest --include /app-archives --target /cache/restored`.
 - The network `jarvis_apps` is created by `deploy.sh` before `docker compose up` and is declared external in the compose file.
 - `APPS_MAX_ACTIVE` (server), `APPS_IMAGE`, `APPS_MEMORY`, `APPS_CPUS` (host service, through `/etc/jarvis/publisher.env`).
 
 ## Not yet
 
-- A progress card in the chat (today `app_list` reports the steps), screenshots in the archive, and a tool to look at an archived app.
-- Apps cannot be restored from their archive.
+- Apps cannot be restored from their archive; the archive is a memory, not a backup to run again.
+- The owner chose not to have screenshots in the archive or a tool to browse archived apps (2026-11-30).
