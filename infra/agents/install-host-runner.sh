@@ -133,8 +133,48 @@ Unit=jarvis-publisher.service
 WantedBy=paths.target
 UNIT
 
+apps_spool=$publish/apps
+apps_runtime=/srv/jarvis-apps
+install -d -m 755 -o root -g root "$apps_spool"
+install -d -m 2770 -o 10001 -g deploy "$apps_spool/requests"
+install -d -m 2750 -o deploy -g 10001 "$apps_spool/results" "$apps_spool/archive"
+install -d -m 700 -o deploy -g deploy "$apps_spool/done" "$apps_runtime"
+
+cat > /etc/systemd/system/jarvis-apps.service <<'UNIT'
+[Unit]
+Description=J.A.R.V.IS apps host (starts and takes down the apps the agent builds)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+WorkingDirectory=/srv/jarvis-apps
+EnvironmentFile=/etc/jarvis/publisher.env
+Environment=HOME=/home/deploy
+Environment=PATH=/opt/jarvis-agents/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/opt/jarvis-agents/bin/node /opt/jarvis-agents/app/dist/apps-host-main.js
+TimeoutStartSec=30min
+CPUWeight=20
+IOWeight=20
+Nice=10
+UNIT
+
+cat > /etc/systemd/system/jarvis-apps.path <<'UNIT'
+[Unit]
+Description=Watch for signed J.A.R.V.IS app requests
+
+[Path]
+PathExistsGlob=/srv/jarvis-publish/apps/requests/*.json
+Unit=jarvis-apps.service
+
+[Install]
+WantedBy=paths.target
+UNIT
+
 systemctl daemon-reload
 systemctl enable jarvis-agent-runner >/dev/null
 systemctl restart jarvis-agent-runner
-if [ -f /etc/jarvis/publisher.env ]; then systemctl enable --now jarvis-publisher.path >/dev/null 2>&1; fi
+if [ -f /etc/jarvis/publisher.env ]; then systemctl enable --now jarvis-publisher.path jarvis-apps.path >/dev/null 2>&1; fi
 echo "agent runner $tag installed"
