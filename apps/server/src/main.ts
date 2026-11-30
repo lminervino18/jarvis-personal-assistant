@@ -52,6 +52,8 @@ import { createLogger } from "./logger.js";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
+import { registerEditRoutes } from "./edits/edit-routes.js";
+import { EditStore } from "./edits/edit-store.js";
 import { VideoStore } from "./videos/video-store.js";
 import { sendRequestedVideos, sendVideo } from "./videos/video-delivery.js";
 import { narratorFromEnv } from "./videos/narrator.js";
@@ -270,6 +272,8 @@ services.filesBaseUrl = config.pages?.baseUrl;
 const videos = new VideoStore(db);
 const videosDir = join(config.dataDir, "videos");
 services.videos = videos;
+const edits = new EditStore(db);
+services.edits = edits;
 if (process.env.OPENAI_API_KEY) {
   const whatsappOutbox = new WhatsAppOutbox(db);
   services.images = new ImageService({
@@ -410,6 +414,7 @@ const app = await buildApp({
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
+    registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
     registerDeviceRoutes(instance, helpers, {
       devices,
       connection: {

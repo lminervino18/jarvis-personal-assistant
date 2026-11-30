@@ -14,6 +14,7 @@ import type { GmailService } from "../integrations/gmail/gmail-service.js";
 import type { YoutubeService } from "../integrations/youtube/youtube-service.js";
 import type { TaskService } from "../tasks/task-service.js";
 import type { VideoStore } from "../videos/video-store.js";
+import type { EditStore } from "../edits/edit-store.js";
 import type { ChatStudies } from "../integrations/whatsapp/chat-study.js";
 import type { VoiceNoteMaker } from "../voice/voice-note.js";
 
@@ -59,6 +60,8 @@ export interface ToolServices {
   /** Reads any file for the model: images, transcripts, text of documents and sheets. */
   analyzeFile?: (file: FileToAnalyze) => Promise<FileAnalysis>;
   videos?: VideoStore;
+  /** Videos edited from the owner's raw files. */
+  edits?: EditStore;
   /** The owner's Google Drive. */
   drive?: DriveServices;
   /** Files passing between the owner's devices, and the links to upload or share them. */

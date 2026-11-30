@@ -769,6 +769,13 @@ button {
   white-space: pre-wrap;
 }
 
+.edit-notes {
+  margin: 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: 4px;
+}
+
 .video-send {
   display: grid;
   gap: 8px;

@@ -67,6 +67,8 @@ export type GmailAccountLabel = z.infer<typeof GmailAccountLabel>;
  * Input shapes for every assistant tool, as zod raw shapes (the format the Agent SDK
  * `tool()` helper expects). The server validates again before executing.
  */
+const EditFile = z.union([z.object({ attachmentId: z.uuid() }).strict(), z.object({ transferId: z.uuid() }).strict()]);
+
 export const toolInputs = {
   memory_search: {
     query: z.string().min(1).max(200),
@@ -282,6 +284,22 @@ export const toolInputs = {
   },
   video_page: {
     videoId: z.uuid(),
+  },
+  video_edit: {
+    instructions: z.string().trim().min(1).max(4000).describe("El pedido del dueño completo y con sus palabras: qué video, para quién, estilo, duración, formato, música, textos, datos"),
+    files: z.array(EditFile).min(1).max(30).describe("El material crudo: adjuntos del chat, archivos de WhatsApp (whatsapp_get_file) o de Transferencias; la música va acá también"),
+    title: z.string().trim().min(1).max(80).optional(),
+  },
+  video_edit_status: {
+    editId: z.uuid().optional(),
+  },
+  video_edit_revise: {
+    editId: z.uuid(),
+    changes: z.string().trim().min(1).max(4000).describe("Lo que el dueño quiere cambiar, con sus palabras"),
+    files: z.array(EditFile).max(20).optional().describe("Material nuevo para esta versión, si lo hay"),
+  },
+  video_edit_file: {
+    editId: z.uuid(),
   },
   page_create: {
     title: z.string().trim().min(1).max(80),
@@ -520,6 +538,9 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "video_revise",
   "video_send",
   "video_page",
+  "video_edit",
+  "video_edit_revise",
+  "video_edit_file",
   "image_create",
   "drive_create_folder",
   "drive_upload",
