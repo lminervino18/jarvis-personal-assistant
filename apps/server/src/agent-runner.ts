@@ -3,6 +3,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { createLogger } from "./logger.js";
+import { AppBuilder } from "./apps/app-builder.js";
+import { AppStore } from "./apps/app-store.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildSession } from "./build-chat/build-session.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
@@ -46,6 +48,15 @@ const build = new BuildSession({
   timezone: config.timezone,
 });
 
+const apps = new AppBuilder({
+  store: new AppStore(db),
+  workDir: config.workDir,
+  model: config.agent.models.executor,
+  reviewerModel: config.agent.models.reviewer,
+  env: { ...agentEnvironment(config.agent), CI: "true" },
+  log: logger,
+});
+
 const heartbeatFile = process.env.AGENT_HEARTBEAT_FILE ?? "/tmp/agent-runner-heartbeat";
 const heartbeat = setInterval(() => writeFileSync(heartbeatFile, String(Date.now())), config.limits.pollMs);
 writeFileSync(heartbeatFile, String(Date.now()));
@@ -53,7 +64,7 @@ writeFileSync(heartbeatFile, String(Date.now()));
 const shutdown = async (signal: string) => {
   logger.info({ signal }, "agent runner shutting down");
   clearInterval(heartbeat);
-  await Promise.all([runner.stop(), build.stop()]);
+  await Promise.all([runner.stop(), build.stop(), apps.stop()]);
   db.close();
   process.exit(0);
 };
@@ -72,3 +83,4 @@ logger.info(
 );
 runner.start();
 build.start();
+apps.start();
