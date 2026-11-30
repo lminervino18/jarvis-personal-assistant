@@ -31,6 +31,7 @@ import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
 import { sql as publicationsSql } from "./work-migrations/003-publications.js";
 import { sql as projectTargetsSql } from "./work-migrations/005-project-targets.js";
 import { sql as buildChatSql } from "./work-migrations/006-build-chat.js";
+import { sql as appsSql } from "./work-migrations/007-apps.js";
 
 export type Db = Database.Database;
 
@@ -79,6 +80,7 @@ export const workMigrations: Migration[] = [
   { version: 4, name: "task_archive", sql: taskArchiveSql },
   { version: 5, name: "project_targets", sql: projectTargetsSql },
   { version: 6, name: "build_chat", sql: buildChatSql },
+  { version: 7, name: "apps", sql: appsSql },
 ];
 
 /**
