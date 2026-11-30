@@ -14,6 +14,7 @@ export const FORMATS = {
  * «clip:intro», «clip:intro:end»; «beat:4» counts beats from the drop of the music (negative before it);
  * «start», «end». Any of them takes an offset: «datos@140:end+0.2». A bare number is a second of the result.
  */
+const MAX_NOTES = 8;
 const Anchor = z.union([z.string().trim().min(1).max(80), z.number().min(0)]);
 export type Anchor = z.infer<typeof Anchor>;
 
@@ -93,6 +94,9 @@ export const EditPlan = z.object({
     .default({ colors: [] }),
   endCard: z.object({ text: z.string().trim().min(1).max(100), seconds: z.number().min(1).max(6).default(2.5) }).optional(),
   /** What the planner decided on its own and why, and what the owner should confirm, in short sentences. */
-  notes: z.array(z.string().max(300)).max(8).default([]),
+  notes: z
+    .array(z.string())
+    .default([])
+    .transform((notes) => notes.slice(0, MAX_NOTES).map((note) => note.slice(0, 300))),
 });
 export type EditPlan = z.infer<typeof EditPlan>;

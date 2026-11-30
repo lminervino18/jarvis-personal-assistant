@@ -15,6 +15,15 @@ const at = (minute: number) => new Date(Date.UTC(2026, 10, 30, 12, minute));
 
 const plan = EditPlan.parse({ title: "Reel", clips: [{ id: "a", source: "v1", in: 0.9, out: 3 }], notes: ["Saqué los silencios"] });
 
+describe("plan notes", () => {
+  it("keeps the first eight and cuts long ones instead of rejecting a loaded plan", () => {
+    const loaded = EditPlan.parse({ title: "Reel", clips: [{ id: "a", source: "v1", in: 0, out: 2 }], notes: Array.from({ length: 11 }, (_, index) => `nota ${index + 1} ${"x".repeat(400)}`) });
+    expect(loaded.notes).toHaveLength(8);
+    expect(loaded.notes[0]).toHaveLength(300);
+    expect(loaded.notes[7]?.startsWith("nota 8")).toBe(true);
+  });
+});
+
 describe("edit store", () => {
   it("takes a queued edit, follows its stages and shows it ready on the card", () => {
     const store = new EditStore(openMigratedDatabase(":memory:"));

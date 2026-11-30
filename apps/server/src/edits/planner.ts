@@ -66,7 +66,7 @@ Nunca pongas gráficos ni efectos en "segundo 8,3 del resultado". Usá anclas qu
 ## Respuesta
 
 Solo el objeto JSON, sin texto alrededor:
-{"title": "nombre corto", "format": "9:16", "fps": 30, "clips": [...], "subtitles": {...}, "graphics": [...], "music": [...], "sfx": [...], "snapToBeat": false, "brand": {"colors": ["#RRGGBB"], "logo": "f1"}, "endCard": {"text", "seconds"}, "notes": ["lo que decidiste vos y por qué, lo que el dueño tiene que confirmar, en frases cortas"]}`;
+{"title": "nombre corto", "format": "9:16", "fps": 30, "clips": [...], "subtitles": {...}, "graphics": [...], "music": [...], "sfx": [...], "snapToBeat": false, "brand": {"colors": ["#RRGGBB"], "logo": "f1"}, "endCard": {"text", "seconds"}, "notes": ["lo que decidiste vos y por qué, lo que el dueño tiene que confirmar, en frases cortas; ocho como máximo, las más importantes"]}`;
 
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds));
