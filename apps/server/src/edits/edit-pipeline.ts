@@ -104,7 +104,7 @@ export class EditPipeline {
       await this.pictures(version, resolved, material, plan, work);
       await this.mix(resolved, material, join(work, "mix.wav"), scratch);
       if (!this.advance(version, "render", 0.47)) return;
-      await this.render(version, resolved, work);
+      await this.render(version, resolved, work, scratch);
       if (!this.advance(version, "verify", 0.86)) return;
       const final = join(work, "final.mp4");
       await finalEncode(this.deps.run, { picture: join(work, "render.mov"), mix: join(work, "mix.wav"), fps: plan.fps }, final);
@@ -263,7 +263,7 @@ export class EditPipeline {
     writeFileSync(out, toWav(mix, MIX_RATE, 2));
   }
 
-  private async render(version: EditVersion, resolved: ResolvedEdit, work: string): Promise<void> {
+  private async render(version: EditVersion, resolved: ResolvedEdit, work: string, scratch: string): Promise<void> {
     const server = await serveFolder(work);
     try {
       let last = 0;
@@ -272,6 +272,7 @@ export class EditPipeline {
         timeline: { ...resolved.timeline, assetBase: server.url },
         output: join(work, "render.mov"),
         timeoutMs: RENDER_TIMEOUT_MS,
+        scratch,
         onProgress: (progress) => {
           if (progress - last < 0.03) return;
           last = progress;

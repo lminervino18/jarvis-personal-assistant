@@ -61,7 +61,7 @@ The resolver (`resolve.ts`) moves every cut out of words, with 60 ms before the 
 
 ## Limits and pending
 
-- A render whose encoder dies on a heavy frame (FFmpeg closing the connection with a frame pending) or times out is retried twice, the retries with a smaller video cache and encoding after rendering. The plan's title can differ from the one the owner wrote: the planner names the video, and the notices use that name.
+- A render whose encoder dies on a heavy frame (FFmpeg closing the connection with a frame pending) or times out is retried twice, the retries with a smaller video cache. The renderer and the browser write their temporary files to the edit's folder on the data volume, since the video container's `/tmp` is a small tmpfs (a render once failed with «no space left on device»). The plan's title can differ from the one the owner wrote: the planner names the video, and the notices use that name.
 - Recordings longer than 20 minutes are not transcribed. The planner gets their loudest moments and frames around them.
 - The visual review of the result by a model, and a second render to fix what it finds, are not built. The automatic checks above are.
 - Phone photos in HEIC depend on ffmpeg's HEIF support. JPEG and PNG always work.
