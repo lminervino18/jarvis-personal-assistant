@@ -14,3 +14,4 @@ services:
   backup:
     volumes:
       - ${JARVIS_WORK_HOST_DIR:-/srv/jarvis/work}:/work
+      - ${JARVIS_PUBLISH_HOST_DIR:-/srv/jarvis-publish}/apps/archive:/app-archives:ro

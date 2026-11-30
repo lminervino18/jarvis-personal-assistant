@@ -48,7 +48,9 @@ snapshot_work_database
 if [ -d "$DATA_DIR/memory" ]; then cp -a "$DATA_DIR/memory" "$STAGE_DIR/memory"; fi
 
 ensure_repository
-restic backup "$STAGE_DIR" --host "$BACKUP_HOST" --tag "$BACKUP_TAG" --quiet
+set -- "$STAGE_DIR"
+if [ -d "$APP_ARCHIVE_DIR" ]; then set -- "$@" "$APP_ARCHIVE_DIR"; fi
+restic backup "$@" --host "$BACKUP_HOST" --tag "$BACKUP_TAG" --quiet
 restic forget --host "$BACKUP_HOST" --tag "$BACKUP_TAG" --group-by host,tags --keep-within "${RETENTION_DAYS}d" --prune --quiet
 restic check --read-data-subset=5% --quiet
 
