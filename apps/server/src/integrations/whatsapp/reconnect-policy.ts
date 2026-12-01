@@ -8,7 +8,6 @@ export const CloseCode = {
   rejectedVersion: 405,
   connectionReplaced: 440,
   multideviceMismatch: 411,
-  badSession: 500,
   restartRequired: 515,
 } as const;
 
@@ -45,8 +44,6 @@ export class ReconnectPolicy {
     switch (statusCode) {
       case CloseCode.loggedOut:
         return { action: "stop", status: "logged_out", detail: "La sesión se cerró desde el teléfono. Abrí Configuración y tocá «Vincular».", clearSession: true };
-      case CloseCode.badSession:
-        return { action: "stop", status: "error", detail: "WhatsApp invalidó la sesión. Abrí Configuración y tocá «Vincular».", clearSession: true };
       case CloseCode.connectionReplaced:
         return { action: "stop", status: "error", detail: "Otra sesión reemplazó al puente. Verificá que haya una sola instancia y reintentá desde Configuración.", clearSession: false };
       case CloseCode.forbidden:

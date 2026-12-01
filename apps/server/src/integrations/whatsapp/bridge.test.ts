@@ -389,8 +389,8 @@ describe("terminal states", () => {
     expect(bridge.phase).toBe("stopped");
   });
 
-  it("stops on a bad session, a replaced session and a forbidden connection", () => {
-    for (const code of [500, 440, 403, 411]) {
+  it("stops on a replaced session and a forbidden connection", () => {
+    for (const code of [440, 403, 411]) {
       const { bridge, sockets, status } = setup();
       bridge.start();
       sockets[0]?.close(code);
@@ -400,18 +400,27 @@ describe("terminal states", () => {
     }
   });
 
-  it("keeps the session on a replaced connection but wipes it on a bad session", () => {
-    const replaced = setup();
-    replaced.auth.state.keys.set({ "pre-key": { "1": { private: Buffer.from("k"), public: Buffer.from("p") } } });
-    replaced.bridge.start();
-    replaced.sockets[0]?.close(440);
-    expect(replaced.db.prepare("SELECT count(*) AS n FROM wa_auth_state WHERE key != 'owner_number'").get()).toEqual({ n: 1 });
+  it("keeps the session on a replaced connection", () => {
+    const { bridge, sockets, auth, db } = setup();
+    auth.state.keys.set({ "pre-key": { "1": { private: Buffer.from("k"), public: Buffer.from("p") } } });
+    bridge.start();
+    sockets[0]?.close(440);
+    expect(db.prepare("SELECT count(*) AS n FROM wa_auth_state WHERE key != 'owner_number'").get()).toEqual({ n: 1 });
+  });
 
-    const bad = setup();
-    bad.auth.state.keys.set({ "pre-key": { "1": { private: Buffer.from("k"), public: Buffer.from("p") } } });
-    bad.bridge.start();
-    bad.sockets[0]?.close(500);
-    expect(bad.db.prepare("SELECT count(*) AS n FROM wa_auth_state WHERE key != 'owner_number'").get()).toEqual({ n: 0 });
+  it("keeps the session and reconnects when WhatsApp's server fails with a 500", () => {
+    const { bridge, sockets, auth, db, status } = setup();
+    auth.state.keys.set({ "pre-key": { "1": { private: Buffer.from("k"), public: Buffer.from("p") } } });
+    bridge.start();
+    sockets[0]?.open();
+    const session = () => db.prepare("SELECT key FROM wa_auth_state WHERE key != 'owner_number' ORDER BY key").all();
+    const before = session();
+    sockets[0]?.close(500);
+    expect(before.length).toBeGreaterThan(0);
+    expect(session()).toEqual(before);
+    expect(status()?.status).toBe("disconnected");
+    vi.advanceTimersByTime(10_000);
+    expect(sockets).toHaveLength(2);
   });
 
   it("does not loop on QR codes when pairing is never completed", () => {
