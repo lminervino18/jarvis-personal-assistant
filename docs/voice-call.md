@@ -64,6 +64,72 @@ Status: *implemented* and *tested with fixtures*; *pending owner* enrollment and
 - **Interruptions.** With a voiceprint, `ready.capabilities.speakerCheck` is true and the phone no longer stops the reply on its own after 600 ms of speech. It only lowers the volume, and the server's verdict at the first pause decides whether the reply is interrupted.
 - **Dictation** is never checked: the owner pressed the microphone.
 
+## Diagnosis (2026-12-01)
+
+The `turns` table since 2026-11-24 held 29 voice turns:
+
+- **Cancelled: 11 (38 %).** Most lasted 20 ms and had no Claude session: the turn closed at a pause and reopened because the owner went on. They are merges, not interruptions.
+- **Heard on the phone (completed turns, n=17):** median 2.65 s, p95 18.8 s. Without tools (n=12): median 2.26 s, p95 10.3 s.
+- **Tool turns:** 4 to 18 s of silence with nothing said, the longest complaint.
+
+What was found:
+
+- **Turns that never end.** A turn only closed at a pause the phone reported. With a TV or people talking without a break, Silero never saw one, so the capture ran up to its 120 s limit. The voiceprint only judged the first 3 s.
+- **No acknowledgment.** The prompt tells the model not to announce tools, so slow tools were silent.
+- **What was heard.** Nothing recorded how much of an interrupted reply the owner heard.
+- **Generic hint.** The transcription hint had no names; the language was already fixed to Spanish.
+- **Voice clone ≠ recognition.** The cloned ElevenLabs voice is only for speaking; it does nothing for recognizing the owner. What does recognize him is the CAM++ voiceprint below. Whisper (Groq) takes a language and a short text hint, not training on a voice.
+
+## Spoken acknowledgments
+
+- **When nothing is heard yet:**
+  - «Dame un momento» plays 3 s after the owner stopped speaking (`VOICE_ACK_AFTER_MS`).
+  - When a tool starts and 0.6 s pass with nothing heard (`VOICE_TOOL_ACK_AFTER_MS`), a phrase for that tool plays instead: «Lo estoy buscando», «Ya lo estoy preparando» or «Dame un momento, lo reviso». The phrase is picked by the words of the tool's name and never says that something finished or was sent.
+- **How they are made.** The phrases are fixed, never written by the model and with no extra Claude call. ElevenLabs synthesizes them once in JARVIS's voice. They are stored in `DATA_DIR/voice/acks`, keyed by voice, model, language and sample rate, and loaded 5 s after start.
+- **How they play.** An acknowledgment goes through the reply's own audio, in order, so it can be interrupted with the reply and never overlaps it. At most one plays per turn, and none once the reply was heard or its text started.
+- **Measured.** `turns.ack_ms` records when it played. The report shows the first useful text separately: an acknowledgment does not make the answer faster.
+
+## Continuous speech and other voices
+
+Status: *implemented*, *tested with fixtures*; *pending owner validation* with a real TV and real people.
+
+- **With the voiceprint:**
+  - Once speech has gone 2.5 s without a pause, the last 2 s are scored every 1.5 s.
+  - Two windows in a row of another voice end the turn where the owner stopped (`endpoint_reason = other_voices`). Only the audio up to that point plus 0.4 s is transcribed (`SpeechCapture.finishUpTo`), so the TV's words do not enter the turn.
+  - During a reply, the same check drops a candidate that is not the owner, and the reply returns to full volume.
+- **Without a voiceprint, or as a last resort:** after 15 s without a pause the call shows «Escucho voces o ruido sin pausa. Cuando termines, tocá «Listo»». At 45 s the turn ends (`too_long`).
+- **Cost.** About 40 ms of CPU per check, only during long continuous speech.
+
+## Controls in the call
+
+«Listo» appears while the owner is heard and ends the turn by hand (`client_manual`). «Callar» appears while JARVIS speaks and stops the reply without hanging up. Mute and hang up stay. Automatic turns are still the main mode.
+
+## What was heard
+
+- **Measuring it.** When the owner stops a reply («Callar» or a confirmed barge-in), the phone sends `heardMs`, the audio actually played, not the audio received.
+- **Telling the model.** The server turns it into the part of the text heard, at about 15 characters per second, cut at a word. The next turn starts with a note: «el dueño te interrumpió: escuchó solo hasta «…»». So the model does not assume the rest was said.
+- **Stored** in `turns.heard_ms` and `turns.cancel_reason`.
+
+## Transcription vocabulary
+
+The Whisper hint now names the JARVIS features and the first names of the owner's 40 most recent WhatsApp chats. It is read from the database every 6 hours and never stored in Git. It only biases spelling, never what was heard. The prompt-echo guard still drops a transcript that repeats the hint.
+
+## Evaluated and not adopted
+
+- **Smart Turn v3.2** (Pipecat; BSD-2, about 8 MB, Spanish among its 23 languages, under 100 ms on CPU) decides the end of a turn from the audio's prosody.
+  - It needs Whisper log-mel features: either a Python service on the server, or an ONNX model in the browser with its own feature code.
+  - The current text check plus the 1.8 s fallback was validated by the owner on 2026-11-23. There is no labelled Spanish audio from the owner to prove Smart Turn would do better.
+  - Next step if pauses still cut him off: run it in shadow mode, logging both decisions for a week, and compare.
+- **LiveKit or Pipecat.** Their split of VAD, end of turn and interruption, and their false-interruption resume, are what this design already does. Moving the app to either framework would not cut latency on this stack.
+- **Streaming transcription.** Groq Whisper has no streaming. Realtime providers (Deepgram, ElevenLabs Scribe realtime) are paid and were not enabled.
+- **One ElevenLabs socket per call.** Measured on 2026-11-23: no gain in first audio, since the socket already opens when the turn starts.
+
+## Costs
+
+- **Acknowledgments:** four phrases, about 80 characters, synthesized once.
+- **Everything else:** runs on the server: voiceprint checks, report, cleanup.
+- No new paid service.
+
 ## Claude start-up
 
 Each turn used to start a Claude Code process after the transcript was ready.
@@ -99,4 +165,3 @@ The gain is continuity (prosody across sentences, fewer chances of gaps), not th
 
 - Speculative Claude generation. Transcription is what waits: Whisper takes about 300 ms and now starts at 250 ms of silence, so its result arrives after the 450 ms confirmation. Starting Claude earlier would spend plan quota for no gain until transcription gets faster than the pause.
 - One Claude process for the whole call. The per-turn process is already started while the owner speaks (or while the previous reply plays): about 45 ms to init against 700 ms of model time. A permanent process would not cut a measurable amount and would need per-turn tools and policy rebuilt.
-- Recording in history which part of an interrupted reply was actually heard.
