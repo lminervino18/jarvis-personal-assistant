@@ -389,7 +389,7 @@ const sharedFile = (token: string) => {
   const stored = attachmentId ? attachments.read(attachmentId) : undefined;
   return stored ? { name: stored.attachment.name, mediaType: stored.attachment.mediaType, data: stored.data } : undefined;
 };
-const pagesServer = pages && config.pages ? buildPagesServer(pages, { trustProxy: config.env === "production", sharedFile }) : undefined;
+const pagesServer = pages && config.pages ? buildPagesServer(pages, { trustProxy: config.env === "production", ownerOrigin: config.publicOrigin, sharedFile }) : undefined;
 
 const store = new ConversationStore(db);
 const hub = new ConversationHub();

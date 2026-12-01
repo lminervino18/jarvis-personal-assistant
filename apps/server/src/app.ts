@@ -60,6 +60,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     devOrigins: config.env === "production" ? [] : ["http://localhost:5173", "http://127.0.0.1:5173", `http://localhost:${config.port}`],
   });
   const secureCookie = config.publicOrigin.startsWith("https://");
+  const pagesOrigin = config.pages ? new URL(config.pages.baseUrl).origin : undefined;
 
   const requireOwner = (request: FastifyRequest) => sessions.validate(request.cookies[SESSION_COOKIE]);
 
@@ -68,7 +69,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(fastifyWebsocket, { options: { maxPayload: 256 * 1024 } });
 
   app.addHook("onSend", async (_request, reply, payload) => {
-    applySecurityHeaders(reply, config.publicOrigin);
+    applySecurityHeaders(reply, config.publicOrigin, pagesOrigin);
     return payload;
   });
   app.addHook("preHandler", async (request, reply) => {

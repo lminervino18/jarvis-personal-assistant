@@ -7,7 +7,7 @@ const MAX_ANSWER_BYTES = 16 * 1024;
 const ANSWERS_PER_MINUTE = 10;
 const MINUTE_MS = 60_000;
 
-const CONTENT_SECURITY_POLICY = [
+const contentSecurityPolicy = (frameAncestor: string) => [
   "default-src 'none'",
   `script-src 'unsafe-inline' ${ALLOWED_SCRIPTS.join(" ")}`,
   "style-src 'unsafe-inline' https://fonts.googleapis.com",
@@ -17,16 +17,17 @@ const CONTENT_SECURITY_POLICY = [
   "connect-src 'self'",
   "form-action 'none'",
   "base-uri 'none'",
-  "frame-ancestors 'none'",
+  `frame-ancestors ${frameAncestor}`,
 ].join("; ");
 
-const SECURITY_HEADERS = {
-  "content-security-policy": CONTENT_SECURITY_POLICY,
+/** Only the owner's JARVIS app may show a page inside itself, as the preview in Publicaciones. */
+const securityHeaders = (ownerOrigin?: string) => ({
+  "content-security-policy": contentSecurityPolicy(ownerOrigin ?? "'none'"),
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
   "cache-control": "no-cache",
-};
+});
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -80,14 +81,15 @@ class AnswerLimiter {
  * The public host for generated pages, on its own origin so page scripts never share cookies or
  * storage with the assistant. It only serves pages and accepts their answers.
  */
-export function buildPagesServer(pages: PageService, options: { trustProxy: boolean; sharedFile?: (token: string) => SharedFile | undefined }): FastifyInstance {
+export function buildPagesServer(pages: PageService, options: { trustProxy: boolean; ownerOrigin?: string; sharedFile?: (token: string) => SharedFile | undefined }): FastifyInstance {
+  const headers = securityHeaders(options.ownerOrigin);
   const app = Fastify({ logger: false, trustProxy: options.trustProxy, bodyLimit: MAX_ANSWER_BYTES });
   const limiter = new AnswerLimiter();
 
   app.get("/healthz", async () => ({ ok: true }));
 
   app.get<{ Params: { slug: string } }>("/:slug", async (request, reply) => {
-    reply.headers(SECURITY_HEADERS).type("text/html; charset=utf-8");
+    reply.headers(headers).type("text/html; charset=utf-8");
     const page = pages.get(request.params.slug);
     if (!page) return reply.code(404).send(shell("No existe", "Esta página no existe o el link está mal escrito."));
     if (!page.html) {
@@ -109,7 +111,7 @@ export function buildPagesServer(pages: PageService, options: { trustProxy: bool
   app.get<{ Params: { token: string } }>("/d/:token", async (request, reply) => {
     const file = /^[A-Za-z0-9_-]{16,64}$/.test(request.params.token) ? options.sharedFile?.(request.params.token) : undefined;
     reply.headers({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex", "cache-control": "private, max-age=3600" });
-    if (!file) return reply.headers(SECURITY_HEADERS).type("text/html; charset=utf-8").code(404).send(shell("Link vencido", "Este link venció o no existe."));
+    if (!file) return reply.headers(headers).type("text/html; charset=utf-8").code(404).send(shell("Link vencido", "Este link venció o no existe."));
     const previewable = PREVIEWABLE.test(file.mediaType);
     const name = encodeURIComponent(file.name);
     reply.header("content-security-policy", "sandbox").header("content-disposition", `${previewable ? "inline" : "attachment"}; filename*=UTF-8''${name}`);
@@ -117,13 +119,13 @@ export function buildPagesServer(pages: PageService, options: { trustProxy: bool
   });
 
   app.post<{ Params: { slug: string } }>("/r/:slug", async (request, reply) => {
-    reply.headers(SECURITY_HEADERS);
+    reply.headers(headers);
     if (!limiter.allow(`${request.ip}:${request.params.slug}`, Date.now())) return reply.code(429).send({ ok: false });
     const outcome = pages.recordResponse(request.params.slug, request.body);
     return outcome.ok ? reply.code(204).send() : reply.code(outcome.status).send({ ok: false });
   });
 
-  app.get("/", async (_request, reply) => reply.headers(SECURITY_HEADERS).type("text/html; charset=utf-8").code(404).send(shell("JARVIS", "Nada por acá.")));
+  app.get("/", async (_request, reply) => reply.headers(headers).type("text/html; charset=utf-8").code(404).send(shell("JARVIS", "Nada por acá.")));
 
   return app;
 }

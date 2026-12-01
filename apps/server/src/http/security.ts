@@ -16,7 +16,8 @@ export function isAllowedOrigin(request: FastifyRequest, origins: ReadonlySet<st
   return typeof origin === "string" && origins.has(origin);
 }
 
-export function contentSecurityPolicy(publicOrigin: string): string {
+/** `pagesOrigin` is the public domain whose pages and apps Publicaciones previews in frames. */
+export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string): string {
   const wsOrigin = publicOrigin.replace(/^http/, "ws");
   return [
     "default-src 'self'",
@@ -25,7 +26,7 @@ export function contentSecurityPolicy(publicOrigin: string): string {
     "img-src 'self' data: https://i.ytimg.com",
     "media-src 'self' blob:",
     `connect-src 'self' ${wsOrigin}`,
-    "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+    `frame-src https://www.youtube-nocookie.com https://www.youtube.com${pagesOrigin ? ` ${pagesOrigin}` : ""}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "font-src 'self'",
@@ -36,8 +37,8 @@ export function contentSecurityPolicy(publicOrigin: string): string {
   ].join("; ");
 }
 
-export function applySecurityHeaders(reply: FastifyReply, publicOrigin: string): void {
-  reply.header("Content-Security-Policy", contentSecurityPolicy(publicOrigin));
+export function applySecurityHeaders(reply: FastifyReply, publicOrigin: string, pagesOrigin?: string): void {
+  reply.header("Content-Security-Policy", contentSecurityPolicy(publicOrigin, pagesOrigin));
   reply.header("X-Content-Type-Options", "nosniff");
   reply.header("Referrer-Policy", "no-referrer");
   reply.header("Cross-Origin-Opener-Policy", "same-origin");

@@ -85,6 +85,11 @@ describe("pages", () => {
     expect(ready.statusCode).toBe(200);
     expect(ready.headers["content-security-policy"]).toContain("default-src 'none'");
     expect(ready.headers["content-security-policy"]).toContain("connect-src 'self'");
+    expect(ready.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    const framed = buildPagesServer(service, { trustProxy: false, ownerOrigin: "https://jarvis.example.test" });
+    closers.push(() => framed.close());
+    const preview = await framed.inject({ method: "GET", url: `/${created.slug}` });
+    expect(preview.headers["content-security-policy"]).toContain("frame-ancestors https://jarvis.example.test");
     expect(ready.body).toContain("window.jarvis");
     expect(outbox().map((row) => row.kind)).toEqual(["chat_message", "push"]);
     expect(JSON.parse(outbox()[0]!.payload_json)).toMatchObject({ text: expect.stringContaining(service.url(created)), cards: [{ kind: "link" }] });
