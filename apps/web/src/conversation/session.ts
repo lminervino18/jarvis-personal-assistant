@@ -50,6 +50,10 @@ export interface SessionSnapshot {
   dictated: { id: number; text: string; send: boolean } | null;
   audioBlocked: boolean;
   notice: Notice | null;
+  /** The owner is being heard in a call: «Listo» can end the turn by hand. */
+  capturing: boolean;
+  /** Shown in the call when noise keeps the turn open («tocá Listo»). */
+  callHint: string | null;
   needsLogin: boolean;
   /** The Construir conversation and the agent's progress; null until Construir is opened. */
   buildChat: BuildChat | null;
@@ -145,6 +149,7 @@ export class Session {
   private audioWanted = false;
   private needsLogin = false;
   private notice: Notice | null = null;
+  private callHint: string | null = null;
   private buildChat: BuildChat | null = null;
   private viewportReports = 0;
   private captureReports = 0;
@@ -692,6 +697,11 @@ export class Session {
         this.closeMicrophone();
         break;
       case "notice":
+        if (message.code === "noisy_turn" && this.callActive) {
+          this.callHint = message.message;
+          this.emit();
+          break;
+        }
         this.setNotice(message.level === "warning" ? "warning" : "info", message.message);
         break;
       case "build.chat":
@@ -778,11 +788,12 @@ export class Session {
 
   private interruptAssistant(reason: "user_stop" | "barge_in" | "superseded", target = this.activeTurn): void {
     const speaking = this.engine?.player.turnId ?? null;
+    const heardMs = speaking !== null && speaking === target ? this.engine?.player.heardMs : undefined;
     this.engine?.player.stop();
     this.voice.setPlaying(false);
     this.audioWanted = false;
     if (speaking) this.client.audioGate.cancel(speaking);
-    if (target) this.client.send({ type: "turn.cancel", turnId: target, reason });
+    if (target) this.client.send({ type: "turn.cancel", turnId: target, reason, ...(heardMs !== undefined ? { heardMs } : {}) });
     this.activeTurn = null;
     this.serverState = "idle";
   }
@@ -848,11 +859,25 @@ export class Session {
     this.emit();
   }
 
-  private endUtterance(): void {
+  /** The owner tapped «Listo»: their turn ends now, without waiting for silence. */
+  finishUtterance(): void {
+    this.endUtterance("manual");
+  }
+
+  /** Stops the reply that is playing and goes back to listening, without hanging up. */
+  stopReply(): void {
+    if (!this.engine?.player.active && this.serverState !== "speaking") return;
+    this.interruptAssistant("user_stop");
+    this.rearm();
+    this.emit();
+  }
+
+  private endUtterance(reason: "manual" | "silence" | "limit" = "silence"): void {
     const turnId = this.captureTurn;
     this.captureTurn = null;
+    this.callHint = null;
     if (!turnId) return;
-    this.client.send({ type: "audio.end", turnId });
+    this.client.send({ type: "audio.end", turnId, reason });
     this.markTurnSent(turnId, "transcribing", this.capabilities?.tts === true);
     this.emit();
   }
@@ -938,6 +963,8 @@ export class Session {
       dictated: this.dictated,
       audioBlocked: this.audioWanted && this.engine !== null && !this.engine.running,
       notice: this.notice,
+      capturing: this.captureTurn !== null,
+      callHint: this.callHint,
       needsLogin: this.needsLogin,
       buildChat: this.buildChat,
     };

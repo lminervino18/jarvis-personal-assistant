@@ -290,7 +290,7 @@ describe("Session voice turns", () => {
 
     advance(1000);
     engine().feed(0.0008, 60);
-    expect(socket().last("audio.end")).toEqual({ type: "audio.end", turnId });
+    expect(socket().last("audio.end")).toEqual({ type: "audio.end", turnId, reason: "silence" });
     expect(session.getSnapshot().state).toBe("transcribing");
 
     socket().server({ type: "transcript", turnId, text: "qué hora es", final: true });

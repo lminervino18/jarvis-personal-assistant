@@ -2103,10 +2103,27 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.call-actions {
+  display: flex;
+  gap: 12px;
+  min-height: 44px;
+  margin-top: 24px;
+}
+
+.call-pill {
+  min-width: 96px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+
 .call-controls {
   display: flex;
   gap: 64px;
-  margin-top: 56px;
+  margin-top: 32px;
 }
 
 @media (orientation: landscape) and (max-height: 520px) {

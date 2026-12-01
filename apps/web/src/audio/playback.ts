@@ -39,6 +39,7 @@ interface Playing {
   carry: Uint8Array | null;
   ended: boolean;
   started: boolean;
+  firstAt?: number;
 }
 
 /** Schedules PCM s16le chunks back to back on a Web Audio graph, one turn at a time. */
@@ -60,6 +61,13 @@ export class PcmPlayer {
     return this.current !== null;
   }
 
+  /** Milliseconds of the current turn's audio already played, to tell the server how much was heard. */
+  get heardMs(): number | undefined {
+    const playing = this.current;
+    if (!playing?.started || playing.firstAt === undefined) return undefined;
+    return Math.max(0, Math.round((Math.min(this.context.currentTime, playing.nextTime) - playing.firstAt) * 1000));
+  }
+
   begin(turnId: string, sampleRate: number): void {
     if (this.current?.turnId === turnId) return;
     this.stop();
@@ -79,6 +87,7 @@ export class PcmPlayer {
     playing.nextTime = startAt + buffer.duration;
     if (!playing.started) {
       playing.started = true;
+      playing.firstAt = startAt;
       this.options.onFirstAudio?.(turnId, startAt);
     }
   }

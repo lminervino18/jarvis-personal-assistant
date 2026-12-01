@@ -247,9 +247,13 @@ export function Conversation({ session, onLogout, demo }: Props) {
           state={snapshot.state}
           label={label}
           muted={snapshot.callMuted}
+          capturing={snapshot.capturing}
+          hint={snapshot.callHint}
           activity={session.activity}
           getLevels={session.getLevels}
           onMute={() => void session.toggleCallMute()}
+          onFinish={() => session.finishUtterance()}
+          onStopReply={() => session.stopReply()}
           onHangUp={() => session.endCall()}
         />
       )}
