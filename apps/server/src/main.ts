@@ -417,7 +417,7 @@ ownerMention.turn = async (request) => {
   const turnId = randomUUID();
   services.answeringChats?.add(request.chatId);
   try {
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true });
   } finally {
     services.answeringChats?.delete(request.chatId);
   }

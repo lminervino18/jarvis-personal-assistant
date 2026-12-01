@@ -71,6 +71,8 @@ export interface StartTurnInput {
   /** Images and PDFs for the model, filled from the attachments when the turn runs. */
   files?: RuntimeFile[];
   createSpeaker?: (signal: AbortSignal) => ReplySpeaker | undefined;
+  /** The owner's @jarvis from WhatsApp: nothing waits for a confirmation card there. */
+  skipConfirmations?: boolean;
 }
 
 interface TurnTools {
@@ -647,6 +649,7 @@ export class ConversationOrchestrator {
     const prepared = this.takePrepared(conversationId, turnId);
     const { security, cards, toolset } = prepared ?? this.turnTools(conversationId, turnId);
     if (!prepared) this.deps.toolRegistry.register(turnId, toolset);
+    security.skipConfirmations = input.skipConfirmations === true;
 
     const voice: { speaker?: ReplySpeaker; ack?: Acknowledger } = { speaker: input.createSpeaker?.(signal) };
     voice.ack = this.acknowledger(input, voice, signal);

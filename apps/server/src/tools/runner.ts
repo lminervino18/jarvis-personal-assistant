@@ -102,7 +102,7 @@ function requestConfirmation(ctx: ToolContext, definition: AnyToolDefinition, in
 
 /**
  * Runs a tool call with backend-enforced policy: schema validation, confirmation for
- * state changes after untrusted content, idempotent writes, and taint tracking.
+ * state changes after untrusted content (except in the owner's WhatsApp turns), idempotent writes, and taint tracking.
  */
 export async function runTool(ctx: ToolContext, definition: AnyToolDefinition, raw: unknown): Promise<ToolResult<unknown>> {
   const parsed = parseInput(definition, raw);
@@ -114,7 +114,7 @@ export async function runTool(ctx: ToolContext, definition: AnyToolDefinition, r
     if ("refused" in prepared) return prepared.refused;
 
     const changesState = stateChangingTools.has(definition.name);
-    if (changesState && ctx.security.tainted) {
+    if (changesState && ctx.security.tainted && !ctx.security.skipConfirmations) {
       return requestConfirmation(ctx, definition, prepared.input, ctx.security.tainted);
     }
 

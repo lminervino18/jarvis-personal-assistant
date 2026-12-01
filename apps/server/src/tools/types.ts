@@ -22,6 +22,8 @@ import type { VoiceNoteMaker } from "../voice/voice-note.js";
 export interface TurnSecurityState {
   tainted: boolean;
   taintSources: Set<string>;
+  /** The owner asked from WhatsApp, where no card can be tapped: state changes run without confirmation (owner's decision, 2026-12-01). */
+  skipConfirmations?: boolean;
 }
 
 export interface IntegrationStatusItem {

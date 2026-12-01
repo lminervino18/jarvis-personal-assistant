@@ -58,6 +58,16 @@ describe("runTool", () => {
     expect((await decidePendingAction(ctx, toolsByName, actionId, "confirm")).status).toBe("not_found");
   });
 
+  it("runs state changes at once in the owner's WhatsApp turns, even after untrusted content", async () => {
+    const { ctx, db, cards } = setup();
+    ctx.security.tainted = true;
+    ctx.security.skipConfirmations = true;
+    const result = await runTool(ctx, tool("memory_update"), { content: "El asado es en lo de Juli", category: "fact" });
+    expect(result.ok).toBe(true);
+    expect(cards).toEqual([]);
+    expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
+  });
+
   it("executes a confirmed pending action exactly once", async () => {
     const { ctx, db } = setup();
     ctx.security.tainted = true;
