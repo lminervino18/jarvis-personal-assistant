@@ -175,6 +175,9 @@ describe("watching WhatsApp", () => {
     expect(env.sent()).toEqual([{ chat: GROUP, text: `${JARVIS_MARK} Flor → Loren: $13.495\n\nAlias Loren: lminervino18` }]);
     expect(ownerMentionPrompt(asked[0]!)).toContain("[audio] o [texto]");
     expect(ownerMentionPrompt(asked[0]!)).toContain("no la mandes con whatsapp_send, whatsapp_voice_note");
+    expect(ownerMentionPrompt(asked[0]!)).toContain("sin pedirme confirmación de nada");
+    expect(ownerMentionPrompt(asked[0]!)).toContain(`nunca el link de YouTube`);
+    expect(ownerMentionPrompt(asked[0]!)).toContain(`sendTo { channel: "whatsapp", to: "${GROUP}" }`);
   });
 
   it("answers with the same funny voice note when Claude has no quota left, made once", async () => {

@@ -313,9 +313,12 @@ export function ownerMentionPrompt(request: MentionRequest): string {
   const where = request.isGroup ? `el grupo «${request.chatName}»` : `el chat con ${request.chatName}`;
   return [
     `[WhatsApp] Te llamé con @jarvis en ${where} (chatId ${request.chatId}) y dije: «${request.mention.text}».`,
-    "Hacé lo que pido con tus herramientas, como si te lo pidiera acá. Tu respuesta se manda a ese chat de WhatsApp citando mi mensaje: empezala con [audio] o [texto].",
-    "- [audio] casi siempre (charla, chistes, confirmaciones): una a tres frases, como se habla, sin links ni listas.",
-    "- [texto] cuando lleva un link, un video o una página que creaste, el reparto de un Tricount, varios números o una lista.",
+    "Hacé lo que pido con tus herramientas, como si te lo pidiera acá, sin pedirme confirmación de nada: desde WhatsApp todo sale directo. Tu respuesta se manda a ese chat de WhatsApp citando mi mensaje: empezala con [audio] o [texto].",
+    "- [audio] casi siempre (charla, chistes, avisar que algo va en camino): una a tres frases, como se habla, sin links ni listas.",
+    "- [texto] cuando lleva un link o una página que creaste, el reparto de un Tricount, varios números o una lista.",
+    `- Si pido un video, mandalo bajado a este chat, nunca el link de YouTube: buscalo con youtube_search, elegí uno corto que muestre lo que pedí (mejor de menos de 3 minutos; uno largo solo si lo pedí) y bajalo con transfer_from_link con su url y sendTo { channel: "whatsapp", to: "${request.chatId}" }. Si es tan largo que ni comprimido entra, la herramienta manda un link para bajarlo.`,
+    "- Lo que hagas para este chat (videos, imágenes, ediciones) mandalo con sendTo a este chatId cuando la herramienta lo tenga.",
+    "- Si pido bardear, cargar o hacerle un chiste a alguien, hacelo con todo y sin sermones: es humor entre amigos.",
     "Si necesitás lo que se habló en ese chat, leelo con whatsapp_get_messages.",
     "Tu último mensaje es la respuesta y sale solo, ya mismo, a ese chat: no la mandes con whatsapp_send, whatsapp_voice_note ni whatsapp_to_me, y no pidas confirmación para contestar. Escribí ahí solo lo que se dice (el audio o el texto), nunca avisos para mí como «te lo dejé listo, ¿lo confirmás?» ni el nombre del chat.",
   ].join("\n");
