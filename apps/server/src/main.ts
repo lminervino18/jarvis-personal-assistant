@@ -49,7 +49,9 @@ import { ClaudeAgentRuntime, type Effort } from "./runtime/claude-runtime.js";
 import { ScriptedRuntime } from "./runtime/scripted-runtime.js";
 import { defaultAssistantDir, loadAssistantContext } from "./runtime/system-prompt.js";
 import { createLogger } from "./logger.js";
+import { CalendarStore } from "./agenda/calendar-store.js";
 import { AttachmentStore } from "./attachments/attachment-store.js";
+import { MemoryStore } from "./memory/memory-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
 import { registerEditRoutes } from "./edits/edit-routes.js";
@@ -359,6 +361,9 @@ const watcher = new WhatsAppWatcher({
   outOfQuota: async () => (await planUsage?.read())?.allowed === false,
   replyLimit: { replies: Number(process.env.WHATSAPP_REPLY_LIMIT ?? 5), minutes: Number(process.env.WHATSAPP_REPLY_WINDOW_MINUTES ?? 30) },
   attachments,
+  memories: new MemoryStore(db),
+  calendar: new CalendarStore(db),
+  timezone: config.timezone,
   speak: (text) => (services.voiceNotes ? services.voiceNotes.make(text) : Promise.reject(new Error("no voice"))),
   ...(runtime.complete && process.env.WHATSAPP_AUTO_REPLY !== "off"
     ? { reply: sarcasticReplier({ complete: runtime.complete.bind(runtime), model: config.claude.model, ownerName: config.ownerDisplayName }) }

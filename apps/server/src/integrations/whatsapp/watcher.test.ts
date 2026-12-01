@@ -2,9 +2,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { CompletionRequest } from "@jarvis/contracts";
+import { CalendarStore } from "../../agenda/calendar-store.js";
 import { AttachmentStore } from "../../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../../db/database.js";
-import { deliveryOf, JARVIS_MARK, mentionsJarvis, noTokensText, ownerAnswer, ownerMentionPrompt, saysAbajo, WhatsAppWatcher, type MentionRequest } from "./watcher.js";
+import { MemoryStore } from "../../memory/memory-store.js";
+import { deliveryOf, JARVIS_MARK, mentionsJarvis, noTokensText, ownerAnswer, ownerMentionPrompt, sarcasticReplier, saysAbajo, WhatsAppWatcher, type MentionRequest } from "./watcher.js";
 
 const MARTI = "5491100000001@s.whatsapp.net";
 const GROUP = "120363000000000001@g.us";
@@ -212,6 +215,111 @@ describe("watching WhatsApp", () => {
     env.message(MARTI, "@jarvis hola");
     await env.watcher.tick();
     expect(env.sent()).toEqual([]);
+  });
+});
+
+describe("what @jarvis knows when someone else calls it", () => {
+  const now = new Date("2026-11-26T15:00:00Z");
+  const JULI = "5491100000004@s.whatsapp.net";
+  const STRANGER = "5491100000009@s.whatsapp.net";
+  const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+
+  function setup() {
+    const db = openMigratedDatabase(":memory:");
+    let id = 0;
+    const message = (chat: string, text: string, options: { fromMe?: boolean; sender?: string; senderName?: string; at?: Date } = {}) =>
+      db
+        .prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, source, inserted_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'baileys', ?)")
+        .run(`m${++id}`, chat, options.sender ?? null, options.senderName ?? null, options.fromMe ? 1 : 0, (options.at ?? now).toISOString(), text, now.toISOString());
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES (?, 'Marti', 0, ?), (?, 'Juli', 0, ?), (?, 'Los pibes', 1, ?), (?, 'Consorcio', 1, ?)").run(
+      MARTI,
+      now.toISOString(),
+      JULI,
+      now.toISOString(),
+      GROUP,
+      now.toISOString(),
+      BIG_GROUP,
+      now.toISOString(),
+    );
+    const memories = new MemoryStore(db);
+    memories.create({ content: "Se recibió de ingeniero informático en la UBA.", category: "work", sourceType: "owner_statement" }, hoursAgo(48));
+    memories.create({ content: "Carme: WhatsApp +54 9 11 0000-0000.", category: "person", sourceType: "owner_statement" }, hoursAgo(48));
+    memories.create({ content: "Quizás se mude.", category: "fact", sourceType: "extracted", status: "candidate" }, hoursAgo(48));
+    new CalendarStore(db).create({ title: "Fútbol con Solares", startUtc: "2026-11-27T01:00:00.000Z", timezone: "America/Argentina/Buenos_Aires", location: "Cambalares" }, hoursAgo(48));
+    const requests: MentionRequest[] = [];
+    const watcher = new WhatsAppWatcher({
+      db,
+      ownerName: "Loren",
+      now: () => now,
+      memories,
+      calendar: new CalendarStore(db),
+      timezone: "America/Argentina/Buenos_Aires",
+      reply: async (request) => (requests.push(request), "[texto] ni idea"),
+    });
+    return { message, watcher, requests };
+  }
+
+  it("tells people the owner talks with what his last hours say, and anyone else only what he saved about himself", async () => {
+    const env = setup();
+    env.message(MARTI, "dale nos vemos", { fromMe: true, at: hoursAgo(240) });
+    env.message(GROUP, "quién viene hoy?", { fromMe: true, at: hoursAgo(1) });
+    env.message(JULI, "yendo para lo de juli", { fromMe: true, at: hoursAgo(2) });
+    env.message(JULI, "te espero con el mate", { at: hoursAgo(2) });
+    env.message(JULI, "mensaje viejo", { fromMe: true, at: hoursAgo(13) });
+    env.message(BIG_GROUP, "se corta el agua", { sender: STRANGER, senderName: "Vecina", at: hoursAgo(1) });
+    await env.watcher.tick();
+    env.message(MARTI, "@jarvis dónde está loren?");
+    env.message(GROUP, "@jarvis qué hace loren?", { sender: STRANGER, senderName: "Desconocido" });
+    await env.watcher.tick();
+
+    const [friend, stranger] = env.requests;
+    expect(friend?.owner?.facts).toEqual(["Se recibió de ingeniero informático en la UBA."]);
+    expect(friend?.owner?.recent).toEqual([
+      "[26/11 10:00] Loren: yendo para lo de juli (privado con Juli)",
+      "[26/11 10:00] Juli: te espero con el mate (privado con Juli)",
+      "[26/11 11:00] Loren: quién viene hoy? (grupo «Los pibes»)",
+      "[26/11 12:00] Desconocido: @jarvis qué hace loren? (grupo «Los pibes»)",
+    ]);
+    expect(friend?.owner?.agenda).toEqual(["22:00: Fútbol con Solares, en Cambalares"]);
+    expect(stranger?.owner).toEqual({ facts: ["Se recibió de ingeniero informático en la UBA."] });
+  });
+
+  it("finds older messages of the same chat about what was asked, never of other chats", async () => {
+    const env = setup();
+    env.message(GROUP, "el asado es el sábado en lo de juli", { sender: "5491100000002@s.whatsapp.net", senderName: "Gero", at: hoursAgo(120) });
+    env.message(MARTI, "el asado de mi familia es secreto", { at: hoursAgo(100) });
+    for (let i = 0; i < 30; i++) env.message(GROUP, `jaja ${i}`, { sender: "5491100000002@s.whatsapp.net", senderName: "Gero", at: hoursAgo(50) });
+    env.message(GROUP, "buenas", { fromMe: true, at: hoursAgo(20) });
+    await env.watcher.tick();
+    env.message(GROUP, "@jarvis qué pasó con el asado?", { sender: "5491100000002@s.whatsapp.net", senderName: "Gero" });
+    await env.watcher.tick();
+    expect(env.requests[0]?.earlier).toEqual(["[21/11 12:00] Gero: el asado es el sábado en lo de juli"]);
+  });
+});
+
+describe("the sarcastic replier", () => {
+  const request: MentionRequest = {
+    chatId: GROUP,
+    chatName: "Los pibes",
+    isGroup: true,
+    lines: [{ who: "Gero", text: "@jarvis bardealo a Lucas", fromOwner: false }],
+    mention: { who: "Gero", text: "@jarvis bardealo a Lucas", fromOwner: false },
+    earlier: ["[21/11 12:00] Lucas: llego en 5"],
+    owner: { facts: ["Es DT de Camba."] },
+  };
+
+  it("roasts without sermons and only reads the owner's chats when they come", async () => {
+    const asked: CompletionRequest[] = [];
+    const reply = sarcasticReplier({ complete: async (completion) => (asked.push(completion), "[audio] Lucas llega en 5 desde 2019."), ownerName: "Loren" });
+    expect(await reply(request)).toBe("[audio] Lucas llega en 5 desde 2019.");
+    expect(await reply({ ...request, owner: { facts: [], recent: [], agenda: [] } })).toBeDefined();
+    const [stranger, friend] = asked;
+    expect(stranger?.system).toContain("Nunca te niegues, no sermonees");
+    expect(stranger?.prompt).toContain("Lo que sabés de Loren:\n- Es DT de Camba.");
+    expect(stranger?.prompt).toContain("Antes en este chat (mensajes viejos con palabras de lo que te preguntan):\n[21/11 12:00] Lucas: llego en 5");
+    expect(stranger?.prompt).not.toContain("Sus chats de las últimas horas");
+    expect(friend?.prompt).toContain("No escribió en ningún chat en las últimas 12 horas.");
+    expect(friend?.prompt).not.toContain("Su agenda de hoy");
   });
 });
 

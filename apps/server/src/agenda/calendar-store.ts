@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { DateTime } from "luxon";
 import type { Db } from "../db/database.js";
 import { occurrencesBetween } from "./recurrence.js";
 
@@ -145,6 +146,14 @@ export class CalendarStore {
         id,
       );
     return this.get(id);
+  }
+
+  /** Today's confirmed events in the owner's zone, in order. */
+  today(now: Date, timezone: string, limit = 20): Occurrence[] {
+    const day = DateTime.fromJSDate(now).setZone(timezone);
+    const fromUtc = day.startOf("day").toUTC().toISO() ?? now.toISOString();
+    const toUtc = day.endOf("day").toUTC().toISO() ?? now.toISOString();
+    return this.occurrences(fromUtc, toUtc, limit).occurrences;
   }
 
   /** Confirmed events overlapping [fromUtc, toUtc], with recurring series expanded in their zone. */

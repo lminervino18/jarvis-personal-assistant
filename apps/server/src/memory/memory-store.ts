@@ -86,6 +86,13 @@ export class MemoryStore {
     ).map(toMemory);
   }
 
+  /** Active memories about the owner himself, newest first: never the ones about other people. */
+  aboutOwner(limit = 40): Memory[] {
+    return (
+      this.db.prepare("SELECT * FROM memories WHERE status = 'active' AND category != 'person' ORDER BY updated_at DESC LIMIT ?").all(limit) as MemoryRow[]
+    ).map(toMemory);
+  }
+
   findDuplicate(content: string): Memory | undefined {
     const target = normalizeContent(content);
     return this.search(content, { limit: 20 }).find((memory) => normalizeContent(memory.content) === target);
