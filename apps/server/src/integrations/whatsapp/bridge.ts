@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import { WhatsAppEventHandlers } from "./event-handlers.js";
 import type { LinkMode, WaSyncStatus, WhatsAppStore } from "./message-store.js";
 import type { DbAuthState } from "./auth-state.js";
+import { toWhatsAppText } from "./format.js";
 import { OWN_CHAT, type WhatsAppOutbox } from "./outbox.js";
 import type { PairingStore } from "./pairing-store.js";
 import { CloseCode, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
@@ -266,17 +267,18 @@ export class WhatsAppBridge {
 
   /** One message, or the text and then the audio, since WhatsApp audios carry no caption. */
   private contents(message: { text: string; attachmentId?: string }): OutgoingContent[] {
-    if (!message.attachmentId) return [{ text: message.text }];
+    const text = toWhatsAppText(message.text) || message.text.trim();
+    if (!message.attachmentId) return [{ text }];
     const file = this.options.files?.read(message.attachmentId);
     if (!file) throw new Error("attachment missing");
     const { mediaType, name } = file.attachment;
-    if (mediaType.startsWith("image/")) return [{ image: file.data, caption: message.text, mimetype: mediaType }];
-    if (mediaType.startsWith("video/")) return [{ video: file.data, caption: message.text, mimetype: mediaType }];
+    if (mediaType.startsWith("image/")) return [{ image: file.data, caption: text, mimetype: mediaType }];
+    if (mediaType.startsWith("video/")) return [{ video: file.data, caption: text, mimetype: mediaType }];
     if (mediaType.startsWith("audio/")) {
       const audio: OutgoingContent = { audio: file.data, mimetype: mediaType, ptt: mediaType.includes("ogg") || mediaType.includes("opus") };
-      return message.text.trim() ? [{ text: message.text }, audio] : [audio];
+      return text ? [{ text }, audio] : [audio];
     }
-    return [{ document: file.data, mimetype: mediaType, fileName: name, caption: message.text }];
+    return [{ document: file.data, mimetype: mediaType, fileName: name, caption: text }];
   }
 
   private handleClose(socket: BridgeSocket, error: unknown): void {

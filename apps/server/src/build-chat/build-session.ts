@@ -140,7 +140,9 @@ export class BuildSession {
     const { store } = this.deps;
     const pending = store.pending();
     store.markHandled(pending.map((message) => message.id));
-    store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false }, this.now());
+    const todos = store.state().todos;
+    const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
+    store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
     const asked = pending.map((message) => (message.role === "system" ? `[Aviso del sistema] ${message.text}` : message.text)).join("\n\n");
     let limitedUntil: number | undefined;
     try {

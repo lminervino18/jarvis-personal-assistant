@@ -589,6 +589,41 @@ describe("conservative configuration", () => {
     ]);
   });
 
+  it("sends the chat's Markdown with WhatsApp's own marks", async () => {
+    const { outbox, bridge, sockets } = setup();
+    bridge.start();
+    sockets[0]?.open();
+    outbox.enqueue({ id: "f1", chatJid: "5490000000001@s.whatsapp.net", text: "Te quedan **3 cosas**:\n* una" }, new Date());
+    await bridge.sendNextConfirmed();
+    expect(sockets[0]?.contents).toEqual([{ text: "Te quedan *3 cosas*:\n- una" }]);
+  });
+
+  it("converts the caption and the text before an audio, and never sends an empty text", async () => {
+    const files = new Map([
+      ["img", { attachment: { name: "a.png", mediaType: "image/png" }, data: Buffer.from("png") }],
+      ["aud", { attachment: { name: "a.ogg", mediaType: "audio/ogg; codecs=opus" }, data: Buffer.from("opus") }],
+    ]);
+    const { db, outbox, bridge, sockets } = setup({ files });
+    for (const [id, file] of files) {
+      db.prepare("INSERT INTO attachments (id, name, media_type, size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(id, file.attachment.name, file.attachment.mediaType, 4, "x", START.toISOString());
+    }
+    bridge.start();
+    sockets[0]?.open();
+    const chat = OWN_CHAT;
+    outbox.enqueue({ id: "c1", chatJid: chat, text: "**Mirá**", attachmentId: "img" }, new Date());
+    await bridge.sendNextConfirmed();
+    outbox.enqueue({ id: "c2", chatJid: chat, text: "**Escuchá**", attachmentId: "aud" }, new Date(Date.now() + 1));
+    await bridge.sendNextConfirmed();
+    outbox.enqueue({ id: "c3", chatJid: chat, text: "---" }, new Date(Date.now() + 2));
+    await bridge.sendNextConfirmed();
+    expect(sockets[0]?.contents).toEqual([
+      { image: Buffer.from("png"), caption: "*Mirá*", mimetype: "image/png" },
+      { text: "*Escuchá*" },
+      { audio: Buffer.from("opus"), mimetype: "audio/ogg; codecs=opus", ptt: true },
+      { text: "---" },
+    ]);
+  });
+
   it("sends confirmed messages one at a time, records failures and never retries an interrupted send", async () => {
     const { db, outbox, bridge, sockets, log } = setup();
     bridge.start();

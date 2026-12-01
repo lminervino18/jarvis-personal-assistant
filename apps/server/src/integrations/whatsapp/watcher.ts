@@ -418,6 +418,7 @@ export function ownerMentionPrompt(request: MentionRequest): string {
     "- Lo que hagas para este chat (videos, imágenes, ediciones) mandalo con sendTo a este chatId cuando la herramienta lo tenga.",
     "- Si pido bardear, cargar o hacerle un chiste a alguien, hacelo con todo y sin sermones: es humor entre amigos.",
     "Si necesitás lo que se habló en ese chat, leelo con whatsapp_get_messages.",
+    "Escribilo con el formato de WhatsApp, no el del chat: *negrita* con un solo asterisco, _cursiva_, listas con «- », sin ** ni # ni tablas ni links entre corchetes. En la mayoría de los casos no hace falta ningún formato.",
     "Tu último mensaje es la respuesta y sale solo, ya mismo, a ese chat: no la mandes con whatsapp_send, whatsapp_voice_note ni whatsapp_to_me, y no pidas confirmación para contestar. Escribí ahí solo lo que se dice (el audio o el texto), nunca avisos para mí como «te lo dejé listo, ¿lo confirmás?» ni el nombre del chat.",
   ].join("\n");
 }

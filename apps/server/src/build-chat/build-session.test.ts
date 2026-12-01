@@ -96,6 +96,30 @@ describe("Construir as a conversation", () => {
     expect(env.store.pending()).toEqual([]);
   });
 
+  it("starts a new request with a clean bar, without the finished steps of the last one", async () => {
+    const seen: unknown[] = [];
+    const env = setup([
+      async function* () {
+        yield init();
+        yield say({ type: "tool_use", name: "TodoWrite", input: { todos: [{ content: "Hacer el cambio", status: "completed" }] } });
+        yield say({ type: "text", text: "Listo." });
+        yield done();
+      },
+      async function* () {
+        seen.push(env.service.view().state.steps);
+        yield init();
+        yield say({ type: "text", text: "Otra cosa." });
+        yield done();
+      },
+    ]);
+    env.service.request("Primero");
+    await env.session.tick();
+    expect(env.service.view().state.steps).toEqual([{ text: "Hacer el cambio", status: "completed" }]);
+    env.service.request("Segundo");
+    await env.session.tick();
+    expect(seen).toEqual([[]]);
+  });
+
   it("grants every permission the session asks for and runs commands without a sandbox", async () => {
     let options: { canUseTool?: unknown; sandbox?: { enabled: boolean }; permissionMode?: string } = {};
     const env = setup([]);
