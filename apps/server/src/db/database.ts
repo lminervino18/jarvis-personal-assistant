@@ -28,6 +28,7 @@ import { sql as tricountsSql } from "./migrations/024-tricounts.js";
 import { sql as videoEditsSql } from "./migrations/025-video-edits.js";
 import { sql as maintenanceSql } from "./migrations/026-maintenance.js";
 import { sql as voiceTurnMetricsSql } from "./migrations/027-voice-turn-metrics.js";
+import { sql as pageExpirySql } from "./migrations/028-page-expiry.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -35,6 +36,7 @@ import { sql as publicationsSql } from "./work-migrations/003-publications.js";
 import { sql as projectTargetsSql } from "./work-migrations/005-project-targets.js";
 import { sql as buildChatSql } from "./work-migrations/006-build-chat.js";
 import { sql as appsSql } from "./work-migrations/007-apps.js";
+import { sql as appExpirySql } from "./work-migrations/008-app-expiry.js";
 
 export type Db = Database.Database;
 
@@ -73,6 +75,7 @@ export const migrations: Migration[] = [
   { version: 25, name: "video-edits", sql: videoEditsSql },
   { version: 26, name: "maintenance", sql: maintenanceSql },
   { version: 27, name: "voice-turn-metrics", sql: voiceTurnMetricsSql },
+  { version: 28, name: "page-expiry", sql: pageExpirySql },
 ];
 
 /**
@@ -87,6 +90,7 @@ export const workMigrations: Migration[] = [
   { version: 5, name: "project_targets", sql: projectTargetsSql },
   { version: 6, name: "build_chat", sql: buildChatSql },
   { version: 7, name: "apps", sql: appsSql },
+  { version: 8, name: "app-expiry", sql: appExpirySql },
 ];
 
 /**

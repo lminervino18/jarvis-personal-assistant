@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import type { Card } from "@jarvis/contracts";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import { NOTIFICATION_TITLE, type PushNotification } from "../push/notification.js";
+import { publicationExpiry } from "../publications/expiry.js";
 import type { TransferStore } from "../transfers/transfer-store.js";
 import type { ChatPayload } from "../worker/chat-messages.js";
 import type { Outbox } from "../worker/outbox.js";
@@ -158,6 +159,28 @@ export class AppService {
     return this.deps.store.update(app.id, { status: "stopping", pending: undefined, stopRequestId: undefined }, now);
   }
 
+  /**
+   * Deletes an app for good, from Publicaciones or when its week is over: the host removes its
+   * container, code, data and archives, and its folder here goes too. Nothing is kept.
+   */
+  remove(app: App, now: Date): App {
+    if (app.status === "stopped" || (app.status === "stopping" && app.purge)) return app;
+    if (app.version === 0 && app.status !== "deploying" && app.status !== "built") {
+      rmSync(this.folder(app), { recursive: true, force: true });
+      return this.deps.store.update(app.id, { status: "stopped", purge: true, stoppedAt: now.toISOString(), pending: undefined, activity: undefined, expiresAt: undefined }, now);
+    }
+    return this.deps.store.update(app.id, { status: "stopping", purge: true, pending: undefined, stopRequestId: undefined, activity: "Borrándola…", expiresAt: undefined }, now);
+  }
+
+  /** Keeps a live app until the owner deletes it, or gives it a week again. */
+  keep(app: App, keep: boolean, now: Date): App {
+    return this.deps.store.update(app.id, { expiresAt: keep ? undefined : publicationExpiry(now) }, now);
+  }
+
+  expired(now: Date): App[] {
+    return this.deps.store.expired(now);
+  }
+
   /** One pass over the apps in flight: ships what is built, follows results and asks for take-downs. */
   async sync(now: Date): Promise<void> {
     if (this.syncing || !this.available()) return;
@@ -207,7 +230,11 @@ export class AppService {
       return;
     }
     const version = app.version + 1;
-    const live = store.update(app.id, { status: app.pending ? "queued" : "live", version, liveAt: now.toISOString(), error: undefined, activity: undefined }, now);
+    const live = store.update(
+      app.id,
+      { status: app.pending ? "queued" : "live", version, liveAt: now.toISOString(), error: undefined, activity: undefined, ...(app.expiresAt ? { expiresAt: publicationExpiry(now) } : {}) },
+      now,
+    );
     const verb = version > 1 ? "Actualicé" : "Ya está andando";
     this.notify(live, `live:${version}`, `${verb} «${live.title}»: ${this.url(live)}`, [this.card(live)]);
   }
@@ -215,14 +242,20 @@ export class AppService {
   private followStop(app: App, now: Date): void {
     const { spool, store } = this.deps;
     if (!app.stopRequestId) {
-      const request = spool.submit({ id: randomUUID(), kind: "stop", appId: app.id, secret: app.secret, version: app.version, requestedAt: now.toISOString() });
-      store.update(app.id, { stopRequestId: request.id, activity: "Dándola de baja…" }, now);
+      const kind = app.purge ? "delete" : "stop";
+      const request = spool.submit({ id: randomUUID(), kind, appId: app.id, secret: app.secret, version: app.version, requestedAt: now.toISOString() });
+      store.update(app.id, { stopRequestId: request.id, activity: app.purge ? "Borrándola…" : "Dándola de baja…" }, now);
       return;
     }
     const result = spool.result(app.stopRequestId);
     if (!result) return;
     if (result.status !== "stopped") {
       store.update(app.id, { stopRequestId: undefined, error: result.message ?? "no se pudo bajar" }, now);
+      return;
+    }
+    if (app.purge) {
+      rmSync(this.folder(app), { recursive: true, force: true });
+      store.update(app.id, { status: "stopped", archive: undefined, stoppedAt: now.toISOString(), activity: undefined }, now);
       return;
     }
     const stopped = store.update(app.id, { status: "stopped", archive: result.archive, stoppedAt: now.toISOString(), activity: undefined }, now);

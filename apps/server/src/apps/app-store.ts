@@ -1,4 +1,5 @@
 import type { Db } from "../db/database.js";
+import { publicationExpiry } from "../publications/expiry.js";
 
 export type AppStatus = "queued" | "building" | "built" | "deploying" | "live" | "failed" | "stopping" | "stopped";
 
@@ -36,6 +37,10 @@ export interface App {
   updatedAt: string;
   liveAt?: string;
   stoppedAt?: string;
+  /** When it goes away on its own; absent while the owner keeps it or once it is down. */
+  expiresAt?: string;
+  /** Taken down for good: the host deletes code, data and archives instead of archiving them. */
+  purge: boolean;
 }
 
 interface AppRow {
@@ -62,9 +67,11 @@ interface AppRow {
   updated_at: string;
   live_at: string | null;
   stopped_at: string | null;
+  expires_at: string | null;
+  purge: number;
 }
 
-export type AppChanges = Partial<Pick<App, "status" | "pending" | "working" | "sessionId" | "activity" | "steps" | "summary" | "links" | "error" | "version" | "deployRequestId" | "stopRequestId" | "archive" | "resumeAt" | "liveAt" | "stoppedAt">>;
+export type AppChanges = Partial<Pick<App, "status" | "pending" | "working" | "sessionId" | "activity" | "steps" | "summary" | "links" | "error" | "version" | "deployRequestId" | "stopRequestId" | "archive" | "resumeAt" | "liveAt" | "stoppedAt" | "expiresAt" | "purge">>;
 
 const COLUMNS: Record<keyof AppChanges, string> = {
   status: "status",
@@ -83,6 +90,8 @@ const COLUMNS: Record<keyof AppChanges, string> = {
   resumeAt: "resume_at",
   liveAt: "live_at",
   stoppedAt: "stopped_at",
+  expiresAt: "expires_at",
+  purge: "purge",
 };
 
 /** Statuses that hold a slot: everything that is not taken down. */
@@ -113,12 +122,15 @@ function toApp(row: AppRow): App {
     updatedAt: row.updated_at,
     ...(row.live_at ? { liveAt: row.live_at } : {}),
     ...(row.stopped_at ? { stoppedAt: row.stopped_at } : {}),
+    ...(row.expires_at ? { expiresAt: row.expires_at } : {}),
+    purge: row.purge === 1,
   };
 }
 
 function toColumn(key: keyof AppChanges, value: unknown): unknown {
   if (value === undefined || value === null) return null;
   if (key === "steps" || key === "links") return JSON.stringify(value);
+  if (key === "purge") return value ? 1 : 0;
   return value;
 }
 
@@ -129,8 +141,8 @@ export class AppStore {
   create(input: { slug: string; title: string; secret: string; request: string }, now: Date): App {
     const at = now.toISOString();
     const result = this.db
-      .prepare("INSERT INTO apps (slug, title, secret, status, request, pending, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)")
-      .run(input.slug, input.title, input.secret, input.request, input.request, at, at);
+      .prepare("INSERT INTO apps (slug, title, secret, status, request, pending, created_at, updated_at, expires_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)")
+      .run(input.slug, input.title, input.secret, input.request, input.request, at, at, publicationExpiry(now));
     return this.require(Number(result.lastInsertRowid));
   }
 
@@ -160,6 +172,13 @@ export class AppStore {
 
   withStatus(status: AppStatus): App[] {
     return (this.db.prepare("SELECT * FROM apps WHERE status = ? ORDER BY id").all(status) as AppRow[]).map(toApp);
+  }
+
+  /** Apps not taken down whose week is over. */
+  expired(now: Date): App[] {
+    return (
+      this.db.prepare("SELECT * FROM apps WHERE status NOT IN ('stopping', 'stopped') AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY id").all(now.toISOString()) as AppRow[]
+    ).map(toApp);
   }
 
   activeCount(): number {

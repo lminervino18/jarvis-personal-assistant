@@ -69,6 +69,8 @@ import { PageStore } from "./pages/page-store.js";
 import { buildPagesServer } from "./pages/pages-server.js";
 import { PublicationSpool } from "./publisher/spool.js";
 import { registerAppRoutes } from "./apps/app-routes.js";
+import { registerPublicationRoutes } from "./publications/publication-routes.js";
+import { Publications } from "./publications/publications.js";
 import { AppService } from "./apps/app-service.js";
 import { AppSpool } from "./apps/app-spool.js";
 import { AppStore } from "./apps/app-store.js";
@@ -279,8 +281,9 @@ const runtime: ModelRuntime =
         toolsetFor: (turnId) => toolRegistry.require(turnId),
       });
 
+const pageStore = new PageStore(db);
 const pages = config.pages
-  ? new PageService({ store: new PageStore(db), attachments, runtime, outbox: new Outbox(db), baseUrl: config.pages.baseUrl, model: config.pages.model, log: logger })
+  ? new PageService({ store: pageStore, attachments, runtime, outbox: new Outbox(db), baseUrl: config.pages.baseUrl, model: config.pages.model, log: logger })
   : undefined;
 services.pages = pages;
 if (workDb && config.tasks?.publish && config.pages) {
@@ -301,6 +304,18 @@ if (workDb && config.tasks?.publish && config.pages) {
 const fileLinks = new FileLinks(db);
 services.fileLinks = fileLinks;
 services.filesBaseUrl = config.pages?.baseUrl;
+const publications = config.pages
+  ? new Publications({ baseUrl: config.pages.baseUrl, pages: pageStore, ...(services.apps ? { apps: services.apps } : {}), fileLinks, outbox: new Outbox(db) })
+  : undefined;
+if (publications) {
+  setInterval(() => {
+    try {
+      publications.sweep(new Date());
+    } catch (error) {
+      logger.warn({ err: String(error).slice(0, 200) }, "publication sweep failed");
+    }
+  }, 15 * 60_000).unref();
+}
 const videos = new VideoStore(db);
 const videosDir = join(config.dataDir, "videos");
 services.videos = videos;
@@ -448,6 +463,7 @@ const app = await buildApp({
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
+    if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
     registerDeviceRoutes(instance, helpers, {
       devices,

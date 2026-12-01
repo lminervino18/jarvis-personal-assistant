@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
+import { publicationExpiry } from "../publications/expiry.js";
 
 export type PageStatus = "generating" | "ready" | "failed";
 
@@ -14,6 +15,8 @@ export interface Page {
   version: number;
   createdAt: string;
   updatedAt: string;
+  /** When it goes away on its own; null while the owner keeps it. */
+  expiresAt: string | null;
 }
 
 export interface PageResponse {
@@ -33,6 +36,7 @@ interface PageRow {
   version: number;
   created_at: string;
   updated_at: string;
+  expires_at: string | null;
 }
 
 function toPage(row: PageRow): Page {
@@ -47,6 +51,7 @@ function toPage(row: PageRow): Page {
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    expiresAt: row.expires_at,
   };
 }
 
@@ -58,8 +63,8 @@ export class PageStore {
     const id = randomUUID();
     const at = now.toISOString();
     this.db
-      .prepare("INSERT INTO pages (id, slug, title, brief, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'generating', ?, ?)")
-      .run(id, input.slug, input.title, input.brief, at, at);
+      .prepare("INSERT INTO pages (id, slug, title, brief, status, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, 'generating', ?, ?, ?)")
+      .run(id, input.slug, input.title, input.brief, at, at, publicationExpiry(now));
     return this.require(input.slug);
   }
 
@@ -85,8 +90,38 @@ export class PageStore {
     this.db.prepare("UPDATE pages SET status = 'generating', error = NULL, updated_at = ? WHERE id = ?").run(now.toISOString(), id);
   }
 
+  /** A new version also gives a page that is not kept a full week again. */
   publish(id: string, html: string, now: Date): void {
-    this.db.prepare("UPDATE pages SET status = 'ready', html = ?, error = NULL, version = version + 1, updated_at = ? WHERE id = ?").run(html, now.toISOString(), id);
+    this.db
+      .prepare("UPDATE pages SET status = 'ready', html = ?, error = NULL, version = version + 1, updated_at = ?, expires_at = CASE WHEN expires_at IS NULL THEN NULL ELSE ? END WHERE id = ?")
+      .run(html, now.toISOString(), publicationExpiry(now), id);
+  }
+
+  /** Online pages, newest change first, with how many answers each one collected. */
+  published(): (Page & { responses: number })[] {
+    const rows = this.db
+      .prepare("SELECT p.*, (SELECT COUNT(*) FROM page_responses r WHERE r.page_id = p.id) AS responses FROM pages p WHERE p.html IS NOT NULL ORDER BY p.updated_at DESC")
+      .all() as (PageRow & { responses: number })[];
+    return rows.map((row) => ({ ...toPage(row), responses: row.responses }));
+  }
+
+  byId(id: string): Page | undefined {
+    const row = this.db.prepare("SELECT * FROM pages WHERE id = ?").get(id) as PageRow | undefined;
+    return row ? toPage(row) : undefined;
+  }
+
+  /** Null keeps the page until the owner deletes it. */
+  setExpiry(id: string, expiresAt: string | null): boolean {
+    return this.db.prepare("UPDATE pages SET expires_at = ? WHERE id = ?").run(expiresAt, id).changes > 0;
+  }
+
+  expired(now: Date): Page[] {
+    return (this.db.prepare("SELECT * FROM pages WHERE expires_at IS NOT NULL AND expires_at <= ?").all(now.toISOString()) as PageRow[]).map(toPage);
+  }
+
+  /** Deletes the page and the answers it collected; the owner's images stay in the chat. */
+  delete(id: string): boolean {
+    return this.db.prepare("DELETE FROM pages WHERE id = ?").run(id).changes > 0;
   }
 
   /** A failed generation keeps the last published version online when there is one. */
