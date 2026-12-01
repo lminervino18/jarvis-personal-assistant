@@ -16,12 +16,17 @@ Transferencias links are not here: they live in Transferencias and last 24 hours
 
 ## What the owner can do
 
-- **Copiar link** and open it.
-- **Mantener**: the page or app stops expiring. «Dejar que venza» gives it a fresh week.
-- **Borrar**: two taps, the second one reads «¿Borrar para siempre?» (and names the answers a page collected). It is final:
+Each publication is a square tile like Transferencias: a live, shrunken preview (pages and apps in a frame that takes no taps; download links show the photo, or the file type), a badge with the kind, the title and when it goes away. Tapping the tile opens the link.
+- **Link** button copies the link.
+- **Pin** («Mantener»): the page or app stops expiring. Tapping it again gives it a fresh week.
+- **Trash** («Borrar»): two taps, the second one reads «¿Borrar para siempre?» (and names the answers a page collected). It is final:
   - a page is deleted with its answers; the owner's images stay in the chat;
   - an app goes through the host as a signed `delete` request: container, code, data and every earlier archive are removed, then its builder folder in `/work/apps/<id>`. Nothing is archived. Only the daily backups keep a copy, for up to 30 days;
   - a download link stops working at once.
+
+## Previews
+
+Pages and apps are shown in an `iframe` of their real URL, three times the tile's size and scaled down, with `sandbox="allow-scripts allow-same-origin"` (their own origin, never the app's), no taps and no forms. For that, the pages host answers `frame-ancestors <the JARVIS origin>` instead of `'none'`, and the app's CSP allows `frame-src` of the public domain. Nothing else can frame a page. Photo download links show the owner-only attachment.
 
 ## Expiry
 

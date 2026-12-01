@@ -120,7 +120,7 @@ export class Publications {
 
   private warn(item: Publication, now: Date): void {
     const what = item.kind === "page" ? "la página" : "la app";
-    const text = `Mañana se borra ${what} «${item.title}». Si la querés más tiempo, tocá «Mantener» en Publicaciones.`;
+    const text = `Mañana se borra ${what} «${item.title}». Si la querés más tiempo, fijala con el pin en Publicaciones.`;
     const key = `publication-expiry:${item.kind}:${item.id}:${item.expiresAt}`;
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards: [] } }, now);
     this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: text, tag: `publication:${item.kind}:${item.id}`, url: "/publicaciones" } }, now);

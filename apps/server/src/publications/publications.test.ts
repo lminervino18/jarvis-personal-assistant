@@ -124,7 +124,7 @@ describe("publications", () => {
     publications.sweep(at(6.5));
     publications.sweep(at(6.6));
     const texts = notices().filter((notice) => notice.kind === "chat_message").map((notice) => (notice as { text?: string }).text);
-    expect(texts).toEqual(["Mañana se borra la página «Cena». Si la querés más tiempo, tocá «Mantener» en Publicaciones.", "Mañana se borra la app «Juego». Si la querés más tiempo, tocá «Mantener» en Publicaciones."]);
+    expect(texts).toEqual(["Mañana se borra la página «Cena». Si la querés más tiempo, fijala con el pin en Publicaciones.", "Mañana se borra la app «Juego». Si la querés más tiempo, fijala con el pin en Publicaciones."]);
     expect(notices().find((notice) => notice.kind === "push")).toMatchObject({ url: "/publicaciones" });
     publications.sweep(at(7));
     expect(pages.byId(page.id)).toBeUndefined();
