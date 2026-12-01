@@ -61,7 +61,7 @@ Pairing happens from Configuración, and the bridge never offers a QR nobody ask
 Falls: the server checks the bridge every minute (`BridgeMonitor`) and tells the owner by push and in the chat.
 - When only the owner can bring it back (logged out, refused connection), at once.
 - When it is only offline and keeps retrying, or its heartbeat stopped, after 15 minutes.
-- At most one notice every 6 hours, also across server restarts.
+- At most one notice of each kind (offline, or needs the owner) every 6 hours, also across server restarts, so an offline notice never hides a later unlinking.
 
 Session, events and history:
 - Credentials and Signal keys are stored in `wa_auth_state`, each value AES-256-GCM encrypted. A restart does not need a new pairing.

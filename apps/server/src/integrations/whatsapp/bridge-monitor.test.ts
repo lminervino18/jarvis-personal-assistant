@@ -22,7 +22,7 @@ function setup() {
 describe("WhatsApp bridge monitor", () => {
   it("tells the owner once, by push and in the chat, as soon as WhatsApp has to be linked again", () => {
     const { monitor, store, notices } = setup();
-    store.setStatus("baileys", "logged_out", START, "WhatsApp invalidó la sesión.");
+    store.setStatus("baileys", "logged_out", START, "La sesión se cerró desde el teléfono.");
     monitor.check();
     monitor.check();
     const text = "Se desvinculó WhatsApp. Abrí Configuración y tocá «Vincular»: te mando el código a tu número.";
@@ -54,6 +54,22 @@ describe("WhatsApp bridge monitor", () => {
     store.setStatus("baileys", "error", at(7 * 60), "WhatsApp rechazó la conexión (403).");
     monitor.check();
     expect(notices().filter((notice) => notice.kind === "push")).toHaveLength(2);
+  });
+
+  it("still tells the owner to link again after an offline notice in the same hours", () => {
+    const { monitor, store, at, notices } = setup();
+    store.setStatus("baileys", "disconnected", START, "Reconectando (intento 1).");
+    monitor.check();
+    at(16);
+    monitor.check();
+    store.setStatus("baileys", "connected", at(17));
+    monitor.check();
+    store.setStatus("baileys", "logged_out", at(120), "La sesión se cerró desde el teléfono.");
+    monitor.check();
+    expect(notices().filter((notice) => notice.kind === "push").map((notice) => notice.text)).toEqual([
+      "WhatsApp está sin conexión hace un rato. Sigo intentando solo; si querés probar ya, abrí Configuración.",
+      "Se desvinculó WhatsApp. Abrí Configuración y tocá «Vincular»: te mando el código a tu número.",
+    ]);
   });
 
   it("counts a connected bridge that stopped beating as down, and stays quiet while the owner scans", () => {

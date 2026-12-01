@@ -6,7 +6,7 @@ import { NOTIFICATION_TITLE } from "../../push/notification.js";
 const STALE_MS = 3 * 60_000;
 /** A connection that comes back alone within this long is not worth a notice. */
 const OFFLINE_NOTICE_MS = 15 * 60_000;
-/** At most one notice in this long, even across server restarts. */
+/** At most one notice of each kind in this long, even across server restarts. */
 const NOTICE_WINDOW_MS = 6 * 3_600_000;
 
 interface BridgeRow {
@@ -42,7 +42,8 @@ export class BridgeMonitor {
     const needsOwner = row.status === "logged_out" || row.status === "error";
     if (!needsOwner && now - this.downSince < OFFLINE_NOTICE_MS) return;
     this.told = true;
-    this.tell(needsOwner ? this.ownerNotice(row) : "WhatsApp está sin conexión hace un rato. Sigo intentando solo; si querés probar ya, abrí Configuración.", now);
+    if (needsOwner) this.tell("owner", this.ownerNotice(row), now);
+    else this.tell("offline", "WhatsApp está sin conexión hace un rato. Sigo intentando solo; si querés probar ya, abrí Configuración.", now);
   }
 
   private alive(row: BridgeRow, now: number): boolean {
@@ -54,11 +55,11 @@ export class BridgeMonitor {
     return `Se cayó WhatsApp: ${row.detail ?? "el puente se detuvo."}`;
   }
 
-  private tell(text: string, now: number): void {
+  private tell(kind: "owner" | "offline", text: string, now: number): void {
     const at = new Date(now);
     const window = Math.floor(now / NOTICE_WINDOW_MS);
     const outbox = new Outbox(this.db);
-    outbox.enqueue({ kind: "push", dedupeKey: `whatsapp-down:${window}:push`, payload: { title: NOTIFICATION_TITLE, body: text, tag: "whatsapp-down", url: "/" } }, at);
-    outbox.enqueue({ kind: "chat_message", dedupeKey: `whatsapp-down:${window}:chat`, payload: { text, cards: [] } }, at);
+    outbox.enqueue({ kind: "push", dedupeKey: `whatsapp-down:${window}:${kind}:push`, payload: { title: NOTIFICATION_TITLE, body: text, tag: "whatsapp-down", url: "/" } }, at);
+    outbox.enqueue({ kind: "chat_message", dedupeKey: `whatsapp-down:${window}:${kind}:chat`, payload: { text, cards: [] } }, at);
   }
 }
