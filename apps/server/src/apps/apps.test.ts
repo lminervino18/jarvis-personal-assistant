@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -196,11 +196,10 @@ describe("app host", () => {
       return { code: 0, output: "" };
     };
     const appHost = new AppHost({ spoolDir, runtimeDir, signingKey: KEY, image: "node:24-slim", network: "jarvis_apps", memory: "256m", cpus: "0.5", user: "1002:1002" }, exec, silent, async () => {});
-    const deploy = (secret: string, tamper = false) => {
+    const deploy = (secret: string, tamper = false, id: string = randomUUID()) => {
       const code = join(root, "code");
       mkdirSync(code, { recursive: true });
       writeFileSync(join(code, "server.mjs"), "x");
-      const id = randomUUID();
       execFileSync("tar", ["-czf", spool.tarPath(id), "-C", code, "."]);
       const sha = execFileSync("sha256sum", [spool.tarPath(id)], { encoding: "utf8" }).split(" ")[0]!;
       spool.submit({ id, kind: "deploy", appId: 9, secret, version: 1, tarSha256: tamper ? "b".repeat(64) : sha, requestedAt: now.toISOString() });
@@ -248,6 +247,37 @@ describe("app host", () => {
     const listing = execFileSync("tar", ["-tzf", join(spoolDir, "archive", result.archive!)], { encoding: "utf8" });
     expect(listing).toContain("data/votos.json");
     expect(listing).toContain("app/server.mjs");
+  });
+
+  it("deletes code, data and earlier archives when an app is deleted for good", async () => {
+    const { appHost, spool, spoolDir, runtimeDir, deploy } = host();
+    const secret = newSecret();
+    deploy(secret);
+    await appHost.runPending();
+    mkdirSync(join(spoolDir, "archive"), { recursive: true });
+    for (const name of ["app-9-2026-11-30-aaaa.tar.gz", "app-90-2026-11-30-bbbb.tar.gz"]) writeFileSync(join(spoolDir, "archive", name), "x");
+    const deleteId = randomUUID();
+    spool.submit({ id: deleteId, kind: "delete", appId: 9, secret, version: 1, requestedAt: now.toISOString() });
+    await appHost.runPending();
+    expect(spool.result(deleteId)).toMatchObject({ status: "stopped" });
+    expect(spool.result(deleteId)?.archive).toBeUndefined();
+    expect(existsSync(join(runtimeDir, "9"))).toBe(false);
+    expect(readdirSync(join(spoolDir, "archive"))).toEqual(["app-90-2026-11-30-bbbb.tar.gz"]);
+  });
+
+  it("handles requests in the order they arrived, so a delete never runs before an earlier deploy", async () => {
+    const { appHost, spool, spoolDir, calls, deploy } = host();
+    const secret = newSecret();
+    const deployId = deploy(secret, false, "ffffffff-ffff-4fff-bfff-ffffffffffff");
+    const deleteId = "00000000-0000-4000-8000-000000000000";
+    spool.submit({ id: deleteId, kind: "delete", appId: 9, secret, version: 1, requestedAt: now.toISOString() });
+    utimesSync(join(spoolDir, "requests", `${deployId}.json`), 1_000, 1_000);
+    utimesSync(join(spoolDir, "requests", `${deleteId}.json`), 2_000, 2_000);
+    await appHost.runPending();
+    const run = calls.findIndex((call) => call[1] === "run");
+    const removed = calls.findLastIndex((call) => call[1] === "rm" && call.includes(`app-${secret}`));
+    expect(run).toBeGreaterThanOrEqual(0);
+    expect(removed).toBeGreaterThan(run);
   });
 });
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Exec } from "../publisher/publisher.js";
 import { AppRequest, type AppResult, verifyAppRequest } from "./app-spool.js";
@@ -28,7 +28,8 @@ const HEALTH_SCRIPT = "fetch('http://127.0.0.1:'+process.env.PORT+process.env.BA
 /**
  * The only piece that touches Docker for apps. It runs on the host as the deploy user and acts
  * only on requests signed by the server: a deploy unpacks the code and starts the app's
- * container on the apps network; a stop archives code and data, then removes everything.
+ * container on the apps network; a stop archives code and data, then removes everything; a
+ * delete removes everything and the app's archives without keeping anything.
  */
 export class AppHost {
   private readonly requestsDir: string;
@@ -48,11 +49,13 @@ export class AppHost {
     this.archiveDir = join(config.spoolDir, "archive");
   }
 
-  /** Handles every waiting request, including those that arrive meanwhile. */
+  /** Handles every waiting request in the order they arrived, so a take-down never runs before an earlier deploy. */
   async runPending(): Promise<void> {
     for (;;) {
-      const names = existsSync(this.requestsDir) ? readdirSync(this.requestsDir).filter((name) => name.endsWith(".json") && !name.startsWith(".")).sort() : [];
+      const names = existsSync(this.requestsDir) ? readdirSync(this.requestsDir).filter((name) => name.endsWith(".json") && !name.startsWith(".")) : [];
       if (names.length === 0) return;
+      const arrival = new Map(names.map((name) => [name, statSync(join(this.requestsDir, name)).mtimeMs]));
+      names.sort((a, b) => arrival.get(a)! - arrival.get(b)! || a.localeCompare(b));
       for (const name of names) await this.handle(name.slice(0, -5));
     }
   }
@@ -70,7 +73,7 @@ export class AppHost {
       this.finish(id);
       return;
     }
-    const result = request.kind === "deploy" ? await this.deploy(request) : await this.stop(request);
+    const result = request.kind === "deploy" ? await this.deploy(request) : await this.stop(request, request.kind === "delete");
     this.write(result);
     this.finish(id);
     this.log.info({ app: request.appId, kind: request.kind, status: result.status }, "app request handled");
@@ -109,11 +112,12 @@ export class AppHost {
     return fail(`arrancó pero no respondió en ${(HEALTH_ATTEMPTS * HEALTH_INTERVAL_MS) / 1000} s. Últimas líneas: ${logs.output.slice(-450)}`);
   }
 
-  private async stop(request: AppRequest): Promise<AppResult> {
+  private async stop(request: AppRequest, purge: boolean): Promise<AppResult> {
     const folder = this.folder(request);
     await this.run("docker", ["rm", "-f", containerName(request)], this.config.runtimeDir);
     let archive: string | undefined;
-    const parts = ["app", "data"].filter((part) => existsSync(join(folder, part)));
+    const parts = purge ? [] : ["app", "data"].filter((part) => existsSync(join(folder, part)));
+    if (purge) this.removeArchives(request.appId);
     if (parts.length > 0) {
       mkdirSync(this.archiveDir, { recursive: true });
       archive = `app-${request.appId}-${new Date().toISOString().slice(0, 10)}-${request.id.slice(0, 8)}.tar.gz`;
@@ -122,6 +126,11 @@ export class AppHost {
     }
     rmSync(folder, { recursive: true, force: true });
     return { id: request.id, status: "stopped", ...(archive ? { archive } : {}), at: new Date().toISOString() };
+  }
+
+  private removeArchives(appId: number): void {
+    if (!existsSync(this.archiveDir)) return;
+    for (const name of readdirSync(this.archiveDir)) if (name.startsWith(`app-${appId}-`)) rmSync(join(this.archiveDir, name), { force: true });
   }
 
   private runArgs(request: AppRequest, folder: string): string[] {

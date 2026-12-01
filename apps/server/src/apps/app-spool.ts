@@ -8,7 +8,8 @@ export const APP_SECRET = /^[a-z0-9]{24}$/;
 
 export const AppRequest = z.object({
   id: z.uuid(),
-  kind: z.enum(["deploy", "stop"]),
+  /** A stop archives code and data; a delete leaves nothing, not even earlier archives. */
+  kind: z.enum(["deploy", "stop", "delete"]),
   appId: z.number().int().positive(),
   secret: z.string().regex(APP_SECRET),
   version: z.number().int().min(0),
