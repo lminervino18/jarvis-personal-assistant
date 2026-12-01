@@ -6,7 +6,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import { EditPlan } from "./edit-plan.js";
 import { EditStore } from "./edit-store.js";
 import type { Material } from "./material.js";
-import { trustedWords } from "./analyze.js";
+import { loudMoments, motionTrack, trustedWords } from "./analyze.js";
 import { describeMaterial, planEdit } from "./planner.js";
 import { PlanError } from "./resolve.js";
 
@@ -65,6 +65,27 @@ describe("transcription", () => {
     const { words, dropped } = trustedWords({ words: [...squeezed, ...said], segments: [] }, [[0, 10]]);
     expect(words.map((word) => word.text)).toEqual(["hola"]);
     expect(dropped).toHaveLength(4);
+  });
+});
+
+describe("picture and sound cues", () => {
+  it("finds the shout of a goal as a loud moment", () => {
+    const rate = 1_000;
+    const samples = new Float32Array(rate * 12).map((_, index) => (index > 8 * rate && index < 8.5 * rate ? 0.8 : 0.02) * Math.sin(index));
+    const moments = loudMoments(samples, rate, 3, 0.25, 2);
+    expect(moments).toHaveLength(1);
+    expect(moments[0]).toBeGreaterThanOrEqual(8);
+    expect(moments[0]).toBeLessThan(8.5);
+  });
+
+  it("follows where the play moves, weighting by how much moves", () => {
+    const track = motionTrack([
+      { t: 0, x: 0.2, y: 0.5, amount: 0.02 },
+      { t: 0.5, x: 0.4, y: 0.5, amount: 0.02 },
+      { t: 1, amount: 0.0001 },
+      { t: 3, x: 0.8, y: 0.5, amount: 0.02 },
+    ]);
+    expect(track.map((point) => Number(point.x.toFixed(2)))).toEqual([0.3, 0.3, 0.8]);
   });
 });
 

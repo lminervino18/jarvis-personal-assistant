@@ -1,5 +1,5 @@
 import { placePicture, type EditCaption, type EditClip, type EditFocus, type EditGraphic, type EditTimeline, type EditZoom } from "@jarvis/video/edit";
-import { sameWord, type SfxKind, type Span, type TimedWord } from "./audio.js";
+import { voiceTurns, wordSimilarity, type SfxKind, type Span, type TimedWord } from "./audio.js";
 import { FORMATS, type Anchor, type EditPlan, type PlanClip, type PlanGraphic } from "./edit-plan.js";
 import type { Asset, FacePoint, Material } from "./material.js";
 
@@ -28,6 +28,8 @@ export interface PicturePart {
   speed: number;
   look: PlanClip["look"];
   still: boolean;
+  /** The whole picture over a blurred copy of itself, composed at the size of the frame. */
+  fit: boolean;
   file: string;
 }
 
@@ -51,6 +53,8 @@ export interface MusicPart {
   trackStart: number;
   levelDb: number;
   underVoiceDb: number;
+  fadeIn: number;
+  fadeOut?: number;
 }
 
 export interface SfxPart {
@@ -83,7 +87,11 @@ interface Placed {
   at: number;
   joinsPrevious: boolean;
   joinsNext: boolean;
+  fit: boolean;
 }
+
+/** Filling the frame with a source enlarged more than this looks blurred; such clips are shown whole. */
+const MAX_COVER_SCALE = 3;
 
 const span = (clip: Placed) => (clip.out - clip.in) / clip.clip.speed + clip.freeze;
 
@@ -194,7 +202,7 @@ class Resolver {
     };
     return {
       timeline,
-      pictures: this.placed.map((clip) => ({ clipId: clip.clip.id, source: clip.asset.id, from: clip.in, to: clip.out, speed: clip.clip.speed, look: clip.clip.look, still: clip.asset.kind === "image", file: this.pictureFile(clip.clip.id, clip.asset.kind === "image") })),
+      pictures: this.placed.map((clip) => ({ clipId: clip.clip.id, source: clip.asset.id, from: clip.in, to: clip.out, speed: clip.clip.speed, look: clip.clip.look, still: clip.asset.kind === "image", fit: clip.fit, file: this.pictureFile(clip.clip.id, clip.asset.kind === "image") })),
       voice: this.voice(),
       music: this.music,
       sfx,
@@ -245,7 +253,10 @@ class Resolver {
       const snappedIn = still ? clip.in : snapIn(asset.words, clip.in);
       const snappedOut = still ? out : snapOut(asset.words, out, asset.duration);
       const tail = clip.freeze?.audioTail && clip.speed === 1 && !still ? Math.min(clip.freeze.seconds, asset.duration - snappedOut) : 0;
-      this.placed.push({ clip, asset, in: snappedIn, out: Math.max(snappedOut, snappedIn + 0.1), freeze: clip.freeze?.seconds ?? 0, tail, at: 0, joinsPrevious: false, joinsNext: false });
+      const cover = Math.max(this.size.width / asset.width, this.size.height / asset.height);
+      const fit = clip.framing.mode === "fit" || cover > MAX_COVER_SCALE;
+      if (fit && clip.framing.mode !== "fit") this.warnings.push(`«${clip.id}»: llenar el cuadro lo agrandaba ${cover.toFixed(1)}×; lo puse entero sobre un fondo desenfocado.`);
+      this.placed.push({ clip, asset, in: snappedIn, out: Math.max(snappedOut, snappedIn + 0.1), freeze: clip.freeze?.seconds ?? 0, tail, at: 0, joinsPrevious: false, joinsNext: false, fit });
     }
     for (let index = 0; index + 1 < this.placed.length; index += 1) {
       const current = this.placed[index] as Placed;
@@ -282,7 +293,7 @@ class Resolver {
         this.problems.push(`La música «${part.source}» no tiene lugar entre ${String(part.from)} y ${String(part.to)}.`);
         continue;
       }
-      this.music.push({ source: asset.id, at: from, seconds: to - from, trackStart: part.trackStart, levelDb: part.levelDb, underVoiceDb: part.underVoiceDb });
+      this.music.push({ source: asset.id, at: from, seconds: to - from, trackStart: part.trackStart, levelDb: part.levelDb, underVoiceDb: part.underVoiceDb, fadeIn: part.fadeIn, ...(part.fadeOut !== undefined ? { fadeOut: part.fadeOut } : {}) });
     }
     this.fail();
   }
@@ -364,8 +375,8 @@ class Resolver {
     for (const clip of this.placed) {
       if (near < clip.in - 3 || near > clip.out + clip.tail + 3) continue;
       const found = clip.asset.words
-        .filter((word) => sameWord(word.text, text) && word.start >= clip.in - 0.05 && word.end <= clip.out + clip.tail + 0.05 && Math.abs(word.start - near) <= 3)
-        .sort((a, b) => Math.abs(a.start - near) - Math.abs(b.start - near))[0];
+        .filter((word) => wordSimilarity(word.text, text) >= 0.7 && word.start >= clip.in - 0.05 && word.end <= clip.out + clip.tail + 0.05 && Math.abs(word.start - near) <= 3)
+        .sort((a, b) => wordSimilarity(b.text, text) - wordSimilarity(a.text, text) || Math.abs(a.start - near) - Math.abs(b.start - near))[0];
       if (found) return clip.at + ((end ? found.end : found.start) - clip.in) / clip.clip.speed;
     }
     return undefined;
@@ -389,14 +400,15 @@ class Resolver {
     }
     zoom.sort((a, b) => a.frame - b.frame);
     const maxZoom = Math.max(...zoom.map((key) => key.value));
-    const scale = placePicture(this.size, { width: clip.asset.width, height: clip.asset.height }, { x: 0.5, y: 0.5 }, maxZoom).scale;
-    if (scale > 1.5) this.warnings.push(`El clip «${clip.clip.id}» se agranda ${scale.toFixed(1)}× sobre el original y puede verse blando.`);
+    const source = { width: clip.asset.width, height: clip.asset.height };
+    const scale = clip.fit ? Math.min(this.size.width / source.width, this.size.height / source.height) * maxZoom : placePicture(this.size, source, { x: 0.5, y: 0.5 }, maxZoom).scale;
+    if (scale > 1.6) this.warnings.push(`El clip «${clip.clip.id}» se agranda ${scale.toFixed(1)}× sobre el original y puede verse blando.`);
     if (clip.asset.lowQuality && index === 0) this.warnings.push(`${clip.asset.name}: ${clip.asset.lowQuality}`);
     return {
       file: this.pictureFile(clip.clip.id, clip.asset.kind === "image"),
       still: clip.asset.kind === "image",
-      sourceWidth: clip.asset.width,
-      sourceHeight: clip.asset.height,
+      sourceWidth: clip.fit ? this.size.width : clip.asset.width,
+      sourceHeight: clip.fit ? this.size.height : clip.asset.height,
       from,
       frames: moving,
       freezeFrames: this.frame(clip.freeze),
@@ -410,7 +422,12 @@ class Resolver {
 
   private focusAt(clip: Placed, t: number): { x: number; y: number } {
     const framing = clip.clip.framing;
+    if (clip.fit) return { x: 0.5, y: 0.5 };
     if (framing.mode === "fixed") return { x: framing.x ?? 0.5, y: framing.y ?? 0.5 };
+    if (framing.mode === "action") {
+      const action = faceAt(clip.asset.motion ?? [], t);
+      return action ? { x: action.x, y: Math.min(0.75, Math.max(0.25, action.y)) } : { x: 0.5, y: 0.5 };
+    }
     const face = framing.mode === "face" ? faceAt(clip.asset.faces, t) : undefined;
     return face ? { x: face.x, y: Math.min(1, face.y + 0.08) } : { x: 0.5, y: 0.45 };
   }
@@ -423,6 +440,11 @@ class Resolver {
       const clip = clips[index];
       const placed = this.placed[index];
       if (!clip || !placed) continue;
+      if (placed.fit) {
+        const shown = Math.min(1, (this.size.width / placed.asset.width) * placed.asset.height / this.size.height);
+        boxes.push({ top: (1 - shown) / 2, bottom: (1 + shown) / 2 });
+        continue;
+      }
       const local = Math.min(frame - clip.from, clip.frames);
       const face = faceAt(placed.asset.faces, placed.in + (local / this.fps) * placed.clip.speed);
       if (!face) continue;
@@ -445,16 +467,18 @@ class Resolver {
     return clamp(preferred);
   }
 
-  private spokenWords(): (TimedWord & { take: number })[] {
-    const words: (TimedWord & { take: number })[] = [];
+  private spokenWords(): Spoken[] {
+    const words: Spoken[] = [];
+    const turns = new Map(this.material.assets.map((asset) => [asset.id, voiceTurns(asset.words)]));
     let take = 0;
     this.placed.forEach((clip) => {
       if (!clip.joinsPrevious) take += 1;
       if (clip.clip.mute || clip.asset.kind !== "video") return;
-      for (const word of clip.asset.words) {
-        if (word.start < clip.in - 0.01 || word.end > clip.out + clip.tail + 0.01) continue;
-        words.push({ text: word.text.replace(/[.,;:!?…"]+$/u, "").replace(/^[¡¿"]+/u, ""), start: clip.at + (word.start - clip.in) / clip.clip.speed, end: clip.at + (word.end - clip.in) / clip.clip.speed, take });
-      }
+      clip.asset.words.forEach((word, index) => {
+        if (word.start < clip.in - 0.01 || word.end > clip.out + clip.tail + 0.01) return;
+        const text = word.text.replace(/[.,;:!?…"]+$/u, "").replace(/^[¡¿"]+/u, "");
+        words.push({ text, start: clip.at + (word.start - clip.in) / clip.clip.speed, end: clip.at + (word.end - clip.in) / clip.clip.speed, take, turn: Boolean(turns.get(clip.asset.id)?.has(index)) });
+      });
     });
     const endCardAt = this.plan.endCard ? this.total - this.plan.endCard.seconds : Infinity;
     return words.filter((word) => word.text && word.start < endCardAt);
@@ -463,8 +487,7 @@ class Resolver {
   private captions(clips: readonly EditClip[], graphics: readonly EditGraphic[]): EditCaption[] {
     const settings = this.plan.subtitles;
     if (!settings.enabled) return [];
-    const spoken = this.spokenWords();
-    const blocks = settings.text ? alignMarkedText(settings.text, spoken) : autoBlocks(spoken, settings.maxWords);
+    const blocks = subtitleBlocks(settings, this.spokenWords());
     const endCardAt = this.plan.endCard ? this.frame(this.total - this.plan.endCard.seconds) : Infinity;
     return blocks.flatMap((block, index) => {
       const from = this.frame(block.words[0]?.from ?? 0);
@@ -473,7 +496,8 @@ class Resolver {
       if (to <= from) return [];
       const words = block.words.map((word) => ({ text: word.text, from: this.frame(word.from), to: this.frame(word.to), emphasis: word.emphasis }));
       const taken = graphics.filter((graphic) => graphic.kind !== "logo" && graphic.from < to && graphic.to > from).map((graphic) => ({ top: graphic.y - bandOf(graphic.kind) / 2, bottom: graphic.y + bandOf(graphic.kind) / 2 }));
-      return [{ from, to, words, ...(block.extra ? { extra: block.extra } : {}), y: this.clearY(clips, from, to, this.plan.format === "16:9" ? 0.84 : 0.7, 0.12, taken) }];
+      const preferred = settings.style === "cine" ? (this.plan.format === "16:9" ? 0.88 : 0.79) : this.plan.format === "16:9" ? 0.84 : 0.7;
+      return [{ from, to, words, ...(block.extra ? { extra: block.extra } : {}), y: this.clearY(clips, from, to, preferred, settings.style === "cine" ? 0.08 : 0.12, taken) }];
     });
   }
 
@@ -520,13 +544,19 @@ interface Block {
   extra?: string;
 }
 
-/** Blocks of a few words, never across a cut to another take nor across a pause, never ending on «del» or «y». */
-function autoBlocks(spoken: readonly (TimedWord & { take: number })[], maxWords: number): Block[] {
+/** A word heard in the result: its take, and whether another voice starts with it. */
+export type Spoken = TimedWord & { take: number; turn: boolean };
+
+const FILLERS = new Set(["eh", "ehh", "em", "emm", "mm", "mmm", "ah", "uh", "este"]);
+const lower = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Blocks of a few words, never across a cut to another take, a pause or another voice, never ending on «del» or «y». */
+function autoBlocks(spoken: readonly Spoken[], maxWords: number): Block[] {
   const blocks: Block[] = [];
   let current: Block | undefined;
   spoken.forEach((word, index) => {
     const previous = spoken[index - 1];
-    const apart = !current || !previous || previous.take !== word.take || word.start - previous.end > 0.35;
+    const apart = !current || !previous || previous.take !== word.take || word.turn || word.start - previous.end > 0.35;
     const full = Boolean(current && current.words.length >= maxWords);
     if (apart || full) {
       const carried = full && !apart && current && current.words.length > 1 && DANGLING.has(current.words.at(-1)?.text.toLowerCase() ?? "") ? current.words.pop() : undefined;
@@ -538,50 +568,117 @@ function autoBlocks(spoken: readonly (TimedWord & { take: number })[], maxWords:
   return blocks;
 }
 
+const SKIP_SPOKEN = 0.6;
+const TOKEN_ALONE = 1;
+const BAND = 400;
+
 /**
- * The planner's subtitle text matched word by word to what is said, so each word shows when it is
- * heard. Words it cannot match take the time between their neighbors.
+ * The spoken word each written word stands for, or -1, by dynamic programming over both
+ * sequences: alike words pair up even when the transcription misheard them («Fistejemos» and
+ * «Festejemos»), words only said are skipped cheaply and words only written cost a little more.
  */
-export function alignMarkedText(text: string, spoken: readonly TimedWord[]): Block[] {
-  let cursor = 0;
-  return text
-    .split("|")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .flatMap((part) => {
-      const extra = [...part.matchAll(/\{([^}]*)\}/g)].map((match) => match[1]).join(" ") || undefined;
-      const tokens = part
-        .replace(/\{[^}]*\}/g, " ")
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((token) => ({
-          text: token.replace(/^[*^]+|[*^]+$/g, ""),
-          emphasis: /^\^.*\^$/.test(token) ? ("big" as const) : /^\*.*\*$/.test(token) ? ("highlight" as const) : ("none" as const),
-        }))
-        .filter((token) => token.text);
-      const words = tokens.map((token) => {
-        const found = spoken.slice(cursor, cursor + 6).findIndex((word) => sameWord(word.text, token.text));
-        if (found === -1) return { ...token, from: Number.NaN, to: Number.NaN };
-        const word = spoken[cursor + found] as TimedWord;
-        cursor += found + 1;
-        return { ...token, from: word.start, to: word.end };
-      });
-      return words.length ? [{ words, ...(extra ? { extra } : {}) }] : [];
-    })
-    .map((block, index, blocks) => ({ ...block, words: fillGaps(block.words, blocks[index - 1]?.words.at(-1)?.to ?? 0) }))
-    .filter((block) => block.words.every((word) => Number.isFinite(word.from)));
+export function alignWords(written: readonly string[], spoken: readonly string[]): number[] {
+  const rows = written.length + 1;
+  const width = spoken.length + 1;
+  const cost = new Float64Array(rows * width).fill(Infinity);
+  const move = new Uint8Array(rows * width);
+  cost[0] = 0;
+  for (let j = 1; j < width; j += 1) {
+    cost[j] = j * SKIP_SPOKEN;
+    move[j] = 2;
+  }
+  for (let i = 1; i < rows; i += 1) {
+    const expected = Math.round((i * spoken.length) / Math.max(1, written.length));
+    cost[i * width] = i * TOKEN_ALONE;
+    move[i * width] = 3;
+    for (let j = Math.max(1, expected - BAND); j < Math.min(width, expected + BAND); j += 1) {
+      const similarity = wordSimilarity(written[i - 1] ?? "", spoken[j - 1] ?? "");
+      const pair = (cost[(i - 1) * width + j - 1] ?? Infinity) + (similarity >= 0.5 ? 1 - similarity : 1.5);
+      const skip = (cost[i * width + j - 1] ?? Infinity) + SKIP_SPOKEN;
+      const alone = (cost[(i - 1) * width + j] ?? Infinity) + TOKEN_ALONE;
+      const best = Math.min(pair, skip, alone);
+      cost[i * width + j] = best;
+      move[i * width + j] = best === pair ? 1 : best === skip ? 2 : 3;
+    }
+  }
+  const pairs = new Array<number>(written.length).fill(-1);
+  let i = written.length;
+  let j = spoken.length;
+  while (i > 0 || j > 0) {
+    const step = move[i * width + j];
+    if (step === 1) {
+      i -= 1;
+      j -= 1;
+      if (wordSimilarity(written[i] ?? "", spoken[j] ?? "") >= 0.5) pairs[i] = j;
+    } else if (step === 2) j -= 1;
+    else i -= 1;
+  }
+  return pairs;
 }
 
-function fillGaps<T extends { from: number; to: number }>(words: T[], before: number): T[] {
-  return words.map((word, index) => {
-    if (Number.isFinite(word.from)) return word;
-    const previous = words.slice(0, index).findLast((candidate) => Number.isFinite(candidate.to))?.to ?? before;
-    const next = words.slice(index + 1).find((candidate) => Number.isFinite(candidate.from))?.from;
-    if (next === undefined && index === 0) return word;
-    const from = previous;
-    const to = next ?? previous + 0.3;
-    return { ...word, from, to: Math.max(from + 0.05, to) };
+/**
+ * The planner's subtitle text laid on what is said, so each word shows when it is heard. Written
+ * words with no spoken pair take the time between their neighbors, and a block with two voices is
+ * split where the second one starts. Returns the spoken words it covers, to subtitle the rest.
+ */
+export function alignMarkedText(text: string, spoken: readonly Spoken[]): { blocks: Block[]; used: Set<number> } {
+  const parts = text
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const tokens = parts.flatMap((part, block) =>
+    part
+      .replace(/\{[^}]*\}/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((token) => ({
+        text: token.replace(/^[*^]+|[*^]+$/g, ""),
+        emphasis: /^\^.*\^$/.test(token) ? ("big" as const) : /^\*.*\*$/.test(token) ? ("highlight" as const) : ("none" as const),
+        block,
+      }))
+      .filter((token) => token.text),
+  );
+  const extras = parts.map((part) => [...part.matchAll(/\{([^}]*)\}/g)].map((match) => match[1]).join(" ") || undefined);
+  const pairs = alignWords(
+    tokens.map((token) => token.text),
+    spoken.map((word) => word.text),
+  );
+  const times: ({ from: number; to: number } | undefined)[] = pairs.map((pair) => (pair >= 0 ? { from: (spoken[pair] as Spoken).start, to: (spoken[pair] as Spoken).end } : undefined));
+  for (let index = 0; index < times.length; index += 1) {
+    if (times[index]) continue;
+    let last = index;
+    while (last + 1 < times.length && !times[last + 1]) last += 1;
+    const before = times[index - 1]?.to;
+    const after = times[last + 1]?.from;
+    if (before !== undefined || after !== undefined) {
+      const count = last - index + 1;
+      const from = before ?? (after as number) - 0.3 * count;
+      const step = Math.max(0.05, ((after ?? from + 0.3 * count) - from) / count);
+      for (let k = 0; k < count; k += 1) times[index + k] = { from: from + k * step, to: from + (k + 1) * step };
+    }
+    index = last;
+  }
+  const blocks: Block[] = [];
+  tokens.forEach((token, index) => {
+    const time = times[index];
+    if (!time) return;
+    const previous = index > 0 ? tokens[index - 1] : undefined;
+    const pair = pairs[index] ?? -1;
+    const lastPair = pairs.slice(0, index).findLast((value) => value >= 0) ?? -1;
+    const voiceChange = pair > lastPair && lastPair >= 0 && spoken.slice(lastPair + 1, pair + 1).some((word) => word.turn);
+    const current = blocks.at(-1);
+    if (!current || previous?.block !== token.block || voiceChange) blocks.push({ words: [], ...(extras[token.block] && previous?.block !== token.block ? { extra: extras[token.block] } : {}) });
+    blocks.at(-1)?.words.push({ text: token.text, from: time.from, to: time.to, emphasis: token.emphasis });
   });
+  return { blocks: blocks.filter((block) => block.words.length), used: new Set(pairs.filter((pair) => pair >= 0)) };
+}
+
+/** Subtitles for what is said: the planner's text where it wrote one, and blocks of the transcription for anything it left out. */
+function subtitleBlocks(settings: EditPlan["subtitles"], spoken: readonly Spoken[]): Block[] {
+  if (!settings.text) return autoBlocks(spoken, settings.maxWords);
+  const aligned = alignMarkedText(settings.text, spoken);
+  const missing = spoken.filter((word, index) => !aligned.used.has(index) && !FILLERS.has(lower(word.text)));
+  return [...aligned.blocks, ...autoBlocks(missing, settings.maxWords)].sort((a, b) => (a.words[0]?.from ?? 0) - (b.words[0]?.from ?? 0));
 }
 
 function srtTime(seconds: number): string {

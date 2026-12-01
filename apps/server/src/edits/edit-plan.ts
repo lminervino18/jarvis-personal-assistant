@@ -26,7 +26,8 @@ const Clip = z.object({
   speed: z.number().min(0.25).max(4).default(1),
   framing: z
     .object({
-      mode: z.enum(["face", "center", "fixed"]).default("face"),
+      /** «fit» shows the whole picture over a blurred copy of itself; «action» follows the movement, for sports. */
+      mode: z.enum(["face", "center", "fixed", "fit", "action"]).default("face"),
       zoom: z.number().min(1).max(3).default(1),
       push: z.number().min(1).max(3).optional(),
       x: z.number().min(0).max(1).optional(),
@@ -66,7 +67,7 @@ export const EditPlan = z.object({
       enabled: z.boolean().default(false),
       /** As said, with marks: «|» separates blocks, *palabra* highlights, ^palabra^ enlarges, {🔥} adds what is not said. */
       text: z.string().max(20_000).optional(),
-      style: z.enum(["bold", "clean", "karaoke"]).default("bold"),
+      style: z.enum(["bold", "clean", "karaoke", "cine"]).default("bold"),
       maxWords: z.number().int().min(1).max(8).default(3),
     })
     .default({ enabled: false, style: "bold", maxWords: 3 }),
@@ -80,6 +81,9 @@ export const EditPlan = z.object({
         trackStart: z.number().min(0).default(0),
         levelDb: z.number().min(-40).max(6).default(-3),
         underVoiceDb: z.number().min(-40).max(0).default(-10),
+        /** Seconds it takes to rise from silence, for music that comes in softly and grows. */
+        fadeIn: z.number().min(0).max(60).default(0.25),
+        fadeOut: z.number().min(0).max(20).optional(),
       }),
     )
     .max(6)

@@ -35,6 +35,10 @@ export interface Asset {
   speech: Span[];
   noiseFloorDb?: number;
   faces: FacePoint[];
+  /** Where the movement is, for clips that follow the action; same shape as faces. */
+  motion?: FacePoint[];
+  /** The loudest moments, in seconds: shouts, hits, celebrations. */
+  peaks?: number[];
   music?: MusicShape & { vocals: Span[] };
   /** Notes for the planner: off-camera voice, wind, invented transcription. */
   flags: string[];

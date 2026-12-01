@@ -27,6 +27,7 @@ const Env = z.object({
   EDITOR_MODEL: z.string().optional().transform((value) => value || undefined),
   EDITOR_FACES_SCRIPT: z.string().default("/app/editor/faces.py"),
   EDITOR_FACES_MODEL: z.string().default("/app/editor/face_detection_yunet_2023mar.onnx"),
+  EDITOR_MOTION_SCRIPT: z.string().default("/app/editor/motion.py"),
 });
 
 const env = Env.parse(process.env);
@@ -84,6 +85,7 @@ const editor = claude
       editsDir: join(dataDir, "edits"),
       bundleDir: env.VIDEO_BUNDLE_DIR,
       ...(existsSync(env.EDITOR_FACES_SCRIPT) && existsSync(env.EDITOR_FACES_MODEL) ? { faces: { script: env.EDITOR_FACES_SCRIPT, model: env.EDITOR_FACES_MODEL } } : {}),
+      ...(existsSync(env.EDITOR_MOTION_SCRIPT) ? { motionScript: env.EDITOR_MOTION_SCRIPT } : {}),
       log: logger,
     })
   : undefined;

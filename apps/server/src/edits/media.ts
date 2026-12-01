@@ -146,27 +146,49 @@ export interface FaceSample {
   faces: [number, number, number, number, number][];
 }
 
-/** Faces found six times a second in a stretch of a video, as fractions of the picture shown. */
-export async function detectFaces(input: { file: string; from: number; to: number; width: number; height: number }, script: string, model: string): Promise<FaceSample[]> {
+/**
+ * Runs a frame script over a stretch of a video, six frames a second at most 640 px, and reads one
+ * JSON line per frame with its second in the video.
+ */
+async function scanFrames<T extends { t: number }>(input: { file: string; from: number; to: number; width: number; height: number }, args: string[], what: string): Promise<T[]> {
   const fit = Math.min(1, 640 / Math.max(input.width, input.height));
   const width = Math.max(2, Math.round((input.width * fit) / 2) * 2);
   const height = Math.max(2, Math.round((input.height * fit) / 2) * 2);
   const decoder = spawn("ffmpeg", ["-v", "error", "-ss", input.from.toFixed(2), "-t", (input.to - input.from).toFixed(2), "-i", input.file, "-vf", `fps=6,scale=${width}:${height}`, "-pix_fmt", "bgr24", "-f", "rawvideo", "-"], { stdio: ["ignore", "pipe", "ignore"] });
-  const detector = spawn("python3", [script, model, String(width), String(height), "6"], { stdio: ["pipe", "pipe", "pipe"] });
-  decoder.stdout.pipe(detector.stdin);
-  detector.stdin.on("error", () => undefined);
+  const [script, ...rest] = args as [string, ...string[]];
+  const reader = spawn("python3", [script, ...rest, String(width), String(height), "6"], { stdio: ["pipe", "pipe", "pipe"] });
+  decoder.stdout.pipe(reader.stdin);
+  reader.stdin.on("error", () => undefined);
   let output = "";
   let errors = "";
-  detector.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  detector.stderr.on("data", (chunk: Buffer) => (errors += chunk.toString()));
-  const code = await new Promise<number>((resolve) => detector.on("close", (exit) => resolve(exit ?? 1)));
+  reader.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  reader.stderr.on("data", (chunk: Buffer) => (errors += chunk.toString()));
+  const code = await new Promise<number>((resolve) => reader.on("close", (exit) => resolve(exit ?? 1)));
   decoder.kill();
-  if (code !== 0) throw new Error(`la detección de caras falló: ${errors.trim().split("\n").at(-1) ?? code}`);
+  if (code !== 0) throw new Error(`${what} falló: ${errors.trim().split("\n").at(-1) ?? code}`);
   return output
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as FaceSample)
+    .map((line) => JSON.parse(line) as T)
     .map((sample) => ({ ...sample, t: input.from + sample.t }));
+}
+
+/** Faces found six times a second in a stretch of a video, as fractions of the picture shown. */
+export function detectFaces(input: { file: string; from: number; to: number; width: number; height: number }, script: string, model: string): Promise<FaceSample[]> {
+  return scanFrames<FaceSample>(input, [script, model], "la detección de caras");
+}
+
+export interface MotionSample {
+  t: number;
+  /** Center of what moved, as fractions of the picture, and the share of the picture that moved. */
+  x?: number;
+  y?: number;
+  amount: number;
+}
+
+/** Where things move six times a second in a stretch of a video, for a camera that follows the play. */
+export function detectMotion(input: { file: string; from: number; to: number; width: number; height: number }, script: string): Promise<MotionSample[]> {
+  return scanFrames<MotionSample>(input, [script], "el seguimiento de la acción");
 }
 
 const LOOKS: Record<PlanClip["look"], string> = {
@@ -183,12 +205,12 @@ const TONEMAP = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap
  * The picture of a clip ready to composite: its stretch only, upright, SDR, color corrected,
  * at constant frame rate and speed applied, at the size the zoom needs. The original is only read.
  */
-export async function pictureProxy(exec: Run, input: { file: string; from: number; to: number; speed: number; look: PlanClip["look"]; hdr: boolean; width: number; height: number; fps: number }, out: string): Promise<void> {
+export async function pictureProxy(exec: Run, input: { file: string; from: number; to: number; speed: number; look: PlanClip["look"]; hdr: boolean; width: number; height: number; fps: number; fit: boolean }, out: string): Promise<void> {
   const filters = [
     ...(input.hdr ? [TONEMAP] : []),
     `setpts=(PTS-STARTPTS)/${input.speed}`,
     `fps=${input.fps}`,
-    `scale=${input.width}:${input.height}:flags=lanczos`,
+    input.fit ? fitLayout(input.width, input.height) : `scale=${input.width}:${input.height}:flags=lanczos`,
     LOOKS[input.look],
     "format=yuv420p",
   ];
@@ -198,8 +220,14 @@ export async function pictureProxy(exec: Run, input: { file: string; from: numbe
   ]);
 }
 
-export async function stillProxy(exec: Run, input: { file: string; look: PlanClip["look"]; width: number; height: number }, out: string): Promise<void> {
-  await exec("ffmpeg", ["-v", "error", "-y", "-i", input.file, "-frames:v", "1", "-vf", `scale=${input.width}:${input.height}:flags=lanczos,${LOOKS[input.look]}`, "-q:v", "2", out], 120_000);
+export async function stillProxy(exec: Run, input: { file: string; look: PlanClip["look"]; width: number; height: number; fit?: boolean }, out: string): Promise<void> {
+  const size = input.fit ? fitLayout(input.width, input.height) : `scale=${input.width}:${input.height}:flags=lanczos`;
+  await exec("ffmpeg", ["-v", "error", "-y", "-i", input.file, "-frames:v", "1", "-vf", `${size},${LOOKS[input.look]}`, "-q:v", "2", out], 120_000);
+}
+
+/** The whole picture centered over a darker, blurred copy that fills the frame, at the frame's size. */
+export function fitLayout(width: number, height: number): string {
+  return `split[back][front];[back]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},gblur=sigma=28,eq=brightness=-0.12:saturation=0.85[blur];[front]scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos[sharp];[blur][sharp]overlay=(W-w)/2:(H-h)/2`;
 }
 
 /** A logo as PNG, keeping transparency. */

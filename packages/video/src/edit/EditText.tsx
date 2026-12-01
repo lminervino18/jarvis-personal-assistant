@@ -14,6 +14,33 @@ function usePop(frames = 7): number {
   return spring({ frame, fps, durationInFrames: frames, config: { damping: 14, stiffness: 220 } });
 }
 
+/** Film subtitles: plain white words with a soft shadow, no box and no animation. */
+function CineCaption({ timeline, caption }: { timeline: EditTimeline; caption: EditCaption }) {
+  const landscape = timeline.width > timeline.height;
+  return (
+    <p
+      style={{
+        position: "absolute",
+        left: timeline.safe.left + 40,
+        right: timeline.safe.right + 40,
+        top: caption.y * timeline.height,
+        transform: "translateY(-50%)",
+        margin: 0,
+        textAlign: "center",
+        fontFamily: LIGHT,
+        fontWeight: 500,
+        fontSize: landscape ? 44 : 46,
+        lineHeight: 1.25,
+        color: "#fff",
+        textShadow: "0 2px 3px rgba(0,0,0,0.85), 0 0 12px rgba(0,0,0,0.5)",
+      }}
+    >
+      {caption.words.map((word) => word.text).join(" ")}
+      {caption.extra ? ` ${caption.extra}` : ""}
+    </p>
+  );
+}
+
 function Caption({ timeline, caption }: { timeline: EditTimeline; caption: EditCaption }) {
   const frame = useCurrentFrame();
   const pop = usePop(6);
@@ -75,7 +102,7 @@ export function Captions({ timeline }: { timeline: EditTimeline }) {
     <>
       {timeline.captions.map((caption, index) => (
         <Sequence key={`caption-${index}`} from={caption.from} durationInFrames={Math.max(1, caption.to - caption.from)} layout="none">
-          <Caption timeline={timeline} caption={caption} />
+          {timeline.captionStyle === "cine" ? <CineCaption timeline={timeline} caption={caption} /> : <Caption timeline={timeline} caption={caption} />}
         </Sequence>
       ))}
     </>

@@ -7,7 +7,7 @@ import { NOTIFICATION_TITLE } from "../push/notification.js";
 import type { TransferStore } from "../transfers/transfer-store.js";
 import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
-import { analyzeAsset, trackFaces, type WordTranscriber } from "./analyze.js";
+import { analyzeAsset, trackFaces, trackMotion, type WordTranscriber } from "./analyze.js";
 import { dbToGain, duckingGains, fadeEdges, MIX_RATE, mixInto, rmsDb, speechLevelDb, synthesizeSfx, toWav, type Span } from "./audio.js";
 import { FORMATS, type EditPlan } from "./edit-plan.js";
 import type { EditResult, EditSource, EditStore, EditVersion, VideoEdit } from "./edit-store.js";
@@ -37,6 +37,8 @@ export interface EditPipelineDeps {
   editsDir: string;
   bundleDir: string;
   faces?: { script: string; model: string };
+  /** The script that finds where things move, for clips that follow the action. */
+  motionScript?: string;
   log: { info(data: object, message: string): void; warn(data: object, message: string): void };
   render?: typeof renderEdit;
   plan?: typeof planEdit;
@@ -195,17 +197,17 @@ export class EditPipeline {
     }
   }
 
-  /** Follows faces only in the stretches the plan uses. */
+  /** Follows faces, and the play in action clips, only in the stretches the plan uses. */
   private async faces(plan: EditPlan, material: Material): Promise<void> {
-    const faces = this.deps.faces;
-    if (!faces) return;
+    const { faces, motionScript } = this.deps;
     for (const asset of material.assets.filter((candidate) => candidate.kind === "video")) {
-      const stretches = plan.clips.filter((clip) => clip.source === asset.id).map((clip): Span => [clip.in, clip.out]);
-      if (!stretches.length) continue;
+      const clips = plan.clips.filter((clip) => clip.source === asset.id);
+      const stretches = (action: boolean) => clips.filter((clip) => (clip.framing.mode === "action") === action && clip.framing.mode !== "fit").map((clip): Span => [clip.in, clip.out]);
       try {
-        asset.faces = await trackFaces(asset, stretches, faces.script, faces.model);
+        if (faces && stretches(false).length) asset.faces = await trackFaces(asset, stretches(false), faces.script, faces.model);
+        if (motionScript && stretches(true).length) asset.motion = await trackMotion(asset, stretches(true), motionScript);
       } catch (error) {
-        this.deps.log.warn({ asset: asset.id, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "face tracking failed");
+        this.deps.log.warn({ asset: asset.id, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "picture tracking failed");
       }
     }
   }
@@ -216,12 +218,13 @@ export class EditPipeline {
       const asset = material.assets.find((candidate) => candidate.id === part.source) as Asset;
       const clip = resolved.timeline.clips[index];
       const zoom = Math.max(1, ...(clip?.zoom.map((key) => key.value) ?? [1]));
-      const scale = Math.min(1, Math.max(size.width / asset.width, size.height / asset.height) * zoom);
-      const width = Math.max(2, Math.round((asset.width * scale) / 2) * 2);
-      const height = Math.max(2, Math.round((asset.height * scale) / 2) * 2);
+      const scale = part.fit ? Math.min(1.5, zoom) : Math.min(1, Math.max(size.width / asset.width, size.height / asset.height) * zoom);
+      const base = part.fit ? size : asset;
+      const width = Math.max(2, Math.round((base.width * scale) / 2) * 2);
+      const height = Math.max(2, Math.round((base.height * scale) / 2) * 2);
       const out = join(work, part.file);
-      if (part.still) await stillProxy(this.deps.run, { file: asset.file, look: part.look, width, height }, out);
-      else await pictureProxy(this.deps.run, { file: asset.file, from: part.from, to: part.to, speed: part.speed, look: part.look, hdr: asset.hdr, width, height, fps: plan.fps }, out);
+      if (part.still) await stillProxy(this.deps.run, { file: asset.file, look: part.look, width, height, fit: part.fit }, out);
+      else await pictureProxy(this.deps.run, { file: asset.file, from: part.from, to: part.to, speed: part.speed, look: part.look, hdr: asset.hdr, width, height, fps: plan.fps, fit: part.fit }, out);
       if (!this.advance(version, "prepare", 0.3 + (0.14 * (index + 1)) / resolved.pictures.length)) throw new Error("cancelled");
     }
     const logo = resolved.timeline.brand.logo;
@@ -250,9 +253,10 @@ export class EditPipeline {
       const gains = duckingGains(samples.length / 2 / MIX_RATE, speech, part.levelDb, part.underVoiceDb);
       const normalize = dbToGain(Math.max(-24, Math.min(24, VOICE_LEVEL_DB - level)));
       const endsWithVideo = part.at + part.seconds >= resolved.duration - 0.1;
-      const fadeOut = Math.round((endsWithVideo ? 1.5 : 0.5) * MIX_RATE);
+      const fadeIn = Math.max(1, Math.round(part.fadeIn * MIX_RATE));
+      const fadeOut = Math.max(1, Math.round((part.fadeOut ?? (endsWithVideo ? 1.5 : 0.5)) * MIX_RATE));
       for (let frame = 0; frame < gains.length; frame += 1) {
-        const fade = Math.min(1, frame / (0.25 * MIX_RATE), (gains.length - frame) / fadeOut);
+        const fade = Math.min(1, (frame / fadeIn) ** 2, (gains.length - frame) / fadeOut);
         gains[frame] = (gains[frame] ?? 0) * normalize * fade;
       }
       mixInto(mix, samples, part.at, gains);

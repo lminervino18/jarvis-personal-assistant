@@ -99,12 +99,36 @@ describe("anchors", () => {
 
 describe("subtitles", () => {
   it("matches marked text to what is said, with highlights, enlarged words and extras", () => {
-    const spoken = words.map((word) => ({ ...word }));
-    const blocks = alignMarkedText("hola a *todos* | hoy les ^cuento^ {🔥}", spoken);
+    const spoken = words.map((word) => ({ ...word, take: 1, turn: false }));
+    const { blocks } = alignMarkedText("hola a *todos* | hoy les ^cuento^ {🔥}", spoken);
     expect(blocks).toHaveLength(2);
     expect(blocks[0]?.words.map((word) => word.emphasis)).toEqual(["none", "none", "highlight"]);
     expect(blocks[1]?.words[2]).toMatchObject({ text: "cuento", emphasis: "big", from: 3.5 });
     expect(blocks[1]?.extra).toBe("🔥");
+  });
+
+  it("keeps a word the transcription misheard, written right, at the time it is said", () => {
+    const spoken = [
+      { text: "Bueno", start: 6.3, end: 6.7 },
+      { text: "Fistejemos", start: 8.6, end: 9.3 },
+      { text: "Fistejemos", start: 10.7, end: 11.4 },
+    ].map((word) => ({ ...word, take: 1, turn: false }));
+    const { blocks } = alignMarkedText("Bueno... | Festejemos. | Festejemos.", spoken);
+    expect(blocks.map((block) => block.words.map((word) => [word.text, word.from]))).toEqual([[["Bueno...", 6.3]], [["Festejemos.", 8.6]], [["Festejemos.", 10.7]]]);
+  });
+
+  it("splits a block where another voice starts", () => {
+    const spoken = [
+      { text: "No", start: 19.5, end: 19.8, take: 1, turn: false },
+      { text: "no", start: 20.3, end: 20.6, take: 1, turn: true },
+    ];
+    expect(alignMarkedText("No, no.", spoken).blocks.map((block) => block.words.map((word) => word.text))).toEqual([["No,"], ["no."]]);
+  });
+
+  it("subtitles what is said that the planner's text left out", () => {
+    const resolved = resolvePlan(plan({ title: "t", clips: [{ id: "a", source: "v1", in: 0.9, out: 6, framing: { mode: "center" } }], subtitles: { enabled: true, text: "hola a todos" } }), { assets: [video()] });
+    const shown = resolved.timeline.captions.flatMap((caption) => caption.words.map((word) => word.text)).join(" ");
+    expect(shown).toBe("hola a todos hoy les cuento los datos del mes");
   });
 
   it("moves subtitles above a face low in the frame", () => {
@@ -142,5 +166,33 @@ describe("beats", () => {
       { assets: [video(), music()] },
     );
     expect(resolved.sfx.map((effect) => effect.at)).toEqual([8, 7]);
+  });
+});
+
+describe("framing", () => {
+  it("shows a small landscape video whole over a blurred copy instead of enlarging it", () => {
+    const resolved = resolvePlan(plan({ title: "t", clips: [{ id: "gol", source: "v2", in: 0, out: 3, mute: true, framing: { mode: "center" } }] }), {
+      assets: [video({ id: "v2", width: 720, height: 392, words: [], speech: [] })],
+    });
+    expect(resolved.pictures[0]?.fit).toBe(true);
+    expect(resolved.timeline.clips[0]).toMatchObject({ sourceWidth: 1080, sourceHeight: 1920 });
+    expect(resolved.warnings.join(" ")).toContain("lo puse entero sobre un fondo desenfocado");
+  });
+
+  it("follows the movement in an action clip", () => {
+    const motion = Array.from({ length: 30 }, (_, index) => ({ t: index / 6, x: 0.2 + index * 0.02, y: 0.5, w: 0, h: 0 }));
+    const resolved = resolvePlan(plan({ title: "t", clips: [{ id: "gol", source: "v2", in: 0, out: 4, mute: true, framing: { mode: "action" } }] }), {
+      assets: [video({ id: "v2", width: 1920, height: 1080, words: [], speech: [], motion })],
+    });
+    const focus = resolved.timeline.clips[0]?.focus ?? [];
+    expect(focus[0]?.x).toBeCloseTo(0.2, 1);
+    expect(focus.at(-1)?.x ?? 0).toBeGreaterThan(0.6);
+  });
+});
+
+describe("music", () => {
+  it("lets the music come in softly over several seconds", () => {
+    const resolved = resolvePlan(plan({ title: "t", clips: [{ id: "a", source: "v1", in: 0.94, out: 9.5 }], music: [{ source: "m1", fadeIn: 6, levelDb: -8 }] }), { assets: [video(), music()] });
+    expect(resolved.music[0]).toMatchObject({ fadeIn: 6, levelDb: -8 });
   });
 });

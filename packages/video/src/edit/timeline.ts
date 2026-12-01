@@ -67,7 +67,7 @@ export type EditTimeline = {
   assetBase?: string;
   clips: EditClip[];
   captions: EditCaption[];
-  captionStyle: "bold" | "clean" | "karaoke";
+  captionStyle: "bold" | "clean" | "karaoke" | "cine";
   graphics: EditGraphic[];
   endCard?: { from: number; text: string };
   brand: { colors: string[]; font?: string; logo?: string };

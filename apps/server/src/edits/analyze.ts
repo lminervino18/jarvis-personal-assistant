@@ -1,9 +1,9 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { TranscribedWords } from "../voice/openai-stt.js";
-import { analyzeMusic, detectSpeech, noiseFloorDb, refineWords, type Span, type TimedWord } from "./audio.js";
+import { analyzeMusic, detectSpeech, noiseFloorDb, refineWords, wordPitches, type Span, type TimedWord } from "./audio.js";
 import type { Asset, FacePoint } from "./material.js";
-import { detectFaces, lowQuality, pcm, probe, speechCopy, type FaceSample, type Run } from "./media.js";
+import { detectFaces, detectMotion, lowQuality, pcm, probe, speechCopy, type FaceSample, type MotionSample, type Run } from "./media.js";
 
 /** Longer recordings are not transcribed: a match or a party is mostly noise. */
 const MAX_TRANSCRIBED_SECONDS = 20 * 60;
@@ -51,18 +51,23 @@ export function trustedWords(transcribed: TranscribedWords, speech: readonly Spa
   return { words, dropped };
 }
 
-/** The loudest moments of a long recording, at least 20 s apart, by second. */
-function loudMoments(samples: Float32Array, rate: number, count: number): number[] {
-  const seconds = Math.floor(samples.length / rate);
+/**
+ * The loudest moments, at least `apart` seconds from each other, measured over windows of `window`
+ * seconds; only moments clearly above the usual level count.
+ */
+export function loudMoments(samples: Float32Array, rate: number, count: number, window = 1, apart = 20): number[] {
+  const size = Math.max(1, Math.round(rate * window));
   const levels: { at: number; level: number }[] = [];
-  for (let second = 0; second < seconds; second += 1) {
+  for (let start = 0; start + size <= samples.length; start += size) {
     let sum = 0;
-    for (let index = second * rate; index < (second + 1) * rate; index += 1) sum += (samples[index] ?? 0) ** 2;
-    levels.push({ at: second, level: sum });
+    for (let index = start; index < start + size; index += 1) sum += (samples[index] ?? 0) ** 2;
+    levels.push({ at: Math.round((start / rate) * 100) / 100, level: 10 * Math.log10(sum / size + 1e-12) });
   }
+  const usual = [...levels].sort((a, b) => a.level - b.level)[Math.floor(levels.length / 2)]?.level ?? -120;
   const picked: number[] = [];
   for (const candidate of levels.sort((a, b) => b.level - a.level)) {
-    if (picked.every((at) => Math.abs(at - candidate.at) >= 20)) picked.push(candidate.at);
+    if (candidate.level < usual + 6) break;
+    if (picked.every((at) => Math.abs(at - candidate.at) >= apart)) picked.push(candidate.at);
     if (picked.length >= count) break;
   }
   return picked.sort((a, b) => a - b);
@@ -113,6 +118,7 @@ export async function analyzeAsset(deps: AnalyzeDeps, input: { id: string; name:
   const band = await pcm(deps.run, input.file, deps.scratch, { rate: 16_000, channels: 1, filters: "highpass=f=250,lowpass=f=7900" });
   asset.speech = detectSpeech(band, 16_000);
   asset.noiseFloorDb = Math.round(noiseFloorDb(band, 16_000));
+  if (probed.kind === "video" && probed.duration <= MAX_TRANSCRIBED_SECONDS) asset.peaks = loudMoments(band, 16_000, 3, 0.25, 2);
 
   if (deps.transcriber && probed.duration <= MAX_TRANSCRIBED_SECONDS && (asset.speech.length || probed.kind === "audio")) {
     const copy = join(deps.scratch, `${input.id}-speech.ogg`);
@@ -121,6 +127,11 @@ export async function analyzeAsset(deps: AnalyzeDeps, input: { id: string; name:
       const transcribed = await deps.transcriber.transcribeWords({ data: readFileSync(copy), mediaType: "audio/ogg", fileName: `${input.id}.ogg` }, ACCENT_PROMPT);
       const { words, dropped } = trustedWords(transcribed, asset.speech);
       asset.words = probed.kind === "audio" ? words : refineWords(words, asset.speech);
+      if (probed.kind === "video" && asset.words.length) {
+        const voice = await pcm(deps.run, input.file, deps.scratch, { rate: 8_000, channels: 1, filters: "highpass=f=60,lowpass=f=900" });
+        const pitches = wordPitches(voice, 8_000, asset.words);
+        asset.words = asset.words.map((word, index) => (pitches[index] ? { ...word, f0: pitches[index] } : word));
+      }
       if (dropped.length) flags.push(`descarté ${dropped.length} palabras que la transcripción inventó sobre ruido o música («${dropped.slice(0, 6).join(" ")}»)`);
     } catch (error) {
       flags.push(`no se pudo transcribir: ${error instanceof Error ? error.message.slice(0, 120) : "error"}`);
@@ -129,7 +140,8 @@ export async function analyzeAsset(deps: AnalyzeDeps, input: { id: string; name:
     }
   } else if (probed.duration > MAX_TRANSCRIBED_SECONDS) {
     const low = await pcm(deps.run, input.file, deps.scratch, { rate: 4_000, channels: 1 });
-    flags.push(`largo, sin transcribir; los momentos con más sonido están en ${loudMoments(low, 4_000, 12).map(clock).join(", ")}`);
+    asset.peaks = loudMoments(low, 4_000, 12);
+    flags.push(`largo, sin transcribir; los momentos con más sonido están en ${asset.peaks.map(clock).join(", ")}`);
   }
 
   if (probed.kind === "audio") {
@@ -178,4 +190,22 @@ export async function trackFaces(asset: Asset, stretches: readonly Span[], scrip
   const samples: FaceSample[] = [];
   for (const [from, to] of merged) samples.push(...(await detectFaces({ file: asset.file, from: Math.max(0, from - 1), to: Math.min(asset.duration, to + 1), width: asset.width, height: asset.height }, script, model)));
   return faceTrack(samples);
+}
+
+/** Where the play is, smoothed over 1.5 s so the camera glides after it; moments with no movement keep the last place. */
+export function motionTrack(samples: readonly MotionSample[]): FacePoint[] {
+  const moving = samples.filter((sample): sample is MotionSample & { x: number; y: number } => sample.x !== undefined && sample.y !== undefined);
+  return moving.map((sample) => {
+    const near = moving.filter((other) => Math.abs(other.t - sample.t) <= 0.75);
+    const weight = near.reduce((sum, point) => sum + point.amount, 0) || 1;
+    const mean = (read: (point: MotionSample & { x: number; y: number }) => number) => near.reduce((sum, point) => sum + read(point) * point.amount, 0) / weight;
+    return { t: sample.t, x: mean((point) => point.x), y: mean((point) => point.y), w: 0, h: 0 };
+  });
+}
+
+/** The movement in the stretches of an asset that action clips use. */
+export async function trackMotion(asset: Asset, stretches: readonly Span[], script: string): Promise<FacePoint[]> {
+  const samples: MotionSample[] = [];
+  for (const [from, to] of stretches) samples.push(...(await detectMotion({ file: asset.file, from: Math.max(0, from - 1), to: Math.min(asset.duration, to + 1), width: asset.width, height: asset.height }, script)));
+  return motionTrack(samples.sort((a, b) => a.t - b.t));
 }

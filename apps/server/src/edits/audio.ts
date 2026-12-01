@@ -7,6 +7,8 @@ export interface TimedWord {
   text: string;
   start: number;
   end: number;
+  /** Median pitch of the word in Hz, when it is voiced; tells one voice from another. */
+  f0?: number;
 }
 
 export function fromF32le(bytes: Uint8Array): Float32Array {
@@ -95,6 +97,82 @@ const plain = (text: string) =>
     .replace(/[^\p{L}\p{N}]/gu, "");
 
 export const sameWord = (a: string, b: string) => plain(a) === plain(b) && plain(a) !== "";
+
+/** How alike two words are as written, from 0 to 1, so «Festejemos» still finds «Fistejemos». */
+export function wordSimilarity(a: string, b: string): number {
+  const x = plain(a);
+  const y = plain(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  let previous = Array.from({ length: y.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= x.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= y.length; j += 1) current[j] = Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + (x[i - 1] === y[j - 1] ? 0 : 1));
+    previous = current;
+  }
+  return 1 - (previous[y.length] ?? 0) / Math.max(x.length, y.length);
+}
+
+/**
+ * Median pitch of each word, from mono audio low-passed under 1 kHz: the autocorrelation peak
+ * between 70 and 400 Hz of the voiced frames inside the word.
+ */
+export function wordPitches(samples: Float32Array, rate: number, words: readonly TimedWord[]): (number | undefined)[] {
+  const size = Math.round(rate * 0.032);
+  const hop = Math.round(rate * 0.016);
+  const minLag = Math.floor(rate / 400);
+  const maxLag = Math.ceil(rate / 70);
+  return words.map((word) => {
+    const pitches: number[] = [];
+    for (let start = Math.floor(word.start * rate); start + size + maxLag < Math.min(samples.length, word.end * rate); start += hop) {
+      let energy = 0;
+      for (let index = start; index < start + size; index += 1) energy += (samples[index] ?? 0) ** 2;
+      if (energy / size < 1e-6) continue;
+      let best = 0;
+      let bestLag = 0;
+      for (let lag = minLag; lag <= maxLag; lag += 1) {
+        let sum = 0;
+        let shifted = 0;
+        for (let index = start; index < start + size; index += 1) {
+          sum += (samples[index] ?? 0) * (samples[index + lag] ?? 0);
+          shifted += (samples[index + lag] ?? 0) ** 2;
+        }
+        const score = sum / Math.sqrt(energy * shifted + 1e-12);
+        if (score > best) {
+          best = score;
+          bestLag = lag;
+        }
+      }
+      if (best > 0.5 && bestLag) pitches.push(rate / bestLag);
+    }
+    pitches.sort((a, b) => a - b);
+    return pitches.length >= 2 ? Math.round(pitches[Math.floor(pitches.length / 2)] ?? 0) : undefined;
+  });
+}
+
+/**
+ * Indexes of the words where another voice starts: phrases split at pauses of 0.3 s, and a phrase
+ * whose median pitch differs by a quarter or more from the previous one is someone else speaking.
+ */
+export function voiceTurns(words: readonly TimedWord[]): Set<number> {
+  const phrases: number[][] = [];
+  words.forEach((word, index) => {
+    const previous = words[index - 1];
+    if (!previous || word.start - previous.end >= 0.3) phrases.push([index]);
+    else phrases.at(-1)?.push(index);
+  });
+  const median = (indexes: number[]) => {
+    const pitches = indexes.map((index) => words[index]?.f0).filter((value): value is number => value !== undefined).sort((a, b) => a - b);
+    return pitches.length ? pitches[Math.floor(pitches.length / 2)] : undefined;
+  };
+  const turns = new Set<number>();
+  for (let index = 1; index < phrases.length; index += 1) {
+    const before = median(phrases[index - 1] ?? []);
+    const after = median(phrases[index] ?? []);
+    if (before && after && Math.abs(Math.log2(after / before)) >= 0.32) turns.add(phrases[index]?.[0] ?? 0);
+  }
+  return turns;
+}
 
 /**
  * Word timings fit to the voice detection. After a real pause the transcriber starts a word early

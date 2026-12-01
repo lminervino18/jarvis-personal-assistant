@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeMusic, dbToGain, detectSpeech, duckingGains, MIX_RATE, refineWords, SFX_KINDS, synthesizeSfx, toWav } from "./audio.js";
+import { analyzeMusic, dbToGain, detectSpeech, duckingGains, MIX_RATE, refineWords, SFX_KINDS, synthesizeSfx, toWav, voiceTurns, wordPitches, wordSimilarity } from "./audio.js";
 
 const RATE = 16_000;
 
@@ -111,5 +111,33 @@ describe("sound effects", () => {
     expect(wav.subarray(0, 4).toString()).toBe("RIFF");
     expect(wav.readUInt16LE(20)).toBe(3);
     expect(wav.length).toBe(44 + 16);
+  });
+});
+
+describe("voices", () => {
+  it("finds a word misheard by a letter alike enough to pair", () => {
+    expect(wordSimilarity("Festejemos.", "Fistejemos")).toBeGreaterThan(0.85);
+    expect(wordSimilarity("mañana", "concierto")).toBeLessThan(0.5);
+  });
+
+  it("measures the pitch of each word and tells two voices apart", () => {
+    const rate = 8_000;
+    const samples = new Float32Array(rate * 3);
+    for (let index = 0; index < samples.length; index += 1) {
+      const t = index / rate;
+      const f0 = t < 1.5 ? 120 : 230;
+      samples[index] = 0.4 * Math.sin(2 * Math.PI * f0 * t) + 0.2 * Math.sin(4 * Math.PI * f0 * t);
+    }
+    const words = [
+      { text: "no", start: 0.2, end: 0.6 },
+      { text: "sé", start: 0.7, end: 1.1 },
+      { text: "no", start: 1.8, end: 2.2 },
+    ];
+    const pitches = wordPitches(samples, rate, words);
+    expect(pitches[0]).toBeGreaterThan(110);
+    expect(pitches[0]).toBeLessThan(130);
+    expect(pitches[2]).toBeGreaterThan(215);
+    const voiced = words.map((word, index) => ({ ...word, ...(pitches[index] ? { f0: pitches[index] } : {}) }));
+    expect([...voiceTurns(voiced)]).toEqual([2]);
   });
 });

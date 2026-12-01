@@ -47,6 +47,16 @@ Everything that makes a video is data (`apps/server/src/edits/edit-plan.ts`):
 - Graphics, effects and music are placed with anchors, not seconds: a word as said («datos@140.2»), a clip's start or end, a beat counted from the drop. When a cut moves, they move with it.
 - Subtitles come from the transcription or from marked text (`|` blocks, `*highlight*`, `^bigger^`, `{🔥}` extras), aligned to the real word times. Blocks never cross a cut to another take, never end on «del» or «y», and keep away from faces and graphics.
 - Graphic families: viral, premium, orgánico. Kinds: title, stat, text, lower third, list, call to action, emoji, logo.
+- Subtitles are laid on the speech by fuzzy alignment. A word the transcription misheard («Fistejemos») still pairs with the right one the planner wrote («festejemos»), and anchors match the same way. Whatever is said and missing from the planner's text is subtitled from the transcription.
+- Two voices are told apart by pitch. Each word's median pitch is measured, and a phrase whose pitch differs by a quarter or more from the previous one is another speaker. The transcription marks it «(otra voz)» for the planner, and a block with two voices is split.
+- Subtitle styles: bold, clean, karaoke and cine (plain white words with a soft shadow, no box).
+- Framing:
+  - face, center or a fixed point;
+  - fit: the whole picture over a blurred copy that fills the frame, composed by ffmpeg in the clip's picture;
+  - action: follows the movement found by `infra/editor/motion.py`, for sports.
+  - A source that would be enlarged more than 3× to fill the frame is shown whole automatically. The planner is told how much each file is enlarged in vertical and horizontal.
+- Music spans take `fadeIn` and `fadeOut` in seconds, so a song can come in softly and grow.
+- The loudest moments of each video (shouts, hits, celebrations) are given to the planner and added to its contact sheets. Short clips get a frame every 0.8 s.
 
 The resolver (`resolve.ts`) moves every cut out of words, with 60 ms before the first word and 120 ms after the last. It joins consecutive cuts of the same take, so the voice flows and only the framing changes. With `snapToBeat` it moves cuts to the nearest half beat (-0.04 to +0.2 s) when that cuts no word. Before rendering it checks again that no cut goes through a word.
 
