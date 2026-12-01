@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentStore } from "../../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../../db/database.js";
+import { xlsx } from "../../files/xlsx-fixture.js";
+import { analyzeFile } from "../../files/file-analysis.js";
 import { toolsByName } from "../../tools/index.js";
 import { runTool } from "../../tools/runner.js";
 import type { AnyToolDefinition, ToolContext } from "../../tools/types.js";
@@ -73,6 +75,7 @@ function setup(ready = true) {
       backupRetentionDays: 30,
       statusSources: [],
       attachments,
+      analyzeFile: (file) => analyzeFile(file),
       drive: { client, ready: () => ready },
       transfers: { store: transfers, dir: transfersDir, publicOrigin: "https://jarvis.example" },
     },
@@ -125,6 +128,30 @@ describe("Drive tools", () => {
     expect(result.items.map((item) => item.name).sort()).toEqual(["Itinerario.pdf", "playa.jpg"]);
     const doc = result.items.find((item) => item.name === "Itinerario.pdf");
     expect(attachments.read(doc!.attachmentId)?.data.toString()).toBe("PDF-BYTES");
+  });
+
+  it("returns what a downloaded text file has inside, so it can be read right away", async () => {
+    const { call, files } = setup();
+    files.set("CSVgastos0001", { id: "CSVgastos0001", name: "gastos.csv", mimeType: "text/csv", size: "24", data: Buffer.from("Concepto,Monto\nCancha,12000\n") });
+    const result = (await call("drive_download", { link: "https://drive.google.com/file/d/CSVgastos0001/view" })) as { ok: true; items: { content?: string }[] };
+    expect(result.items[0]?.content).toContain("Cancha,12000");
+  });
+
+  it("reads an Excel from Drive, leaves the fourth file unread, and notes one it cannot open", async () => {
+    const { call, files } = setup();
+    const sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    files.set("XLSgastos0001", { id: "XLSgastos0001", name: "gastos.xlsx", mimeType: sheet, size: "10", data: xlsx([["Concepto", "Monto"], ["Cancha", "12000"]]) });
+    const excel = (await call("drive_download", { link: "https://drive.google.com/file/d/XLSgastos0001/view" })) as { ok: true; items: { content?: string }[] };
+    expect(excel.items[0]?.content).toContain("Cancha | 12000");
+
+    for (const id of ["T1xxxxxxxxxx", "T2xxxxxxxxxx", "T3xxxxxxxxxx", "T4xxxxxxxxxx"]) files.set(id, { id, name: `${id}.txt`, mimeType: "text/plain", size: "3", parents: ["FOLDERmany001"], data: Buffer.from("hola") });
+    files.set("FOLDERmany001", { id: "FOLDERmany001", name: "Muchos", mimeType: "application/vnd.google-apps.folder" });
+    const many = (await call("drive_download", { link: "https://drive.google.com/drive/folders/FOLDERmany001" })) as { ok: true; items: { content?: string }[] };
+    expect(many.items.map((item) => item.content !== undefined)).toEqual([true, true, true, false]);
+
+    files.set("XLSroto000001", { id: "XLSroto000001", name: "roto.xlsx", mimeType: sheet, size: "3", data: Buffer.from("no") });
+    const broken = (await call("drive_download", { link: "https://drive.google.com/file/d/XLSroto000001/view" })) as { ok: true; items: { attachmentId?: string; note?: string }[] };
+    expect(broken.items[0]).toMatchObject({ attachmentId: expect.any(String), note: expect.stringContaining("No pude leer") });
   });
 
   it("sends a file too big for the chat to Transferencias, in original quality", async () => {

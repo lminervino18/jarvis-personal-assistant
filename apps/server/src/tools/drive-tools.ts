@@ -9,6 +9,9 @@ import { defineTool, type ToolContext } from "./types.js";
 
 const SOURCE = { provider: "drive" };
 const MAX_FOLDER_FILES = 100;
+/** Files of one download whose content is read for the model; the rest only get an id. */
+const MAX_ANALYZED_FILES = 3;
+const isVideo = (mediaType: string) => mediaType.startsWith("video/");
 /** A file that goes to Transferencias instead of the chat may be this big. */
 const MAX_TRANSFER_BYTES = 8 * 1024 ** 3;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -177,7 +180,7 @@ export const driveShare = defineTool({
 export const driveDownload = defineTool({
   name: "drive_download",
   description:
-    "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Transferencias en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel.",
+    "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Transferencias en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel. De los primeros archivos chicos devuelve también lo que tienen adentro (texto de PDF, Word, Excel y CSV, fotos, transcripción de audios), así que no hace falta otra herramienta para leerlos y analizarlos.",
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -193,6 +196,7 @@ export const driveDownload = defineTool({
       const saved: Record<string, unknown>[] = [];
       const skipped = [];
       let total = 0;
+      let analyzed = 0;
       const transfers = ctx.services.transfers;
       for (const item of files.slice(0, MAX_FOLDER_FILES)) {
         const size = Number(item.size ?? 0);
@@ -222,7 +226,17 @@ export const driveDownload = defineTool({
           continue;
         }
         total += stored.size;
-        saved.push({ attachmentId: stored.id, name: stored.name, mediaType: stored.mediaType, size: stored.size });
+        const analysis = analyzed < MAX_ANALYZED_FILES && !isVideo(stored.mediaType) && ctx.services.analyzeFile ? await ctx.services.analyzeFile({ name: stored.name, mediaType: stored.mediaType, data: content.data }) : undefined;
+        if (analysis) analyzed += 1;
+        saved.push({
+          attachmentId: stored.id,
+          name: stored.name,
+          mediaType: stored.mediaType,
+          size: stored.size,
+          ...(analysis?.text ? { content: analysis.text } : {}),
+          ...(analysis?.note ? { note: analysis.note } : {}),
+          ...(analysis?.images.length ? { images: analysis.images } : {}),
+        });
       }
       const more = files.length > MAX_FOLDER_FILES ? ` La carpeta tiene más de ${MAX_FOLDER_FILES} archivos: bajé los primeros.` : "";
       const left = skipped.length ? ` No bajé por tamaño: ${skipped.join(", ")}.` : "";
