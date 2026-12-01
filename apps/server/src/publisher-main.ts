@@ -35,5 +35,5 @@ const publisher = new Publisher(
   exec,
   log,
 );
-const ops = new ServerOps({ jarvisDir: env.JARVIS_DIR }, exec);
+const ops = new ServerOps({ jarvisDir: env.JARVIS_DIR, spoolDir: env.PUBLISH_DIR }, exec);
 await publisher.runPending(() => runPendingOps(env.PUBLISH_DIR, ops, log));

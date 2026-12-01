@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { Exec } from "../publisher/publisher.js";
@@ -7,7 +7,7 @@ import type { Exec } from "../publisher/publisher.js";
 export const OPS_PREFIX = "ops-";
 const OUTPUT_LIMIT = 60_000;
 
-export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "reiniciar", "limpiar-disco", "volver-atras"] as const;
+export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "reiniciar", "limpiar-disco", "limpieza", "volver-atras"] as const;
 
 export const OpsRequest = z.object({
   id: z.uuid(),
@@ -19,6 +19,11 @@ export const OpsRequest = z.object({
   sql: z.string().min(1).max(4000).optional(),
   search: z.string().max(200).optional(),
   limit: z.number().int().min(1).max(500).optional(),
+  /** For «limpieza»: only list what would go. */
+  dryRun: z.boolean().optional(),
+  /** For «limpieza»: build cache kept, in GB, and days publish spool files are kept. */
+  keepGb: z.number().min(2).max(100).optional(),
+  days: z.number().int().min(7).max(365).optional(),
   requestedAt: z.iso.datetime(),
 });
 export type OpsRequest = z.infer<typeof OpsRequest>;
@@ -86,7 +91,7 @@ try {
  */
 export class ServerOps {
   constructor(
-    private readonly config: { jarvisDir: string },
+    private readonly config: { jarvisDir: string; spoolDir?: string },
     private readonly exec: Exec,
     private readonly now: () => Date = () => new Date(),
   ) {}
@@ -114,7 +119,9 @@ export class ServerOps {
       case "reiniciar":
         return this.restart(await this.service(request.service));
       case "limpiar-disco":
-        return this.clean();
+        return this.clean({ dryRun: false, keepGb: 5, days: 30 });
+      case "limpieza":
+        return this.clean({ dryRun: request.dryRun ?? false, keepGb: request.keepGb ?? 8, days: request.days ?? 30 });
       case "volver-atras":
         return this.command("bash", ["infra/scripts/deploy.sh", "rollback"], 50 * 60_000);
     }
@@ -142,6 +149,7 @@ export class ServerOps {
       ["WhatsApp", this.query("jarvis", "SELECT status, detail, last_event_at FROM wa_sync_state", 5)],
       ["Ediciones de video recientes", this.query("jarvis", "SELECT edit_id, version, status, error, updated_at FROM video_edit_versions ORDER BY updated_at DESC", 5)],
       ["Publicaciones recientes", this.query("trabajo", "SELECT p.status, p.step, p.message, p.requested_at FROM task_publications p ORDER BY p.requested_at DESC", 5)],
+      ["Limpiezas recientes", this.query("jarvis", "SELECT id, trigger, mode, status, local_date, finished_at, error FROM maintenance_runs ORDER BY id DESC", 3)],
     ];
     const parts: string[] = [];
     for (const [title, pending] of sections) parts.push(`## ${title}\n${await pending.catch((error: unknown) => `(no disponible: ${error instanceof Error ? error.message.slice(0, 200) : "error"})`)}`);
@@ -183,23 +191,60 @@ export class ServerOps {
     return this.command("docker", ["compose", "ps", "--format", "table {{.Service}}\t{{.Status}}", service]);
   }
 
-  /** Old JARVIS images out (the running and previous tags stay), dangling layers and the build cache over 5 GB. */
-  private async clean(): Promise<string> {
+  /**
+   * Old JARVIS images out (the running and previous tags and any in use stay), dangling layers, the
+   * build cache over `keepGb` and publish spool files older than `days`. A dry run only lists them.
+   */
+  private async clean(options: { dryRun: boolean; keepGb: number; days: number }): Promise<string> {
     const before = await this.command("df", ["-h", "/"]);
     const env = existsSync(join(this.config.jarvisDir, ".env")) ? readFileSync(join(this.config.jarvisDir, ".env"), "utf8") : "";
     const keep = ["JARVIS_TAG", "JARVIS_PREVIOUS_TAG"].map((name) => new RegExp(`^${name}=(.*)$`, "m").exec(env)?.[1]?.trim()).filter(Boolean);
     const running = (await this.command("docker", ["ps", "--format", "{{.Image}}"])).split("\n");
     const images = (await this.command("docker", ["images", "--format", "{{.Repository}}:{{.Tag}}"])).split("\n").filter((image) => /^jarvis(-[a-z-]+)?:/.test(image));
+    const stale = images.filter((image) => !keep.includes(image.split(":")[1]) && !running.includes(image));
     const removed: string[] = [];
-    for (const image of images) {
-      if (keep.includes(image.split(":")[1]) || running.includes(image)) continue;
-      const result = await this.exec("docker", ["image", "rm", image], { cwd: this.config.jarvisDir, timeoutMs: 120_000 });
-      if (result.code === 0) removed.push(image);
+    for (const image of stale) {
+      if (options.dryRun) removed.push(image);
+      else if ((await this.exec("docker", ["image", "rm", image], { cwd: this.config.jarvisDir, timeoutMs: 120_000 })).code === 0) removed.push(image);
     }
-    await this.exec("docker", ["image", "prune", "-f"], { cwd: this.config.jarvisDir, timeoutMs: 300_000 });
-    await this.exec("docker", ["builder", "prune", "-f", "--max-used-space", "5GB"], { cwd: this.config.jarvisDir, timeoutMs: 600_000 });
+    const dangling = (await this.command("docker", ["images", "--filter", "dangling=true", "--quiet"])).split("\n").filter(Boolean).length;
+    if (!options.dryRun) {
+      await this.exec("docker", ["image", "prune", "-f"], { cwd: this.config.jarvisDir, timeoutMs: 300_000 });
+      await this.exec("docker", ["builder", "prune", "-f", "--max-used-space", `${options.keepGb}GB`], { cwd: this.config.jarvisDir, timeoutMs: 600_000 });
+    }
+    const cache = await this.command("docker", ["builder", "du"]).then((output) => output.split("\n").slice(-3).join(" · "), () => "no disponible");
+    const spool = this.spoolFiles(options.days, options.dryRun);
     const after = await this.command("df", ["-h", "/"]);
-    return `Imágenes borradas: ${removed.join(", ") || "ninguna"}\n\nAntes:\n${before}\n\nDespués:\n${after}`;
+    const verb = options.dryRun ? "Se borrarían" : "Borradas";
+    return [
+      `${verb} imágenes viejas: ${removed.join(", ") || "ninguna"}`,
+      `Capas sueltas: ${dangling}${options.dryRun ? " (se borrarían)" : " (borradas)"}`,
+      `Caché de builds ${options.dryRun ? "actual" : `recortada a ${options.keepGb} GB`}: ${cache}`,
+      `${verb} ${spool.count} archivos de publicaciones de más de ${options.days} días (${Math.round(spool.bytes / 1048576)} MB)`,
+      `Antes:\n${before}`,
+      `Después:\n${after}`,
+    ].join("\n");
+  }
+
+  /** Request and result files of publications and operations finished more than `days` ago; the publish checkout stays. */
+  private spoolFiles(days: number, dryRun: boolean): { count: number; bytes: number } {
+    const dir = this.config.spoolDir;
+    let count = 0;
+    let bytes = 0;
+    if (!dir) return { count, bytes };
+    const limit = this.now().getTime() - days * 86_400_000;
+    for (const folder of ["done", "results"]) {
+      const root = join(dir, folder);
+      for (const name of existsSync(root) ? readdirSync(root) : []) {
+        const path = join(root, name);
+        const info = lstatSync(path);
+        if (!info.isFile() || info.mtimeMs > limit) continue;
+        count += 1;
+        bytes += info.size;
+        if (!dryRun) rmSync(path, { force: true });
+      }
+    }
+    return { count, bytes };
   }
 }
 
