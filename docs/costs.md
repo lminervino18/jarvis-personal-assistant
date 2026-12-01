@@ -80,6 +80,7 @@ Rates for the external providers (all USD, API pay-as-you-go):
 | Deepgram Nova-3 multilingual, streaming | $0.0058 per minute (a limited-time rate; the page lists $0.0092 as the previous one); pre-recorded $0.0052 | [deepgram.com/pricing](https://deepgram.com/pricing). $200 free credit for new pay-as-you-go accounts. |
 | ElevenLabs Flash v2.5 (TTS) | $0.04 per 1,000 characters | [elevenlabs.io/pricing/api](https://elevenlabs.io/pricing/api) |
 | ElevenLabs Multilingual v2 (TTS) | $0.08 per 1,000 characters | same |
+| cut.pro (AI videos) | Free 15 credits a month with watermark; Inicial $9.90 (100 credits), Plus $19.90 (1,000), Pro $29.90 (2,500); one credit about $0.018. A 4 s Veo 3.1 Lite video is 15 credits. | [cut.pro/es/pricing](https://cut.pro/es/pricing), quotes from the API on 2026-12-01 |
 | ElevenLabs plans | Free $0 (10,000 characters), Starter $6, Creator $22, Pro $99, Scale $299 per month | same. The page lists included characters (10,000 / 75,000 / 275,000 / 1,238,000 / 3,738,000) without labeling each row, so the plan mapping is inferred; the characters are for the newest model and other models may count differently. Plans are shown for reference. The totals use the per-character API rate. |
 | OpenAI `tts-1` | $15 per 1M characters | developers.openai.com pricing page above |
 | Piper, faster-whisper on the VPS | no usage fee | see "Voice on the VPS" |
