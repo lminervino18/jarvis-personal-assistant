@@ -1530,6 +1530,13 @@ button {
   object-fit: cover;
 }
 
+.card-attachment video {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  background: #000;
+}
+
 .card-attachment.file {
   display: inline-flex;
   max-width: min(360px, 100%);

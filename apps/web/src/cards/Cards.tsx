@@ -363,6 +363,13 @@ function AttachmentView({ card }: { card: Of<"attachment"> }) {
       </a>
     );
   }
+  if (card.mediaType.startsWith("video/")) {
+    return (
+      <div className="card-attachment">
+        <video src={url} controls playsInline preload="metadata" aria-label={card.name} />
+      </div>
+    );
+  }
   return (
     <a className="card-attachment file" href={url} target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">

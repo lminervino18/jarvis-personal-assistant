@@ -1,12 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
+import { sendFile } from "../pages/pages-server.js";
 import { transcribeAudioFile, type AudioFileTranscriber, type AudioTranscriptionError } from "../voice/audio-file-transcription.js";
 import { MAX_ATTACHMENT_BYTES, type AttachmentStore } from "./attachment-store.js";
 
 const UploadQuery = z.object({ name: z.string().min(1).max(200) });
 const IdParams = z.object({ id: z.uuid() });
-const INLINE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf"]);
+const INLINE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "application/pdf", "video/mp4"]);
 
 const TRANSCRIBE_STATUS: Record<AudioTranscriptionError, number> = {
   unsupported_type: 415,
@@ -51,7 +52,8 @@ export function registerAttachmentRoutes(app: FastifyInstance, helpers: RouteHel
     if (!stored) return reply.code(404).send({ error: "not_found" });
     const inline = INLINE_TYPES.has(stored.attachment.mediaType);
     reply.header("Content-Security-Policy", "sandbox").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, max-age=86400");
-    if (!inline) reply.header("Content-Disposition", `attachment; filename="${encodeURIComponent(stored.attachment.name)}"`);
-    return reply.header("Content-Type", inline ? stored.attachment.mediaType : "application/octet-stream").send(stored.data);
+    if (inline) return sendFile(request, reply, { mediaType: stored.attachment.mediaType, data: stored.data });
+    reply.header("Content-Disposition", `attachment; filename="${encodeURIComponent(stored.attachment.name)}"`);
+    return reply.header("Content-Type", "application/octet-stream").send(stored.data);
   });
 }
