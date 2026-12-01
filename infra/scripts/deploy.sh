@@ -29,11 +29,11 @@ bridge_fingerprint() {
 # Every reconnection is a new login for WhatsApp, and many in a day make it drop the session, so a
 # deploy leaves the bridge running unless its code or library changed.
 switch_tag() {
-  local services
+  local services=()
   write_var JARVIS_PREVIOUS_TAG "$(read_var JARVIS_TAG)"
   write_var JARVIS_TAG "$1"
   docker network inspect jarvis_apps >/dev/null 2>&1 || docker network create jarvis_apps >/dev/null
-  services=$(docker compose config --services)
+  mapfile -t services < <(docker compose config --services)
   local running before="" after=""
   running=$(docker inspect --format '{{.Config.Image}}' jarvis-whatsapp-bridge 2>/dev/null || true)
   if [ -n "$running" ] && docker ps --format '{{.Names}}' | grep -qx jarvis-whatsapp-bridge; then
@@ -41,10 +41,10 @@ switch_tag() {
     after=$(bridge_fingerprint "jarvis:$1")
   fi
   if [ -n "$before" ] && [ "$before" = "$after" ]; then
-    services=$(printf '%s\n' "$services" | grep -vx whatsapp-bridge)
+    mapfile -t services < <(printf '%s\n' "${services[@]}" | grep -vx whatsapp-bridge)
     printf 'deploy: WhatsApp bridge unchanged, left running\n'
   fi
-  docker compose up -d --wait $services
+  docker compose up -d --wait "${services[@]}"
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
 
