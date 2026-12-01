@@ -4,6 +4,8 @@ import type { WaSyncStatus } from "./message-store.js";
 export const CloseCode = {
   loggedOut: 401,
   forbidden: 403,
+  /** WhatsApp no longer accepts the WhatsApp Web version the socket presents. */
+  rejectedVersion: 405,
   connectionReplaced: 440,
   multideviceMismatch: 411,
   badSession: 500,

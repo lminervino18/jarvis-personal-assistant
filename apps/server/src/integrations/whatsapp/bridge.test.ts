@@ -72,7 +72,7 @@ function setupOptions(db: ReturnType<typeof openMigratedDatabase>, log: { info: 
   };
 }
 
-function setup(options: { notifyCode?: (code: string) => void; paired?: boolean; random?: number; maxAttempts?: number; files?: Map<string, { attachment: { name: string; mediaType: string }; data: Buffer }> } = {}) {
+function setup(options: { refreshVersion?: () => Promise<void>; notifyCode?: (code: string) => void; paired?: boolean; random?: number; maxAttempts?: number; files?: Map<string, { attachment: { name: string; mediaType: string }; data: Buffer }> } = {}) {
   const db = openMigratedDatabase(":memory:");
   const cipher = new TokenCipher(randomBytes(32));
   const store = new WhatsAppStore(db);
@@ -88,6 +88,7 @@ function setup(options: { notifyCode?: (code: string) => void; paired?: boolean;
     auth,
     pairing,
     ...(options.notifyCode ? { notifyCode: options.notifyCode } : {}),
+    ...(options.refreshVersion ? { refreshVersion: options.refreshVersion } : {}),
     outbox,
     ...(options.files ? { files: { read: (id: string) => options.files?.get(id) } } : {}),
     policy,
@@ -115,6 +116,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("bridge lifecycle", () => {
+  it("looks up the WhatsApp Web version again when WhatsApp rejects it, and logs why it closed", () => {
+    const refreshVersion = vi.fn(async () => {});
+    const { bridge, sockets, log } = setup({ refreshVersion });
+    bridge.start();
+    sockets[0]?.close(405);
+    expect(refreshVersion).toHaveBeenCalledOnce();
+    expect(log.warn).toHaveBeenCalledWith(expect.objectContaining({ code: 405, reason: "closed" }), "whatsapp connection closed, reconnecting");
+    vi.advanceTimersByTime(10_000);
+    expect(sockets).toHaveLength(2);
+  });
+
   it("records messages while open and reports a connected status with heartbeats", () => {
     const { bridge, sockets, status, count, db } = setup();
     bridge.start();

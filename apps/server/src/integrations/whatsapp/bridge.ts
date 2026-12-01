@@ -5,7 +5,7 @@ import type { LinkMode, WaSyncStatus, WhatsAppStore } from "./message-store.js";
 import type { DbAuthState } from "./auth-state.js";
 import { OWN_CHAT, type WhatsAppOutbox } from "./outbox.js";
 import type { PairingStore } from "./pairing-store.js";
-import { UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
+import { CloseCode, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
 
 /** What the bridge sends: plain text, or a file as a photo, video, audio or document (with a caption where WhatsApp allows one). */
 export type OutgoingContent =
@@ -62,6 +62,8 @@ export interface BridgeOptions {
   /** Reads chat attachments for outgoing photos and documents. */
   files?: { read(id: string): { attachment: { name: string; mediaType: string }; data: Buffer } | undefined };
   connect(auth: AuthenticationState): BridgeSocket;
+  /** Looks up the WhatsApp Web version WhatsApp accepts now, after it rejected the one in use. */
+  refreshVersion?: () => Promise<void>;
   policy: ReconnectPolicy;
   log: Pick<Logger, "info" | "warn" | "error">;
   now?: () => Date;
@@ -284,6 +286,7 @@ export class WhatsAppBridge {
     socket.end(undefined);
     const code = statusCodeOf(error);
     const reason = closeReason(error);
+    if (code === CloseCode.rejectedVersion) void this.options.refreshVersion?.();
     const decision = this.options.policy.decide(code, Boolean(this.options.auth.state.creds.me));
     if (decision.action === "stop") {
       this.options.log.warn({ code, reason }, "whatsapp connection closed for good");

@@ -1,5 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import makeWASocket from "baileys";
+import makeWASocket, { fetchLatestWaWebVersion, type WAVersion } from "baileys";
 import { TokenCipher } from "./crypto/token-cipher.js";
 import { openMigratedDatabase } from "./db/database.js";
 import { useDbAuthState } from "./integrations/whatsapp/auth-state.js";
@@ -49,6 +50,18 @@ async function run(): Promise<void> {
   }
   const auth = useDbAuthState(db, cipher);
   auth.rewrap();
+  const versionFile = resolve(dataDir, "whatsapp-web-version.json");
+  let version = existsSync(versionFile) ? (JSON.parse(readFileSync(versionFile, "utf8")) as WAVersion) : undefined;
+  const refreshVersion = async () => {
+    const latest = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(10_000) });
+    if (latest.error) {
+      log.warn("could not read the current WhatsApp Web version");
+      return;
+    }
+    version = latest.version;
+    writeFileSync(versionFile, JSON.stringify(version));
+    log.info({ version: version.join(".") }, "using the WhatsApp Web version WhatsApp accepts now");
+  };
   const bridge = new WhatsAppBridge({
     store,
     auth,
@@ -62,7 +75,8 @@ async function run(): Promise<void> {
     files: new AttachmentStore(db, resolve(dataDir, "attachments")),
     policy: new ReconnectPolicy(DEFAULT_RECONNECT),
     log,
-    connect: (state) => makeWASocket({ ...conservativeSocketConfig(log.child({ library: "baileys" }, { level: "warn" })), auth: state }),
+    connect: (state) => makeWASocket({ ...conservativeSocketConfig(log.child({ library: "baileys" }, { level: "warn" })), auth: state, ...(version ? { version } : {}) }),
+    refreshVersion,
   });
 
   const shutdown = () => {
