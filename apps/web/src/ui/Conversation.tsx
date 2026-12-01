@@ -7,8 +7,9 @@ import { BuildScreen } from "./BuildScreen.js";
 import { CallScreen } from "./CallScreen.js";
 import { ChatView } from "./ChatView.js";
 import { GlassLens } from "./GlassLens.js";
-import { GearIcon, HammerIcon, HangUpIcon, MicIcon, TransferIcon } from "./icons.js";
+import { GearIcon, GlobeIcon, HammerIcon, HangUpIcon, MicIcon, TransferIcon } from "./icons.js";
 import { Settings, SettingsSheet } from "./SettingsSheet.js";
+import { PublicationsScreen } from "./PublicationsScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
 import { ownerUploads, TRANSFER_ARRIVED } from "../transfers/uploads.js";
@@ -19,9 +20,9 @@ interface Props {
   demo?: boolean;
 }
 
-type Panel = "jarvis" | "build" | "settings" | "voice" | "transfers";
+type Panel = "jarvis" | "build" | "settings" | "voice" | "transfers" | "publications";
 
-const PANEL_PATHS: Record<string, Panel> = { "/voz": "voice", "/transferencias": "transfers" };
+const PANEL_PATHS: Record<string, Panel> = { "/voz": "voice", "/transferencias": "transfers", "/publicaciones": "publications" };
 
 const WIDE_QUERY = "(min-width: 900px)";
 const COMPOSER_FALLBACK_PX = 68;
@@ -150,6 +151,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
   );
 
   const transfers = (embedded: boolean) => <TransfersScreen embedded={embedded} onClose={closePanel} />;
+  const publications = (embedded: boolean) => <PublicationsScreen embedded={embedded} onClose={closePanel} />;
 
   const chat = (
     <ChatView
@@ -193,6 +195,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
             </span>
           </button>
           <NavButton active={panel === "transfers"} label="Transferencias" icon={<TransferIcon />} onClick={() => setPanel("transfers")} />
+          <NavButton active={panel === "publications"} label="Publicaciones" icon={<GlobeIcon />} onClick={() => setPanel("publications")} />
           <NavButton active={panel === "build"} label="Construir" icon={<HammerIcon />} onClick={() => setPanel("build")} />
           <NavButton active={panel === "settings"} label="Configuración" icon={<GearIcon />} onClick={() => setPanel("settings")} />
         </nav>
@@ -207,6 +210,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
           {panel === "build" && build(true)}
           {panel === "voice" && voice(true)}
           {panel === "transfers" && transfers(true)}
+          {panel === "publications" && publications(true)}
           {panel === "settings" && (
             <section className="settings-page" aria-labelledby="settings-page-title">
               <h2 id="settings-page-title">Configuración</h2>
@@ -232,6 +236,9 @@ export function Conversation({ session, onLogout, demo }: Props) {
           </div>
         </div>
         <div className="topbar-actions">
+          <button type="button" className="glass-button glass" aria-label="Publicaciones" aria-haspopup="dialog" onClick={() => setPanel("publications")}>
+            <GlobeIcon />
+          </button>
           <button type="button" className="glass-button glass" aria-label="Construir" aria-haspopup="dialog" onClick={() => setPanel("build")}>
             <HammerIcon />
           </button>
@@ -261,6 +268,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {panel === "build" && build(false)}
       {panel === "voice" && voice(false)}
       {panel === "transfers" && transfers(false)}
+      {panel === "publications" && publications(false)}
     </div>
   );
 }

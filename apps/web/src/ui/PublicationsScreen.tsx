@@ -1,0 +1,190 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useDialogFocus } from "../hooks.js";
+import { deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, type Publication } from "../publications/api.js";
+
+const REFRESH_MS = 30_000;
+const REMOVING_REFRESH_MS = 3_000;
+const ARMED_MS = 4000;
+const COPIED_MS = 2000;
+
+const GLYPHS = {
+  trash: "M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z",
+  pin: "M16 9V4h1a1 1 0 1 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-3 3v2h6v7l1 1 1-1v-7h6v-2a3 3 0 0 1-3-3Z",
+  link: "M3.9 12A3.1 3.1 0 0 1 7 8.9h4V7H7a5 5 0 0 0 0 10h4v-1.9H7A3.1 3.1 0 0 1 3.9 12ZM8 13h8v-2H8v2Zm9-6h-4v1.9h4a3.1 3.1 0 0 1 0 6.2h-4V17h4a5 5 0 0 0 0-10Z",
+  check: "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z",
+  download: "M11 4h2v9.2l3.3-3.3 1.4 1.4-5.7 5.7-5.7-5.7 1.4-1.4 3.3 3.3V4ZM5 18h14v2H5v-2Z",
+};
+
+function Glyph({ d, size = 18 }: { d: string; size?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" width={size} height={size}>
+      <path fill="currentColor" d={d} />
+    </svg>
+  );
+}
+
+/** A live, shrunken look at a page or an app, or the photo a download link gives; it never takes taps. */
+function Preview({ item }: { item: Publication }) {
+  const [broken, setBroken] = useState(false);
+  if (item.kind !== "link") {
+    return <iframe className="publication-frame" src={item.url} title={`Vista previa de ${item.title}`} loading="lazy" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true" />;
+  }
+  if (item.thumbnail && !broken) return <img src={item.thumbnail} alt="" loading="lazy" onError={() => setBroken(true)} />;
+  return (
+    <span className="publication-file">
+      <Glyph d={GLYPHS.download} size={28} />
+      <span className="transfer-ext">{item.title.includes(".") ? item.title.split(".").pop()?.toUpperCase().slice(0, 5) : "ARCHIVO"}</span>
+    </span>
+  );
+}
+
+interface TileProps {
+  item: Publication;
+  now: Date;
+  onChange(): void;
+}
+
+function Tile({ item, now, onChange }: TileProps) {
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const kept = item.expiresAt === null;
+
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), ARMED_MS);
+    return () => clearTimeout(timer);
+  }, [armed]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const act = async (action: () => Promise<boolean>) => {
+    setBusy(true);
+    await action();
+    setBusy(false);
+    onChange();
+  };
+
+  const remove = () => {
+    if (!armed) return setArmed(true);
+    setArmed(false);
+    void act(() => deletePublication(item));
+  };
+
+  const copy = () => void navigator.clipboard?.writeText(item.url).then(() => setCopied(true), () => undefined);
+
+  return (
+    <li className="transfer-item publication-item" data-armed={armed} data-removing={item.removing ?? false}>
+      <a className="transfer-tile" href={item.url} target="_blank" rel="noreferrer" aria-label={`Abrir ${item.title}`}>
+        <span className="transfer-thumb publication-thumb" data-kind={item.kind}>
+          {!item.removing && <Preview item={item} />}
+          <span className="publication-badge">{KIND_LABELS[item.kind]}</span>
+        </span>
+        <span className="transfer-name">{item.title}</span>
+        <span className="transfer-meta">{publicationMeta(item, now)}</span>
+      </a>
+      {!item.removing && (
+        <>
+          <button
+            type="button"
+            className="transfer-tile-delete glass"
+            data-armed={armed}
+            disabled={busy}
+            aria-label={armed ? `Confirmar: borrar para siempre ${item.title}` : `Borrar ${item.title}`}
+            onClick={remove}
+          >
+            {armed ? deleteWarning(item) : <Glyph d={GLYPHS.trash} />}
+          </button>
+          <div className="publication-tile-actions">
+            {item.keepable && (
+              <button
+                type="button"
+                className="publication-tile-button glass"
+                data-on={kept}
+                aria-pressed={kept}
+                disabled={busy}
+                aria-label={kept ? `Dejar que venza ${item.title}` : `Mantener ${item.title}`}
+                onClick={() => void act(() => keepPublication(item, !kept))}
+              >
+                <Glyph d={GLYPHS.pin} />
+              </button>
+            )}
+            <button type="button" className="publication-tile-button glass" data-on={copied} aria-label={`Copiar el link de ${item.title}`} onClick={copy}>
+              <Glyph d={copied ? GLYPHS.check : GLYPHS.link} />
+            </button>
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+
+interface Props {
+  onClose(): void;
+  embedded?: boolean;
+}
+
+/**
+ * Publicaciones: what JARVIS has online on the public domain (pages, apps and download links).
+ * Pages and apps go away a week after their last change unless the owner keeps them; anything
+ * can be deleted for good from here.
+ */
+export function PublicationsScreen({ onClose, embedded }: Props) {
+  const [items, setItems] = useState<Publication[] | "loading" | "failed">("loading");
+  const dialog = useRef<HTMLElement>(null);
+  useDialogFocus(dialog, !embedded);
+
+  const refresh = useCallback(() => void fetchPublications().then((next) => setItems(next ?? "failed")), []);
+  const removing = Array.isArray(items) && items.some((item) => item.removing);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, removing ? REMOVING_REFRESH_MS : REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [refresh, removing]);
+
+  useEffect(() => {
+    if (embedded) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [embedded, onClose]);
+
+  const now = new Date();
+  return (
+    <section
+      ref={dialog}
+      className={`build publications${embedded ? " build-embedded" : ""}`}
+      {...(embedded ? {} : { role: "dialog", "aria-modal": true, tabIndex: -1 })}
+      aria-labelledby="publications-title"
+    >
+      <header className="build-header">
+        <div>
+          <h2 id="publications-title">Publicaciones</h2>
+          <p>Lo que está online con link. Páginas y apps se borran solas a los 7 días del último cambio, salvo las que fijes con el pin.</p>
+        </div>
+        {!embedded && (
+          <button type="button" className="build-done" onClick={onClose}>
+            Listo
+          </button>
+        )}
+      </header>
+      <div className="build-list">
+        {items === "loading" && <p className="transfer-message">Cargando…</p>}
+        {items === "failed" && <p className="transfer-message">No pude traer las publicaciones. Probá de nuevo en un rato.</p>}
+        {Array.isArray(items) && items.length === 0 && <p className="transfer-message">No hay nada publicado.</p>}
+        {Array.isArray(items) && items.length > 0 && (
+          <ul className="transfer-grid" aria-label="Publicaciones">
+            {items.map((item) => (
+              <Tile key={`${item.kind}:${item.id}`} item={item} now={now} onChange={refresh} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

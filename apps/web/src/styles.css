@@ -2817,6 +2817,96 @@ button {
   font-size: 14px;
 }
 
+.publication-item .transfer-tile {
+  text-decoration: none;
+}
+
+.publication-thumb {
+  background: var(--grouped);
+}
+
+.publication-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 300%;
+  height: 300%;
+  border: 0;
+  background: #fff;
+  transform: scale(0.3334);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.publication-file {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--secondary);
+}
+
+.publication-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.publication-item[data-removing="true"] {
+  opacity: 0.5;
+}
+
+.publication-item[data-armed="true"] .transfer-tile-delete {
+  right: 8px;
+  height: auto;
+  min-height: 40px;
+  padding: 8px 12px;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.publication-item[data-armed="true"] .publication-tile-actions {
+  display: none;
+}
+
+.publication-tile-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+
+.publication-tile-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--label);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.publication-tile-button[data-on="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.publication-tile-button:active {
+  transform: scale(0.94);
+}
+
 .transfer-viewer {
   position: fixed;
   inset: 0;

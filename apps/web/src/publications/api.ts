@@ -1,0 +1,61 @@
+export type PublicationKind = "page" | "app" | "link";
+
+export interface Publication {
+  kind: PublicationKind;
+  id: string;
+  title: string;
+  url: string;
+  createdAt: string;
+  /** When it goes away on its own; null while the owner keeps it. */
+  expiresAt: string | null;
+  keepable: boolean;
+  removing?: boolean;
+  responses?: number;
+  /** An owner-only picture of what a download link gives, when it is a photo. */
+  thumbnail?: string;
+}
+
+const path = (item: Pick<Publication, "kind" | "id">) => `/api/publications/${item.kind}/${encodeURIComponent(item.id)}`;
+
+async function request(url: string, init: RequestInit = {}): Promise<Response | null> {
+  const response = await fetch(url, { credentials: "same-origin", ...init }).catch(() => null);
+  return response?.ok ? response : null;
+}
+
+export async function fetchPublications(): Promise<Publication[] | null> {
+  const response = await request("/api/publications");
+  return response ? ((await response.json()) as { items: Publication[] }).items : null;
+}
+
+export async function keepPublication(item: Publication, keep: boolean): Promise<boolean> {
+  return (await request(`${path(item)}/keep`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keep }) })) !== null;
+}
+
+export async function deletePublication(item: Publication): Promise<boolean> {
+  return (await request(path(item), { method: "DELETE" })) !== null;
+}
+
+/** «6 días», «5 h» or «20 min» until it goes away. */
+export function expiresIn(expiresAt: string, now: Date): string {
+  const minutes = Math.max(0, Math.round((Date.parse(expiresAt) - now.getTime()) / 60_000));
+  if (minutes >= 48 * 60) return `${Math.round(minutes / (24 * 60))} días`;
+  if (minutes >= 60) return `${Math.round(minutes / 60)} h`;
+  return `${Math.max(1, minutes)} min`;
+}
+
+export const KIND_LABELS: Record<PublicationKind, string> = { page: "Página", app: "App", link: "Descarga" };
+
+/** What a tile says under the title: when it goes away, and the answers a page collected. */
+export function publicationMeta(item: Publication, now: Date): string {
+  const parts: string[] = [];
+  if (item.removing) parts.push("Borrándose…");
+  else parts.push(item.expiresAt ? `Se borra en ${expiresIn(item.expiresAt, now)}` : "Fijada, no vence");
+  if (item.responses) parts.push(item.responses === 1 ? "1 respuesta" : `${item.responses} respuestas`);
+  return parts.join(" · ");
+}
+
+/** The second tap's words: what goes with it. */
+export function deleteWarning(item: Publication): string {
+  if (item.responses) return `¿Borrar para siempre, con ${item.responses === 1 ? "su respuesta" : `sus ${item.responses} respuestas`}?`;
+  return "¿Borrar para siempre?";
+}
