@@ -141,6 +141,8 @@ infra/scripts/deploy.sh rollback                             # previous tag
 
 After a successful deploy, `deploy.sh` keeps only the running tag and the previous one of the `jarvis*` images and trims the build cache to 10 GB, so repeated deploys do not fill the disk.
 
+The WhatsApp bridge is left running when its bundle (`dist/whatsapp-bridge.js`) and its Baileys version are the same in the new image. Every restart is a new login for WhatsApp, and dozens in a day made it drop the session (2026-11-30). Its image is kept while it runs.
+
 Database migrations only move forward. Rolling back the image does not undo a migration; if the new version migrated the database and the old one cannot read it, restore the pre-deploy snapshot as described in `docs/runbook.md`.
 
 ## 7. Verifying the toolchain without a server

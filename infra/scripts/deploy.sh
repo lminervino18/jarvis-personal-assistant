@@ -19,11 +19,32 @@ write_var() {
 host_runner_installer=/usr/local/sbin/jarvis-agent-runner-install
 build_cache_limit=${JARVIS_BUILD_CACHE_LIMIT:-10GB}
 
+# A hash of the WhatsApp bridge code and library in an image; empty when they cannot be read.
+bridge_fingerprint() {
+  local content
+  content=$(docker run --rm --entrypoint sh "$1" -c 'cat /app/dist/whatsapp-bridge.js /app/node_modules/baileys/package.json' 2>/dev/null) || return 0
+  if [ -n "$content" ]; then printf '%s' "$content" | sha256sum | cut -d' ' -f1; fi
+}
+
+# Every reconnection is a new login for WhatsApp, and many in a day make it drop the session, so a
+# deploy leaves the bridge running unless its code or library changed.
 switch_tag() {
+  local services
   write_var JARVIS_PREVIOUS_TAG "$(read_var JARVIS_TAG)"
   write_var JARVIS_TAG "$1"
   docker network inspect jarvis_apps >/dev/null 2>&1 || docker network create jarvis_apps >/dev/null
-  docker compose up -d --wait
+  services=$(docker compose config --services)
+  local running before="" after=""
+  running=$(docker inspect --format '{{.Config.Image}}' jarvis-whatsapp-bridge 2>/dev/null || true)
+  if [ -n "$running" ] && docker ps --format '{{.Names}}' | grep -qx jarvis-whatsapp-bridge; then
+    before=$(bridge_fingerprint "$running")
+    after=$(bridge_fingerprint "jarvis:$1")
+  fi
+  if [ -n "$before" ] && [ "$before" = "$after" ]; then
+    services=$(printf '%s\n' "$services" | grep -vx whatsapp-bridge)
+    printf 'deploy: WhatsApp bridge unchanged, left running\n'
+  fi
+  docker compose up -d --wait $services
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
 

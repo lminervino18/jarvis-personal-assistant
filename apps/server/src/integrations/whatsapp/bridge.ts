@@ -71,6 +71,8 @@ export type BridgePhase = "idle" | "connecting" | "open" | "waiting" | "stopped"
 
 const statusCodeOf = (error: unknown): number | undefined => (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
 const errorName = (error: unknown) => (error instanceof Error ? error.name : "unknown");
+/** WhatsApp's short reason for a close («Connection Failure», «Stream Errored (conflict)»), never message contents. */
+const closeReason = (error: unknown) => (error instanceof Error ? error.message.slice(0, 80) : undefined);
 
 /**
  * WhatsApp session. It reacts to events and records them, and sends only texts the owner
@@ -280,16 +282,20 @@ export class WhatsAppBridge {
     this.options.pairing.clear();
     this.socket = undefined;
     socket.end(undefined);
-    const decision = this.options.policy.decide(statusCodeOf(error), Boolean(this.options.auth.state.creds.me));
-    if (decision.action === "stop") this.halt(decision);
-    else this.scheduleReconnect(decision.delayMs, decision.attempt);
+    const code = statusCodeOf(error);
+    const reason = closeReason(error);
+    const decision = this.options.policy.decide(code, Boolean(this.options.auth.state.creds.me));
+    if (decision.action === "stop") {
+      this.options.log.warn({ code, reason }, "whatsapp connection closed for good");
+      this.halt(decision);
+    } else this.scheduleReconnect(decision.delayMs, decision.attempt, code, reason);
   }
 
-  private scheduleReconnect(delayMs: number, attempt: number): void {
+  private scheduleReconnect(delayMs: number, attempt: number, code?: number, reason?: string): void {
     this.phase = "waiting";
     const detail = delayMs >= SLOW_RETRY_FROM_MS ? `Sin conexión; vuelvo a probar en ${Math.round(delayMs / 60_000)} minutos.` : `Reconectando (intento ${attempt}).`;
     this.options.store.setStatus("baileys", "disconnected", this.now(), detail);
-    this.options.log.warn({ attempt, delayMs }, "whatsapp connection closed, reconnecting");
+    this.options.log.warn({ attempt, delayMs, code, reason }, "whatsapp connection closed, reconnecting");
     this.reconnectTimer = setTimeout(() => this.open(), delayMs);
     this.watchForWake();
   }
