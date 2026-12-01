@@ -5,7 +5,9 @@ import Database from "better-sqlite3";
 const db = new Database("/data/jarvis.db", { readonly: true });
 const since = process.env.SINCE ?? "1970-01-01T00:00:00Z";
 const rows = db
-  .prepare("SELECT input_mode, status, used_tools, stt_ms, first_text_ms, first_audio_ms, client_first_audio_ms FROM turns WHERE started_at >= ? ORDER BY started_at")
+  .prepare(
+    "SELECT input_mode, status, used_tools, stt_ms, first_text_ms, first_audio_ms, client_first_audio_ms, ack_ms, endpoint_reason, endpoint_ms, cancel_reason, heard_ms FROM turns WHERE started_at >= ? ORDER BY started_at",
+  )
   .all(since);
 
 function percentile(values, p) {
@@ -29,3 +31,17 @@ for (const [label, turns] of [["voice, completed", voice.filter((turn) => turn.s
   console.log(`  first audio    p50 / p95: ${column(turns, "first_audio_ms")} (server)`);
   console.log(`  heard by phone p50 / p95: ${column(turns, "client_first_audio_ms")}`);
 }
+const counted = (turns, key) => {
+  const counts = {};
+  for (const turn of turns) if (turn[key] !== null && turn[key] !== undefined) counts[turn[key]] = (counts[turn[key]] ?? 0) + 1;
+  return JSON.stringify(counts);
+};
+const completed = voice.filter((turn) => turn.status === "completed");
+const acknowledged = completed.filter((turn) => turn.ack_ms !== null);
+console.log(`end of turn reasons: ${counted(voice, "endpoint_reason")}`);
+console.log(`  pause to close p50 / p95: ${column(voice.filter((turn) => turn.endpoint_reason === "silence" || turn.endpoint_reason === "complete"), "endpoint_ms")}`);
+console.log(`cancelled by: ${counted(voice.filter((turn) => turn.status === "cancelled"), "cancel_reason")}`);
+console.log(`spoken acknowledgments: ${acknowledged.length} of ${completed.length} completed turns`);
+console.log(`  acknowledgment p50 / p95: ${column(acknowledged, "ack_ms")}`);
+console.log(`  useful audio after an acknowledgment p50 / p95: ${column(acknowledged, "first_text_ms")} (first text; the acknowledgment does not shorten it)`);
+console.log(`heard before interrupting p50 / p95: ${column(voice.filter((turn) => turn.heard_ms !== null), "heard_ms")}`);

@@ -27,6 +27,7 @@ import { sql as mediaDriveSql } from "./migrations/023-media-drive.js";
 import { sql as tricountsSql } from "./migrations/024-tricounts.js";
 import { sql as videoEditsSql } from "./migrations/025-video-edits.js";
 import { sql as maintenanceSql } from "./migrations/026-maintenance.js";
+import { sql as voiceTurnMetricsSql } from "./migrations/027-voice-turn-metrics.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -71,6 +72,7 @@ export const migrations: Migration[] = [
   { version: 24, name: "tricounts", sql: tricountsSql },
   { version: 25, name: "video-edits", sql: videoEditsSql },
   { version: 26, name: "maintenance", sql: maintenanceSql },
+  { version: 27, name: "voice-turn-metrics", sql: voiceTurnMetricsSql },
 ];
 
 /**

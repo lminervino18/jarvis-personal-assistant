@@ -64,12 +64,16 @@ export const AudioResumeMessage = z.object({ type: z.literal("audio.resume"), tu
 export const AudioEndMessage = z.object({
   type: z.literal("audio.end"),
   turnId: Id,
+  /** «manual» when the owner tapped «Listo»; otherwise the phone's own limits ended it. */
+  reason: z.enum(["manual", "silence", "limit"]).optional(),
 });
 
 export const TurnCancelMessage = z.object({
   type: z.literal("turn.cancel"),
   turnId: Id,
   reason: z.enum(["user_stop", "barge_in", "superseded"]),
+  /** How much of the reply's audio the owner heard before stopping it. */
+  heardMs: z.number().int().min(0).max(3_600_000).optional(),
 });
 
 export const ActionDecisionMessage = z.object({

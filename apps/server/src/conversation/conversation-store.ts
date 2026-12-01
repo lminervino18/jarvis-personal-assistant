@@ -53,6 +53,11 @@ export interface TurnMetrics {
   sttMs?: number;
   firstTextMs?: number;
   firstAudioMs?: number;
+  ackMs?: number;
+  endpointReason?: string;
+  endpointMs?: number;
+  cancelReason?: string;
+  heardMs?: number;
 }
 
 function toHistoryItem(row: MessageRow): HistoryItem {
@@ -156,7 +161,8 @@ export class ConversationStore {
     this.db
       .prepare(
         `UPDATE turns SET status = ?, error_code = ?, claude_session_id = ?, tainted = ?, used_tools = ?, ended_at = ?,
-           first_text_ms = ?, first_audio_ms = ?, input_tokens = ?, cache_read_tokens = ?, cache_creation_tokens = ?, output_tokens = ?
+           first_text_ms = ?, first_audio_ms = ?, input_tokens = ?, cache_read_tokens = ?, cache_creation_tokens = ?, output_tokens = ?,
+           ack_ms = ?, endpoint_reason = ?, endpoint_ms = ?, cancel_reason = ?, heard_ms = ?
          WHERE id = ?`,
       )
       .run(
@@ -172,6 +178,11 @@ export class ConversationStore {
         outcome.usage?.cacheReadTokens ?? null,
         outcome.usage?.cacheCreationTokens ?? null,
         outcome.usage?.outputTokens ?? null,
+        metrics.ackMs ?? null,
+        metrics.endpointReason ?? null,
+        metrics.endpointMs ?? null,
+        metrics.cancelReason ?? null,
+        metrics.heardMs ?? null,
         turnId,
       );
   }
