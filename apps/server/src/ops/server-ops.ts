@@ -55,23 +55,28 @@ const clip = (text: string) => (text.length > OUTPUT_LIMIT ? `…${text.slice(-O
 
 /** Runs a read-only query inside the server container, refusing writes and the credential tables. */
 export const QUERY_SCRIPT = `
-const [path, sql, limit, blocked] = process.argv.slice(1);
-const Database = require("better-sqlite3");
-const db = new Database(path, { readonly: true, fileMustExist: true });
-const statement = db.prepare(sql);
-if (!statement.reader || !statement.readonly) throw new Error("solo consultas de lectura (SELECT, WITH o PRAGMA de lectura)");
-const roots = new Map(db.prepare("SELECT rootpage, tbl_name FROM sqlite_master WHERE rootpage > 0").all().map((row) => [row.rootpage, row.tbl_name]));
-const denied = new Set(blocked.split(","));
-for (const op of db.prepare("EXPLAIN " + sql).all()) {
-  const table = op.opcode === "OpenRead" ? roots.get(op.p2) : undefined;
-  if (table && denied.has(table)) throw new Error("la tabla " + table + " guarda credenciales y no se lee");
+try {
+  const [path, sql, limit, blocked] = process.argv.slice(1);
+  const Database = require("better-sqlite3");
+  const db = new Database(path, { readonly: true, fileMustExist: true });
+  const statement = db.prepare(sql);
+  if (!statement.reader || !statement.readonly) throw new Error("solo consultas de lectura (SELECT, WITH o PRAGMA de lectura)");
+  const roots = new Map(db.prepare("SELECT rootpage, tbl_name FROM sqlite_master WHERE rootpage > 0").all().map((row) => [row.rootpage, row.tbl_name]));
+  const denied = new Set(blocked.split(","));
+  for (const op of db.prepare("EXPLAIN " + sql).all()) {
+    const table = op.opcode === "OpenRead" ? roots.get(op.p2) : undefined;
+    if (table && denied.has(table)) throw new Error("la tabla " + table + " guarda credenciales y no se lee");
+  }
+  const rows = [];
+  for (const row of statement.iterate()) {
+    rows.push(Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === "string" && value.length > 2000 ? value.slice(0, 2000) + "…" : Buffer.isBuffer(value) ? "[binario]" : value])));
+    if (rows.length >= Number(limit)) break;
+  }
+  process.stdout.write(JSON.stringify(rows, null, 1));
+} catch (error) {
+  process.stderr.write(error.message);
+  process.exit(1);
 }
-const rows = [];
-for (const row of statement.iterate()) {
-  rows.push(Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === "string" && value.length > 2000 ? value.slice(0, 2000) + "…" : Buffer.isBuffer(value) ? "[binario]" : value])));
-  if (rows.length >= Number(limit)) break;
-}
-process.stdout.write(JSON.stringify(rows, null, 1));
 `;
 
 /**
