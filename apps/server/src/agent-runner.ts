@@ -7,6 +7,7 @@ import { AppBuilder } from "./apps/app-builder.js";
 import { AppStore } from "./apps/app-store.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildSession } from "./build-chat/build-session.js";
+import { OpsSpool } from "./ops/server-ops.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
 import { loadRunnerConfig } from "./tasks/runner-config.js";
 import { TaskRunner } from "./tasks/task-runner.js";
@@ -46,6 +47,7 @@ const build = new BuildSession({
   env: { ...agentEnvironment(config.agent), CI: "true" },
   log: logger,
   timezone: config.timezone,
+  ops: new OpsSpool(join(config.workDir, "ops")),
 });
 
 const apps = new AppBuilder({

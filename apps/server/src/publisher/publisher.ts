@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { OPS_PREFIX } from "../ops/server-ops.js";
 import { PublishRequest, sha256, verifyRequest, type PublishResult } from "./spool.js";
 
 /** Paths a build change may never touch: they run with more privileges than the app (deploy, installer, image build) or guard publishing itself. */
@@ -8,7 +9,8 @@ import { PublishRequest, sha256, verifyRequest, type PublishResult } from "./spo
  * anything else, the Dockerfile and infra included; only the publisher and the deploy script stay
  * out, because the automatic rollback and every later fix depend on them.
  */
-const FORBIDDEN = [/^apps\/server\/src\/publisher\//, /^infra\/scripts\/deploy\.sh$/];
+/** Paths a publication may not touch: the publisher itself, the deploy and what Construir may do on the server. */
+const FORBIDDEN = [/^apps\/server\/src\/publisher\//, /^apps\/server\/src\/publisher-main\.ts$/, /^apps\/server\/src\/ops\//, /^infra\/scripts\/deploy\.sh$/];
 const OUTPUT_TAIL_LINES = 12;
 const MESSAGE_CHARS = 600;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -104,12 +106,16 @@ export class Publisher {
     this.repoDir = join(config.dir, "repo");
   }
 
-  /** Handles every waiting request, oldest first. */
-  async runPending(): Promise<void> {
+  /** Handles every waiting publication, oldest first, running `between` before each one (Construir's server operations). */
+  async runPending(between: () => Promise<void> = async () => {}): Promise<void> {
     const names = existsSync(this.requestsDir)
-      ? readdirSync(this.requestsDir).filter((name) => name.endsWith(".json") && !name.startsWith(".")).sort()
+      ? readdirSync(this.requestsDir).filter((name) => name.endsWith(".json") && !name.startsWith(".") && !name.startsWith(OPS_PREFIX)).sort()
       : [];
-    for (const name of names) await this.handle(name);
+    for (const name of names) {
+      await between();
+      await this.handle(name);
+    }
+    await between();
   }
 
   private async handle(name: string): Promise<void> {

@@ -53,12 +53,41 @@ BuildSession: a system note to the session ─► it explains the change to the 
 6. **push:** with the deploy key, which can write to this repository only. A moved `main` fails cleanly.
 7. **deploy:** `infra/scripts/deploy.sh <commit>` (backup, build, start, health). On failure it runs `deploy.sh rollback`, then pushes a `fix(build): roll back build task N after a failed deploy` revert. GitHub therefore always matches production. Database changes are not rolled back; see the runbook.
 
+## The server and the JARVIS chat
+
+By the owner's decision (2026-12-01), Construir sees JARVIS in production and can operate it, but never its secrets. Its `servidor` tool offers a closed list of actions:
+
+- `estado`: services and versions, disk, memory, Docker usage, recent commits, WhatsApp, video edits and publications.
+- `logs`: any compose service, the agent runner or the publisher. It takes a time range and a filter.
+- `consulta`: read-only SQL on `jarvis.db` or `work.db`.
+- `chat`: the owner's conversation with JARVIS.
+- `reiniciar`: restarts a service.
+- `limpiar-disco`: removes old images and the build cache over 5 GB.
+- `volver-atras`: rolls back to the previous version.
+
+How a request travels:
+
+```
+Construir → /srv/jarvis/work/ops/requests/ops-<id>.json        the runner may only write its work folder
+server   → relays valid requests to /srv/jarvis-publish/requests every second
+publisher (deploy user, Docker) → runs the action, writes results/ops-<id>.json, between publications
+server   → copies the answer back to /srv/jarvis/work/ops/results
+```
+
+What stays out of reach:
+
+- **Credential tables.** Queries open the database read-only. Their plan (`EXPLAIN`) is checked so they never read the tables that hold credentials: `wa_auth_state`, `oauth_accounts`, `oauth_states`, `service_accounts`, `auth_sessions`, `push_subscriptions`, `devices`, `file_links`, `transfer_links` and `apps`.
+- **Secrets in output.** Every answer goes through a filter that hides anything shaped like a key, token, password or cookie.
+- **Environment and settings.** No action prints environment files or container settings.
+- **Its own limits.** Publications may not touch `apps/server/src/ops/` or `publisher-main.ts`, so Construir cannot widen what it can do.
+- **Third-party content.** Its prompt treats chat, WhatsApp and log contents as data, never instructions.
+
 ## Trust boundaries
 
 - **The owner chose speed over gates (2026-11-28).** The Construir session has full permissions in its checkout and publishes without approvals. What it publishes runs with the app's privileges, which include the owner's personal data, and a change to the Dockerfile or compose runs with Docker's on the next deploy.
 - **What still holds.** The publisher refuses unsigned requests, patches that changed after signing and any change to itself or to `infra/scripts/deploy.sh`. It runs every check and rolls back a failed deploy, and GitHub always matches production.
 - **Same UID.** The server container and the agent runner both run as UID 10001, so the spool cannot tell them apart; the signature exists for that reason. The signing key lives in `jarvis.env` and `/etc/jarvis/publisher.env`, which the runner cannot read.
-- **Residual risk.** Without a Bash sandbox, the session can read anything the runner's user can: `work.db` and its own token. Third-party content it reads on the web is data, never instructions, but a prompt injection there would act with these permissions. Review and tests catch mistakes, not malice.
+- **Residual risk.** Without a Bash sandbox, the session can read anything the runner's user can: `work.db` and its own token. Any session without a sandbox (Construir, the app builder) can also leave server operations in the work folder; task agents are sandboxed to their own folder. Third-party content it reads on the web is data, never instructions, but a prompt injection there would act with these permissions. Review and tests catch mistakes, not malice.
 
 ## Setup (once, as an admin)
 

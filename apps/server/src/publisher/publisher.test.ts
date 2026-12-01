@@ -60,14 +60,25 @@ function setup(answers: (call: Call) => Partial<ExecResult> | undefined = () => 
 
 describe("patch paths", () => {
   it("reads every path a patch touches and blocks the privileged ones", () => {
-    const patch = `${PATCH}diff --git a/infra/scripts/deploy.sh b/infra/scripts/deploy.sh\ndiff --git a/apps/server/src/publisher/spool.ts b/apps/server/src/publisher/spool.ts\ndiff --git a/Dockerfile b/Dockerfile\n`;
-    expect(forbiddenPaths(patchPaths(patch))).toEqual(["infra/scripts/deploy.sh", "apps/server/src/publisher/spool.ts"]);
+    const patch = `${PATCH}diff --git a/infra/scripts/deploy.sh b/infra/scripts/deploy.sh\ndiff --git a/apps/server/src/publisher/spool.ts b/apps/server/src/publisher/spool.ts\ndiff --git a/apps/server/src/ops/server-ops.ts b/apps/server/src/ops/server-ops.ts\ndiff --git a/Dockerfile b/Dockerfile\n`;
+    expect(forbiddenPaths(patchPaths(patch))).toEqual(["infra/scripts/deploy.sh", "apps/server/src/publisher/spool.ts", "apps/server/src/ops/server-ops.ts"]);
     expect(forbiddenPaths(["apps/web/../../etc/passwd"])).toHaveLength(1);
     expect(forbiddenPaths(patchPaths(PATCH))).toEqual([]);
   });
 });
 
 describe("publisher", () => {
+  it("leaves Construir's server operations to the operations runner, between publications", async () => {
+    const { dir, publisher } = setup();
+    writeFileSync(join(dir, "requests", "ops-6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a11.json"), "{}");
+    let between = 0;
+    await publisher.runPending(async () => {
+      between += 1;
+    });
+    expect(between).toBe(1);
+    expect(existsSync(join(dir, "requests", "ops-6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a11.json"))).toBe(true);
+  });
+
   it("checks, commits as the owner, pushes with the deploy key and deploys that commit", async () => {
     const { dir, publisher, submit, result, calls, ran } = setup();
     submit();

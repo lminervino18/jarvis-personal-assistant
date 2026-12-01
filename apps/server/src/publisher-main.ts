@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { runPendingOps, ServerOps } from "./ops/server-ops.js";
 import { Publisher } from "./publisher/publisher.js";
 import { jsonLog as log, spawnExec as exec } from "./util/spawn-exec.js";
 
@@ -34,4 +35,5 @@ const publisher = new Publisher(
   exec,
   log,
 );
-await publisher.runPending();
+const ops = new ServerOps({ jarvisDir: env.JARVIS_DIR }, exec);
+await publisher.runPending(() => runPendingOps(env.PUBLISH_DIR, ops, log));

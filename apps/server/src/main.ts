@@ -53,6 +53,7 @@ import { AttachmentStore } from "./attachments/attachment-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
 import { registerEditRoutes } from "./edits/edit-routes.js";
+import { relayOps } from "./ops/server-ops.js";
 import { EditStore } from "./edits/edit-store.js";
 import { VideoStore } from "./videos/video-store.js";
 import { sendRequestedVideos, sendVideo } from "./videos/video-delivery.js";
@@ -89,6 +90,7 @@ import { Outbox } from "./worker/outbox.js";
 import type { TaskActionOutcome } from "./ws/client-connection.js";
 
 const PUBLICATION_SYNC_MS = 5_000;
+const OPS_RELAY_MS = 1_000;
 const APP_SYNC_MS = 3_000;
 
 function cardOutcome(service: TaskService, outcome: TaskOutcome): TaskActionOutcome {
@@ -196,6 +198,16 @@ const tasks =
       )
     : undefined;
 if (tasks && config.tasks?.publish) setInterval(() => tasks.syncPublications(new Date()), PUBLICATION_SYNC_MS).unref();
+if (config.tasks?.publish) {
+  const { workDir, publish } = config.tasks;
+  setInterval(() => {
+    try {
+      relayOps(join(workDir, "ops"), publish.dir);
+    } catch (error) {
+      logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "server operations relay failed");
+    }
+  }, OPS_RELAY_MS).unref();
+}
 if (tasks) setInterval(() => tasks.autoPublish(new Date(), connections.accounts?.get("github")?.account), PUBLICATION_SYNC_MS).unref();
 services.tasks = tasks;
 const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb)) : undefined;
