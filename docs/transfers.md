@@ -8,7 +8,7 @@ Status: *implemented* and *tested with fixtures*. A real end-to-end run in Chrom
 
 - **The owner, from the chat:** «+» › «Transferir en calidad original». It uploads the bytes as they are, unlike «Foto o archivo para Jarvis», which compresses images for the model.
 - **The owner, from Transferencias:**
-  - phone: «+» › «Ver transferencias», or the notification;
+  - phone: the sections drawer (swipe right anywhere, or the menu button at the top left), or the notification;
   - computer: the sidebar.
   - Files can be dropped on the page.
 - **Someone else:** an upload link (`/subir/<token>`) created from Transferencias or by Jarvis (`transfer_upload_link`). It is a page with no account and lasts 24 hours.

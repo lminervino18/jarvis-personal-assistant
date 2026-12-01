@@ -1,6 +1,6 @@
 # Publicaciones
 
-Everything JARVIS has online on the public domain (`p.lminervino18.com`), in one section of the app: «Publicaciones», in the side bar on a computer and the globe button at the top on the phone (`/publicaciones`).
+Everything JARVIS has online on the public domain (`p.lminervino18.com`), in one section of the app: «Publicaciones», in the side bar on a computer and in the sections drawer on the phone (`/publicaciones`).
 
 Status: *implemented*, *tested with fixtures* (server: listing, keep, delete, expiry warnings, app deletion through the host; web: texts).
 

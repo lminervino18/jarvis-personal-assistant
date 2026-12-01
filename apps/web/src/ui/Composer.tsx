@@ -28,7 +28,6 @@ interface Props {
   onFocus?(): void;
   /** Files chosen to pass between devices in their original quality, never compressed. */
   onTransfer?(files: File[]): void;
-  onOpenTransfers?(): void;
 }
 
 const MAX_FIELD_PX = 140;
@@ -46,7 +45,7 @@ function revoke(items: readonly Pending[]): void {
 }
 
 export function Composer(props: Props) {
-  const { online, busy, dictation, dictated, levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onFocus, onTransfer, onOpenTransfers, placeholder = "Mensaje", active = true } = props;
+  const { online, busy, dictation, dictated, levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onFocus, onTransfer, placeholder = "Mensaje", active = true } = props;
   const [menu, setMenu] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   const transferPicker = useRef<HTMLInputElement>(null);
@@ -276,12 +275,6 @@ export function Composer(props: Props) {
                 <strong>Transferir en calidad original</strong>
                 <small>Sin comprimir, para bajarlo en otro lado</small>
               </button>
-              {onOpenTransfers && (
-                <button type="button" role="menuitem" onClick={() => choose(onOpenTransfers)}>
-                  <strong>Ver transferencias</strong>
-                  <small>Lo que subiste y lo que te mandaron</small>
-                </button>
-              )}
             </div>
           )}
         </div>
