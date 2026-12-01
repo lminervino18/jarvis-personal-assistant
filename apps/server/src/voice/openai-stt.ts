@@ -57,12 +57,28 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     return true;
   }
 
+  private names = "";
+
+  /**
+   * Names the owner often says (his contacts), added to the hint so Whisper spells them right. It
+   * only biases spelling; it is never an instruction and never replaces what was heard.
+   */
+  setNames(names: readonly string[]): void {
+    const unique = [...new Set(names.map((name) => name.trim()).filter((name) => /^[\p{L}][\p{L} '.-]{1,30}$/u.test(name)))].slice(0, 25);
+    this.names = unique.length ? ` Nombres: ${unique.join(", ")}.` : "";
+  }
+
+  private get prompt(): string | undefined {
+    return this.options.prompt ? `${this.options.prompt}${this.names}`.slice(0, 600) : undefined;
+  }
+
   startCapture(options: { turnId: string; format: AudioFormat; signal: AbortSignal }): SpeechCapture {
     const chunks: Uint8Array[] = [];
     return {
       push: (pcm) => chunks.push(pcm.slice()),
       peek: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
       finish: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
+      finishUpTo: (bytes) => this.transcribe(concatBytes(chunks).subarray(0, bytes - (bytes % 2)), options.format, options.signal),
       cancel: () => {
         chunks.length = 0;
       },
@@ -82,7 +98,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     if (!response.ok) throw new Error(`${this.provider} transcription failed with status ${response.status}`);
     const body = (await response.json()) as { text?: unknown };
     if (typeof body.text !== "string") throw new Error(`${this.provider} returned no transcript`);
-    const text = this.options.prompt && repeatsPrompt(body.text, this.options.prompt) ? "" : body.text.trim();
+    const text = this.prompt && repeatsPrompt(body.text, this.prompt) ? "" : body.text.trim();
     return { text, provider: this.provider, latencyMs: performance.now() - startedAt, audioMs };
   }
 
@@ -177,7 +193,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     form.set("response_format", "json");
     form.set("temperature", "0");
     if (this.options.language) form.set("language", this.options.language);
-    if (this.options.prompt) form.set("prompt", this.options.prompt);
+    if (this.prompt) form.set("prompt", this.prompt);
     return form;
   }
 }

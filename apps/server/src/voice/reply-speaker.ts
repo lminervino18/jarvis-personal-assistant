@@ -1,6 +1,7 @@
 import type { AudioFormat } from "@jarvis/contracts";
 import { SentenceChunker } from "./chunker.js";
 import { LinearResampler, SampleAligner, toBytes, toSamples } from "./pcm.js";
+import type { AckKind, AckLibrary } from "./acknowledgment.js";
 import { RoboticEffect } from "./robotic-effect.js";
 import { sanitizeForSpeech } from "./sanitizer.js";
 import type { AudioSink, ReplySpeaker } from "./types.js";
@@ -41,6 +42,8 @@ export interface QueuedSpeakerOptions {
   sink: AudioSink;
   signal: AbortSignal;
   effectIntensity: number;
+  /** Pre-synthesized phrases to say while the reply takes long. */
+  acks?: AckLibrary;
 }
 
 export class QueuedReplySpeaker implements ReplySpeaker {
@@ -62,6 +65,9 @@ export class QueuedReplySpeaker implements ReplySpeaker {
   private streamed: Promise<void> = Promise.resolve();
   private readonly sentToStream: string[] = [];
   private streamHeard = false;
+  private acknowledged = false;
+  private writing: Promise<void> = Promise.resolve();
+  private bytesWritten = 0;
 
   constructor(private readonly options: QueuedSpeakerOptions) {
     this.resampler = new LinearResampler(options.engine.sampleRate, options.output.sampleRate);
@@ -74,6 +80,23 @@ export class QueuedReplySpeaker implements ReplySpeaker {
   textDelta(text: string): void {
     if (this.stopped) return;
     this.enqueue(this.chunker.push(text));
+  }
+
+  /**
+   * Says a short fixed phrase («Dame un momento») when nothing of the reply was heard yet. It goes
+   * through the same audio as the reply, so it can be interrupted and never overlaps it. Once per reply.
+   */
+  acknowledge(kind: AckKind): boolean {
+    const audio = this.options.acks?.get(kind);
+    if (!audio || this.stopped || this.begun || this.acknowledged) return false;
+    this.acknowledged = true;
+    void this.write(this.process(audio));
+    return true;
+  }
+
+  /** Milliseconds of audio sent so far, acknowledgment included. */
+  get audioMs(): number {
+    return Math.round((this.bytesWritten / 2 / this.options.output.sampleRate) * 1000);
   }
 
   toolStarted(): void {
@@ -171,7 +194,13 @@ export class QueuedReplySpeaker implements ReplySpeaker {
     return toBytes(this.effect.process(samples));
   }
 
-  private async write(pcm: Uint8Array): Promise<void> {
+  /** Writes in call order, so an acknowledgment already on its way is never interleaved with the reply. */
+  private write(pcm: Uint8Array): Promise<void> {
+    this.writing = this.writing.then(() => this.writeNow(pcm));
+    return this.writing;
+  }
+
+  private async writeNow(pcm: Uint8Array): Promise<void> {
     const { sink, output } = this.options;
     for (let offset = 0; offset < pcm.byteLength; offset += MAX_FRAME_BYTES) {
       if (this.cancelled) return;
@@ -180,7 +209,9 @@ export class QueuedReplySpeaker implements ReplySpeaker {
         sink.begin(output, this.effect.active);
         this.firstAudioAt = performance.now();
       }
-      if (!sink.write(pcm.subarray(offset, offset + MAX_FRAME_BYTES))) await sink.waitForDrain();
+      const frame = pcm.subarray(offset, offset + MAX_FRAME_BYTES);
+      this.bytesWritten += frame.byteLength;
+      if (!sink.write(frame)) await sink.waitForDrain();
     }
   }
 

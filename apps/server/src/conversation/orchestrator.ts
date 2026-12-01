@@ -11,6 +11,7 @@ import { TurnActivity } from "./turn-activity.js";
 import type { ConversationHub } from "./hub.js";
 import { confirmQuestion, spokenDecision, type ConfirmCardView, type SpokenDecision } from "./spoken-decision.js";
 import type { TurnToolRegistry } from "./turn-tool-registry.js";
+import { ackForTool, type AckKind } from "../voice/acknowledgment.js";
 
 export interface Logger {
   info(data: object, message?: string): void;
@@ -36,6 +37,22 @@ export interface OrchestratorDeps {
   textOnlySources?: ReadonlySet<string>;
   log: Logger;
   now?: () => Date;
+  /** A voice reply with nothing heard this long after the owner stopped speaking says «Dame un momento». */
+  acknowledgeAfterMs?: number;
+  /** Once a tool starts with nothing heard yet, how long until a phrase for that tool («Lo estoy buscando»). */
+  toolAcknowledgeAfterMs?: number;
+}
+
+export const ACKNOWLEDGE_AFTER_MS = 3000;
+export const TOOL_ACKNOWLEDGE_AFTER_MS = 600;
+/** Spanish speech in JARVIS's voice runs at about this many characters per second. */
+const SPOKEN_CHARS_PER_SECOND = 15;
+
+interface Acknowledger {
+  textArrived(): void;
+  toolStarted(name: string): void;
+  clear(): void;
+  readonly ms: number | undefined;
 }
 
 export interface StartTurnInput {
@@ -47,6 +64,8 @@ export interface StartTurnInput {
   /** performance.now() when the owner's input ended (end of speech or text sent). */
   inputEndedAt: number;
   sttMs?: number;
+  /** Why the server decided the owner had finished, and how long after the pause. */
+  endpoint?: { reason: string; ms: number };
   /** Ids of chat attachments the owner sent with this message. */
   attachments?: string[];
   /** Images and PDFs for the model, filled from the attachments when the turn runs. */
@@ -69,6 +88,8 @@ interface ActiveTurn {
   /** The model is still writing this turn (its session on disk is not final yet). */
   generating?: boolean;
   activity?: TurnActivity;
+  /** How much of the reply the owner heard before interrupting it, in ms of audio. */
+  heardMs?: number;
 }
 
 interface TurnOutcome {
@@ -233,10 +254,11 @@ export class ConversationOrchestrator {
     return settled;
   }
 
-  cancel(turnId: string, reason: string): boolean {
+  cancel(turnId: string, reason: string, heardMs?: number): boolean {
     const active = this.byTurn.get(turnId);
     if (!active) return false;
     active.reason ??= reason;
+    if (heardMs !== undefined) active.heardMs ??= heardMs;
     active.controller.abort();
     return true;
   }
@@ -626,7 +648,8 @@ export class ConversationOrchestrator {
     const { security, cards, toolset } = prepared ?? this.turnTools(conversationId, turnId);
     if (!prepared) this.deps.toolRegistry.register(turnId, toolset);
 
-    const voice = { speaker: input.createSpeaker?.(signal) };
+    const voice: { speaker?: ReplySpeaker; ack?: Acknowledger } = { speaker: input.createSpeaker?.(signal) };
+    voice.ack = this.acknowledger(input, voice, signal);
     const keepSensitiveAsText = () => {
       const textOnly = this.deps.textOnlySources;
       if (!voice.speaker || !textOnly || ![...security.taintSources].some((source) => textOnly.has(source))) return;
@@ -654,6 +677,7 @@ export class ConversationOrchestrator {
         outcome = await this.consume(turnInput, undefined, seedContext, signal, emit, activity, voice, keepSensitiveAsText);
       }
     } finally {
+      voice.ack?.clear();
       active.generating = false;
       this.modelCalls.set(conversationId, (this.modelCalls.get(conversationId) ?? 0) + 1);
       this.deps.toolRegistry.release(turnId);
@@ -721,9 +745,19 @@ export class ConversationOrchestrator {
       }
     }
 
+    const heard = status === "cancelled" && active.heardMs !== undefined ? heardPart(outcome.text, active.heardMs) : undefined;
+    if (heard !== undefined) {
+      this.addNote(conversationId, heard ? `[el dueño te interrumpió: de tu respuesta anterior escuchó solo hasta «…${heard.slice(-80)}»; lo que seguía no lo oyó]` : "[el dueño te interrumpió antes de oír tu respuesta anterior]");
+    }
+
     const timing = {
       firstTextMs: outcome.firstTextAt !== undefined ? Math.round(outcome.firstTextAt - input.inputEndedAt) : undefined,
       firstAudioMs: speaker?.firstAudioAt !== undefined ? Math.round(speaker.firstAudioAt - input.inputEndedAt) : undefined,
+      ackMs: voice.ack?.ms,
+      endpointReason: input.endpoint?.reason,
+      endpointMs: input.endpoint?.ms,
+      cancelReason: status === "cancelled" ? active.reason : undefined,
+      heardMs: active.heardMs,
     };
     store.finishTurn(
       turnId,
@@ -746,6 +780,49 @@ export class ConversationOrchestrator {
     if (status === "completed" && FAREWELL.test(input.text)) emit({ type: "conversation.end", conversationId, reason: "farewell" });
   }
 
+  /**
+   * Fills a slow voice reply with a fixed phrase in JARVIS's voice: «Dame un momento» when nothing
+   * was written yet after `acknowledgeAfterMs`, or a phrase for the tool that started and has been
+   * running without audio for `toolAcknowledgeAfterMs`. Once per turn, never once the reply is heard.
+   */
+  private acknowledger(input: StartTurnInput, voice: { speaker?: ReplySpeaker }, signal: AbortSignal): Acknowledger | undefined {
+    if (input.inputMode !== "voice" || !voice.speaker?.acknowledge) return undefined;
+    const timers = new Set<NodeJS.Timeout>();
+    let generic: NodeJS.Timeout | undefined;
+    let ms: number | undefined;
+    const say = (kind: AckKind) => {
+      const speaker = voice.speaker;
+      if (signal.aborted || ms !== undefined || !speaker || speaker.firstAudioAt !== undefined) return;
+      if (speaker.acknowledge?.(kind)) {
+        ms = Math.round(performance.now() - input.inputEndedAt);
+        this.deps.log.info({ turnId: input.turnId, kind, ackMs: ms }, "spoken acknowledgment");
+      }
+    };
+    const later = (kind: AckKind, delay: number) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        say(kind);
+      }, Math.max(0, delay));
+      timers.add(timer);
+      return timer;
+    };
+    generic = later("generic", (this.deps.acknowledgeAfterMs ?? ACKNOWLEDGE_AFTER_MS) - (performance.now() - input.inputEndedAt));
+    return {
+      textArrived: () => {
+        if (generic) clearTimeout(generic);
+        generic = undefined;
+      },
+      toolStarted: (name) => void later(ackForTool(name), this.deps.toolAcknowledgeAfterMs ?? TOOL_ACKNOWLEDGE_AFTER_MS),
+      clear: () => {
+        for (const timer of timers) clearTimeout(timer);
+        timers.clear();
+      },
+      get ms() {
+        return ms;
+      },
+    };
+  }
+
   private async consume(
     input: StartTurnInput,
     resumeSessionId: string | undefined,
@@ -753,7 +830,7 @@ export class ConversationOrchestrator {
     signal: AbortSignal,
     emit: (message: OutgoingServerMessage) => void,
     activity: TurnActivity,
-    voice: { speaker?: ReplySpeaker },
+    voice: { speaker?: ReplySpeaker; ack?: Acknowledger },
     afterTool: () => void,
   ): Promise<TurnOutcome> {
     const outcome: TurnOutcome = { text: "", usedTools: false };
@@ -774,6 +851,7 @@ export class ConversationOrchestrator {
           break;
         case "text_delta":
           outcome.firstTextAt ??= performance.now();
+          voice.ack?.textArrived();
           outcome.text += event.text;
           emit({ type: "assistant.delta", turnId: input.turnId, text: event.text });
           voice.speaker?.textDelta(event.text);
@@ -781,6 +859,7 @@ export class ConversationOrchestrator {
         case "tool_start":
           outcome.usedTools = true;
           voice.speaker?.toolStarted();
+          voice.ack?.toolStarted(event.name);
           emit({ type: "tool", turnId: input.turnId, toolUseId: event.toolUseId, name: event.name, phase: "start" });
           emit({ type: "state", state: "using_tool", turnId: input.turnId, tool: event.name });
           activity.preparing(event.toolUseId, event.name);
@@ -812,4 +891,18 @@ export class ConversationOrchestrator {
     }
     return outcome;
   }
+}
+
+/**
+ * What the owner heard of an interrupted reply, cut at a word, from how much audio played; empty
+ * when nothing; undefined when everything was heard.
+ */
+export function heardPart(text: string, heardMs: number): string | undefined {
+  const clean = text.trim();
+  const chars = Math.floor((heardMs / 1000) * SPOKEN_CHARS_PER_SECOND);
+  if (!clean || chars >= clean.length) return undefined;
+  if (chars <= 0) return "";
+  const cut = clean.slice(0, chars);
+  const space = cut.lastIndexOf(" ");
+  return (space > 0 ? cut.slice(0, space) : cut).trim();
 }

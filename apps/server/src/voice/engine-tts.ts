@@ -1,4 +1,5 @@
 import type { AudioFormat } from "@jarvis/contracts";
+import type { AckLibrary } from "./acknowledgment.js";
 import { QueuedReplySpeaker, type SpeechEngine } from "./reply-speaker.js";
 import type { AudioSink, ReplySpeaker, TextToSpeechService } from "./types.js";
 
@@ -8,6 +9,7 @@ export interface EngineTtsOptions {
   provider: string;
   engine: SpeechEngine;
   effectIntensity?: number;
+  acks?: AckLibrary;
 }
 
 /** Adapts a sentence-level SpeechEngine to the TextToSpeechService contract. */
@@ -15,11 +17,13 @@ export class EngineTextToSpeech implements TextToSpeechService {
   readonly provider: string;
   private readonly engine: SpeechEngine;
   private readonly effectIntensity: number;
+  readonly acks: AckLibrary | undefined;
 
   constructor(options: EngineTtsOptions) {
     this.provider = options.provider;
     this.engine = options.engine;
     this.effectIntensity = options.effectIntensity ?? DEFAULT_ROBOTIC_INTENSITY;
+    this.acks = options.acks;
   }
 
   available(): boolean {
@@ -39,6 +43,7 @@ export class EngineTextToSpeech implements TextToSpeechService {
       sink: options.sink,
       signal: options.signal,
       effectIntensity: this.effectIntensity,
+      ...(this.acks ? { acks: this.acks } : {}),
     });
   }
 }

@@ -17,6 +17,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import { ScriptedRuntime } from "../runtime/scripted-runtime.js";
 import { loadAssistantContext } from "../runtime/system-prompt.js";
 import { allTools } from "../tools/index.js";
+import { AckLibrary } from "./acknowledgment.js";
 import { EngineTextToSpeech } from "./engine-tts.js";
 import { FixtureSpeechEngine, FixtureStt, type FixtureEngineOptions } from "./fixture-providers.js";
 import { toBytes } from "./pcm.js";
@@ -36,7 +37,7 @@ afterEach(async () => {
 async function startServer(
   engineOptions: FixtureEngineOptions = {},
   reply = "Son las diez de la noche. Algo más en lo que te ayude?",
-  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; speaker?: ConnectionDeps["speaker"] } = {},
+  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; speaker?: ConnectionDeps["speaker"]; acknowledgeAfterMs?: number; acks?: AckLibrary } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "jarvis-voice-test-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -63,7 +64,7 @@ async function startServer(
       }),
     speaker: overrides.speaker,
     stt: overrides.stt ?? new FixtureStt({ transcript: "¿Qué hora es?", partials: ["¿Qué"] }),
-    tts: new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: 0.15 }),
+    tts: new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: 0.15, ...(overrides.acks ? { acks: overrides.acks } : {}) }),
     orchestrator: new ConversationOrchestrator({
       store,
       hub,
@@ -75,6 +76,7 @@ async function startServer(
       ownerName: "Alex",
       sessionMaxTurns: 40,
       log: logger,
+      ...(overrides.acknowledgeAfterMs !== undefined ? { acknowledgeAfterMs: overrides.acknowledgeAfterMs } : {}),
     }),
   });
   await app.listen({ host: "127.0.0.1", port: 0 });
@@ -368,5 +370,99 @@ describe("voice over the WebSocket with fixture providers", () => {
     const error = await client.waitFor("error", (m) => m.turnId === turnId);
     expect(error.code).toBe("tts_failed");
     expect(client.messages.some((m) => m.type === "audio.begin")).toBe(false);
+  });
+
+  it("says a fixed phrase in JARVIS's voice when a tool runs long, before the reply and once", async () => {
+    const acks = new AckLibrary(new FixtureSpeechEngine(), undefined, "test");
+    await acks.warm();
+    const runtime = new ScriptedRuntime(() => ({
+      events: [{ type: "tool_start", toolUseId: "t1", name: "mcp__jarvis__youtube_search" }],
+      chunkDelayMs: 900,
+      text: "Encontré tres videos.",
+    }));
+    const { db, engine, port } = await startServer({}, undefined, { runtime, acks, acknowledgeAfterMs: 5000 });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    const row = db.prepare("SELECT ack_ms, first_text_ms, first_audio_ms, endpoint_reason FROM turns WHERE id = ?").get(turnId) as Record<string, number | string | null>;
+    expect(row.ack_ms as number).toBeGreaterThan(400);
+    expect(row.first_audio_ms as number).toBeLessThan(row.first_text_ms as number);
+    expect(row.endpoint_reason).toBe("client_end");
+    expect(engine.spoken).toEqual(["Encontré tres videos."]);
+    expect(client.messages.filter((m) => m.type === "audio.begin" && m.turnId === turnId)).toHaveLength(1);
+  });
+
+  it("does not acknowledge a reply that starts quickly", async () => {
+    const acks = new AckLibrary(new FixtureSpeechEngine(), undefined, "test");
+    await acks.warm();
+    const { db, port } = await startServer({}, undefined, { acks, acknowledgeAfterMs: 2000 });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect((db.prepare("SELECT ack_ms FROM turns WHERE id = ?").get(turnId) as { ack_ms: number | null }).ack_ms).toBeNull();
+  });
+
+  it("ends the owner's turn where others' voices take over, transcribing only up to there", async () => {
+    let windows = 0;
+    const speaker: ConnectionDeps["speaker"] = {
+      enrolled: () => true,
+      matches: async (pcm: Buffer) => {
+        if (pcm.byteLength >= 90_000) return { owner: true, score: 0.7 };
+        windows += 1;
+        return windows === 1 ? { owner: true, score: 0.6 } : { owner: false, score: 0.1 };
+      },
+    };
+    const stt = new FixtureStt({ transcript: (heard) => `${Math.round(heard / (MIC_FORMAT.sampleRate * 2))} segundos` });
+    const { db, port } = await startServer({}, undefined, { stt, speaker });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    client.send({ type: "call.state", active: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId);
+    for (let tenth = 0; tenth < 90; tenth += 1) {
+      client.sendFrames(turnId, 0.1);
+      await new Promise((resolve) => setTimeout(resolve, 3));
+    }
+    const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
+    expect(final.text).toBe("3 segundos");
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect((db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").get(turnId) as { endpoint_reason: string }).endpoint_reason).toBe("other_voices");
+  });
+
+  it("asks to tap Listo when sound goes on without a pause and ends the turn at 45 seconds", async () => {
+    const { db, port } = await startServer();
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    client.send({ type: "call.state", active: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId);
+    client.sendFrames(turnId, 46);
+    const notice = await client.waitFor("notice", (m) => m.code === "noisy_turn");
+    expect(notice.message).toContain("Listo");
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect((db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").get(turnId) as { endpoint_reason: string }).endpoint_reason).toBe("too_long");
+  });
+
+  it("tells the model how much of an interrupted reply the owner heard", async () => {
+    const runtime = new ScriptedRuntime(() => ({ text: "Te cuento: el primer punto es largo y tiene muchos detalles que nadie quiere escuchar enteros. El segundo también." }));
+    const { db, port } = await startServer({ msPerChar: 20, chunkDelayMs: 30 }, undefined, { runtime });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const first = crypto.randomUUID();
+    client.speak(conversationId, first);
+    await client.waitFor("audio.begin", (m) => m.turnId === first);
+    client.send({ type: "turn.cancel", turnId: first, reason: "barge_in", heardMs: 1500 });
+    await client.waitFor("turn.end", (m) => m.turnId === first);
+    const second = crypto.randomUUID();
+    client.speak(conversationId, second);
+    await client.waitFor("turn.end", (m) => m.turnId === second);
+    expect(runtime.calls[1]?.text).toContain("escuchó solo hasta «…Te cuento: el primer»");
+    expect(db.prepare("SELECT cancel_reason, heard_ms FROM turns WHERE id = ?").get(first)).toEqual({ cancel_reason: "barge_in", heard_ms: 1500 });
   });
 });

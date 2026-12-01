@@ -1,4 +1,5 @@
 import type { AudioFormat } from "@jarvis/contracts";
+import type { AckKind } from "./acknowledgment.js";
 
 export interface TranscriptResult {
   text: string;
@@ -13,6 +14,8 @@ export interface SpeechCapture {
   push(pcm: Uint8Array): void;
   /** Transcribes what arrived so far without ending the capture (used at pauses to decide the end of turn). */
   peek?(): Promise<TranscriptResult>;
+  /** Transcribes only the first `bytes` of audio, to leave out what came after the owner stopped. */
+  finishUpTo?(bytes: number): Promise<TranscriptResult>;
   finish(): Promise<TranscriptResult>;
   cancel(): void;
 }
@@ -47,6 +50,10 @@ export interface ReplySpeaker {
   cancel(): void;
   /** performance.now() timestamp of the first audio chunk written, if any. */
   readonly firstAudioAt: number | undefined;
+  /** Says a fixed phrase while the reply takes long, if nothing was heard yet; false when it did not. */
+  acknowledge?(kind: AckKind): boolean;
+  /** Milliseconds of audio sent so far. */
+  readonly audioMs?: number;
 }
 
 export interface TextToSpeechService {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AckLibrary } from "./acknowledgment.js";
 import { DEFAULT_ROBOTIC_INTENSITY, EngineTextToSpeech } from "./engine-tts.js";
 import { ElevenLabsEngine, isElevenLabsRate } from "./elevenlabs-tts.js";
 import { FixtureSpeechEngine, FixtureStt } from "./fixture-providers.js";
@@ -34,6 +35,8 @@ export interface VoiceServices {
 
 export interface VoiceServiceOptions {
   allowFixtures: boolean;
+  /** Where the spoken acknowledgments are kept once synthesized; without it they are made again after a restart. */
+  ackDir?: string;
 }
 
 /** Builds the configured providers; anything missing its settings stays unavailable so the app remains text-only. */
@@ -65,7 +68,7 @@ function buildStt(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
 }
 
 /** Context for the recognizer: the owner's accent and the names Whisper tends to misspell. */
-export const STT_VOCABULARY = "Charla con JARVIS en español rioplatense sobre WhatsApp, Gmail, Instagram, la agenda y recordatorios.";
+export const STT_VOCABULARY = "Charla con JARVIS en español rioplatense, con voseo, sobre WhatsApp, Gmail, Instagram, Drive, la agenda, recordatorios, Transferencias, Construir, Tricount, videos y tareas.";
 
 function openAiStt(env: VoiceEnv, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined) {
   return new OpenAiCompatibleStt({ provider, baseUrl, apiKey, model: env.STT_MODEL ?? defaultModel, language: env.VOICE_LANGUAGE, prompt: STT_VOCABULARY });
@@ -78,7 +81,7 @@ function buildTts(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
       return unavailableTts;
     case "fixture":
       if (!options.allowFixtures) return refuse("TTS_PROVIDER=fixture is not allowed in production", warnings, unavailableTts);
-      return new EngineTextToSpeech({ provider: "fixture", engine: new FixtureSpeechEngine(), effectIntensity });
+      return new EngineTextToSpeech({ provider: "fixture", engine: new FixtureSpeechEngine(), effectIntensity, acks: new AckLibrary(new FixtureSpeechEngine(), undefined, "fixture") });
     case "elevenlabs": {
       if (!env.ELEVENLABS_API_KEY || !env.ELEVENLABS_VOICE_ID) {
         return refuse("TTS_PROVIDER=elevenlabs needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID", warnings, unavailableTts);
@@ -93,7 +96,8 @@ function buildTts(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
         sampleRate: env.ELEVENLABS_SAMPLE_RATE,
         languageCode: env.VOICE_LANGUAGE,
       });
-      return new EngineTextToSpeech({ provider: "elevenlabs", engine, effectIntensity });
+      const acks = new AckLibrary(engine, options.ackDir, [env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL ?? "default", env.VOICE_LANGUAGE, env.ELEVENLABS_SAMPLE_RATE].join(":"));
+      return new EngineTextToSpeech({ provider: "elevenlabs", engine, effectIntensity, acks });
     }
     case "piper": {
       if (!env.PIPER_URL) return refuse("TTS_PROVIDER=piper needs PIPER_URL", warnings, unavailableTts);

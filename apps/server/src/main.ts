@@ -85,6 +85,7 @@ import { allTools } from "./tools/index.js";
 import { currentConfirmCard } from "./tools/runner.js";
 import type { ToolServices } from "./tools/types.js";
 import { OpenAiCompatibleStt } from "./voice/openai-stt.js";
+import { EngineTextToSpeech } from "./voice/engine-tts.js";
 import { createVoiceServices } from "./voice/providers.js";
 import { Outbox } from "./worker/outbox.js";
 import type { TaskActionOutcome } from "./ws/client-connection.js";
@@ -231,7 +232,26 @@ const vapid = loadVapidConfig();
 const pushSubscriptions = new PushSubscriptionStore(db);
 services.statusSources.push(new PushStatusSource(db, vapid), new AgendaStatusSource(db, config.timezone));
 
-const voice = createVoiceServices(process.env, { allowFixtures: config.env !== "production" });
+const voice = createVoiceServices(process.env, { allowFixtures: config.env !== "production", ackDir: join(config.dataDir, "voice", "acks") });
+const acks = voice.tts instanceof EngineTextToSpeech ? voice.tts.acks : undefined;
+if (voice.stt instanceof OpenAiCompatibleStt) {
+  const stt = voice.stt;
+  const refreshNames = () => {
+    try {
+      const rows = db.prepare("SELECT name FROM wa_chats WHERE is_group = 0 AND name IS NOT NULL ORDER BY updated_at DESC LIMIT 40").all() as { name: string }[];
+      stt.setNames(rows.map((row) => row.name.split(/\s+/)[0] ?? ""));
+    } catch (error) {
+      logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "could not read names for transcription");
+    }
+  };
+  refreshNames();
+  setInterval(refreshNames, 6 * 3_600_000).unref();
+}
+if (acks) {
+  setTimeout(() => {
+    acks.warm().catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "spoken acknowledgments could not be prepared"));
+  }, 5_000).unref();
+}
 const externalTts = voice.tts.provider === "elevenlabs";
 const textOnlySources = new Set(
   (process.env.VOICE_TEXT_ONLY_SOURCES ?? (externalTts ? "gmail_search,gmail_get_thread" : ""))
@@ -374,6 +394,8 @@ const orchestrator = new ConversationOrchestrator({
   sessionIdleMs: config.claude.sessionIdleMs,
   textOnlySources,
   log: logger,
+  ...(Number(process.env.VOICE_ACK_AFTER_MS) > 0 ? { acknowledgeAfterMs: Number(process.env.VOICE_ACK_AFTER_MS) } : {}),
+  ...(Number(process.env.VOICE_TOOL_ACK_AFTER_MS) > 0 ? { toolAcknowledgeAfterMs: Number(process.env.VOICE_TOOL_ACK_AFTER_MS) } : {}),
 });
 ownerMention.turn = async (request) => {
   const conversation = store.resolveOrCreate();

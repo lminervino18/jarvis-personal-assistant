@@ -97,10 +97,33 @@ interface Capture {
   /** The first seconds of a call utterance, kept to check whose voice it is. */
   voice: Buffer[];
   voiceBytes: number;
+  /** Speech heard since the last pause, and the latest window of it, to tell when the owner stopped and others go on. */
+  continuousBytes: number;
+  recent: Buffer[];
+  recentBytes: number;
+  sinceCheck: number;
+  watching: boolean;
+  /** Where the last window that was the owner ended, and where the current run of other voices started, in bytes. */
+  lastOwnerBytes: number;
+  othersSince?: number;
+  othersStreak: number;
+  noisyNoticeSent: boolean;
+  endpoint?: { reason: string; ms: number };
+  /** Why the phone ended the capture, when it did. */
+  endReason?: "manual" | "silence" | "limit";
 }
 
 /** Seconds of each call utterance used to recognize the speaker. */
 const SPEAKER_WINDOW_SECONDS = 3;
+/** Speech without a pause for this long starts being checked, window by window, for whose voice it is. */
+const WATCH_AFTER_SECONDS = 2.5;
+const WATCH_EVERY_SECONDS = 1.5;
+const WATCH_WINDOW_SECONDS = 2;
+/** Windows in a row of someone else's voice that end the owner's turn. */
+const OTHER_VOICE_WINDOWS = 2;
+/** Speech without a pause this long gets a hint to tap «Listo»; this long ends the turn anyway. */
+const NOISY_NOTICE_SECONDS = 15;
+const NOISY_CLOSE_SECONDS = 45;
 
 /** One authenticated WebSocket client (browser or device) speaking the J.A.R.V.IS protocol. */
 export class ClientConnection implements Subscriber {
@@ -209,8 +232,11 @@ export class ClientConnection implements Subscriber {
         return;
       case "audio.begin":
         return this.onAudioBegin(message);
-      case "audio.end":
+      case "audio.end": {
+        const ending = this.captures.get(message.turnId);
+        if (ending) ending.endReason = message.reason;
         return this.onAudioEnd(message.turnId);
+      }
       case "audio.pause":
         return message.tentative ? this.onTentativePause(message.turnId) : this.onAudioPause(message.turnId);
       case "audio.resume":
@@ -226,7 +252,7 @@ export class ClientConnection implements Subscriber {
           if (!capture.dictation) this.send({ type: "state", state: "idle" });
           return;
         }
-        this.deps.orchestrator.cancel(message.turnId, message.reason);
+        this.deps.orchestrator.cancel(message.turnId, message.reason, message.heardMs);
         return;
       }
       case "action.decide":
@@ -438,6 +464,14 @@ export class ClientConnection implements Subscriber {
       sampleRate: message.format.sampleRate,
       voice: [],
       voiceBytes: 0,
+      continuousBytes: 0,
+      recent: [],
+      recentBytes: 0,
+      sinceCheck: 0,
+      watching: false,
+      lastOwnerBytes: 0,
+      othersStreak: 0,
+      noisyNoticeSent: false,
     });
     if (message.purpose !== "dictation") this.deps.orchestrator.prepareTurn(message.conversationId, message.turnId);
   }
@@ -462,6 +496,66 @@ export class ClientConnection implements Subscriber {
       capture.voice.push(Buffer.from(frame.payload));
       capture.voiceBytes += frame.payload.byteLength;
     }
+    if (this.inCall && !capture.dictation) this.watchContinuousSpeech(frame.turnId, capture, frame.payload);
+  }
+
+  /**
+   * Long speech without a pause is usually the owner done and others (a TV, people nearby) going on.
+   * With a voiceprint, the latest seconds are checked every 1.5 s: two windows in a row of another
+   * voice end the turn where the owner stopped. Without one, a hint comes at 15 s and the turn ends at 45 s.
+   */
+  private watchContinuousSpeech(turnId: string, capture: Capture, pcm: Uint8Array): void {
+    const perSecond = capture.sampleRate * 2;
+    capture.continuousBytes += pcm.byteLength;
+    capture.sinceCheck += pcm.byteLength;
+    capture.recent.push(Buffer.from(pcm));
+    capture.recentBytes += pcm.byteLength;
+    while (capture.recent.length > 1 && capture.recentBytes - (capture.recent[0]?.byteLength ?? 0) >= perSecond * WATCH_WINDOW_SECONDS) capture.recentBytes -= capture.recent.shift()?.byteLength ?? 0;
+    if (!capture.noisyNoticeSent && capture.continuousBytes >= perSecond * NOISY_NOTICE_SECONDS) {
+      capture.noisyNoticeSent = true;
+      this.send({ type: "notice", level: "info", code: "noisy_turn", message: "Escucho voces o ruido sin pausa. Cuando termines, tocá «Listo»." });
+    }
+    if (capture.continuousBytes >= perSecond * NOISY_CLOSE_SECONDS) {
+      capture.endpoint = { reason: "too_long", ms: 0 };
+      this.deps.log.info({ turnId, reason: "too_long" }, "turn endpoint");
+      void this.onAudioEnd(turnId);
+      return;
+    }
+    const speaker = this.deps.speaker;
+    if (!speaker?.enrolled() || capture.watching || capture.continuousBytes < perSecond * WATCH_AFTER_SECONDS || capture.sinceCheck < perSecond * WATCH_EVERY_SECONDS) return;
+    capture.sinceCheck = 0;
+    capture.watching = true;
+    const windowEnd = capture.bytes;
+    const windowStart = windowEnd - capture.recentBytes;
+    void speaker
+      .matches(Buffer.concat(capture.recent), capture.sampleRate)
+      .then((verdict) => {
+        capture.watching = false;
+        if (!verdict || this.captures.get(turnId) !== capture) return;
+        this.deps.log.info({ turnId, score: verdict.score, owner: verdict.owner, atSeconds: Math.round(windowEnd / perSecond) }, "speaker window");
+        if (verdict.owner) {
+          capture.lastOwnerBytes = windowEnd;
+          capture.othersStreak = 0;
+          capture.othersSince = undefined;
+          return;
+        }
+        capture.othersSince ??= Math.max(capture.lastOwnerBytes, windowStart);
+        capture.othersStreak += 1;
+        if (capture.othersStreak >= OTHER_VOICE_WINDOWS) this.endOnOtherVoices(turnId, capture);
+      })
+      .catch(() => {
+        capture.watching = false;
+      });
+  }
+
+  /** Closes the turn at the moment the owner's voice gave way to others, transcribing only up to there. */
+  private endOnOtherVoices(turnId: string, capture: Capture): void {
+    const perSecond = capture.sampleRate * 2;
+    const upTo = Math.min(capture.bytes, (capture.othersSince ?? capture.bytes) + Math.round(perSecond * 0.4));
+    capture.endpoint = { reason: "other_voices", ms: 0 };
+    this.deps.log.info({ turnId, reason: "other_voices", keptSeconds: Math.round(upTo / perSecond) }, "turn endpoint");
+    const truncated = capture.capture.finishUpTo && upTo >= perSecond ? capture.capture.finishUpTo(upTo).catch(() => undefined) : undefined;
+    void this.onAudioEnd(turnId, truncated);
   }
 
   /**
@@ -480,7 +574,9 @@ export class ClientConnection implements Subscriber {
   private onAudioPause(turnId: string): void {
     const capture = this.captures.get(turnId);
     if (!capture || capture.dictation) return;
+    this.restartContinuous(capture);
     if (capture.provisional && capture.bytes < capture.maxBytes * (PROVISIONAL_MAX_SECONDS / MAX_CAPTURE_SECONDS)) {
+      capture.endpoint = { reason: "candidate", ms: 0 };
       this.deps.log.info({ turnId, reason: "candidate" }, "turn endpoint");
       return void this.onAudioEnd(turnId);
     }
@@ -504,13 +600,26 @@ export class ClientConnection implements Subscriber {
     clearTimeout(capture.timer);
     capture.paused = false;
     capture.generation += 1;
+    this.restartContinuous(capture);
+  }
+
+  /** A pause or a resume starts a new run of continuous speech. */
+  private restartContinuous(capture: Capture): void {
+    capture.continuousBytes = 0;
+    capture.recent = [];
+    capture.recentBytes = 0;
+    capture.sinceCheck = 0;
+    capture.othersStreak = 0;
+    capture.othersSince = undefined;
   }
 
   private closeTurn(turnId: string, generation: number, reason: "complete" | "silence"): void {
     const capture = this.captures.get(turnId);
     if (!capture || !capture.paused || capture.generation !== generation) return;
     const checkpoint = capture.checkpoint?.generation === generation ? capture.checkpoint.result : undefined;
-    this.deps.log.info({ turnId, reason, early: capture.earlyCheckpoint === true, pauseMs: Math.round(performance.now() - (capture.pausedAt ?? 0)) }, "turn endpoint");
+    const pauseMs = Math.round(performance.now() - (capture.pausedAt ?? 0));
+    capture.endpoint = { reason, ms: pauseMs };
+    this.deps.log.info({ turnId, reason, early: capture.earlyCheckpoint === true, pauseMs }, "turn endpoint");
     void this.onAudioEnd(turnId, checkpoint);
   }
 
@@ -557,6 +666,7 @@ export class ClientConnection implements Subscriber {
       replyMode: capture.replyMode,
       inputEndedAt,
       sttMs: Math.round(transcript.latencyMs),
+      endpoint: capture.endpoint ?? { reason: `client_${capture.endReason ?? "end"}`, ms: 0 },
       createSpeaker: this.speakerFactory(turnId, capture.replyMode),
     });
   }
