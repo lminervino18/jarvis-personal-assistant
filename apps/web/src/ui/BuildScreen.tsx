@@ -63,8 +63,8 @@ export function buildStatusLine(state: BuildChatState, now = new Date()): string
 function Progress({ state, onStop }: { state: BuildChatState; onStop(): void }) {
   const line = buildStatusLine(state);
   const progress = buildProgress(state);
-  if (!line && progress === null) return null;
   const busy = state.status === "working" || state.publication?.status === "queued" || state.publication?.status === "running";
+  if (!line && !busy) return null;
   return (
     <div className="build-progress" data-status={state.status}>
       {progress !== null && busy && (

@@ -78,6 +78,11 @@ describe("BuildScreen as a conversation", () => {
     expect(html).toContain("Frenar");
   });
 
+  it("shows no progress box once everything is done and nothing is happening", () => {
+    const done: BuildChatState = { status: "idle", steps: [{ text: "Hacer el cambio", status: "completed" }] };
+    expect(render({ chat: { messages: [], state: done } })).not.toContain("build-progress");
+  });
+
   it("says when it publishes, waits for the plan or is not running", () => {
     expect(buildStatusLine({ status: "idle", steps: [], publication: { status: "running", step: "deploy", title: "feat: x" } })).toBe("Publicando: desplegando…");
     const now = new Date(2026, 10, 28, 10, 0);
