@@ -44,4 +44,4 @@ DNS: `p` A and AAAA records point at the VPS (Vercel DNS). The apex CAA allows L
 ## Not yet
 
 - Visitors cannot upload files; answers are text, numbers, booleans and lists.
-- Pages are public to anyone with the link; there is no password or expiry.
+- Pages are public to anyone with the link; there is no password. They go away 7 days after their last change unless the owner keeps them in Publicaciones (`docs/publications.md`).
