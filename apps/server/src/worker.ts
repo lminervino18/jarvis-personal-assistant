@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { createLogger } from "./logger.js";
 import { createWebPushSender } from "./push/sender.js";
@@ -9,6 +10,9 @@ import { TaskNotifier } from "./tasks/task-notifier.js";
 import { TaskStore } from "./tasks/task-store.js";
 import { DiskWatch, readDiskUsage } from "./worker/disk-watch.js";
 import { ReminderScheduler } from "./worker/scheduler.js";
+import { Maintenance } from "./maintenance/maintenance.js";
+import { retentionPolicy } from "./maintenance/retention.js";
+import { OpsSpool } from "./ops/server-ops.js";
 
 const config = loadWorkerConfig();
 const logger = createLogger(config.logLevel);
@@ -17,6 +21,37 @@ const scheduler = new ReminderScheduler(db, { graceMs: config.graceMinutes * 60_
 const workDb = config.workDbPath ? openMigratedDatabase(config.workDbPath, workMigrations) : undefined;
 const taskNotifier = workDb ? new TaskNotifier(db, new TaskStore(workDb)) : undefined;
 const diskWatch = new DiskWatch(db, () => readDiskUsage(dirname(config.dbPath)));
+const policy = retentionPolicy();
+const HOST_WAIT_MS = 30 * 60_000;
+
+/** Asks the host, through Construir's operations spool, to trim Docker and the publish spool, and waits for the answer. */
+async function hostCleanup(spool: OpsSpool, dryRun: boolean): Promise<string> {
+  if (!spool.available()) throw new Error("sin acceso a las operaciones del servidor");
+  const request = spool.submit({ id: randomUUID(), action: "limpieza", dryRun, keepGb: policy.buildCacheGb, days: policy.spoolDays }, new Date());
+  const deadline = Date.now() + HOST_WAIT_MS;
+  while (Date.now() < deadline) {
+    const result = spool.result(request.id);
+    if (result) {
+      if (!result.ok) throw new Error(result.output.slice(0, 300));
+      return result.output;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  }
+  throw new Error("el host no contestó en 30 minutos");
+}
+
+const maintenance = new Maintenance({
+  db,
+  ...(workDb ? { workDb } : {}),
+  dataDir: dirname(config.dbPath),
+  ...(config.workDir ? { workDir: config.workDir } : {}),
+  policy,
+  timezone: config.timezone,
+  disk: () => readDiskUsage(dirname(config.dbPath)),
+  ...(config.workDir ? { host: (dryRun: boolean) => hostCleanup(new OpsSpool(join(config.workDir as string, "ops")), dryRun) } : {}),
+  log: logger,
+});
+
 const dispatcher = new OutboxDispatcher({ db, log: logger, sender: config.vapid ? createWebPushSender(config.vapid) : undefined });
 
 if (!config.vapid) logger.warn("VAPID keys are not configured; reminders reach the chat only");
@@ -42,6 +77,7 @@ async function runCycle(): Promise<void> {
     const taskEvents = taskNotifier?.runOnce(now) ?? 0;
     if (taskEvents > 0) logger.info({ taskEvents }, "task notifications queued");
     checkDisk(now);
+    maintenance.tick()?.catch((error: unknown) => logger.error({ err: error instanceof Error ? error.message : "unknown" }, "maintenance crashed"));
     await dispatcher.runOnce(now);
     writeFileSync(process.env.WORKER_HEARTBEAT_FILE ?? "/tmp/worker-heartbeat", String(Date.now()));
   } catch (error) {
@@ -68,5 +104,5 @@ const shutdown = async (signal: string) => {
 process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
-logger.info({ graceMinutes: config.graceMinutes, pollMs: config.pollMs }, "worker started");
+logger.info({ graceMinutes: config.graceMinutes, pollMs: config.pollMs, nextMaintenance: policy.enabled ? maintenance.nextRun() : "disabled" }, "worker started");
 cycle = runCycle().then(schedule);
