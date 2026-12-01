@@ -231,7 +231,7 @@ button {
 }
 
 .title-pill,
-.topbar-actions {
+.topbar-menu {
   pointer-events: auto;
 }
 
@@ -286,12 +286,6 @@ button {
 .title-text p[data-state="error"],
 .title-text p[data-online="false"] {
   color: var(--orange);
-}
-
-.topbar-actions {
-  display: flex;
-  gap: 8px;
-  margin-left: auto;
 }
 
 .glass-button {
@@ -3409,5 +3403,91 @@ button.activity-head:focus-visible {
   .activity-spinner {
     border-color: var(--jarvis);
     border-top-color: var(--fill-strong);
+  }
+}
+
+.topbar-menu {
+  width: 48px;
+  height: 48px;
+}
+
+.drawer {
+  --drawer-progress: 0;
+  --drawer-ms: 380ms;
+  --drawer-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+}
+
+.drawer[data-open="true"] {
+  pointer-events: auto;
+}
+
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  opacity: var(--drawer-progress);
+  transition: opacity var(--drawer-ms) var(--drawer-ease);
+}
+
+.drawer-panel {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: max(10px, env(safe-area-inset-left));
+  width: min(78vw, 300px);
+  padding: 14px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 28px;
+  background:
+    radial-gradient(90% 40% at 0% 0%, rgba(70, 227, 255, 0.1), transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 40%),
+    rgba(14, 16, 22, 0.94);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 30px 80px rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  backdrop-filter: blur(28px) saturate(170%);
+  outline: none;
+  transform: translateX(calc((var(--drawer-progress) - 1) * (100% + 48px)));
+  transition: transform var(--drawer-ms) var(--drawer-ease);
+  will-change: transform;
+}
+
+.drawer-panel .nav-brand,
+.drawer-panel .nav-item {
+  opacity: calc(0.25 + var(--drawer-progress) * 0.75);
+  transform: translateX(calc((1 - var(--drawer-progress)) * var(--i, 0) * -18px));
+  transition:
+    transform var(--drawer-ms) var(--drawer-ease),
+    opacity var(--drawer-ms) var(--drawer-ease),
+    background 0.15s ease;
+}
+
+.drawer-panel .nav-item {
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.drawer-panel .nav-item:active,
+.drawer-panel .nav-brand:active {
+  background: var(--fill-strong);
+}
+
+.drawer[data-moving="true"] .drawer-backdrop,
+.drawer[data-moving="true"] .drawer-panel,
+.drawer[data-moving="true"] .nav-brand,
+.drawer[data-moving="true"] .nav-item {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    --drawer-ms: 1ms !important;
   }
 }

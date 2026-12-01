@@ -68,6 +68,10 @@ export function ArrowDownIcon({ size = 20 }: { size?: number }) {
   return <Icon size={size} d="M11 4h2v12.2l5.3-5.3 1.4 1.4-7.7 7.7-7.7-7.7 1.4-1.4 5.3 5.3V4Z" />;
 }
 
+export function MenuIcon({ size = 20 }: { size?: number }) {
+  return <Icon size={size} d="M4 7h16v2H4V7Zm0 8h10v2H4v-2Z" />;
+}
+
 export function GlobeIcon({ size = 20 }: { size?: number }) {
   return (
     <Icon

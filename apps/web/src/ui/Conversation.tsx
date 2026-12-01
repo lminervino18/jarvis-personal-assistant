@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Core } from "../core/Core.js";
 import { stateLabel } from "../conversation/assistant-state.js";
 import type { Session, SessionSnapshot } from "../conversation/session.js";
@@ -7,7 +7,9 @@ import { BuildScreen } from "./BuildScreen.js";
 import { CallScreen } from "./CallScreen.js";
 import { ChatView } from "./ChatView.js";
 import { GlassLens } from "./GlassLens.js";
-import { GearIcon, GlobeIcon, HammerIcon, HangUpIcon, MicIcon, TransferIcon } from "./icons.js";
+import { HangUpIcon, MenuIcon, MicIcon } from "./icons.js";
+import { SectionDrawer } from "./SectionDrawer.js";
+import { SectionNav, type Section } from "./SectionNav.js";
 import { Settings, SettingsSheet } from "./SettingsSheet.js";
 import { PublicationsScreen } from "./PublicationsScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
@@ -54,16 +56,7 @@ function CallBar({ session, snapshot, label }: { session: Session; snapshot: Ses
   );
 }
 
-function NavButton({ active, label, icon, onClick }: { active: boolean; label: string; icon: ReactNode; onClick(): void }) {
-  return (
-    <button type="button" className="nav-item" aria-current={active ? "page" : undefined} onClick={onClick}>
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-/** The signed-in app: the chat in the middle, with Construir and Configuración one tap away; a sidebar on wide screens. */
+/** The signed-in app: the chat in the middle and its sections in a sidebar on wide screens, or a drawer swiped in on the phone. */
 export function Conversation({ session, onLogout, demo }: Props) {
   const snapshot = useSnapshot(session);
   const wide = useMediaQuery(WIDE_QUERY);
@@ -72,6 +65,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const dock = useRef<HTMLDivElement>(null);
   const composerHeight = useElementHeight(dock, COMPOSER_FALLBACK_PX);
   const [panel, setPanel] = useState<Panel>(() => PANEL_PATHS[window.location.pathname] ?? "jarvis");
+  const [drawer, setDrawer] = useState(false);
   const refreshBuild = useCallback(() => session.refreshBuild(), [session]);
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -85,6 +79,14 @@ export function Conversation({ session, onLogout, demo }: Props) {
     setPanel("jarvis");
     if (window.location.pathname in PANEL_PATHS) window.history.replaceState(null, "", "/");
   }, []);
+  const select = useCallback(
+    (section: Section) => {
+      setDrawer(false);
+      if (section === "jarvis") closePanel();
+      else setPanel(section);
+    },
+    [closePanel],
+  );
   const label = stateLabel(snapshot.state);
   const online = snapshot.connection === "ready";
   const call = snapshot.capabilities?.stt === true && online ? () => void session.startCall() : undefined;
@@ -166,9 +168,10 @@ export function Conversation({ session, onLogout, demo }: Props) {
         ownerUploads.add(files, () => window.dispatchEvent(new Event(TRANSFER_ARRIVED)));
         setPanel("transfers");
       }}
-      onOpenTransfers={() => setPanel("transfers")}
     />
   );
+
+  const sections = <SectionNav current={panel} state={snapshot.state} label={label} online={online} getLevels={session.getLevels} onSelect={select} />;
 
   const live = (
     <>
@@ -183,21 +186,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
     return (
       <div ref={app} className="app app-wide" style={frame}>
         <nav className="sidebar" aria-label="Secciones">
-          <button type="button" className="nav-brand" aria-current={panel === "jarvis" ? "page" : undefined} onClick={() => setPanel("jarvis")}>
-            <span aria-hidden="true">
-              <Core state={snapshot.state} label={label} getLevels={session.getLevels} />
-            </span>
-            <span className="title-text">
-              <strong>Jarvis</strong>
-              <span className="brand-status" data-state={snapshot.state} data-online={online}>
-                {online ? label : "Sin conexión"}
-              </span>
-            </span>
-          </button>
-          <NavButton active={panel === "transfers"} label="Transferencias" icon={<TransferIcon />} onClick={() => setPanel("transfers")} />
-          <NavButton active={panel === "publications"} label="Publicaciones" icon={<GlobeIcon />} onClick={() => setPanel("publications")} />
-          <NavButton active={panel === "build"} label="Construir" icon={<HammerIcon />} onClick={() => setPanel("build")} />
-          <NavButton active={panel === "settings"} label="Configuración" icon={<GearIcon />} onClick={() => setPanel("settings")} />
+          {sections}
         </nav>
 
         <main className="main">
@@ -228,23 +217,15 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {chat}
 
       <header className="topbar">
+        <button type="button" className="glass-button glass topbar-menu" aria-label="Secciones" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+          <MenuIcon />
+        </button>
         <div className="title-pill glass">
           <Core state={snapshot.state} label={label} getLevels={session.getLevels} onActivate={call} activateLabel="Llamar a Jarvis" />
           <div className="title-text">
             <h1>Jarvis</h1>
             <StatusLine snapshot={snapshot} label={label} />
           </div>
-        </div>
-        <div className="topbar-actions">
-          <button type="button" className="glass-button glass" aria-label="Publicaciones" aria-haspopup="dialog" onClick={() => setPanel("publications")}>
-            <GlobeIcon />
-          </button>
-          <button type="button" className="glass-button glass" aria-label="Construir" aria-haspopup="dialog" onClick={() => setPanel("build")}>
-            <HammerIcon />
-          </button>
-          <button type="button" className="glass-button glass" aria-label="Configuración" aria-haspopup="dialog" onClick={() => setPanel("settings")}>
-            <GearIcon />
-          </button>
         </div>
       </header>
 
@@ -269,6 +250,9 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {panel === "voice" && voice(false)}
       {panel === "transfers" && transfers(false)}
       {panel === "publications" && publications(false)}
+      <SectionDrawer enabled={!snapshot.callActive} open={drawer && !snapshot.callActive} onOpenChange={setDrawer}>
+        {sections}
+      </SectionDrawer>
     </div>
   );
 }
