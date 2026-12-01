@@ -135,6 +135,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   transfer_convert: t("transfers", "Preparando la conversión…", "Conversión iniciada"),
   transfer_send: t("transfers", "Mandando el archivo…", "Archivo enviado"),
   image_create: t("images", "Generando la imagen…", "Imagen encargada"),
+  ai_video_create: t("videos", "Encargando el video con IA…", "Video con IA encargado"),
   pdf_create: t("transfers", "Armando el PDF…", "PDF listo"),
 };
 

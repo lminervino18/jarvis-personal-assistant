@@ -437,6 +437,19 @@ export const toolInputs = {
     /** A WhatsApp chat (id, number or name, or "me") that gets the image as soon as it is ready. */
     sendTo: z.object({ to: z.string().trim().min(1).max(120), text: z.string().trim().max(1000).optional() }).optional(),
   },
+  ai_video_create: {
+    /** What happens in the video, in English and in detail: action, camera, light, style and sound. */
+    prompt: z.string().trim().min(3).max(2000),
+    /** Photos the owner sent (chat or WhatsApp), up to 4. */
+    attachmentIds: z.array(z.uuid()).max(4).optional(),
+    /** animate: the one photo comes alive as the first frame. references: the video takes the people and things in the photos into a new scene. */
+    photos: z.enum(["animate", "references"]).optional(),
+    level: z.enum(["economico", "normal", "premium"]).optional(),
+    seconds: z.number().int().min(1).max(15).optional(),
+    format: z.enum(["portrait", "landscape"]).optional(),
+    /** A WhatsApp chat (id, number or name, or "me") that gets the video as soon as it is ready. */
+    sendTo: z.object({ to: z.string().trim().min(1).max(120), text: z.string().trim().max(1000).optional() }).optional(),
+  },
   tricount: {
     name: z.string().trim().min(1).max(80).describe("Nombre del reparto, para retomarlo después: «Asado del sábado», «Viaje a Bariloche»"),
     people: z.array(SplitPerson).max(40).optional().describe("Todos los que entran en el reparto; si lo pasás, reemplaza la lista guardada"),
@@ -542,6 +555,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "video_edit_revise",
   "video_edit_file",
   "image_create",
+  "ai_video_create",
   "drive_create_folder",
   "drive_upload",
   "drive_update",

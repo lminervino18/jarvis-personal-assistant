@@ -1,6 +1,7 @@
 import type { TransferServices } from "./transfer-tools.js";
 import type { DriveServices } from "./drive-tools.js";
 import type { ImageService } from "../images/image-service.js";
+import type { AiVideoService } from "../ai-videos/ai-video-service.js";
 import type { RepoProjects } from "../projects/repo-projects.js";
 import type { FileAnalysis, FileToAnalyze } from "../files/file-analysis.js";
 import type { FileLinks } from "../files/file-links.js";
@@ -70,6 +71,7 @@ export interface ToolServices {
   transfers?: TransferServices;
   /** Image generation with OpenAI; undefined without an API key. */
   images?: Pick<ImageService, "start">;
+  aiVideos?: Pick<AiVideoService, "start">;
   chatStudies?: ChatStudies;
   /** Speaks a text with JARVIS's voice as a WhatsApp voice note. */
   voiceNotes?: Pick<VoiceNoteMaker, "make">;

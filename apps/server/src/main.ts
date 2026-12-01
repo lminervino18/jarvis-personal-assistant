@@ -11,6 +11,7 @@ import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { ImageService } from "./images/image-service.js";
+import { AiVideoService } from "./ai-videos/ai-video-service.js";
 import { WhatsAppOutbox } from "./integrations/whatsapp/outbox.js";
 import { ProjectShipper } from "./projects/project-shipper.js";
 import { RepoProjects } from "./projects/repo-projects.js";
@@ -332,6 +333,16 @@ if (process.env.OPENAI_API_KEY) {
     sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
     log: logger,
     ...(process.env.IMAGE_MODEL ? { model: process.env.IMAGE_MODEL } : {}),
+  });
+}
+if (process.env.CUTPRO_API_KEY) {
+  const whatsappOutbox = new WhatsAppOutbox(db);
+  services.aiVideos = new AiVideoService({
+    apiKey: process.env.CUTPRO_API_KEY,
+    attachments,
+    outbox: new Outbox(db),
+    sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
+    log: logger,
   });
 }
 services.ownerName = config.ownerDisplayName;
