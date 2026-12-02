@@ -63,7 +63,7 @@ import { sendRequestedVideos, sendVideo } from "./videos/video-delivery.js";
 import { narratorFromEnv } from "./videos/narrator.js";
 import { defaultExec } from "./videos/video-qa.js";
 import { VoiceNoteMaker } from "./voice/voice-note.js";
-import { ChatStudies } from "./integrations/whatsapp/chat-study.js";
+import { ChatStudies, studyFollowUpPrompt, type ChatStudy } from "./integrations/whatsapp/chat-study.js";
 import { analyzeFile } from "./files/file-analysis.js";
 import { FileLinks } from "./files/file-links.js";
 import { baileysDownload, WhatsAppFiles } from "./files/whatsapp-files.js";
@@ -365,6 +365,7 @@ if (media && runtime.complete) {
 const planUsage = config.claude.oauthToken ? new PlanUsageReader(config.claude.oauthToken) : undefined;
 /** Set once the orchestrator exists: the owner's @jarvis in WhatsApp runs as a turn of the main chat. */
 const ownerMention: { turn?: (request: MentionRequest) => Promise<string | undefined> } = {};
+const studyFollowUp: { run?: (studies: ChatStudy[]) => Promise<void> } = {};
 const watcher = new WhatsAppWatcher({
   db,
   ownerName: config.ownerDisplayName,
@@ -394,7 +395,16 @@ const welcomeNarrator = narratorFromEnv({ ...process.env, VOICE_ROBOTIC_INTENSIT
 const welcome = new Welcome({ dir: join(config.dataDir, "welcome"), ownerName: config.ownerDisplayName, exec: defaultExec, ...(welcomeNarrator ? { narrator: welcomeNarrator } : {}) });
 if (voiceNarrator) services.voiceNotes = new VoiceNoteMaker(voiceNarrator, defaultExec);
 if (runtime.complete) {
-  services.chatStudies = new ChatStudies({ db, runtime, outbox: new Outbox(db), ownerName: config.ownerDisplayName, timezone: config.timezone, model: config.claude.summaryModel, log: logger });
+  services.chatStudies = new ChatStudies({
+    db,
+    runtime,
+    outbox: new Outbox(db),
+    ownerName: config.ownerDisplayName,
+    timezone: config.timezone,
+    model: config.claude.summaryModel,
+    log: logger,
+    onAnswered: (studies) => void studyFollowUp.run?.(studies),
+  });
   services.chatStudies.resume();
 }
 services.analyzeFile = (file) => analyzeFile(file, { stt: voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined });
@@ -428,6 +438,16 @@ const orchestrator = new ConversationOrchestrator({
   ...(Number(process.env.VOICE_ACK_AFTER_MS) > 0 ? { acknowledgeAfterMs: Number(process.env.VOICE_ACK_AFTER_MS) } : {}),
   ...(Number(process.env.VOICE_TOOL_ACK_AFTER_MS) > 0 ? { toolAcknowledgeAfterMs: Number(process.env.VOICE_TOOL_ACK_AFTER_MS) } : {}),
 });
+studyFollowUp.run = async (studies) => {
+  const deadline = Date.now() + 15 * 60_000;
+  try {
+    const conversation = store.resolveOrCreate();
+    while (orchestrator.runningTurn(conversation.id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), text: studyFollowUpPrompt(studies), inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+  } catch (error) {
+    logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "chat study follow-up failed");
+  }
+};
 ownerMention.turn = async (request) => {
   const conversation = store.resolveOrCreate();
   const turnId = randomUUID();

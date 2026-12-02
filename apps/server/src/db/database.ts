@@ -29,6 +29,7 @@ import { sql as videoEditsSql } from "./migrations/025-video-edits.js";
 import { sql as maintenanceSql } from "./migrations/026-maintenance.js";
 import { sql as voiceTurnMetricsSql } from "./migrations/027-voice-turn-metrics.js";
 import { sql as pageExpirySql } from "./migrations/028-page-expiry.js";
+import { sql as studyRangeSql } from "./migrations/029-study-range.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -76,6 +77,7 @@ export const migrations: Migration[] = [
   { version: 26, name: "maintenance", sql: maintenanceSql },
   { version: 27, name: "voice-turn-metrics", sql: voiceTurnMetricsSql },
   { version: 28, name: "page-expiry", sql: pageExpirySql },
+  { version: 29, name: "study-range", sql: studyRangeSql },
 ];
 
 /**

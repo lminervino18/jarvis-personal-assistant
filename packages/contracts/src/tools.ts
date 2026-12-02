@@ -251,7 +251,9 @@ export const toolInputs = {
   },
   whatsapp_study: {
     chatIds: z.array(z.string().min(1).max(128)).min(1).max(8).describe("Chats a leer enteros: id, número o nombre"),
-    focus: z.string().trim().max(300).optional().describe("En qué fijarse especialmente, si el dueño lo dijo"),
+    focus: z.string().trim().max(300).optional().describe("La pregunta o consigna del dueño sobre el chat, tal cual la dijo («cuántos partidos no fue Mica», «qué se decidió del asado»): la lectura la responde con datos exactos"),
+    since: z.string().trim().max(40).optional().describe("Leer desde esta fecha (2026-08-24 o con hora); sin eso, desde el principio"),
+    until: z.string().trim().max(40).optional().describe("Leer hasta esta fecha; sin eso, hasta ahora"),
   },
   whatsapp_study_result: {
     batchId: z.uuid().optional(),

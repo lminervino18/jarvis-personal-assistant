@@ -110,6 +110,8 @@ Details:
 - `whatsapp_study_result` returns the profiles as untrusted content. Saving anything to memory afterwards needs the owner's confirmation card, and the assistant asks what to keep first.
 - Cost: about 11k input tokens per block plus one merge per chat. All synced text, about 2.7 million characters, is roughly 70 blocks.
 - With a `focus` (a question such as «en cuántos partidos no jugó Mica»), every block starts its notes with a «Consigna» section of exact cases, the final merge opens with «Respuesta a la consigna» (the total first, then case by case; a single block is merged too, and long groups of notes are merged in groups first), and the completion notice in the app chat carries that answer, so a count is not lost in the profile.
+- `whatsapp_study` also takes `since` and `until` (a date such as `2026-08-24`, or with a time, in the owner's zone; a bare date covers the whole day), stored on the study (`since_utc`, `until_utc`) so a restart keeps the range. A list or note the same person posts again and again (the match lists grow one name at a time) counts once, as its last version, when the earlier lines are still there.
+- When a reading with a question finishes, the server starts a turn in the main conversation (waiting for any turn in course, up to 15 minutes) that asks the assistant to fetch the result and go on with what the owner asked. The note carries no text from the chat, and the result comes through `whatsapp_study_result`, which is third-party content, so state-changing tools still wait for the owner's OK in the app. It fires once per batch.
 - Delegated agents never get chats; this stays on the personal side.
 
 ## Linking by code

@@ -5,7 +5,8 @@ import { runTool } from "../../tools/runner.js";
 import { toolsByName } from "../../tools/index.js";
 import type { AnyToolDefinition, ToolContext } from "../../tools/types.js";
 import { Outbox } from "../../worker/outbox.js";
-import { ChatStudies, chunkLines, excerpt } from "./chat-study.js";
+import { ChatStudies, chunkLines, excerpt, studyFollowUpPrompt } from "./chat-study.js";
+import { instant } from "../../tools/chat-study-tools.js";
 
 const NOW = new Date("2026-11-23T12:00:00Z");
 const silent = { info: () => {}, warn: () => {} };
@@ -96,6 +97,66 @@ describe("chat studies", () => {
     expect(excerpt("uno\ndos\ntres", 9)).toBe("uno\ndos\n[…sigue en la ficha: preguntame «¿qué aprendiste?»]");
   });
 
+  it("reads only the stretch asked for, and counts a list posted in versions as one message", async () => {
+    const { db, studies, calls } = setup();
+    const at = NOW.toISOString();
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', NULL, NULL, 1, ?, ?, 'text', 'baileys', ?)");
+    db.prepare("DELETE FROM wa_messages").run();
+    insert.run("v1", "2026-10-01T10:00:00.000Z", "Sábado 16hs\n1. Ana\n2.\n\nDT\n1. Loren", at);
+    insert.run("v2", "2026-10-01T10:05:00.000Z", "Sábado 16hs\n1. Ana\n2. Bea\n\nDT\n1. Loren", at);
+    insert.run("v3", "2026-10-01T10:09:00.000Z", "Sábado 16hs\n1. Ana\n2. Bea\n3. Cami\n\nDT\n1. Loren", at);
+    insert.run("old", "2026-08-01T10:00:00.000Z", "mensaje de agosto", at);
+    const [started] = studies.start([{ jid: "g1@g.us", name: "Los del fútbol" }], "quién va", { since: "2026-09-01T00:00:00.000Z" });
+    expect(started).toMatchObject({ messages: 1, since: "2026-09-01T00:00:00.000Z" });
+    await studies.settled();
+    const prompt = calls[0]?.prompt ?? "";
+    expect(prompt).toContain("3. Cami");
+    expect(prompt.match(/Sábado 16hs/g)).toHaveLength(1);
+    expect(prompt).not.toContain("agosto");
+  });
+
+  it("tells the assistant to go on when a reading with a question is done, not when it has none", async () => {
+    const { db } = setup();
+    const answered: string[] = [];
+    const studies = new ChatStudies({
+      db,
+      runtime: { complete: async () => "Ficha" },
+      outbox: new Outbox(db),
+      ownerName: "Loren",
+      timezone: "America/Argentina/Buenos_Aires",
+      model: "claude-haiku-5-5",
+      log: silent,
+      now: () => NOW,
+      pauseMs: 0,
+      onAnswered: (batch) => answered.push(studyFollowUpPrompt(batch)),
+    });
+    studies.start([{ jid: "g1@g.us", name: "Los del fútbol" }], undefined);
+    await studies.settled();
+    expect(answered).toEqual([]);
+    studies.start([{ jid: "g1@g.us", name: "Los del fútbol" }], "cuántos fueron");
+    await studies.settled();
+    expect(answered).toHaveLength(1);
+    expect(answered[0]).toContain("lote ");
+    expect(answered[0]).not.toContain("Los del fútbol");
+    expect(answered[0]).toContain("whatsapp_study_result");
+  });
+
+  it("keeps two different notes that only start the same, and the same list of two people apart", async () => {
+    const { db, studies, calls } = setup();
+    const at = NOW.toISOString();
+    db.prepare("DELETE FROM wa_messages").run();
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', ?, NULL, 0, ?, ?, 'text', 'baileys', ?)");
+    insert.run("a", "ana@s.whatsapp.net", "2026-10-01T10:00:00.000Z", "Gastos del mes\nluz 100\nagua 50", at);
+    insert.run("b", "ana@s.whatsapp.net", "2026-10-01T10:30:00.000Z", "Gastos del mes\ncancha 900\nrefri 300", at);
+    insert.run("c", "bea@s.whatsapp.net", "2026-10-01T10:40:00.000Z", "Gastos del mes\ncancha 900\nrefri 300\nluz 100", at);
+    studies.start([{ jid: "g1@g.us", name: "Los del fútbol" }], "gastos");
+    await studies.settled();
+    const prompt = calls[0]?.prompt ?? "";
+    expect(prompt).toContain("luz 100 / agua 50");
+    expect(prompt).toContain("cancha 900 / refri 300 /");
+    expect(prompt.match(/cancha 900/g)).toHaveLength(2);
+  });
+
   it("picks up a study that a restart cut halfway, without paying again for the blocks already read", async () => {
     const { db, studies, calls } = setup();
     db.prepare(
@@ -126,5 +187,16 @@ describe("chat studies", () => {
     const result = await call("whatsapp_study_result", {});
     expect(result.ok && result.items[0]).toMatchObject({ status: "ready", profile: "Ficha: Ana organiza los partidos." });
     expect(ctx.security.tainted).toBe(true);
+  });
+});
+
+describe("study dates", () => {
+  it("reads a bare date in the owner's zone, the whole day, and refuses nonsense", () => {
+    const zone = "America/Argentina/Buenos_Aires";
+    expect(instant("2026-08-24", zone, false)).toBe("2026-08-24T03:00:00.000Z");
+    expect(instant("2026-08-24", zone, true)).toBe("2026-08-25T02:59:59.999Z");
+    expect(instant("2026-08-24T18:30", zone, false)).toBe("2026-08-24T21:30:00.000Z");
+    expect(instant(undefined, zone, false)).toBeUndefined();
+    expect(instant("el martes", zone, false)).toBeNull();
   });
 });
