@@ -12,7 +12,7 @@ Status: *implemented*, *tested with fixtures* (server: listing, keep, delete, ex
 | Apps | `/a/<secret>/` | 7 days after their last published version, unless kept |
 | Download links | `/d/<token>` | 7 days from creation, always |
 
-Transferencias links are not here: they live in Transferencias and last 24 hours. The `/especial` game was set up by hand outside JARVIS and is not listed.
+Transferencias links are not here: they live in Transferencias and last 24 hours.
 
 ## What the owner can do
 
