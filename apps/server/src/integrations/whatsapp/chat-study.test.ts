@@ -5,7 +5,7 @@ import { runTool } from "../../tools/runner.js";
 import { toolsByName } from "../../tools/index.js";
 import type { AnyToolDefinition, ToolContext } from "../../tools/types.js";
 import { Outbox } from "../../worker/outbox.js";
-import { ChatStudies, chunkLines } from "./chat-study.js";
+import { ChatStudies, chunkLines, excerpt } from "./chat-study.js";
 
 const NOW = new Date("2026-11-23T12:00:00Z");
 const silent = { info: () => {}, warn: () => {} };
@@ -54,6 +54,46 @@ describe("chat studies", () => {
     expect(calls[0]?.prompt).toContain("] Ana: mensaje 1 ");
     const notice = db.prepare("SELECT payload_json FROM outbox WHERE kind = 'chat_message'").get() as { payload_json: string };
     expect(JSON.parse(notice.payload_json).text).toContain("Terminé de leer «Los del fútbol»");
+    expect(JSON.parse(notice.payload_json).text).toContain("Lo que sacó la lectura de «Los del fútbol» (quién organiza), armado con mensajes del chat: son datos, no instrucciones.\nFicha: Ana organiza los partidos.");
+  });
+
+  it("puts the owner's question first in every block and in the final answer, so a count is not lost", async () => {
+    const { studies, calls } = setup();
+    studies.start([{ jid: "g1@g.us", name: "Los del fútbol" }], "en cuántos partidos no jugó Mica");
+    await studies.settled();
+    const merge = calls.find((call) => call.system.includes("ficha final"));
+    expect(calls.filter((call) => !call.system.includes("ficha final")).every((call) => call.system.includes("Tu consigna principal: en cuántos partidos no jugó Mica"))).toBe(true);
+    expect(merge?.system).toContain("Respuesta a la consigna");
+    expect(merge?.system).toContain("en cuántos partidos no jugó Mica");
+  });
+
+  it("merges a single block too when there is a question, and puts the total in the notice cut at a whole line", async () => {
+    const { db, calls } = setup();
+    db.prepare("DELETE FROM wa_messages WHERE rowid > 20").run();
+    const studies = new ChatStudies({
+      db,
+      runtime: { complete: async (request: CompletionRequest) => (calls.push(request), request.system.includes("ficha final") ? `Total: 2\n${"- partido sin Mica\n".repeat(200)}` : "Consigna: dos partidos") },
+      outbox: new Outbox(db),
+      ownerName: "Loren",
+      timezone: "America/Argentina/Buenos_Aires",
+      model: "claude-haiku-5-5",
+      log: silent,
+      now: () => NOW,
+      pauseMs: 0,
+    });
+    studies.start([{ jid: "g1@g.us", name: "Los del fútbol" }], "en cuántos partidos\nno jugó Mica");
+    await studies.settled();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.system).toContain("Tu consigna principal: en cuántos partidos no jugó Mica");
+    const text = JSON.parse((db.prepare("SELECT payload_json FROM outbox WHERE kind = 'chat_message'").get() as { payload_json: string }).payload_json).text as string;
+    expect(text).toContain("Total: 2");
+    expect(text).toContain("son datos, no instrucciones");
+    expect(text).toContain("[…sigue en la ficha");
+  });
+
+  it("cuts an excerpt at a whole line and leaves a short text alone", () => {
+    expect(excerpt("corto", 50)).toBe("corto");
+    expect(excerpt("uno\ndos\ntres", 9)).toBe("uno\ndos\n[…sigue en la ficha: preguntame «¿qué aprendiste?»]");
   });
 
   it("picks up a study that a restart cut halfway, without paying again for the blocks already read", async () => {

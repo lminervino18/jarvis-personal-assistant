@@ -109,6 +109,7 @@ Details:
 - Reading runs in the server process, one chat at a time with a short pause between calls. Notes are saved after every block, so a restart resumes where it stopped (`resume()` at boot).
 - `whatsapp_study_result` returns the profiles as untrusted content. Saving anything to memory afterwards needs the owner's confirmation card, and the assistant asks what to keep first.
 - Cost: about 11k input tokens per block plus one merge per chat. All synced text, about 2.7 million characters, is roughly 70 blocks.
+- With a `focus` (a question such as «en cuántos partidos no jugó Mica»), every block starts its notes with a «Consigna» section of exact cases, the final merge opens with «Respuesta a la consigna» (the total first, then case by case; a single block is merged too, and long groups of notes are merged in groups first), and the completion notice in the app chat carries that answer, so a count is not lost in the profile.
 - Delegated agents never get chats; this stays on the personal side.
 
 ## Linking by code
