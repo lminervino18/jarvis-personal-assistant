@@ -3,6 +3,7 @@ import { Core } from "../core/Core.js";
 import { stateLabel } from "../conversation/assistant-state.js";
 import type { Session, SessionSnapshot } from "../conversation/session.js";
 import { measureViewport, useAssistantAnnouncement, useElapsed, useElementHeight, useMediaQuery, useSnapshot, useViewportRecovery, useVisibleViewport } from "../hooks.js";
+import { uploadChatAttachment } from "../attachments/upload.js";
 import { BuildScreen } from "./BuildScreen.js";
 import { CallScreen } from "./CallScreen.js";
 import { ChatView } from "./ChatView.js";
@@ -131,7 +132,8 @@ export function Conversation({ session, onLogout, demo }: Props) {
       onDictationStop={(send) => session.stopDictation(send)}
       onDictationCancel={() => session.cancelDictation()}
       onRefresh={refreshBuild}
-      onRequest={(text) => session.requestBuild(text)}
+      onRequest={(text, attachments) => session.requestBuild(text, attachments)}
+      {...(demo ? {} : { onAttach: uploadChatAttachment })}
       onStop={() => session.stopBuild()}
       onClose={closePanel}
     />

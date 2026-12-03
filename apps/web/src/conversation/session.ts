@@ -13,6 +13,7 @@ import {
   type TaskCardAction,
   type ViewportReport,
 } from "@jarvis/contracts";
+import type { AttachmentCard } from "../attachments/upload.js";
 import { ActivityStore } from "../activity/activity-store.js";
 import { MicError, type AudioEngine } from "../audio/engine.js";
 import { levelFromDbfs, pcm16ToBytes, rmsDbfs } from "../audio/pcm.js";
@@ -514,11 +515,12 @@ export class Session {
   }
 
   /** A change the owner wants in JARVIS itself. Returns false when it could not be sent. */
-  requestBuild(text: string): boolean {
-    const trimmed = text.trim();
+  requestBuild(text: string, attachments: AttachmentCard[] = []): boolean {
+    const trimmed = text.trim() || (attachments.length > 0 ? "Mirá los archivos que te mando." : "");
     if (!trimmed) return false;
     if (trimmed.length > MAX_TEXT_CHARS) return this.refuse(tooLong(trimmed));
-    if (!this.client.send({ type: "build.request", text: trimmed })) return this.refuse("No hay conexión: el pedido no se envió.");
+    const attachmentIds = attachments.map((item) => item.attachmentId);
+    if (!this.client.send({ type: "build.request", text: trimmed, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) })) return this.refuse("No hay conexión: el pedido no se envió.");
     return true;
   }
 

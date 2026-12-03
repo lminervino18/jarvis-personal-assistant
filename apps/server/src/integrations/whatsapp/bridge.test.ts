@@ -94,6 +94,7 @@ function setup(options: { refreshVersion?: () => Promise<void>; notifyCode?: (co
     policy,
     log,
     now: () => new Date(),
+    timezone: "UTC",
     connect: () => {
       const socket = new FakeSocket();
       sockets.push(socket);
@@ -605,6 +606,56 @@ describe("conservative configuration", () => {
     expect(sockets[0]?.quoted).toEqual([
       { key: { remoteJid: group, id: "ABC", fromMe: false, participant: "5491100000002@s.whatsapp.net" }, message: { conversation: "@jarvis quién ganó el 86" } },
     ]);
+  });
+
+  it("connects again once when a busy account stops receiving, tells the owner if it goes on, and links again when asked", async () => {
+    const { db, bridge, sockets, status, auth, askToConnect } = setup();
+    const at = START.toISOString();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)");
+    for (let index = 0; index < 400; index++) insert.run(`m${index}`, new Date(START.getTime() - 100 * 60_000 - index * 10 * 60_000).toISOString(), at);
+    bridge.start();
+    sockets[0]?.open();
+    expect(status()).toEqual({ status: "connected", detail: null });
+    vi.advanceTimersByTime(60_000);
+    expect(sockets[0]?.ended).toBeGreaterThan(0);
+    vi.advanceTimersByTime(2_000);
+    expect(sockets).toHaveLength(2);
+    sockets[1]?.open();
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(status()?.status).toBe("connected");
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(status()).toEqual({ status: "disconnected", detail: expect.stringContaining("Sin recibir mensajes") });
+    expect(auth.state.creds.me).toBeDefined();
+    askToConnect("code");
+    expect(sockets).toHaveLength(3);
+    expect(sockets[1]?.ended).toBeGreaterThan(0);
+    expect(auth.state.creds.me).toBeUndefined();
+  });
+
+  it("does not take a night of silence for a stall, even on a busy account", () => {
+    const { db, bridge, sockets, status } = setup();
+    const at = START.toISOString();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)");
+    for (let index = 0; index < 400; index++) insert.run(`n${index}`, new Date(START.getTime() - 14 * 3_600_000 - index * 10 * 60_000).toISOString(), at);
+    bridge.start();
+    sockets[0]?.open();
+    vi.advanceTimersByTime(3 * 3_600_000);
+    expect(sockets).toHaveLength(1);
+    expect(status()?.status).toBe("connected");
+  });
+
+  it("leaves a quiet account, or the night, alone", () => {
+    const { db, bridge, sockets, status } = setup();
+    const at = START.toISOString();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
+    db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES ('only', 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)").run(new Date(START.getTime() - 5 * 3_600_000).toISOString(), at);
+    bridge.start();
+    sockets[0]?.open();
+    vi.advanceTimersByTime(3 * 3_600_000);
+    expect(sockets).toHaveLength(1);
+    expect(status()?.status).toBe("connected");
   });
 
   it("sends the chat's Markdown with WhatsApp's own marks", async () => {

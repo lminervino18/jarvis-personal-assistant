@@ -6,7 +6,7 @@ import type { DbAuthState } from "./auth-state.js";
 import { toWhatsAppText } from "./format.js";
 import { OWN_CHAT, type WhatsAppOutbox } from "./outbox.js";
 import type { PairingStore } from "./pairing-store.js";
-import { CloseCode, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
+import { CloseCode, STALLED, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
 
 /** What the bridge sends: plain text, or a file as a photo, video, audio or document (with a caption where WhatsApp allows one). */
 export type OutgoingContent =
@@ -68,7 +68,15 @@ export interface BridgeOptions {
   policy: ReconnectPolicy;
   log: Pick<Logger, "info" | "warn" | "error">;
   now?: () => Date;
+  /** The owner's time zone, to know when silence is strange. */
+  timezone?: string;
 }
+
+/** Silence in the owner's waking hours that is not normal for this account. */
+const STALL_MS = 90 * 60_000;
+/** How long after a fresh connection the silence has to go on before the owner is told. */
+const STALL_CONFIRM_MS = 45 * 60_000;
+const WAKING_HOURS = [10, 22] as const;
 
 export type BridgePhase = "idle" | "connecting" | "open" | "waiting" | "stopped";
 
@@ -93,6 +101,8 @@ export class WhatsAppBridge {
   private outboxTimer?: NodeJS.Timeout;
   private wakeTimer?: NodeJS.Timeout;
   private sending = false;
+  private stalled = false;
+  private refreshedAt?: number;
   /** How this socket links a new device, and whether the code was already asked for on it. */
   private linking: { mode: LinkMode; asked: boolean } = { mode: "code", asked: false };
   private readonly handlers: WhatsAppEventHandlers;
@@ -229,7 +239,11 @@ export class WhatsAppBridge {
     this.phase = "open";
     this.options.pairing.clear();
     this.options.store.refreshSyncState("baileys", "connected", this.now());
-    this.heartbeat = setInterval(() => this.options.store.setStatus("baileys", "connected", this.now()), HEARTBEAT_MS);
+    this.heartbeat = setInterval(() => {
+      if (this.stalled) this.options.store.setStatus("baileys", "disconnected", this.now(), `${STALLED}: abrí Configuración y tocá «Revincular».`);
+      else this.options.store.setStatus("baileys", "connected", this.now());
+      this.checkStall();
+    }, HEARTBEAT_MS);
     this.stableTimer = setTimeout(() => this.options.policy.reset(), STABLE_MS);
     if (this.options.outbox) this.outboxTimer = setInterval(() => void this.sendNextConfirmed(), OUTBOX_POLL_MS);
     const me = this.options.auth.state.creds.me;
@@ -321,12 +335,81 @@ export class WhatsAppBridge {
     this.watchForWake();
   }
 
+  /**
+   * A session can stay connected, with its heartbeat, and stop receiving: WhatsApp answers nothing and
+   * delivers nothing. In the owner's waking hours, with an account that is normally busy, long silence
+   * gets one fresh connection; if it goes on, the owner is told and can link again.
+   */
+  private checkStall(): void {
+    const silence = this.options.store.inboundSilence(this.now());
+    if (!silence || silence.silentMs < STALL_MS) {
+      this.stalled = false;
+      this.refreshedAt = undefined;
+      return;
+    }
+    if (!silence.busy || !this.silenceInOneDay(silence.lastAt)) {
+      this.refreshedAt = undefined;
+      return;
+    }
+    const now = this.now().getTime();
+    if (this.refreshedAt === undefined) {
+      this.refreshedAt = now;
+      this.options.log.warn({ silentMinutes: Math.round(silence.silentMs / 60_000) }, "whatsapp receives nothing, connecting again");
+      this.reconnectNow();
+      return;
+    }
+    if (this.stalled || now - this.refreshedAt < STALL_CONFIRM_MS) return;
+    this.stalled = true;
+    this.options.log.warn({ silentMinutes: Math.round(silence.silentMs / 60_000) }, "whatsapp connected but receives nothing");
+    this.options.store.setStatus("baileys", "disconnected", this.now(), `${STALLED}: abrí Configuración y tocá «Revincular».`);
+    this.watchForWake();
+  }
+
+  /** Whether the silence began and still is inside the owner's waking hours of one day: a night or a morning start never counts. */
+  private silenceInOneDay(lastAt: Date): boolean {
+    const zone = (date: Date) => {
+      try {
+        const parts = new Intl.DateTimeFormat("en-CA", { timeZone: this.options.timezone ?? "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(date);
+        const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+        return { day: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) };
+      } catch {
+        return { day: "", hour: -1 };
+      }
+    };
+    const last = zone(lastAt);
+    const now = zone(this.now());
+    const waking = (hour: number) => hour >= WAKING_HOURS[0] && hour < WAKING_HOURS[1];
+    return last.day === now.day && waking(last.hour) && waking(now.hour);
+  }
+
+  private reconnectNow(): void {
+    const socket = this.socket;
+    this.clearTimers();
+    this.options.pairing.clear();
+    this.socket = undefined;
+    socket?.end(undefined);
+    this.scheduleReconnect(2_000, 1);
+  }
+
+  /** The owner asked to link again while the session was deaf: forget it, so the next connection is a new device. */
+  private dropSession(): void {
+    this.stalled = false;
+    this.refreshedAt = undefined;
+    const socket = this.socket;
+    this.clearTimers();
+    this.socket = undefined;
+    socket?.end(undefined);
+    this.options.auth.clear();
+    this.options.pairing.forgetAccount();
+  }
+
   /** While disconnected, the owner can ask from Configuración to connect right now. */
   private watchForWake(): void {
     this.wakeTimer = setInterval(() => {
       const mode = this.options.store.takeWake(this.now());
       if (!mode) return;
       this.options.log.info("whatsapp reconnection asked by the owner");
+      if (this.stalled) this.dropSession();
       clearTimeout(this.reconnectTimer);
       this.options.policy.reset();
       this.open(mode);

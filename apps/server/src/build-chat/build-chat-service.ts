@@ -1,6 +1,6 @@
 import type { BuildChatMessage, BuildChatState } from "@jarvis/contracts";
 import type { TaskStore } from "../tasks/task-store.js";
-import type { BuildChatStore } from "./build-chat-store.js";
+import type { BuildChatStore, BuildMessage } from "./build-chat-store.js";
 
 const RUNNER_STALE_MS = 2 * 60_000;
 
@@ -22,7 +22,13 @@ export class BuildChatService {
     const publication = state.shipTaskId ? this.tasks.publication(state.shipTaskId) : undefined;
     const showPublication = publication && (publication.status === "queued" || publication.status === "running" || state.reportedTaskId !== state.shipTaskId);
     return {
-      messages: this.store.messages().map((message) => ({ id: message.id, role: message.role === "owner" ? "owner" : "assistant", text: message.text, at: message.createdAt })),
+      messages: this.store.messages().map((message) => ({
+        id: message.id,
+        role: message.role === "owner" ? "owner" : "assistant",
+        text: message.text,
+        at: message.createdAt,
+        ...(message.files ? { files: message.files.names } : {}),
+      })),
       state: {
         status: alive ? state.status : "offline",
         ...(state.activity ? { activity: state.activity } : {}),
@@ -35,8 +41,8 @@ export class BuildChatService {
     };
   }
 
-  request(text: string): void {
-    this.store.post("owner", text, this.now());
+  request(text: string, files?: BuildMessage["files"]): void {
+    this.store.post("owner", text, this.now(), files);
   }
 
   stop(): void {

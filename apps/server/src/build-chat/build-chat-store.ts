@@ -7,7 +7,19 @@ export interface BuildMessage {
   role: BuildRole;
   text: string;
   createdAt: string;
+  /** Files the owner sent with it: their folder under the work directory and their names. */
+  files?: { dir: string; names: string[] };
 }
+
+interface MessageRow {
+  id: number;
+  role: BuildRole;
+  text: string;
+  created_at: string;
+  files_json: string | null;
+}
+
+const toMessage = (row: MessageRow): BuildMessage => ({ id: row.id, role: row.role, text: row.text, createdAt: row.created_at, ...(row.files_json ? { files: JSON.parse(row.files_json) as BuildMessage["files"] } : {}) });
 
 export interface BuildTodo {
   content: string;
@@ -77,15 +89,17 @@ function toValue(key: keyof BuildStatePatch, value: unknown): string | number | 
 export class BuildChatStore {
   constructor(private readonly db: Db) {}
 
-  post(role: BuildRole, text: string, now: Date): number {
-    return Number(this.db.prepare("INSERT INTO build_messages (role, text, handled, created_at) VALUES (?, ?, ?, ?)").run(role, text, role === "assistant" ? 1 : 0, now.toISOString()).lastInsertRowid);
+  post(role: BuildRole, text: string, now: Date, files?: BuildMessage["files"]): number {
+    return Number(
+      this.db
+        .prepare("INSERT INTO build_messages (role, text, handled, created_at, files_json) VALUES (?, ?, ?, ?, ?)")
+        .run(role, text, role === "assistant" ? 1 : 0, now.toISOString(), files ? JSON.stringify(files) : null).lastInsertRowid,
+    );
   }
 
   /** Messages the agent has not read yet, oldest first. */
   pending(): BuildMessage[] {
-    return (this.db.prepare("SELECT id, role, text, created_at FROM build_messages WHERE handled = 0 ORDER BY id").all() as { id: number; role: BuildRole; text: string; created_at: string }[]).map(
-      (row) => ({ id: row.id, role: row.role, text: row.text, createdAt: row.created_at }),
-    );
+    return (this.db.prepare("SELECT id, role, text, created_at, files_json FROM build_messages WHERE handled = 0 ORDER BY id").all() as MessageRow[]).map(toMessage);
   }
 
   markHandled(ids: number[]): void {
@@ -95,13 +109,8 @@ export class BuildChatStore {
 
   /** The conversation the owner sees: their messages and the answers, the last `limit`. */
   messages(limit = 200): BuildMessage[] {
-    const rows = this.db.prepare("SELECT id, role, text, created_at FROM build_messages WHERE role != 'system' ORDER BY id DESC LIMIT ?").all(limit) as {
-      id: number;
-      role: BuildRole;
-      text: string;
-      created_at: string;
-    }[];
-    return rows.reverse().map((row) => ({ id: row.id, role: row.role, text: row.text, createdAt: row.created_at }));
+    const rows = this.db.prepare("SELECT id, role, text, created_at, files_json FROM build_messages WHERE role != 'system' ORDER BY id DESC LIMIT ?").all(limit) as MessageRow[];
+    return rows.reverse().map(toMessage);
   }
 
   state(): BuildState {

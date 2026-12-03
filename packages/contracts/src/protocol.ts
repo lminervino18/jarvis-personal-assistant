@@ -127,13 +127,13 @@ export const TaskActionMessage = z.object({
 export const BuildListMessage = z.object({ type: z.literal("build.list") });
 
 /** A change the owner wants in JARVIS itself; it becomes a task on the jarvis project without going through the model. */
-export const BuildRequestMessage = z.object({ type: z.literal("build.request"), text: z.string().trim().min(1).max(MAX_TEXT_CHARS) });
+export const BuildRequestMessage = z.object({ type: z.literal("build.request"), text: z.string().trim().min(1).max(MAX_TEXT_CHARS), attachmentIds: z.array(z.uuid()).max(10).optional() });
 
 /** Stops what the Construir agent is doing right now. */
 export const BuildStopMessage = z.object({ type: z.literal("build.stop") });
 
 /** One line of the Construir conversation. */
-export const BuildChatMessage = z.object({ id: z.number().int(), role: z.enum(["owner", "assistant"]), text: z.string().max(60_000), at: z.string() });
+export const BuildChatMessage = z.object({ id: z.number().int(), role: z.enum(["owner", "assistant"]), text: z.string().max(60_000), at: z.string(), files: z.array(z.string().max(200)).max(10).optional() });
 export type BuildChatMessage = z.infer<typeof BuildChatMessage>;
 
 /** Where the Construir agent is: its steps (the progress bar), what it is doing and how a publication goes. */

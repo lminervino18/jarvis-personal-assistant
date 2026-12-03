@@ -32,6 +32,13 @@ describe("WhatsApp bridge monitor", () => {
     ]);
   });
 
+  it("tells the owner at once when WhatsApp looks connected but receives nothing", () => {
+    const { monitor, store, notices } = setup();
+    store.setStatus("baileys", "disconnected", START, "Sin recibir mensajes: abrí Configuración y tocá «Revincular».");
+    monitor.check();
+    expect(notices().map((notice) => notice.text)).toEqual([expect.stringContaining("«Revincular»"), expect.stringContaining("«Revincular»")]);
+  });
+
   it("does not warn when a link the owner asked for just ended", () => {
     const { monitor, store, notices } = setup();
     store.setStatus("baileys", "logged_out", START, "Sin vincular: el código venció sin vincularse.");

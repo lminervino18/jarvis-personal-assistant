@@ -75,6 +75,7 @@ async function run(): Promise<void> {
     files: new AttachmentStore(db, resolve(dataDir, "attachments")),
     policy: new ReconnectPolicy(DEFAULT_RECONNECT),
     log,
+    timezone: process.env.TIMEZONE ?? "America/Argentina/Buenos_Aires",
     connect: (state) => makeWASocket({ ...conservativeSocketConfig(log.child({ library: "baileys" }, { level: "warn" })), auth: state, ...(version ? { version } : {}) }),
     refreshVersion,
   });

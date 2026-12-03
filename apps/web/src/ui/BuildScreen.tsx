@@ -3,6 +3,7 @@ import type { BuildChatState } from "@jarvis/contracts";
 import { Markdown } from "../conversation/markdown.js";
 import type { BuildChat, Notice, SessionSnapshot } from "../conversation/session.js";
 import { useDialogFocus } from "../hooks.js";
+import type { AttachmentCard, ChatUpload } from "../attachments/upload.js";
 import { Composer } from "./Composer.js";
 
 interface Props {
@@ -16,7 +17,9 @@ interface Props {
   onDictationStop(send: boolean): void;
   onDictationCancel(): void;
   onRefresh(): void;
-  onRequest(text: string): boolean;
+  onRequest(text: string, attachments: AttachmentCard[]): boolean;
+  /** Uploads a file to send with the request; without it, Construir takes text only (demo). */
+  onAttach?(file: File): Promise<ChatUpload>;
   onStop(): void;
   onClose(): void;
   /** Shown inside the wide layout's main panel instead of covering the screen. */
@@ -98,7 +101,7 @@ function Progress({ state, onStop }: { state: BuildChatState; onStop(): void }) 
  * the owner asks, has it reviewed and publishes it on its own; the bar shows its steps.
  */
 export function BuildScreen(props: Props) {
-  const { chat, online, notice, dictation, dictated, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onStop, onClose, embedded } = props;
+  const { chat, online, notice, dictation, dictated, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onStop, onClose, embedded } = props;
   const list = useRef<HTMLOListElement>(null);
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
@@ -145,6 +148,7 @@ export function BuildScreen(props: Props) {
             message.role === "owner" ? (
               <li key={message.id} className="build-turn">
                 <p className="build-request">{message.text}</p>
+                {message.files && message.files.length > 0 && <p className="build-files">📎 {message.files.join(", ")}</p>}
               </li>
             ) : (
               <li key={message.id} className="build-turn build-reply">
@@ -168,7 +172,8 @@ export function BuildScreen(props: Props) {
           dictation={dictation}
           dictated={dictated}
           levels={levels}
-          onSend={(value) => onRequest(value)}
+          onSend={(value, attachments) => onRequest(value, attachments)}
+          {...(onAttach ? { onAttach } : {})}
           onDictate={onDictate}
           onDictationStop={onDictationStop}
           onDictationCancel={onDictationCancel}

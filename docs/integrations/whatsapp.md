@@ -58,6 +58,8 @@ Pairing happens from Configuración, and the bridge never offers a QR nobody ask
 - **The code or QR:** while status is `pairing`, the encrypted code (or the QR, if the owner asked for one in the chat) is available through `WhatsAppStatusSource.pairingCard()` (a `pairing` card). Configuración refreshes every 3 seconds while WhatsApp is down, so it shows each new code as WhatsApp rotates them. A QR is scanned from WhatsApp, Linked devices.
 - **Expiry:** one QR session per request. If it expires, the bridge waits again and Configuración offers «Vincular».
 
+Stalled sessions: a session can stay connected, with its heartbeat, and stop receiving messages (WhatsApp answers nothing). In the owner's waking hours (10:00–22:00), when the account is busy (at least 100 messages in the three days before the last one) and nothing came in for 90 minutes, the bridge connects again once; if 45 more minutes pass the same way, the status becomes `disconnected` with the detail «Sin recibir mensajes…», Configuración shows «Sin recibir mensajes» with the button «Revincular», and `BridgeMonitor` tells the owner at once. «Revincular» is the usual wake request: the bridge forgets the session and links again with a code to the saved number.
+
 Falls: the server checks the bridge every minute (`BridgeMonitor`) and tells the owner by push and in the chat.
 - When only the owner can bring it back (logged out, refused connection), at once.
 - When it is only offline and keeps retrying, or its heartbeat stopped, after 15 minutes.

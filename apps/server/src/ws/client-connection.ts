@@ -50,7 +50,7 @@ export type TaskActionOutcome = { ok: true; card: Card; message: string } | { ok
 /** Construir, as a conversation with the agent that changes JARVIS. */
 export interface BuildHandlers {
   view(): { messages: BuildChatMessage[]; state: BuildChatState };
-  request(text: string): void;
+  request(text: string, attachmentIds?: string[]): void;
   stop(): void;
 }
 
@@ -308,7 +308,7 @@ export class ClientConnection implements Subscriber {
       case "build.list":
         return this.sendBuildChat();
       case "build.request":
-        this.deps.build?.request(message.text);
+        this.deps.build?.request(message.text, message.attachmentIds);
         return this.sendBuildChat();
       case "build.stop":
         this.deps.build?.stop();

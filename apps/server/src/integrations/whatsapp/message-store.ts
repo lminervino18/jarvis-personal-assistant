@@ -156,6 +156,18 @@ export class WhatsAppStore {
     return mode === "qr" ? "qr" : "code";
   }
 
+  /**
+   * How long no message has come in from others, and whether the account is busy enough for that to mean
+   * something (at least 300 messages in the three days before the last one), and when the last one came.
+   */
+  inboundSilence(now: Date): { silentMs: number; busy: boolean; lastAt: Date } | undefined {
+    const last = (this.db.prepare("SELECT MAX(ts_utc) AS at FROM wa_messages WHERE source = 'baileys' AND from_me = 0").get() as { at: string | null }).at;
+    if (!last) return undefined;
+    const before = new Date(Date.parse(last) - 3 * 86_400_000).toISOString();
+    const recent = (this.db.prepare("SELECT COUNT(*) AS n FROM wa_messages WHERE source = 'baileys' AND from_me = 0 AND ts_utc >= ? AND ts_utc <= ?").get(before, last) as { n: number }).n;
+    return { silentMs: now.getTime() - Date.parse(last), busy: recent >= 300, lastAt: new Date(last) };
+  }
+
   /** Records a status change without touching coverage columns (used by the bridge on every connection event). */
   setStatus(source: WaSource, status: WaSyncStatus, now: Date, detail: string | null = null): void {
     this.db

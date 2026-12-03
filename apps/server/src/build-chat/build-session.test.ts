@@ -9,7 +9,7 @@ import { TaskStore } from "../tasks/task-store.js";
 import { WorkLayout } from "../tasks/workspace.js";
 import { BuildChatService } from "./build-chat-service.js";
 import { BuildChatStore } from "./build-chat-store.js";
-import { allowEverything, BuildSession, describeTool } from "./build-session.js";
+import { allowEverything, BuildSession, describeTool, runsInBackground } from "./build-session.js";
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -120,6 +120,22 @@ describe("Construir as a conversation", () => {
     expect(seen).toEqual([[]]);
   });
 
+  it("tells the agent where the files the owner sent are, and shows their names to the owner", async () => {
+    const env = setup([
+      async function* () {
+        yield init();
+        yield say({ type: "text", text: "Los leí." });
+        yield done();
+      },
+    ]);
+    env.store.post("owner", "Armá esto con el PDF", env.at(), { dir: "build/inbox/123-abc", names: ["diseño.pdf", "logo.png"] });
+    await env.session.tick();
+    expect(env.prompts[0]).toContain("Armá esto con el PDF");
+    expect(env.prompts[0]).toContain("estos archivos en ");
+    expect(env.prompts[0]).toContain("build/inbox/123-abc: diseño.pdf, logo.png");
+    expect(env.service.view().messages[0]).toMatchObject({ role: "owner", files: ["diseño.pdf", "logo.png"] });
+  });
+
   it("grants every permission the session asks for and runs commands without a sandbox", async () => {
     let options: { canUseTool?: unknown; sandbox?: { enabled: boolean }; permissionMode?: string } = {};
     const env = setup([]);
@@ -133,6 +149,19 @@ describe("Construir as a conversation", () => {
     expect(options.sandbox).toEqual({ enabled: false });
     const signal = new AbortController().signal;
     expect(await allowEverything("Edit", { file_path: "apps/web/src/a.ts" }, { signal, toolUseID: "t1" } as never)).toEqual({ behavior: "allow", updatedInput: { file_path: "apps/web/src/a.ts" } });
+  });
+
+  it("refuses work that outlives the turn, because its notice would reach a closed permission channel", async () => {
+    const signal = new AbortController().signal;
+    const ask = (tool: string, input: Record<string, unknown>) => allowEverything(tool, input, { signal, toolUseID: "t1" } as never);
+    expect(runsInBackground("Bash", { command: "pnpm check", run_in_background: true })).toBe(true);
+    expect(runsInBackground("Bash", { command: "pnpm check", timeout: 600000 })).toBe(false);
+    expect(runsInBackground("Agent", { subagent_type: "revisor" })).toBe(true);
+    expect(runsInBackground("Agent", { subagent_type: "revisor", run_in_background: false })).toBe(false);
+    expect(runsInBackground("Monitor", {})).toBe(true);
+    expect(await ask("Bash", { command: "ls", run_in_background: true })).toMatchObject({ behavior: "deny", message: expect.stringContaining("run_in_background: false") });
+    expect(await ask("Agent", { subagent_type: "revisor", run_in_background: false })).toMatchObject({ behavior: "allow" });
+    expect(await ask("Edit", { file_path: "a.ts" })).toMatchObject({ behavior: "allow" });
   });
 
   it("shows the steps it reports with its own tool as the progress bar", () => {

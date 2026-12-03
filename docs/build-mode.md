@@ -43,6 +43,11 @@ BuildSession: a system note to the session ─► it explains the change to the 
 - **Stop.** «Frenar» interrupts the current turn. Messages written while it works are read when the turn ends.
 - **Main chat.** Publications made by Construir add no notice to the main chat; the session reports them in Construir.
 
+## Files and background work
+
+- **Files.** Since 2026-12-03 the owner can attach files to a request (the clip in the Construir composer, like the chat). The server copies them to `<work dir>/build/inbox/<time>-<id>/` (at most 10 files and 200 MB per request, folders older than 14 days are deleted) and the message tells the agent where they are (`build_messages.files_json`, work migration 009). The owner sees the names under their message. They are private: the agent uses them for that request and does not commit them or send them to outside services.
+- **No background work.** The session's permission channel with the SDK closes when the turn ends (single-user-turn mode), so a task that finishes later, such as a background command, an `Agent` without `run_in_background: false`, `Monitor` or `ScheduleWakeup`, would hand its notice to a session whose every tool fails with «Stream closed». `allowEverything` refuses those calls and says what to do: run in the foreground, long commands with `timeout` up to 600000 ms, and the reviewer with `run_in_background: false`.
+
 ## Publisher steps
 
 1. **verify:** signature, patch hash, and no path under `infra/`, `.github/`, `.claude/`, `Dockerfile`, `.dockerignore`, `docker-compose*.yml` or `apps/server/src/publisher/`. Those run with more privileges than the app or guard publishing itself.

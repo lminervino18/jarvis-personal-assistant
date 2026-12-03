@@ -8,6 +8,7 @@ import { loadConfig } from "./config.js";
 import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
 import { PlanUsageReader, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
+import { saveBuildFiles } from "./build-chat/build-files.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { ImageService } from "./images/image-service.js";
@@ -534,7 +535,11 @@ const app = await buildApp({
   build: buildChat
     ? {
         view: () => buildChat.view(),
-        request: (text) => buildChat.request(text),
+        request: (text, attachmentIds) => {
+          const files = attachmentIds?.length && config.tasks ? saveBuildFiles(attachments, config.tasks.workDir, attachmentIds) : undefined;
+          const lost = attachmentIds?.length && !files ? "\n\n(El dueño intentó mandar archivos pero no llegaron al servidor del constructor: decile que los mande de nuevo.)" : "";
+          buildChat.request(`${text}${lost}`, files);
+        },
         stop: () => buildChat.stop(),
       }
     : undefined,

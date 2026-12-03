@@ -3498,3 +3498,10 @@ button.activity-head:focus-visible {
     --drawer-ms: 1ms !important;
   }
 }
+
+.build-files {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

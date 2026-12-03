@@ -10,7 +10,7 @@ import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from
 import type { ExecutionReport } from "../tasks/schemas.js";
 import type { TaskStore } from "../tasks/task-store.js";
 import type { WorkLayout } from "../tasks/workspace.js";
-import type { BuildChatStore, BuildTodo } from "./build-chat-store.js";
+import type { BuildChatStore, BuildMessage, BuildTodo } from "./build-chat-store.js";
 import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
 
 const exec = promisify(execFile);
@@ -69,12 +69,24 @@ export function describeTool(name: string, input: Record<string, unknown>): stri
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
 
+const ALWAYS_BACKGROUND = new Set(["Monitor", "ScheduleWakeup", "CronCreate", "Workflow", "RemoteTrigger"]);
+const FOREGROUND_ONLY =
+  "En Construir todo corre en primer plano: pasá run_in_background: false (para comandos largos, un timeout de hasta 600000 ms) y no uses Monitor, ScheduleWakeup ni tareas en segundo plano. Cuando el turno termina nadie te despierta, y el aviso de una tarea de fondo llega con la conexión de permisos cerrada («Stream closed»).";
+
+/** Whether the call leaves work for after the turn: background commands and subagents, monitors, schedules. */
+export function runsInBackground(tool: string, input: Record<string, unknown>): boolean {
+  if (ALWAYS_BACKGROUND.has(tool)) return true;
+  if (tool === "Bash") return input.run_in_background === true;
+  if (tool === "Agent" || tool === "Task") return input.run_in_background !== false;
+  return false;
+}
+
 /**
- * Says yes to every permission the session asks for. Claude Code ignored `bypassPermissions` in
- * the runner (the session started in «default» and every edit waited for an approval nobody could
- * give, 2026-11-28), so permissions are granted here instead of relying on that mode.
+ * Says yes to every permission the session asks for, except to work that outlives the turn: a task
+ * that finishes after the turn's end reaches the session through a permission channel the SDK has
+ * already closed, and every tool it then calls fails with «Stream closed» (2026-12-03).
  */
-export const allowEverything: CanUseTool = async (_tool, input) => ({ behavior: "allow", updatedInput: input });
+export const allowEverything: CanUseTool = async (tool, input) => (runsInBackground(tool, input) ? { behavior: "deny", message: FOREGROUND_ONLY } : { behavior: "allow", updatedInput: input });
 
 /**
  * Construir as a conversation: one long-lived Claude Code session over its own checkout of
@@ -136,6 +148,14 @@ export class BuildSession {
     return exec("git", ["-c", "safe.directory=*", ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }).then((result) => result.stdout);
   }
 
+  /** A message as the agent reads it; files the owner sent come with where they are. */
+  private described(message: BuildMessage): string {
+    if (message.role === "system") return `[Aviso del sistema] ${message.text}`;
+    if (!message.files) return message.text;
+    const folder = join(this.deps.layout.root, message.files.dir);
+    return `${message.text}\n\n[El dueño adjuntó ${message.files.names.length === 1 ? "este archivo" : "estos archivos"} en ${folder}: ${message.files.names.join(", ")}. Son suyos y privados: leelos y usalos para lo que pidió, sin mandarlos a servicios externos ni guardarlos en el repositorio.]`;
+  }
+
   private async turn(): Promise<void> {
     const { store } = this.deps;
     const pending = store.pending();
@@ -143,7 +163,7 @@ export class BuildSession {
     const todos = store.state().todos;
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
-    const asked = pending.map((message) => (message.role === "system" ? `[Aviso del sistema] ${message.text}` : message.text)).join("\n\n");
+    const asked = pending.map((message) => this.described(message)).join("\n\n");
     let limitedUntil: number | undefined;
     try {
       const { base, note } = await this.prepareWorkspace();
