@@ -47,6 +47,9 @@ export class FakeGoogle {
   refreshFails = false;
   accessToken = "access-1";
   threads = new Map<string, unknown>();
+  /** Whole messages by id, and the bytes of their files by `<messageId>/<attachmentId>` (base64url). */
+  messages = new Map<string, unknown>();
+  attachmentData = new Map<string, string>();
   search = loadFixture<SearchFixture>("gmail/search.json");
   gmailStatus?: number;
   staleTokens = new Set<string>();
@@ -83,6 +86,13 @@ export class FakeGoogle {
     if (this.gmailStatus) return json({ error: { errors: [{ reason: "backendError" }] } }, this.gmailStatus);
     if (path === "/messages") return json(this.search.list);
     if (path === "/messages/send") return json({ id: "sent-1", threadId: "thread-sent" });
+    const file = /^\/messages\/([^/]+)\/attachments\/([^/]+)$/.exec(path);
+    if (file) {
+      const data = this.attachmentData.get(`${file[1]}/${file[2]}`);
+      return data ? json({ size: data.length, data }) : json({ error: { code: 404 } }, 404);
+    }
+    const whole = path.startsWith("/messages/") ? this.messages.get(path.slice("/messages/".length)) : undefined;
+    if (whole) return json(whole);
     const message = path.startsWith("/messages/") ? this.search.metadata[path.slice("/messages/".length)] : undefined;
     if (message) return json(message);
     const thread = path.startsWith("/threads/") ? this.threads.get(path.slice("/threads/".length)) : undefined;

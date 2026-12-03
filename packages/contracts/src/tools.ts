@@ -97,7 +97,12 @@ export const toolInputs = {
     account: GmailAccountLabel,
     threadId: z.string().min(1).max(64),
     lastMessages: z.number().int().min(1).max(30).optional(),
-    bodyChars: z.number().int().min(200).max(4000).optional(),
+    bodyChars: z.number().int().min(200).max(60_000).optional(),
+  },
+  gmail_get_attachment: {
+    account: GmailAccountLabel,
+    messageId: z.string().min(1).max(64),
+    index: z.number().int().min(0).max(200).describe("Posición del archivo en la lista de attachments del mensaje"),
   },
   whatsapp_search: {
     query: z.string().min(1).max(200),
@@ -504,6 +509,7 @@ export const toolNames = Object.keys(toolInputs) as ToolName[];
 export const untrustedContentTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "gmail_search",
   "gmail_get_thread",
+  "gmail_get_attachment",
   "whatsapp_search",
   "whatsapp_get_messages",
   "whatsapp_get_file",

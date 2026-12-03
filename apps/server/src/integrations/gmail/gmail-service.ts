@@ -106,6 +106,15 @@ export class GmailService implements IntegrationStatusSource {
     }
   }
 
+  async getAttachment(label: GmailAccountLabel, messageId: string, index: number, maxBytes: number): Promise<{ accountEmail: string; filename: string; mimeType: string; data: Buffer }> {
+    const account = this.requireAccount(label);
+    try {
+      return { accountEmail: account.email, ...(await this.client.attachment(label, messageId, index, maxBytes)) };
+    } catch (error) {
+      throw asApiError(error);
+    }
+  }
+
   /** Why an account cannot send right now, or undefined when it can. */
   cannotSend(label: GmailAccountLabel): string | undefined {
     const account = this.accounts.get(label);

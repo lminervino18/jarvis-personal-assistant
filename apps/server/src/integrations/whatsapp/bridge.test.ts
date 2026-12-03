@@ -389,6 +389,24 @@ describe("terminal states", () => {
     expect(bridge.phase).toBe("stopped");
   });
 
+  it("after an unlinking from the phone, the next connection is a new device that asks for a code, not the old session", async () => {
+    const { bridge, sockets, auth, pairing, status, askToConnect } = setup();
+    pairing.rememberNumber("5490000000099", new Date());
+    bridge.start();
+    sockets[0]?.open();
+    expect(auth.state.creds.me).toBeDefined();
+    sockets[0]?.close(401);
+    expect(auth.state.creds.me).toBeUndefined();
+    expect(auth.state.creds.registered).toBe(false);
+    askToConnect("code");
+    expect(sockets).toHaveLength(2);
+    expect(status()).toEqual({ status: "pairing", detail: "Conectando…" });
+    sockets[1]?.emit("connection.update", { qr: "qr" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets[1]?.codesAsked).toEqual(["5490000000099"]);
+    expect(pairing.card(new Date())).toMatchObject({ code: "ABCD-2345" });
+  });
+
   it("stops on a replaced session and a forbidden connection", () => {
     for (const code of [440, 403, 411]) {
       const { bridge, sockets, status } = setup();

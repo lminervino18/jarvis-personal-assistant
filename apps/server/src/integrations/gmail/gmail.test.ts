@@ -112,15 +112,18 @@ describe("gmail thread parsing", () => {
     expect(thread.accountEmail).toBe(PERSONAL);
     const [first, second] = thread.messages;
     expect(first?.body).toBe("Hola Loren,\n\nNos vemos el martes a las 10.\n\nAna");
-    expect(first?.attachments).toEqual([{ filename: "agenda.pdf", mimeType: "application/pdf", sizeBytes: 20480 }]);
+    expect(first?.attachments).toEqual([{ index: 0, filename: "agenda.pdf", mimeType: "application/pdf", sizeBytes: 20480 }]);
     expect(first).toMatchObject({ to: "Loren Prueba <loren.prueba@example.test>", subject: "Reunión del martes" });
     expect(second?.body).toBe("Perfecto, confirmado & listo.");
     expect(second?.bodyTruncated).toBe(false);
   });
 
   it("truncates long bodies and flags them", async () => {
-    const { gmail } = await setup();
-    const third = (await gmail.getThread("personal", "t1")).messages[2];
+    const { gmail, fake } = await setup();
+    const base = loadFixture<{ messages: { payload: { parts?: unknown[]; body?: unknown; mimeType?: string } }[] }>("gmail/thread.json");
+    const huge = { ...base.messages[0], id: "huge", payload: { mimeType: "text/plain", body: { data: Buffer.from("palabra ".repeat(MAX_BODY_CHARS)).toString("base64url") } } };
+    fake.threads.set("huge", { id: "huge", messages: [huge] });
+    const third = (await gmail.getThread("personal", "huge")).messages[0];
     expect(third?.bodyTruncated).toBe(true);
     expect(third?.body.length).toBeLessThanOrEqual(MAX_BODY_CHARS + 1);
     expect(third?.body.endsWith("…")).toBe(true);

@@ -1,10 +1,12 @@
 import type { GmailAccountLabel } from "@jarvis/contracts";
+import { z } from "zod";
 import type { GoogleAccessTokens } from "../google/access-tokens.js";
 import { GoogleApiError } from "../google/errors.js";
 import {
   RawListSchema,
   RawMessageSchema,
   RawThreadSchema,
+  rawAttachments,
   toMessage,
   toSummary,
   type GmailMessage,
@@ -15,6 +17,8 @@ const BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const REQUEST_TIMEOUT_MS = 20_000;
 const METADATA_HEADERS = ["From", "To", "Subject", "Date"];
 const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded"]);
+
+const AttachmentBody = z.object({ data: z.string() });
 
 export interface GmailSearchPage {
   messages: GmailMessageSummary[];
@@ -40,6 +44,17 @@ export class GmailClient {
   async getThread(label: GmailAccountLabel, threadId: string): Promise<GmailMessage[]> {
     const thread = RawThreadSchema.parse(await this.get(label, `/threads/${encodeURIComponent(threadId)}`, new URLSearchParams({ format: "full" })));
     return (thread.messages ?? []).map((message) => toMessage(message, this.timezone));
+  }
+
+  /** The bytes of one file of a mail, by its position in `GmailMessage.attachments`. */
+  async attachment(label: GmailAccountLabel, messageId: string, index: number, maxBytes: number): Promise<{ filename: string; mimeType: string; data: Buffer }> {
+    const raw = RawMessageSchema.parse(await this.get(label, `/messages/${encodeURIComponent(messageId)}`, new URLSearchParams({ format: "full" })));
+    const file = raw.payload ? rawAttachments(raw.payload)[index] : undefined;
+    if (!file) throw new GoogleApiError("not_found", `Ese mail no tiene un archivo número ${index}.`);
+    if (file.sizeBytes > maxBytes) throw new GoogleApiError("invalid_input", `«${file.filename}» pesa más de ${Math.round(maxBytes / 1_048_576)} MB.`);
+    const encoded = file.data ?? (file.attachmentId ? AttachmentBody.parse(await this.get(label, `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(file.attachmentId)}`, new URLSearchParams())).data : undefined);
+    if (!encoded) throw new GoogleApiError("upstream_error", "Gmail no entregó el archivo.", { retryable: true });
+    return { filename: file.filename, mimeType: file.mimeType, data: Buffer.from(encoded, "base64url") };
   }
 
   /** Sends an RFC 2822 message (base64url) and returns its ids. */

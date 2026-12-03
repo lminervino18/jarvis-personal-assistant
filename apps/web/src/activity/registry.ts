@@ -64,6 +64,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   contacts_resolve: t("contacts", "Buscando un contacto…", "Contactos consultados"),
   gmail_search: t("gmail", "Buscando en Gmail…", "Gmail consultado"),
   gmail_get_thread: t("gmail", "Leyendo un correo…", "Correo leído"),
+  gmail_get_attachment: t("gmail", "Leyendo un archivo del correo…", "Archivo leído"),
   gmail_send: t("gmail", "Enviando el correo…", "Correo enviado"),
   whatsapp_search: t("whatsapp", "Buscando en WhatsApp…", "WhatsApp consultado"),
   whatsapp_get_messages: t("whatsapp", "Leyendo mensajes de WhatsApp…", "Mensajes leídos"),

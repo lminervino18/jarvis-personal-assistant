@@ -2,9 +2,12 @@ import { z } from "zod";
 import { toZonedIso } from "../../util/time.js";
 import { decodeEntities } from "../google/text.js";
 
-export const MAX_BODY_CHARS = 4000;
+/** Most text of one mail the server keeps; the tools cut it to what the model asked for. */
+export const MAX_BODY_CHARS = 120_000;
 
 export interface GmailAttachment {
+  /** Position among the mail's files; `gmail_get_attachment` takes it. */
+  index: number;
   filename: string;
   mimeType: string;
   sizeBytes: number;
@@ -31,7 +34,7 @@ interface RawPart {
   mimeType?: string;
   filename?: string;
   headers?: { name: string; value: string }[];
-  body?: { size?: number; data?: string };
+  body?: { size?: number; data?: string; attachmentId?: string };
   parts?: RawPart[];
 }
 
@@ -40,7 +43,7 @@ const RawPartSchema: z.ZodType<RawPart> = z.lazy(() =>
     mimeType: z.string().optional(),
     filename: z.string().optional(),
     headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
-    body: z.object({ size: z.number().optional(), data: z.string().optional() }).optional(),
+    body: z.object({ size: z.number().optional(), data: z.string().optional(), attachmentId: z.string().optional() }).optional(),
     parts: z.array(RawPartSchema).optional(),
   }),
 );
@@ -70,8 +73,10 @@ const stripHidden = (text: string) => text.replace(HIDDEN_CHARS, (char) => (KEPT
 function htmlToText(html: string): string {
   return decodeEntities(
     html
-      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, "")
-      .replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<(head|style|script)[\s\S]*?<\/\1>/gi, "")
+      .replace(/<(div|span|p|td)[^>]*display:\s*none[^>]*>[\s\S]*?<\/\1>/gi, "")
+      .replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6]|table)>|<\/t[dh]>/gi, "\n")
       .replace(/<[^>]+>/g, " "),
   );
 }
@@ -105,21 +110,32 @@ function collectText(part: RawPart, found: { plain: string[]; html: string[] }):
   for (const child of part.parts ?? []) collectText(child, found);
 }
 
-function collectAttachments(part: RawPart, found: GmailAttachment[]): void {
+/** A file of a mail as Gmail holds it: inline bytes or an id to download them. */
+export interface RawAttachment extends Omit<GmailAttachment, "index"> {
+  attachmentId?: string;
+  data?: string;
+}
+
+export function rawAttachments(part: RawPart, found: RawAttachment[] = []): RawAttachment[] {
   if (part.filename) {
     found.push({
       filename: tidy(part.filename),
       mimeType: part.mimeType ?? "application/octet-stream",
       sizeBytes: part.body?.size ?? 0,
+      ...(part.body?.attachmentId ? { attachmentId: part.body.attachmentId } : {}),
+      ...(part.body?.data ? { data: part.body.data } : {}),
     });
   }
-  for (const child of part.parts ?? []) collectAttachments(child, found);
+  for (const child of part.parts ?? []) rawAttachments(child, found);
+  return found;
 }
 
 export function extractBody(payload: RawPart | undefined, maxChars = MAX_BODY_CHARS): { body: string; truncated: boolean } {
   const found = { plain: [] as string[], html: [] as string[] };
   if (payload) collectText(payload, found);
-  const raw = found.plain.length > 0 ? found.plain.join("\n") : found.html.map(htmlToText).join("\n");
+  const plain = found.plain.join("\n");
+  const html = found.html.map(htmlToText).join("\n");
+  const raw = plain.trim().length > 0 && (html.trim().length === 0 || tidy(plain).length * 2 >= tidy(html).length) ? plain : html || plain;
   const { text, truncated } = truncateText(tidy(raw), maxChars);
   return { body: text, truncated };
 }
@@ -139,8 +155,7 @@ export function toSummary(raw: RawMessage, timezone: string): GmailMessageSummar
 }
 
 export function toMessage(raw: RawMessage, timezone: string): GmailMessage {
-  const attachments: GmailAttachment[] = [];
-  if (raw.payload) collectAttachments(raw.payload, attachments);
+  const attachments = (raw.payload ? rawAttachments(raw.payload) : []).map(({ attachmentId: _id, data: _data, ...file }, index) => ({ index, ...file }));
   const { body, truncated } = extractBody(raw.payload);
   return { ...toSummary(raw, timezone), body, bodyTruncated: truncated, attachments };
 }
