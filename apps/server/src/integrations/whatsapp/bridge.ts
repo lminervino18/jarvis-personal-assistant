@@ -6,7 +6,7 @@ import type { DbAuthState } from "./auth-state.js";
 import { toWhatsAppText } from "./format.js";
 import { OWN_CHAT, type WhatsAppOutbox } from "./outbox.js";
 import type { PairingStore } from "./pairing-store.js";
-import { CloseCode, STALLED, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
+import { CloseCode, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
 
 /** What the bridge sends: plain text, or a file as a photo, video, audio or document (with a caption where WhatsApp allows one). */
 export type OutgoingContent =
@@ -47,6 +47,8 @@ const CODE_FAILED = UNLINKED + "WhatsApp no dio el código. Tocá «Vincular» p
 export interface BridgeSocket {
   ev: { on<E extends keyof BaileysEventMap>(event: E, listener: (data: BaileysEventMap[E]) => void): void };
   end(error: Error | undefined): void;
+  /** Removes this linked device from the account. */
+  logout?(): Promise<void>;
   sendMessage(jid: string, content: OutgoingContent, options?: { quoted?: QuotedWaMessage }): Promise<{ key?: { id?: string | null } } | undefined>;
   /** Asks WhatsApp for a code to link this device by phone number instead of a QR. */
   requestPairingCode?(phoneNumber: string): Promise<string>;
@@ -55,7 +57,7 @@ export interface BridgeSocket {
 export interface BridgeOptions {
   store: WhatsAppStore;
   auth: Pick<DbAuthState, "state" | "saveCreds" | "clear">;
-  pairing: Pick<PairingStore, "publish" | "publishCode" | "rememberNumber" | "number" | "clear" | "publishAccount" | "forgetAccount">;
+  pairing: Pick<PairingStore, "publish" | "publishCode" | "rememberNumber" | "number" | "rememberRelink" | "lastRelink" | "clear" | "publishAccount" | "forgetAccount">;
   /** Tells the owner the pairing code, outside Configuración (a push notification). */
   notifyCode?(code: string, now: Date): void;
   /** Messages the owner confirmed. Without it the bridge never sends anything. */
@@ -74,8 +76,12 @@ export interface BridgeOptions {
 
 /** Silence in the owner's waking hours that is not normal for this account. */
 const STALL_MS = 90 * 60_000;
-/** How long after a fresh connection the silence has to go on before the owner is told. */
+/** How long after a fresh connection the silence has to go on before linking again. */
 const STALL_CONFIRM_MS = 45 * 60_000;
+/** Linking again is done by itself at most this often. */
+const RELINK_EVERY_MS = 12 * 3_600_000;
+const LOGOUT_WAIT_MS = 5_000;
+const RELINK_EXPIRED = "Se desvinculó WhatsApp solo porque dejó de recibir mensajes y el código no se cargó a tiempo. Tocá «Vincular» en Configuración.";
 const WAKING_HOURS = [10, 22] as const;
 
 export type BridgePhase = "idle" | "connecting" | "open" | "waiting" | "stopped";
@@ -101,7 +107,7 @@ export class WhatsAppBridge {
   private outboxTimer?: NodeJS.Timeout;
   private wakeTimer?: NodeJS.Timeout;
   private sending = false;
-  private stalled = false;
+  private relinked = false;
   private refreshedAt?: number;
   /** How this socket links a new device, and whether the code was already asked for on it. */
   private linking: { mode: LinkMode; asked: boolean } = { mode: "code", asked: false };
@@ -237,11 +243,11 @@ export class WhatsAppBridge {
 
   private handleOpen(): void {
     this.phase = "open";
+    this.relinked = false;
     this.options.pairing.clear();
     this.options.store.refreshSyncState("baileys", "connected", this.now());
     this.heartbeat = setInterval(() => {
-      if (this.stalled) this.options.store.setStatus("baileys", "disconnected", this.now(), `${STALLED}: abrí Configuración y tocá «Revincular».`);
-      else this.options.store.setStatus("baileys", "connected", this.now());
+      this.options.store.setStatus("baileys", "connected", this.now());
       this.checkStall();
     }, HEARTBEAT_MS);
     this.stableTimer = setTimeout(() => this.options.policy.reset(), STABLE_MS);
@@ -325,7 +331,7 @@ export class WhatsAppBridge {
       this.options.pairing.forgetAccount();
     }
     this.options.log.warn({ status: decision.status }, "whatsapp bridge stopped, waiting for the owner to reconnect it");
-    this.waitForOwner(decision.status, decision.detail);
+    this.waitForOwner(decision.status, this.relinked && decision.status === "logged_out" ? RELINK_EXPIRED : decision.detail);
   }
 
   /** Stays down until the owner asks for a connection from Configuración. */
@@ -338,31 +344,32 @@ export class WhatsAppBridge {
   /**
    * A session can stay connected, with its heartbeat, and stop receiving: WhatsApp answers nothing and
    * delivers nothing. In the owner's waking hours, with an account that is normally busy, long silence
-   * gets one fresh connection; if it goes on, the owner is told and can link again.
+   * gets one fresh connection; if it goes on, the bridge links again by itself, with a code to the
+   * saved number that reaches the owner as a notification (WhatsApp wants the phone to approve it).
    */
   private checkStall(): void {
     const silence = this.options.store.inboundSilence(this.now());
-    if (!silence || silence.silentMs < STALL_MS) {
-      this.stalled = false;
-      this.refreshedAt = undefined;
-      return;
-    }
-    if (!silence.busy || !this.silenceInOneDay(silence.lastAt)) {
+    if (!silence || silence.silentMs < STALL_MS || !silence.busy || !this.silenceInOneDay(silence.lastAt)) {
       this.refreshedAt = undefined;
       return;
     }
     const now = this.now().getTime();
+    const silentMinutes = Math.round(silence.silentMs / 60_000);
     if (this.refreshedAt === undefined) {
       this.refreshedAt = now;
-      this.options.log.warn({ silentMinutes: Math.round(silence.silentMs / 60_000) }, "whatsapp receives nothing, connecting again");
+      this.options.log.warn({ silentMinutes }, "whatsapp receives nothing, connecting again");
       this.reconnectNow();
       return;
     }
-    if (this.stalled || now - this.refreshedAt < STALL_CONFIRM_MS) return;
-    this.stalled = true;
-    this.options.log.warn({ silentMinutes: Math.round(silence.silentMs / 60_000) }, "whatsapp connected but receives nothing");
-    this.options.store.setStatus("baileys", "disconnected", this.now(), `${STALLED}: abrí Configuración y tocá «Revincular».`);
-    this.watchForWake();
+    if (now - this.refreshedAt < STALL_CONFIRM_MS || now - this.options.pairing.lastRelink() < RELINK_EVERY_MS) return;
+    if (!this.options.pairing.number()) {
+      this.options.log.warn({ silentMinutes }, "whatsapp receives nothing and the owner's number is not saved, not linking again");
+      this.options.pairing.rememberRelink(this.now());
+      return;
+    }
+    this.options.pairing.rememberRelink(this.now());
+    this.options.log.warn({ silentMinutes }, "whatsapp connected but receives nothing, linking again");
+    void this.relinkByCode();
   }
 
   /** Whether the silence began and still is inside the owner's waking hours of one day: a night or a morning start never counts. */
@@ -391,16 +398,24 @@ export class WhatsAppBridge {
     this.scheduleReconnect(2_000, 1);
   }
 
-  /** The owner asked to link again while the session was deaf: forget it, so the next connection is a new device. */
-  private dropSession(): void {
-    this.stalled = false;
-    this.refreshedAt = undefined;
+  /** Removes this device from the account (as far as WhatsApp answers), forgets the session and asks for a code to link a new one. */
+  private async relinkByCode(): Promise<void> {
     const socket = this.socket;
     this.clearTimers();
+    this.options.pairing.clear();
     this.socket = undefined;
+    this.phase = "connecting";
+    this.options.store.setStatus("baileys", "pairing", this.now(), CONNECTING);
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([socket?.logout?.().catch(() => undefined), new Promise((resolve) => (timer = setTimeout(resolve, LOGOUT_WAIT_MS)))]);
+    clearTimeout(timer);
     socket?.end(undefined);
+    if (this.phase !== "connecting" || this.socket) return;
+    this.relinked = true;
+    this.refreshedAt = undefined;
     this.options.auth.clear();
     this.options.pairing.forgetAccount();
+    this.open("code");
   }
 
   /** While disconnected, the owner can ask from Configuración to connect right now. */
@@ -409,7 +424,6 @@ export class WhatsAppBridge {
       const mode = this.options.store.takeWake(this.now());
       if (!mode) return;
       this.options.log.info("whatsapp reconnection asked by the owner");
-      if (this.stalled) this.dropSession();
       clearTimeout(this.reconnectTimer);
       this.options.policy.reset();
       this.open(mode);

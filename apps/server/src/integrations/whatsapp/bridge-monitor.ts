@@ -1,5 +1,5 @@
 import type { Db } from "../../db/database.js";
-import { STALLED, UNLINKED } from "./reconnect-policy.js";
+import { UNLINKED } from "./reconnect-policy.js";
 import { Outbox } from "../../worker/outbox.js";
 import { NOTIFICATION_TITLE } from "../../push/notification.js";
 
@@ -39,7 +39,7 @@ export class BridgeMonitor {
     }
     this.downSince ??= now;
     if (this.told) return;
-    const needsOwner = row.status === "logged_out" || row.status === "error" || row.detail?.startsWith(STALLED) === true;
+    const needsOwner = row.status === "logged_out" || row.status === "error";
     if (!needsOwner && now - this.downSince < OFFLINE_NOTICE_MS) return;
     this.told = true;
     if (needsOwner) this.tell("owner", this.ownerNotice(row), now);
@@ -51,7 +51,6 @@ export class BridgeMonitor {
   }
 
   private ownerNotice(row: BridgeRow): string {
-    if (row.detail?.startsWith(STALLED)) return "WhatsApp figura conectado pero hace horas que no llega ningún mensaje. Abrí Configuración y tocá «Revincular»: te mando un código a tu número.";
     if (row.status === "logged_out") return "Se desvinculó WhatsApp. Abrí Configuración y tocá «Vincular»: te mando el código a tu número.";
     return `Se cayó WhatsApp: ${row.detail ?? "el puente se detuvo."}`;
   }

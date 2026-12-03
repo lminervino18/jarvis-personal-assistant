@@ -25,7 +25,6 @@ const ARMED_MS = 4000;
 const WHATSAPP_POLL_MS = 3000;
 const ASKED_MS = 10_000;
 const CONNECTING_DETAIL = "Conectando…";
-const STALLED_DETAIL = "Sin recibir mensajes";
 
 const STATUS_TEXT: Record<Status, string> = { connected: "Conectado", warning: "Con problemas", off: "Sin conectar" };
 
@@ -53,7 +52,6 @@ function whatsappText(whatsapp: NonNullable<ConnectionsState["whatsapp"]>, asked
   if (card?.code) return "Esperando el código";
   if (card?.qr) return "Esperando el QR";
   if (whatsapp.status === "needs_action" && (asked || whatsapp.detail === CONNECTING_DETAIL)) return CONNECTING_DETAIL;
-  if (whatsapp.status === "disconnected" && whatsapp.detail.startsWith(STALLED_DETAIL)) return STALLED_DETAIL;
   return whatsappStatus[whatsapp.status]?.text ?? whatsapp.status;
 }
 
@@ -181,7 +179,7 @@ export function ConnectionsGroup() {
               whatsappDown &&
               !whatsapp.pairing && (
                 <button type="button" className="connection-button" disabled={asked} onClick={link}>
-                  {whatsapp.status === "needs_action" ? "Vincular" : whatsapp.detail.startsWith(STALLED_DETAIL) ? "Revincular" : "Reintentar"}
+                  {whatsapp.status === "needs_action" ? "Vincular" : "Reintentar"}
                 </button>
               )
             )

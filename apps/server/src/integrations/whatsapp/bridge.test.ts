@@ -32,6 +32,10 @@ class FakeSocket implements BridgeSocket {
   readonly quoted: unknown[] = [];
   failNext = false;
   readonly codesAsked: string[] = [];
+  loggedOut = false;
+  async logout() {
+    this.loggedOut = true;
+  }
   async requestPairingCode(phone: string) {
     this.codesAsked.push(phone);
     return "ABCD2345";
@@ -580,11 +584,9 @@ describe("conservative configuration", () => {
     expect(shouldSync({ syncType: proto.HistorySync.HistorySyncType.RECENT })).toBe(true);
   });
 
-  it("ignores statuses, broadcast lists and newsletters", () => {
+  it("never makes Baileys reject a status, a broadcast list or a newsletter: WhatsApp answers a rejection by dropping the connection", () => {
     const ignore = config.shouldIgnoreJid as (jid: string) => boolean;
-    expect(ignore("status@broadcast")).toBe(true);
-    expect(ignore("123@newsletter")).toBe(true);
-    expect(ignore("5490000000001@s.whatsapp.net")).toBe(false);
+    for (const jid of ["status@broadcast", "123@newsletter", "123@broadcast", "5490000000001@s.whatsapp.net"]) expect(ignore(jid)).toBe(false);
   });
 
   it("tells the server which account is linked, and forgets it when the phone unlinks the device", () => {
@@ -608,8 +610,9 @@ describe("conservative configuration", () => {
     ]);
   });
 
-  it("connects again once when a busy account stops receiving, tells the owner if it goes on, and links again when asked", async () => {
-    const { db, bridge, sockets, status, auth, askToConnect } = setup();
+  it("connects again once when a busy account stops receiving, then links again by itself with a code", async () => {
+    const { db, bridge, sockets, status, auth, pairing } = setup();
+    pairing.rememberNumber("5490000000099", new Date());
     const at = START.toISOString();
     db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
     const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)");
@@ -623,14 +626,73 @@ describe("conservative configuration", () => {
     expect(sockets).toHaveLength(2);
     sockets[1]?.open();
     vi.advanceTimersByTime(30 * 60_000);
-    expect(status()?.status).toBe("connected");
-    vi.advanceTimersByTime(20 * 60_000);
-    expect(status()).toEqual({ status: "disconnected", detail: expect.stringContaining("Sin recibir mensajes") });
-    expect(auth.state.creds.me).toBeDefined();
-    askToConnect("code");
+    expect(sockets).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    expect(sockets[1]?.loggedOut).toBe(true);
     expect(sockets).toHaveLength(3);
-    expect(sockets[1]?.ended).toBeGreaterThan(0);
     expect(auth.state.creds.me).toBeUndefined();
+    sockets[2]?.emit("connection.update", { qr: "qr" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets[2]?.codesAsked).toEqual(["5490000000099"]);
+    expect(status()).toEqual({ status: "pairing", detail: "Esperando el código." });
+  });
+
+  it("links again by itself at most once in twelve hours", async () => {
+    const { db, bridge, sockets, pairing } = setup();
+    pairing.rememberNumber("5490000000099", new Date());
+    const at = START.toISOString();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)");
+    for (let index = 0; index < 400; index++) insert.run(`m${index}`, new Date(START.getTime() - 100 * 60_000 - index * 10 * 60_000).toISOString(), at);
+    bridge.start();
+    sockets[0]?.open();
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    sockets[1]?.open();
+    await vi.advanceTimersByTimeAsync(50 * 60_000);
+    expect(sockets).toHaveLength(3);
+    sockets[2]?.emit("connection.update", { connection: "open" });
+    await vi.advanceTimersByTimeAsync(3 * 3_600_000);
+    expect(sockets).toHaveLength(4);
+    expect(sockets[2]?.loggedOut).toBe(false);
+  });
+
+  it("keeps the session when it is deaf but the owner's number is not saved, and tells the owner nothing changed", async () => {
+    const { db, bridge, sockets, auth, log, pairing } = setup();
+    const at = START.toISOString();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)");
+    for (let index = 0; index < 400; index++) insert.run(`m${index}`, new Date(START.getTime() - 100 * 60_000 - index * 10 * 60_000).toISOString(), at);
+    bridge.start();
+    pairing.number = () => undefined;
+    sockets[0]?.open();
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    sockets[1]?.open();
+    await vi.advanceTimersByTimeAsync(50 * 60_000);
+    expect(sockets[1]?.loggedOut).toBe(false);
+    expect(sockets).toHaveLength(2);
+    expect(auth.state.creds.me).toBeDefined();
+    expect(log.warn).toHaveBeenCalledWith(expect.anything(), expect.stringContaining("not saved"));
+  });
+
+  it("links again even when the old device does not answer the logout, and a stop in the meantime keeps it stopped", async () => {
+    const { db, bridge, sockets, pairing } = setup();
+    pairing.rememberNumber("5490000000099", new Date());
+    const at = START.toISOString();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('g1@g.us', 'Grupo', 1, ?)").run(at);
+    const insert = db.prepare("INSERT INTO wa_messages (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, source, inserted_at) VALUES (?, 'g1@g.us', 'ana@s.whatsapp.net', 'Ana', 0, ?, 'hola', 'text', 'baileys', ?)");
+    for (let index = 0; index < 400; index++) insert.run(`m${index}`, new Date(START.getTime() - 100 * 60_000 - index * 10 * 60_000).toISOString(), at);
+    bridge.start();
+    sockets[0]?.open();
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    const second = sockets[1];
+    if (second) second.logout = () => new Promise(() => {});
+    second?.open();
+    await vi.advanceTimersByTimeAsync(43 * 60_000 + 3_000);
+    expect(sockets).toHaveLength(2);
+    bridge.stop();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(sockets).toHaveLength(2);
+    expect(bridge.phase).toBe("stopped");
   });
 
   it("does not take a night of silence for a stall, even on a busy account", () => {
@@ -785,12 +847,15 @@ describe("conservative configuration", () => {
   it("sends only from the confirmed outbox and never marks as read or announces presence", () => {
     const sendCalls = readFileSync(new URL("bridge.ts", import.meta.url), "utf8").match(/\.sendMessage\(/g) ?? [];
     expect(sendCalls).toHaveLength(1);
-    const forbidden = /\b(sendPresenceUpdate|presenceSubscribe|readMessages|sendReceipt|sendReceipts|fetchMessageHistory|requestPlaceholderResend|updateMediaMessage|relayMessage|groupFetchAllParticipating|chatModify|logout)\b/;
+    const forbidden = /\b(sendPresenceUpdate|presenceSubscribe|readMessages|sendReceipt|sendReceipts|fetchMessageHistory|requestPlaceholderResend|updateMediaMessage|relayMessage|groupFetchAllParticipating|chatModify)\b/;
     const files = [
       ...readdirSync(new URL(".", import.meta.url)).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && name !== "test-support.ts").map((name) => new URL(name, import.meta.url)),
       new URL("../../whatsapp-bridge.ts", import.meta.url),
     ];
     for (const file of files) expect({ file: file.pathname, match: forbidden.exec(readFileSync(file, "utf8"))?.[0] }).toEqual({ file: file.pathname, match: undefined });
+    const callers = files.filter((file) => /\blogout\b/.test(readFileSync(file, "utf8"))).map((file) => file.pathname.split("/").at(-1));
+    expect(callers).toEqual(["bridge.ts"]);
+    expect(readFileSync(new URL("bridge.ts", import.meta.url), "utf8").match(/\.logout\?\.\(/g)).toHaveLength(1);
   });
 });
 
@@ -838,7 +903,7 @@ describe("authenticated state type", () => {
     const spy = new WhatsAppBridge({
       store: new WhatsAppStore(openMigratedDatabase(":memory:")),
       auth,
-      pairing: { publish() {}, publishCode() {}, rememberNumber() {}, number: () => undefined, clear() {}, publishAccount() {}, forgetAccount() {} },
+      pairing: { publish() {}, publishCode() {}, rememberNumber() {}, number: () => undefined, rememberRelink() {}, lastRelink: () => 0, clear() {}, publishAccount() {}, forgetAccount() {} },
       policy: new ReconnectPolicy(),
       log: { info() {}, warn() {}, error() {} },
       connect: (state) => {

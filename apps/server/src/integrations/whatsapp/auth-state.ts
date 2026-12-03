@@ -60,7 +60,7 @@ export function useDbAuthState(db: Db, cipher: TokenCipher): DbAuthState {
     state: { creds, keys },
     saveCreds: async () => write(CREDS_KEY, creds),
     clear: () => {
-      db.prepare("DELETE FROM wa_auth_state WHERE key NOT IN ('pairing', 'owner_number')").run();
+      db.prepare("DELETE FROM wa_auth_state WHERE key NOT IN ('pairing', 'owner_number', 'relinked_at')").run();
       for (const key of Object.keys(creds)) delete (creds as unknown as Record<string, unknown>)[key];
       Object.assign(creds, initAuthCreds());
     },

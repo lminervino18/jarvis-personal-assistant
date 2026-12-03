@@ -6,6 +6,8 @@ const KEY = "pairing";
 const CONTEXT = `wa_auth_state:${KEY}`;
 const ACCOUNT_KEY = "account";
 const ACCOUNT_CONTEXT = `wa_auth_state:${ACCOUNT_KEY}`;
+const RELINK_KEY = "relinked_at";
+const RELINK_CONTEXT = `wa_auth_state:${RELINK_KEY}`;
 const PHONE_KEY = "owner_number";
 const PHONE_CONTEXT = `wa_auth_state:${PHONE_KEY}`;
 
@@ -45,6 +47,16 @@ export class PairingStore {
   /** The owner's own number (digits with country code), kept after the session closes so the next link asks for a code to it. */
   rememberNumber(number: string, now: Date): void {
     this.put(PHONE_KEY, this.cipher.encrypt(number, PHONE_CONTEXT), now);
+  }
+
+  /** When the bridge last linked again by itself, kept so a restart does not do it twice. */
+  rememberRelink(at: Date): void {
+    this.put(RELINK_KEY, this.cipher.encrypt(at.toISOString(), RELINK_CONTEXT), at);
+  }
+
+  lastRelink(): number {
+    const row = this.db.prepare("SELECT value_ciphertext FROM wa_auth_state WHERE key = ?").get(RELINK_KEY) as { value_ciphertext: string } | undefined;
+    return row ? Date.parse(this.cipher.decrypt(row.value_ciphertext, RELINK_CONTEXT)) : 0;
   }
 
   number(): string | undefined {

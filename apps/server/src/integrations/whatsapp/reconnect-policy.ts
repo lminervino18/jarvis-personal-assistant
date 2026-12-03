@@ -14,9 +14,6 @@ export const CloseCode = {
 /** Starts the detail of a stopped bridge whose owner-asked linking just ended (an expired code, no saved number): nothing fell, so nobody is warned. */
 export const UNLINKED = "Sin vincular: ";
 
-/** The detail of a connection that looks alive but has stopped delivering messages. */
-export const STALLED = "Sin recibir mensajes";
-
 export interface ReconnectOptions {
   baseDelayMs: number;
   maxDelayMs: number;
