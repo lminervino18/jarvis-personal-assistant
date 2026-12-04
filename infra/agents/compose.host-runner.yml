@@ -7,7 +7,7 @@ services:
       PUBLISH_DIR: /publish
   codex-sidecar:
     volumes:
-      - ${JARVIS_CODEX_HOST_DIR:-/srv/jarvis/codex-home}:/codex-home
+      - ${JARVIS_CODEX_VOLUME:-codex-home}:/codex-home
   worker:
     volumes:
       - ${JARVIS_WORK_HOST_DIR:-/srv/jarvis/work}:/work

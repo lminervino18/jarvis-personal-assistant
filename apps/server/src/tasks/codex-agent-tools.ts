@@ -55,10 +55,10 @@ function mountDirs(path: string, workRoot: string): string[] {
 }
 
 /** Bubblewrap recipe shared by Docker and the host systemd runner. */
-export function codexCommandSandboxArgs(request: AgentRunRequest, command: string, credentialDirs: (string | undefined)[] = [process.env.CODEX_HOME, process.env.HOME]): string[] {
+export function codexCommandSandboxArgs(request: AgentRunRequest, command: string, credentialDirs: (string | undefined)[] = [process.env.CODEX_HOME, process.env.ANTIGRAVITY_HOME, process.env.HOME]): string[] {
   const { cwd, readable, forbiddenRoot } = request.dirs;
   const workRoot = dirname(forbiddenRoot);
-  const privateDirs = [workRoot, ...credentialDirs, "/codex-home", "/home/jarvis"]
+  const privateDirs = [workRoot, ...credentialDirs, "/codex-home", "/antigravity-home", "/home/jarvis"]
     .filter((path): path is string => typeof path === "string" && isAbsolute(path) && existsSync(path));
   const masked = [...new Set(privateDirs)].flatMap((path) => ["--tmpfs", path]);
   const mounts = [cwd, ...readable].flatMap((path) => [...mountDirs(path, workRoot), path === cwd ? "--bind" : "--ro-bind", path, path]);

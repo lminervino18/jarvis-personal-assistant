@@ -36,6 +36,7 @@ services:
       - jarvis-data:/data
       - codex-chat:/data/codex-chat
       - codex-bridge:/codex-bridge
+      - antigravity-home:/antigravity-home
       - work-data:/work
     environment:
       CODEX_BRIDGE_SOCKET: /codex-bridge/bridge.sock
@@ -109,6 +110,7 @@ services:
       target: video
     volumes:
       - jarvis-data:/data
+      - antigravity-home:/antigravity-home
     tmpfs:
       - /tmp:size=512m,mode=1777
       - /home/jarvis:size=128m,uid=10001,gid=10001,mode=0700
@@ -175,11 +177,13 @@ services:
       NODE_ENV: production
       WORK_DIR: /work
       CODEX_HOME: /codex-home
+      ANTIGRAVITY_HOME: /antigravity-home
       AGENT_SANDBOX_WEAKER_NESTED: "true"
     networks: [agents]
     volumes:
       - work-data:/work
       - codex-home:/codex-home
+      - antigravity-home:/antigravity-home
     tmpfs:
       - /tmp:size=1g,mode=1777
       - /home/jarvis:size=256m,uid=10001,gid=10001,mode=0700
@@ -297,6 +301,7 @@ volumes:
   codex-home:
   codex-chat:
   codex-bridge:
+  antigravity-home:
   caddy-data:
   caddy-config:
   backup-cache:

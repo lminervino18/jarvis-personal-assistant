@@ -11,6 +11,7 @@ tag=${1:-}
 
 work=/srv/jarvis/work
 codex_home=/srv/jarvis/codex-home
+antigravity_home=/srv/jarvis/antigravity-home
 dir=/opt/jarvis-agents
 image="jarvis-agent-runner:$tag"
 source_dir=${JARVIS_DIR:-/opt/jarvis}
@@ -19,12 +20,15 @@ publish=/srv/jarvis-publish
 getent group jarvis-agents >/dev/null || groupadd --gid 10001 jarvis-agents
 id jarvis-agents >/dev/null 2>&1 || useradd --uid 10001 --gid 10001 --home-dir /var/lib/jarvis-agents --no-create-home --shell /usr/sbin/nologin jarvis-agents
 install -d -m 750 -o 10001 -g 10001 /srv/jarvis "$work"
-install -d -m 700 -o 10001 -g 10001 "$codex_home"
+install -d -m 700 -o 10001 -g 10001 "$codex_home" "$antigravity_home"
 
 # Keep an account already linked through the previous named Docker volume.
 # Never print or copy these credentials into Git, the image, or public logs.
 if [ -z "$(find "$codex_home" -mindepth 1 -maxdepth 1 -print -quit)" ] && docker volume inspect jarvis_codex-home >/dev/null 2>&1; then
   docker run --rm --user 10001:10001 -v jarvis_codex-home:/from:ro -v "$codex_home":/to --entrypoint sh "$image" -c 'cp -a /from/. /to/'
+fi
+if [ -z "$(find "$antigravity_home" -mindepth 1 -maxdepth 1 -print -quit)" ] && docker volume inspect jarvis_antigravity-home >/dev/null 2>&1; then
+  docker run --rm --user 10001:10001 -v jarvis_antigravity-home:/from:ro -v "$antigravity_home":/to --entrypoint sh "$image" -c 'cp -a /from/. /to/'
 fi
 
 if [ ! -e "$work/.migrated" ] && docker volume inspect jarvis_work-data >/dev/null 2>&1; then
@@ -41,10 +45,11 @@ docker cp "$container:/usr/local/bin/node" "$dir.new/bin/node"
 install -d -m 755 "$dir.new/lib"
 docker cp "$container:/usr/local/lib/node_modules/pnpm" "$dir.new/lib/pnpm"
 docker cp "$container:/usr/local/lib/node_modules/@openai/codex" "$dir.new/lib/codex"
+docker cp "$container:/usr/local/bin/agy" "$dir.new/bin/agy"
 docker rm "$container" >/dev/null
 printf '#!/bin/sh\nexec /opt/jarvis-agents/bin/node /opt/jarvis-agents/lib/pnpm/bin/pnpm.cjs "$@"\n' > "$dir.new/bin/pnpm"
 printf '#!/bin/sh\nexec /opt/jarvis-agents/bin/node /opt/jarvis-agents/lib/codex/bin/codex.js "$@"\n' > "$dir.new/bin/codex"
-chmod 755 "$dir.new/bin/pnpm" "$dir.new/bin/codex"
+chmod 755 "$dir.new/bin/pnpm" "$dir.new/bin/codex" "$dir.new/bin/agy"
 chown -R root:root "$dir.new"
 chmod -R go-w "$dir.new"
 rm -rf "$dir.old"
@@ -66,6 +71,8 @@ EnvironmentFile=/etc/jarvis/agents.env
 Environment=NODE_ENV=production
 Environment=WORK_DIR=/srv/jarvis/work
 Environment=CODEX_HOME=/srv/jarvis/codex-home
+Environment=ANTIGRAVITY_HOME=/srv/jarvis/antigravity-home
+Environment=ANTIGRAVITY_BINARY=/opt/jarvis-agents/bin/agy
 Environment=HOME=/var/lib/jarvis-agents
 Environment=AGENT_HEARTBEAT_FILE=/run/jarvis-agents/heartbeat
 Environment=PATH=/opt/jarvis-agents/bin:/usr/bin:/bin
@@ -76,7 +83,7 @@ RuntimeDirectory=jarvis-agents
 StateDirectory=jarvis-agents
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/srv/jarvis/work /srv/jarvis/codex-home
+ReadWritePaths=/srv/jarvis/work /srv/jarvis/codex-home /srv/jarvis/antigravity-home
 TemporaryFileSystem=/run/containerd:ro
 ProtectHome=yes
 PrivateTmp=yes

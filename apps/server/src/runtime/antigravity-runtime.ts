@@ -54,20 +54,25 @@ export interface AntigravityAccountSnapshot {
 }
 
 export function safeAntigravityEnv(): NodeJS.ProcessEnv {
-  const allowed = [
-    "PATH",
-    "HOME",
-    "USER",
-    "LANG",
-    "LC_ALL",
-    "TMPDIR",
-    "DBUS_SESSION_BUS_ADDRESS",
-    "XDG_RUNTIME_DIR",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-    "XDG_CACHE_HOME",
-  ];
-  return Object.fromEntries(allowed.filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
+  const overrideHome = process.env.ANTIGRAVITY_HOME;
+  const allowed = overrideHome
+    ? ["PATH", "USER", "LANG", "LC_ALL", "TMPDIR"]
+    : [
+        "PATH",
+        "HOME",
+        "USER",
+        "LANG",
+        "LC_ALL",
+        "TMPDIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+      ];
+  const env = Object.fromEntries(allowed.filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
+  if (overrideHome) env.HOME = overrideHome;
+  return env;
 }
 
 export function classifyAntigravityFailure(detail: unknown): "quota_exceeded" | "auth_failed" | "resume_failed" | "unavailable" | "internal" {

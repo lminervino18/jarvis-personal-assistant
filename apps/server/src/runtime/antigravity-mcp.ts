@@ -163,7 +163,7 @@ export async function startAntigravityMcpBridge(
   };
 }
 
-export function globalAntigravityMcpNames(homeDir: string = process.env.HOME ?? homedir()): string[] {
+export function globalAntigravityMcpNames(homeDir: string = process.env.ANTIGRAVITY_HOME ?? process.env.HOME ?? homedir()): string[] {
   try {
     const raw = JSON.parse(readFileSync(join(homeDir, ".gemini", "config", "mcp_config.json"), "utf8")) as { mcpServers?: Record<string, unknown> };
     return Object.keys(raw.mcpServers ?? {});

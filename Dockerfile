@@ -32,6 +32,14 @@ ADD --checksum=sha256:e88c1d090740373fc606c1bafd81d9a5eadc642cce5667616e20e9d7a4
   https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz /tmp/wireproxy.tar.gz
 RUN mkdir -p /opt/wireproxy && tar -xzf /tmp/wireproxy.tar.gz -C /opt/wireproxy wireproxy && chmod 755 /opt/wireproxy/wireproxy
 
+FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS antigravity-cli
+ADD --checksum=sha256:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e \
+  https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-x64/cli_linux_x64.tar.gz /tmp/agy.tar.gz
+RUN mkdir -p /opt/agy \
+ && tar -xzf /tmp/agy.tar.gz -C /opt/agy antigravity \
+ && mv /opt/agy/antigravity /opt/agy/agy \
+ && chmod 755 /opt/agy/agy
+
 FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS runtime
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini ca-certificates ffmpeg poppler-utils git \
@@ -39,8 +47,8 @@ RUN apt-get update \
  && npm install --global --no-fund --no-audit @openai/codex@0.173.0 \
  && groupadd --gid 10001 jarvis \
  && useradd --uid 10001 --gid jarvis --create-home --home-dir /home/jarvis --shell /usr/sbin/nologin jarvis \
- && mkdir -p /data/codex-chat /work /codex-home /codex-bridge /app/models \
- && chown jarvis:jarvis /data /data/codex-chat /work /codex-home /codex-bridge
+ && mkdir -p /data/codex-chat /work /codex-home /codex-bridge /antigravity-home /app/models \
+ && chown jarvis:jarvis /data /data/codex-chat /work /codex-home /codex-bridge /antigravity-home
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
@@ -48,6 +56,8 @@ ENV NODE_ENV=production \
     CLAUDE_CONFIG_DIR=/data/claude \
     CODEX_HOME=/codex-home \
     CODEX_BINARY=/usr/local/bin/codex \
+    ANTIGRAVITY_HOME=/antigravity-home \
+    ANTIGRAVITY_BINARY=/usr/local/bin/agy \
     ASSISTANT_DIR=/app/assistant \
     WEB_DIST_DIR=/app/web \
     YTDLP_BIN=/opt/yt-dlp/yt-dlp_linux \
@@ -58,6 +68,7 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/web/dist ./web
 COPY --from=media-tools /opt/yt-dlp /opt/yt-dlp
+COPY --from=antigravity-cli /opt/agy/agy /usr/local/bin/agy
 ADD --checksum=sha256:98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5 --chmod=644 \
   https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx \
   ./models/speaker.onnx
