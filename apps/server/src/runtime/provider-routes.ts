@@ -91,8 +91,16 @@ export class CodexAccountMonitor {
     this.login?.close();
     const connection = new CodexConnection(this.binary, this.cwd);
     this.login = connection;
-    await connection.initialize();
-    const result = await connection.request("account/login/start", { type: "chatgptDeviceCode" });
+    let result: Record<string, unknown>;
+    try {
+      await connection.initialize();
+      result = await connection.request("account/login/start", { type: "chatgptDeviceCode" });
+    } catch (error) {
+      connection.close();
+      await connection.waitClosed();
+      if (this.login === connection) this.login = undefined;
+      throw error;
+    }
     void (async () => {
       try {
         for (;;) {
@@ -106,6 +114,8 @@ export class CodexAccountMonitor {
   }
 
   async logout(): Promise<void> {
+    this.login?.close();
+    this.login = undefined;
     const connection = new CodexConnection(this.binary, this.cwd);
     try { await connection.initialize(); await connection.request("account/logout"); this.cached = undefined; } finally { connection.close(); await connection.waitClosed(); }
   }

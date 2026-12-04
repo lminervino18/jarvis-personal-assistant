@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -43,5 +43,23 @@ if(msg.method==='account/rateLimits/read') process.stdout.write(JSON.stringify({
     expect(first).not.toHaveProperty("stale");
     writeFileSync(join(cwd, "offline"), "1");
     expect(await monitor.read(true)).toMatchObject({ ...first, stale: true });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("closes the Codex login child when device authorization cannot start", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-login-error-"));
+  try {
+    const binary = join(cwd, "fake-codex");
+    writeFileSync(binary, `#!/usr/bin/env node
+const fs=require('node:fs');
+fs.writeFileSync(${JSON.stringify(join(cwd, "pid"))},String(process.pid));
+const rl=require('node:readline').createInterface({input:process.stdin});
+rl.on('line',(line)=>{ const msg=JSON.parse(line); if(msg.method==='initialized') return;
+if(msg.method==='initialize') process.stdout.write(JSON.stringify({id:msg.id,result:{}})+'\\n');
+if(msg.method==='account/login/start') process.stdout.write(JSON.stringify({id:msg.id,error:{code:-32001,message:'device login unavailable'}})+'\\n'); });`);
+    chmodSync(binary, 0o700);
+    await expect(new CodexAccountMonitor(binary, cwd).startLogin()).rejects.toThrow("device login unavailable");
+    const pid = Number(readFileSync(join(cwd, "pid"), "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow();
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
