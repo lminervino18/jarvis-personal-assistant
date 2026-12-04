@@ -115,7 +115,7 @@ export class CodexAgentBackend implements AgentBackend {
             const code = agentFailureCode(completed?.error);
             return { ...failure(code, "Codex coding turn failed", sessionId), models: model ? [model] : [], turns: 1 };
           }
-          if (failedMutation) return { ...failure("unavailable", "Codex development tool failed; inspect workspace before continuing", sessionId), models: model ? [model] : [], turns: 1 };
+          if (failedMutation) return { ...failure("internal", "JARVIS development tool failed; inspect workspace before continuing", sessionId), models: model ? [model] : [], turns: 1 };
           if (failedCommand) return { ...failure("invalid_output", "A Codex test or build command failed and was not rerun successfully", sessionId), models: model ? [model] : [], turns: 1 };
           let output: unknown;
           try { output = JSON.parse(finalText || text); } catch { return { ...failure("invalid_output", "Codex did not return structured JSON", sessionId), models: model ? [model] : [], turns: 1 }; }

@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { CodexAgentBackend } from "./codex-agent-backend.js";
 
-function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch", failure?: { stage: "thread" | "turn"; message: string }) {
+function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch", failure?: { stage: "thread" | "turn" | "tool"; message: string }) {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-fixture-"));
   const binary = join(cwd, "fake-codex");
   writeFileSync(binary, `#!/usr/bin/env node
@@ -22,6 +22,10 @@ rl.on('line',(line)=>{ const m=JSON.parse(line);
   if(m.method==='turn/start') {
     send({id:m.id,result:{turn:{id:'turn-1'}}});
     if(failure?.stage==='turn') return send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'failed',error:{message:failure.message}}}});
+    if(failure?.stage==='tool') {
+      send({id:101,method:'item/tool/call',params:{threadId:'thread-1',turnId:'turn-1',namespace:'jarvis_dev',tool:'write_file',arguments:{path:'../outside.txt',content:'unsafe'}}});
+      return send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'completed'}}});
+    }
     send({method:'item/started',params:{threadId:'thread-1',item:{type:'${kind}',id:'item-1'}}});
     send({method:'item/completed',params:{threadId:'thread-1',item:{type:'${kind}',id:'item-1',status:'failed'}}});
     send({method:'item/completed',params:{threadId:'thread-1',item:{type:'agentMessage',id:'item-2',text:'{"answer":"listo"}'}}});
@@ -60,6 +64,15 @@ it.each(["thread", "turn"] as const)("classifies Codex %s errors without treatin
       expect(result.error?.code).toBe(expected);
     } finally { rmSync(cwd, { recursive: true, force: true }); }
   }
+});
+
+it("does not turn a failed JARVIS coding tool into a provider failover", async () => {
+  const { cwd, binary } = fakeAgent("webSearch", { stage: "tool", message: "failed write" });
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.error?.code).toBe("internal");
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
 it("registers and executes a workflow-owned JARVIS dynamic tool through App Server", async () => {
