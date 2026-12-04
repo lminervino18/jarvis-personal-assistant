@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { uploadChatAttachment } from "../attachments/upload.js";
 import { stateLabel } from "../conversation/assistant-state.js";
 import { Core } from "../core/Core.js";
@@ -51,6 +51,15 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
   const { thread } = snapshot;
   const fresh = useFreshStart(snapshot.callActive || snapshot.busy);
   const greeted = useRef<number | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
+  useEffect(() => {
+    if (demo || snapshot.busy) return;
+    let alive = true;
+    void fetch("/api/ai", { credentials: "same-origin" }).then((response) => response.ok ? response.json() as Promise<{ active?: string; activeModel?: string }> : null).then((state) => {
+      if (alive) setProvider(state?.active ? `${state.active === "claude" ? "Claude" : "Codex"}${state.activeModel && state.activeModel !== "No disponible" ? ` · ${state.activeModel}` : ""}` : null);
+    }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [demo, snapshot.busy]);
   useEffect(() => {
     if (fresh.since === null || greeted.current === fresh.since || demo) return;
     greeted.current = fresh.since;
@@ -62,6 +71,7 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
 
   return (
     <div className="chat" hidden={hidden} inert={!active}>
+      {provider && <div className="ai-chat-indicator" aria-label={`Motor activo: ${provider}`}>{provider}</div>}
       {!empty && (
         <div className="chat-top-core" aria-hidden="true">
           <Core state={snapshot.state} label={stateLabel(snapshot.state)} getLevels={session.getLevels} />

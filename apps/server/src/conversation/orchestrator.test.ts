@@ -8,6 +8,7 @@ import { allTools } from "../tools/index.js";
 import { ConversationStore } from "./conversation-store.js";
 import { ConversationHub } from "./hub.js";
 import { ConversationOrchestrator } from "./orchestrator.js";
+import { PendingTurnStore } from "./pending-turn-store.js";
 import { TurnToolRegistry } from "./turn-tool-registry.js";
 
 const noUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 };
@@ -23,17 +24,20 @@ function setup(
     sessionIdleMs?: number;
     now?: () => Date;
     reply?: (input: RuntimeTurnInput) => ScriptedReply;
+    pendingTurns?: boolean;
   } = {},
 ) {
   const db = openMigratedDatabase(":memory:");
   const store = new ConversationStore(db);
   const scripted = new ScriptedRuntime(overrides.reply ?? ((input) => ({ text: `ok: ${input.text}` })));
   const hub = new ConversationHub();
+  const pendingTurns = overrides.pendingTurns ? new PendingTurnStore(db) : undefined;
   const orchestrator = new ConversationOrchestrator({
     store,
     hub,
     runtime: overrides.runtime ?? scripted,
     toolRegistry: overrides.toolRegistry ?? new TurnToolRegistry(),
+    pendingTurns,
     textOnlySources: overrides.textOnlySources,
     services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] },
     tools: allTools,
@@ -45,7 +49,7 @@ function setup(
     now: overrides.now,
     log: silent,
   });
-  return { db, store, hub, runtime: scripted, orchestrator, conversationId: store.create().id };
+  return { db, store, hub, runtime: scripted, orchestrator, pendingTurns, conversationId: store.create().id };
 }
 
 const turn = (conversationId: string, text: string) => ({
@@ -55,6 +59,62 @@ const turn = (conversationId: string, text: string) => ({
   inputMode: "text" as const,
   replyMode: "text" as const,
   inputEndedAt: performance.now(),
+});
+
+describe("partial provider failure", () => {
+  it("persists emitted text as interrupted context when both providers fail", async () => {
+    const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
+      yield { type: "text_delta", text: "Ya comprobé la primera parte." };
+      yield { type: "error", code: "quota_exceeded", message: "both exhausted" };
+    } };
+    const { orchestrator, conversationId, store, hub } = setup(40, { runtime });
+    const events: OutgoingServerMessage[] = [];
+    hub.subscribe(conversationId, { send: (event) => events.push(event) });
+    await orchestrator.startTurn(turn(conversationId, "explicame el estado"));
+    const history = store.history(conversationId, 10).items;
+    expect(history.some((item) => item.role === "assistant" && item.text === "Ya comprobé la primera parte." && item.interrupted)).toBe(true);
+    expect(events.some((event) => event.type === "assistant.done" && event.interrupted)).toBe(true);
+    expect(events.some((event) => event.type === "turn.end" && event.status === "failed")).toBe(true);
+  });
+
+  it("retries the same persisted turn after quota recovery without duplicating its user message", async () => {
+    let calls = 0;
+    const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
+      if (++calls === 1) { yield { type: "error", code: "quota_exceeded", message: "exhausted" }; return; }
+      yield { type: "text_delta", text: "Respuesta recuperada." };
+      yield { type: "result", sessionId: "recovered", text: "Respuesta recuperada.", durationMs: 1, numTurns: 1, usage: noUsage };
+    } };
+    const { orchestrator, conversationId, store, pendingTurns, db } = setup(40, { runtime, pendingTurns: true });
+    const original = turn(conversationId, "Continuá mi solicitud");
+    await orchestrator.startTurn(original);
+    expect(pendingTurns?.status(original.turnId)).toBe("queued");
+    expect(pendingTurns?.claimDue(new Date(Date.now() + 61_000))?.id).toBe(original.turnId);
+    db.prepare("UPDATE turns SET status = 'running' WHERE id = ?").run(original.turnId); // crash before finishTurn
+    await orchestrator.startTurn({ ...original, retryPending: true });
+    expect(store.getTurn(original.turnId)?.status).toBe("completed");
+    expect(store.turnMessages(original.turnId).filter((item) => item.role === "user")).toHaveLength(1);
+    expect(store.turnMessages(original.turnId).some((item) => item.role === "assistant" && item.text === "Respuesta recuperada.")).toBe(true);
+  });
+
+  it("does not repeat the quota notification on a failed background retry", async () => {
+    let calls = 0;
+    const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
+      if (++calls <= 2) { yield { type: "error", code: "quota_exceeded", message: "still exhausted" }; return; }
+      yield { type: "text_delta", text: "Ya volví." };
+      yield { type: "result", sessionId: "recovered", text: "Ya volví.", durationMs: 1, numTurns: 1, usage: noUsage };
+    } };
+    const { orchestrator, conversationId, store, pendingTurns, hub } = setup(40, { runtime, pendingTurns: true });
+    const events: OutgoingServerMessage[] = [];
+    hub.subscribe(conversationId, { send: (event) => events.push(event) });
+    const original = turn(conversationId, "Seguime ayudando");
+    await orchestrator.startTurn(original);
+    await orchestrator.startTurn({ ...original, retryPending: true });
+    expect(pendingTurns?.status(original.turnId)).toBe("queued");
+    expect(events.filter((event) => event.type === "error")).toHaveLength(1);
+    expect(store.turnMessages(original.turnId).filter((item) => item.role === "system")).toHaveLength(1);
+    await orchestrator.startTurn({ ...original, retryPending: true });
+    expect(store.getTurn(original.turnId)?.status).toBe("completed");
+  });
 });
 
 describe("prompt cache warm-up", () => {

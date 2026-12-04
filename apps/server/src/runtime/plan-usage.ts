@@ -16,7 +16,8 @@ export interface PlanUsage {
   checkedAt: string;
 }
 
-const CACHE_MS = 2 * 60_000;
+// This legacy reader consumes a model token per probe; avoid background quota drain.
+const CACHE_MS = 15 * 60_000;
 const PROBE_MODEL = "claude-haiku-4-5";
 
 function windowOf(headers: Headers, name: "5h" | "7d"): PlanWindow | undefined {
@@ -49,9 +50,9 @@ export class PlanUsageReader {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async read(): Promise<PlanUsage | undefined> {
+  async read(force = false): Promise<PlanUsage | undefined> {
     const at = this.now().getTime();
-    if (this.cached && at - this.cached.at < CACHE_MS) return this.cached.usage;
+    if (!force && this.cached && at - this.cached.at < CACHE_MS) return this.cached.usage;
     this.pending ??= this.probe().finally(() => (this.pending = undefined));
     const usage = await this.pending;
     this.cached = { at, usage };
@@ -79,6 +80,11 @@ export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers,
   app.get("/api/usage", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
     const usage = await reader.read();
+    return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
+  });
+  app.post("/api/usage/refresh", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    const usage = await reader.read(true);
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
 }

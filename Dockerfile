@@ -36,15 +36,18 @@ FROM node:24.22.3-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini ca-certificates ffmpeg poppler-utils git \
  && rm -rf /var/lib/apt/lists/* \
+ && npm install --global --no-fund --no-audit @openai/codex@0.173.0 \
  && groupadd --gid 10001 jarvis \
  && useradd --uid 10001 --gid jarvis --create-home --home-dir /home/jarvis --shell /usr/sbin/nologin jarvis \
- && mkdir -p /data /work /app/models \
- && chown jarvis:jarvis /data /work
+ && mkdir -p /data /work /codex-home /app/models \
+ && chown jarvis:jarvis /data /work /codex-home
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
     DATA_DIR=/data \
     CLAUDE_CONFIG_DIR=/data/claude \
+    CODEX_HOME=/codex-home \
+    CODEX_BINARY=/usr/local/bin/codex \
     ASSISTANT_DIR=/app/assistant \
     WEB_DIST_DIR=/app/web \
     YTDLP_BIN=/opt/yt-dlp/yt-dlp_linux \

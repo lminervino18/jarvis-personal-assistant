@@ -23,7 +23,7 @@ describe("plan usage", () => {
     expect(usageFromHeaders(new Headers(), now)).toBeUndefined();
   });
 
-  it("asks Haiku for one token, sends the token only to Anthropic, and caches for two minutes", async () => {
+  it("asks Haiku for one token, sends the token only to Anthropic, and caches for fifteen minutes", async () => {
     const calls: { url: string; body: { model: string; max_tokens: number } }[] = [];
     let now = new Date("2026-11-28T06:30:00Z");
     const fetchFn = (async (url: string, init: RequestInit) => {
@@ -35,9 +35,11 @@ describe("plan usage", () => {
     await reader.read();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ url: "https://api.anthropic.com/v1/messages", body: { model: "claude-haiku-4-5", max_tokens: 1 } });
-    now = new Date(now.getTime() + 3 * 60_000);
+    now = new Date(now.getTime() + 16 * 60_000);
     await reader.read();
     expect(calls).toHaveLength(2);
+    await reader.read(true);
+    expect(calls).toHaveLength(3);
   });
 
   it("answers nothing when Anthropic cannot be reached", async () => {

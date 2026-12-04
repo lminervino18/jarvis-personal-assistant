@@ -12,6 +12,7 @@ import { fail } from "./envelope.js";
 import type { AnyToolDefinition, PreparedInput, ToolContext } from "./types.js";
 
 const PENDING_ACTION_TTL_MS = 15 * 60 * 1000;
+const UNCERTAIN_EXECUTION = JSON.stringify({ inProgress: true });
 
 type ConfirmCardValue = z.infer<typeof ConfirmCard>;
 
@@ -40,13 +41,20 @@ async function executeOnce(ctx: ToolContext, definition: AnyToolDefinition, inpu
   const cached = db.prepare("SELECT result_json FROM tool_executions WHERE idempotency_key = ?").get(key) as
     | { result_json: string }
     | undefined;
-  if (cached) return JSON.parse(cached.result_json) as ToolResult<unknown>;
+  if (cached) return cached.result_json === UNCERTAIN_EXECUTION
+    ? fail("internal", "La acción sigue en curso o quedó sin resultado verificable; no la repitas automáticamente.", true)
+    : JSON.parse(cached.result_json) as ToolResult<unknown>;
+
+  // Reserve the effect before calling an external service. A crash between the service
+  // mutation and its reply leaves an explicit uncertain record instead of repeating it.
+  const claimed = db.prepare("INSERT OR IGNORE INTO tool_executions (idempotency_key, tool, turn_id, result_json, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(key, definition.name, ctx.turnId, UNCERTAIN_EXECUTION, new Date().toISOString());
+  if (claimed.changes === 0) return fail("internal", "La acción ya está en curso; no la repitas automáticamente.", true);
 
   const result = await (definition.execute as (c: ToolContext, i: unknown) => Promise<ToolResult<unknown>>)(ctx, input);
   if (result.ok) {
-    db.prepare(
-      "INSERT OR IGNORE INTO tool_executions (idempotency_key, tool, turn_id, result_json, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).run(key, definition.name, ctx.turnId, JSON.stringify(result), new Date().toISOString());
+    db.prepare("UPDATE tool_executions SET result_json = ? WHERE idempotency_key = ? AND result_json = ?")
+      .run(JSON.stringify(result), key, UNCERTAIN_EXECUTION);
   }
   return result;
 }
@@ -70,6 +78,12 @@ function supersedePending(ctx: ToolContext, definition: AnyToolDefinition, input
 }
 
 function requestConfirmation(ctx: ToolContext, definition: AnyToolDefinition, input: unknown, tainted: boolean): ToolResult<unknown> {
+  const existing = ctx.services.db.prepare("SELECT id, input_json, title, summary, details_json, expires_at FROM pending_actions WHERE turn_id = ? AND tool = ? AND status = 'pending'").all(ctx.turnId, definition.name) as { id: string; input_json: string; title: string; summary: string; details_json: string; expires_at: string }[];
+  const repeated = existing.find((row) => row.expires_at > ctx.now().toISOString() && stableStringify(JSON.parse(row.input_json)) === stableStringify(input));
+  if (repeated) {
+    ctx.emitCard({ kind: "confirm", actionId: repeated.id, title: repeated.title, summary: repeated.summary, details: JSON.parse(repeated.details_json) as ConfirmCardValue["details"], expiresAt: repeated.expires_at, status: "pending" });
+    return fail("needs_confirmation", "Esta acción ya está pendiente de confirmación del dueño; no la dupliques.", false, repeated.id);
+  }
   const describe = definition.describe as ((c: ToolContext, i: unknown) => ConfirmCardValue | undefined) | undefined;
   const summary = describe?.(ctx, input) ?? { title: definition.name, summary: "Acción pendiente", details: [] };
   const id = randomUUID();

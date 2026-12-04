@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { Effort } from "../runtime/claude-runtime.js";
 import type { AgentRole } from "./agent-backend.js";
@@ -75,8 +76,13 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
   const parsed = RunnerEnv.parse(env);
   const production = parsed.NODE_ENV === "production";
   const oauthToken = parsed.AGENT_CLAUDE_CODE_OAUTH_TOKEN || undefined;
-  if (production && !oauthToken) throw new Error("AGENT_CLAUDE_CODE_OAUTH_TOKEN is required in production (claude setup-token)");
   const workDir = resolve(parsed.WORK_DIR);
+  let subscriptionCodexEnabled = false;
+  try {
+    const settings = JSON.parse(readFileSync(join(workDir, "ai-providers.json"), "utf8")) as { mode?: string; codexEnabled?: boolean };
+    subscriptionCodexEnabled = settings.codexEnabled === true && settings.mode !== "claude";
+  } catch { /* settings not mirrored yet */ }
+  if (production && !oauthToken && !subscriptionCodexEnabled) throw new Error("AGENT_CLAUDE_CODE_OAUTH_TOKEN or an enabled ChatGPT Codex provider is required in production");
   const sandboxRequired = parsed.AGENT_SANDBOX_REQUIRED === undefined ? production : flag("false").parse(parsed.AGENT_SANDBOX_REQUIRED);
   const roles = <T>(planner: T, executor: T, reviewer: T): Record<AgentRole, T> => ({ planner, executor, reviewer });
   return {

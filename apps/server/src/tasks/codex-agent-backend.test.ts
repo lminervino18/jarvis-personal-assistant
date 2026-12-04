@@ -1,0 +1,109 @@
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { CodexAgentBackend } from "./codex-agent-backend.js";
+
+function fakeAgent(kind: "fileChange" | "mcpToolCall") {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-fixture-"));
+  const binary = join(cwd, "fake-codex");
+  writeFileSync(binary, `#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+rl.on('line',(line)=>{ const m=JSON.parse(line);
+  if(m.method==='initialize') return send({id:m.id,result:{}});
+  if(m.method==='initialized') return;
+  if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
+  if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
+  if(m.method==='model/list') return send({id:m.id,result:{data:[{model:'codex-fixture',isDefault:true}]}});
+  if(m.method==='thread/start') return send({id:m.id,result:{thread:{id:'thread-1'}}});
+  if(m.method==='turn/start') {
+    send({id:m.id,result:{turn:{id:'turn-1'}}});
+    send({method:'item/started',params:{threadId:'thread-1',item:{type:'${kind}',id:'item-1'}}});
+    send({method:'item/completed',params:{threadId:'thread-1',item:{type:'${kind}',id:'item-1',status:'failed'}}});
+    send({method:'item/completed',params:{threadId:'thread-1',item:{type:'agentMessage',id:'item-2',text:'{"answer":"listo"}'}}});
+    send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'completed'}}});
+  }
+});`);
+  chmodSync(binary, 0o700);
+  return { cwd, binary };
+}
+
+it.each(["fileChange", "mcpToolCall"] as const)("refuses an unsafe %s even when Codex reports a completed turn", async (kind) => {
+  const { cwd, binary } = fakeAgent(kind);
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.error?.code).toBe("internal");
+    expect(result.output).toBeUndefined();
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}, 120_000);
+
+it("rejects a successful Codex report when its last test command failed", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-failed-check-"));
+  const binary = join(cwd, "fake-codex");
+  const bwrap = join(cwd, "bwrap");
+  writeFileSync(bwrap, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+  writeFileSync(binary, `#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+rl.on('line',(line)=>{ const m=JSON.parse(line);
+  if(m.method==='initialize') return send({id:m.id,result:{}});
+  if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
+  if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
+  if(m.method==='model/list') return send({id:m.id,result:{data:[{model:'codex-fixture',isDefault:true}]}});
+  if(m.method==='thread/start') return send({id:m.id,result:{thread:{id:'thread-1'}}});
+  if(m.method==='turn/start') {
+    send({id:m.id,result:{turn:{id:'turn-1'}}});
+    send({id:'tool-1',method:'item/tool/call',params:{threadId:'thread-1',turnId:'turn-1',namespace:'jarvis_dev',tool:'run_command',arguments:{command:'false'}}});
+    send({method:'item/completed',params:{threadId:'thread-1',item:{type:'agentMessage',text:'{"answer":"listo"}'}}});
+    send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'completed'}}});
+  }
+});`, { mode: 0o700 });
+  const path = process.env.PATH;
+  process.env.PATH = `${cwd}:${path ?? ""}`;
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.error?.code).toBe("invalid_output");
+    expect(result.output).toBeUndefined();
+  } finally { process.env.PATH = path; rmSync(cwd, { recursive: true, force: true }); }
+}, 30_000);
+
+it.skipIf(process.env.CODEX_REAL_AGENT_TEST !== "1")("returns a real schema-valid planner result on ChatGPT subscription", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-real-"));
+  try {
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 90_000 });
+    const result = await backend.run({ role: "planner", taskId: "fixture", prompt: "Respondé en JSON con answer exactamente igual a listo.", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.literal("listo") }), signal: AbortSignal.timeout(90_000) });
+    if (result.error) throw new Error(`${result.error.code}: ${result.error.message}`);
+    expect(result.output).toEqual({ answer: "listo" });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}, 150_000);
+
+it.skipIf(process.env.CODEX_REAL_AGENT_TEST !== "1")("edits and verifies a temporary repository as executor", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-executor-real-"));
+  try {
+    const items: string[] = [];
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000, onItem: (kind) => items.push(kind) });
+    const result = await backend.run({ role: "executor", taskId: "fixture-edit", prompt: "Creá el archivo fixture.txt con el contenido exacto LISTO seguido de un salto de línea. Verificalo leyendo el archivo. Respondé JSON con answer igual a listo.", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.literal("listo") }), signal: AbortSignal.timeout(120_000) });
+    if (result.error) throw new Error(`${result.error.code}: ${result.error.message}; items=${items.join(",")}`);
+    expect(result.output).toEqual({ answer: "listo" });
+    if (!existsSync(join(cwd, "fixture.txt"))) throw new Error(`Codex produced no file; item types: ${items.join(",")}`);
+    expect(readFileSync(join(cwd, "fixture.txt"), "utf8")).toBe("LISTO\n");
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}, 150_000);
+
+it.skipIf(process.env.CODEX_REAL_EDIT_TEST !== "1")("uses search and exact edit tools in a real Codex coding turn", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-edit-real-"));
+  try {
+    writeFileSync(join(cwd, "fixture.ts"), "export const total = 41;\n");
+    const items: string[] = [];
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000, onItem: (kind) => items.push(kind) });
+    const result = await backend.run({ role: "executor", taskId: "fixture-exact-edit", prompt: "Usá jarvis_dev.search_text para ubicar `total`. Luego usá jarvis_dev.edit_file para cambiar únicamente 41 por 42 en fixture.ts. Leé el archivo y respondé JSON con answer igual a listo. No uses comandos de shell.", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.literal("listo") }), signal: AbortSignal.timeout(120_000) });
+    if (result.error) throw new Error(`${result.error.code}: ${result.error.message}; items=${items.join(",")}`);
+    expect(items.some((kind) => kind === "dynamicToolCall:search_text")).toBe(true);
+    expect(items.some((kind) => kind === "dynamicToolCall:edit_file")).toBe(true);
+    expect(readFileSync(join(cwd, "fixture.ts"), "utf8")).toBe("export const total = 42;\n");
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}, 150_000);

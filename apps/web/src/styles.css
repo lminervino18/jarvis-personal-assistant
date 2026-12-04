@@ -1208,6 +1208,18 @@ button {
   line-height: 1.35;
 }
 
+.ai-title { margin: 0 16px 10px; font-size: 16px; font-weight: 650; }
+.ai-group select { border: 0; background: transparent; color: var(--secondary); font: inherit; text-align: right; }
+.ai-expand { border: 0; background: none; color: var(--label); font: inherit; font-weight: 600; cursor: pointer; }
+.ai-detail { display: grid; gap: 12px; padding: 14px 16px 18px; background: var(--grouped); border-top: 1px solid var(--separator); }
+.ai-detail .row-value { text-align: right; }
+.ai-window { display: grid; gap: 7px; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 18px; }
+.ai-chat-indicator { width: fit-content; margin: 8px auto 0; color: var(--secondary); font-size: 11px; letter-spacing: 0.02em; }
+.ai-history { margin: 12px 16px; color: var(--secondary); font-size: 12px; }
+.ai-history summary { cursor: pointer; }
+.ai-history ul { padding-left: 18px; }
+
 .switch {
   position: relative;
   flex: none;

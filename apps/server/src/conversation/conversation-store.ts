@@ -153,6 +153,11 @@ export class ConversationStore {
       .run(input.id, input.conversationId, input.inputMode, input.replyMode, new Date().toISOString(), input.sttMs ?? null);
   }
 
+  /** Reopen a durable turn after provider failure or a crash before finishTurn. */
+  restartPendingTurn(turnId: string): boolean {
+    return this.db.prepare("UPDATE turns SET status = 'running', error_code = NULL, ended_at = NULL WHERE id = ? AND status IN ('failed', 'running')").run(turnId).changes === 1;
+  }
+
   finishTurn(
     turnId: string,
     outcome: { status: TurnStatus; errorCode?: string; sessionId?: string; tainted: boolean; usedTools: boolean; usage?: TurnUsage },

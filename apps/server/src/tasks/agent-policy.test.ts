@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -114,7 +114,7 @@ describe("agent model guard", () => {
     expect(planUsage({ status: "allowed", resetsAt: 1795248600 })).toBeUndefined();
   });
 
-  it("rejects Opus in the runner environment and requires a subscription token in production", () => {
+  it("rejects Opus and requires at least one subscription provider in production", () => {
     expect(() => loadRunnerConfig({ WORK_DIR: "/tmp/w", AGENT_MODEL_EXECUTOR: "claude-opus-5-5" })).toThrow();
     expect(() => loadRunnerConfig({ WORK_DIR: "/tmp/w", NODE_ENV: "production", ANTHROPIC_API_KEY: "sk-test" })).toThrow(/AGENT_CLAUDE_CODE_OAUTH_TOKEN/);
     const config = loadRunnerConfig({ WORK_DIR: "/tmp/w", NODE_ENV: "production", AGENT_CLAUDE_CODE_OAUTH_TOKEN: "token-test" });
@@ -122,6 +122,15 @@ describe("agent model guard", () => {
     expect(config.agent.models).toEqual({ planner: "claude-sonnet-5-5", executor: "claude-sonnet-5-5", reviewer: "claude-sonnet-5-5" });
     expect(config.limits).toMatchObject({ concurrency: 1 });
     expect(config.limits).not.toHaveProperty("planMaxUtilization");
+  });
+
+  it("starts a Codex-only production runner without a Claude token when shared settings enable it", () => {
+    const workDir = mkdtempSync(join(tmpdir(), "jarvis-codex-config-"));
+    roots.push(workDir);
+    writeFileSync(join(workDir, "ai-providers.json"), JSON.stringify({ mode: "codex", primary: "codex", claudeEnabled: false, codexEnabled: true }));
+    expect(loadRunnerConfig({ WORK_DIR: workDir, NODE_ENV: "production" }).agent.oauthToken).toBeUndefined();
+    writeFileSync(join(workDir, "ai-providers.json"), JSON.stringify({ mode: "claude", primary: "claude", claudeEnabled: true, codexEnabled: true }));
+    expect(() => loadRunnerConfig({ WORK_DIR: workDir, NODE_ENV: "production" })).toThrow(/AGENT_CLAUDE_CODE_OAUTH_TOKEN/);
   });
 
   it("lets agent commands reach package registries and GitHub unless the network is set empty", () => {

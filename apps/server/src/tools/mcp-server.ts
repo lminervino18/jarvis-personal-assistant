@@ -1,4 +1,5 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { toolInputs, untrustedContentTools, type RuntimeFile, type ToolName, type ToolResult } from "@jarvis/contracts";
 import { runTool } from "./runner.js";
 import type { AnyToolDefinition, ToolContext } from "./types.js";
@@ -41,4 +42,22 @@ export function createTurnToolServer(ctx: ToolContext, definitions: readonly Any
     ),
   );
   return createSdkMcpServer({ name: MCP_SERVER_NAME, version: "0.1.0", tools });
+}
+
+/** The same per-turn tool policy, exposed through Codex app-server dynamic tools. */
+export function createCodexTurnTools(ctx: ToolContext, definitions: readonly AnyToolDefinition[]) {
+  return definitions.map((definition) => ({
+    name: definition.name,
+    description: definition.description,
+    inputSchema: z.toJSONSchema(z.object(toolInputs[definition.name]).strict(), { target: "draft-7" }) as Record<string, unknown>,
+    async invoke(args: unknown) {
+      const result = toCallToolResult(definition.name, await runTool(ctx, definition, args));
+      return {
+        success: !result.isError,
+        contentItems: result.content.map((item) => item.type === "image"
+          ? { type: "inputImage" as const, imageUrl: `data:${item.mimeType};base64,${item.data}` }
+          : { type: "inputText" as const, text: item.text }),
+      };
+    },
+  }));
 }

@@ -1,6 +1,6 @@
 import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
-import { UsageGroup } from "./UsageGroup.js";
+import { AIGroup } from "./AIGroup.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useDialogFocus } from "../hooks.js";
 import type { PushResult } from "../conversation/session.js";
@@ -110,7 +110,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
 
       {!demo && <ConnectionsGroup />}
 
-      {!demo && <UsageGroup />}
+      {!demo && <AIGroup />}
 
       {onLogout && (
         <div className="group">

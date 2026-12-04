@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ActivityEvent, Card, ErrorCode, HistoryItem, ModelRuntime, OutgoingServerMessage, ReplyMode, RuntimeErrorCode, RuntimeFile, RuntimeUsage, TurnStatus } from "@jarvis/contracts";
 import type { Attachment } from "../attachments/attachment-store.js";
 import type { TurnToolset } from "../runtime/claude-runtime.js";
-import { createTurnToolServer, qualifiedToolName } from "../tools/mcp-server.js";
+import { createCodexTurnTools, createTurnToolServer, qualifiedToolName } from "../tools/mcp-server.js";
 import { decidePendingAction, type PendingActionOutcome } from "../tools/runner.js";
 import type { AnyToolDefinition, ToolContext, ToolServices, TurnSecurityState } from "../tools/types.js";
 import type { ReplySpeaker } from "../voice/types.js";
@@ -12,6 +12,8 @@ import type { ConversationHub } from "./hub.js";
 import { confirmQuestion, spokenDecision, type ConfirmCardView, type SpokenDecision } from "./spoken-decision.js";
 import type { TurnToolRegistry } from "./turn-tool-registry.js";
 import { ackForTool, type AckKind } from "../voice/acknowledgment.js";
+import { providerCheckpoint } from "../runtime/provider-checkpoint.js";
+import type { PendingTurnStore } from "./pending-turn-store.js";
 
 export interface Logger {
   info(data: object, message?: string): void;
@@ -24,6 +26,7 @@ export interface OrchestratorDeps {
   hub: ConversationHub;
   runtime: ModelRuntime;
   toolRegistry: TurnToolRegistry;
+  pendingTurns?: PendingTurnStore;
   services: ToolServices;
   tools: readonly AnyToolDefinition[];
   builtinTools: readonly string[];
@@ -73,6 +76,9 @@ export interface StartTurnInput {
   createSpeaker?: (signal: AbortSignal) => ReplySpeaker | undefined;
   /** The owner's @jarvis from WhatsApp: nothing waits for a confirmation card there. */
   skipConfirmations?: boolean;
+  /** Internal retry of this same durable turn, never a new owner request. */
+  retryPending?: boolean;
+  delivery?: { kind: "whatsapp"; chatJid: string };
 }
 
 interface TurnTools {
@@ -162,12 +168,12 @@ function failureMessage(outcome: TurnOutcome, timezone: string): string {
       const resetsAt = outcome.retryAfterMs
         ? new Date(Date.now() + outcome.retryAfterMs).toLocaleTimeString("es-AR", { timeZone: timezone, hour: "2-digit", minute: "2-digit" })
         : undefined;
-      return `Se agotó la cuota de Claude por ahora${resetsAt ? `; se restablece cerca de las ${resetsAt}` : ""}. Los recordatorios existentes siguen funcionando.`;
+      return `No hay cuota de inteligencia artificial disponible por ahora${resetsAt ? `; se restablece cerca de las ${resetsAt}` : ""}. Los recordatorios existentes siguen funcionando.`;
     }
     case "auth_failed":
-      return "No pude autenticarme con Claude. Hay que renovar la conexión de la suscripción en el servidor.";
+      return "No pude autenticar el proveedor de inteligencia artificial. Revisá la conexión en Configuración.";
     default:
-      return "No pude completar la respuesta por un problema con Claude. Probá de nuevo en un momento.";
+      return "No pude completar la respuesta por un problema del proveedor de inteligencia artificial. Probá de nuevo en un momento.";
   }
 }
 
@@ -228,7 +234,7 @@ export class ConversationOrchestrator {
     const conversationId = input.conversationId;
     if (this.byTurn.has(input.turnId)) return Promise.resolve();
     const finished = this.deps.store.getTurn(input.turnId);
-    if (finished) {
+    if (finished && !(input.retryPending && (finished.status === "failed" || finished.status === "running"))) {
       this.replayFinishedTurn(input.turnId, conversationId, finished);
       return Promise.resolve();
     }
@@ -380,6 +386,7 @@ export class ConversationOrchestrator {
     };
     const toolset = {
       server: createTurnToolServer(ctx, this.deps.tools),
+      codexTools: createCodexTurnTools(ctx, this.deps.tools),
       allowedTools: [...this.deps.tools.map((tool) => qualifiedToolName(tool.name)), ...this.deps.builtinTools],
       security,
     };
@@ -401,6 +408,7 @@ export class ConversationOrchestrator {
     const ctx: ToolContext = { services, conversationId, turnId, now: () => this.now(), security, emitCard: () => {}, emitPlayerCommand: () => {} };
     toolRegistry.register(turnId, {
       server: createTurnToolServer(ctx, tools),
+      codexTools: createCodexTurnTools(ctx, tools),
       allowedTools: [...tools.map((tool) => qualifiedToolName(tool.name)), ...builtinTools],
       security,
     });
@@ -634,12 +642,18 @@ export class ConversationOrchestrator {
       this.rotate(conversationId, staleReason);
       conversation = store.get(conversationId) ?? conversation;
     }
-    let resumeSessionId = conversation.claude_session_id ?? undefined;
+    let resumeSessionId = input.retryPending ? undefined : conversation.claude_session_id ?? undefined;
     if (!resumeSessionId) await this.summaryInFlight(conversationId);
-    let seedContext = resumeSessionId ? undefined : store.seedContext(conversationId, ownerName);
+    let seedContext = resumeSessionId ? undefined : store.seedContext(conversationId, ownerName, input.retryPending ? turnId : undefined);
+    if (input.retryPending) {
+      const prior = store.turnMessages(turnId).filter((item) => item.role === "assistant" && item.interrupted).map((item) => item.text).join("\n").slice(-4_000);
+      seedContext = [seedContext, providerCheckpoint(this.deps.services.db, turnId), prior ? `[Respuesta parcial anterior; continuá sin repetirla]\n${prior}` : undefined].filter(Boolean).join("\n\n") || undefined;
+    }
 
-    store.startTurn({ id: turnId, conversationId, inputMode: input.inputMode, replyMode: input.replyMode, sttMs: input.sttMs });
-    if (input.text.trim() || attached.length > 0) {
+    if (input.retryPending) {
+      if (!store.restartPendingTurn(turnId)) throw new Error("pending turn is no longer recoverable");
+    } else store.startTurn({ id: turnId, conversationId, inputMode: input.inputMode, replyMode: input.replyMode, sttMs: input.sttMs });
+    if (!input.retryPending && (input.text.trim() || attached.length > 0)) {
       const cards = attached.flatMap((attachment) => this.deps.services.attachments?.card(attachment) ?? []);
       const userItem = store.appendMessage({ conversationId, turnId, role: "user", content: input.text, cards });
       store.setTitleIfEmpty(conversationId, input.text);
@@ -710,16 +724,27 @@ export class ConversationOrchestrator {
     } else if (outcome.errorCode) {
       status = "failed";
       speaker?.cancel();
-      const message = failureMessage(outcome, this.deps.services.timezone);
+      if (outcome.text.trim()) {
+        const partial = store.appendMessage({ conversationId, turnId, role: "assistant", content: outcome.text, interrupted: true });
+        emit({ type: "assistant.done", turnId, messageId: partial.id, text: outcome.text, interrupted: true });
+      }
+      const deferred = ["quota_exceeded", "auth_failed", "unavailable"].includes(outcome.errorCode) && this.deps.pendingTurns
+        ? this.deps.pendingTurns.enqueue({ id: turnId, conversationId, text: input.text, inputMode: input.inputMode, replyMode: input.replyMode, attachments: input.attachments ?? [], skipConfirmations: input.skipConfirmations === true, ...(input.delivery ? { delivery: input.delivery } : {}) }, outcome.retryAfterMs, outcome.errorCode, this.now())
+        : undefined;
+      const message = `${failureMessage(outcome, this.deps.services.timezone)}${deferred === "queued" ? " Guardé tu pedido y lo retomaré automáticamente cuando vuelva a haber capacidad." : deferred === "blocked" ? " La acción quedó sin resultado verificable; la pausé para no repetirla." : ""}`;
       this.deps.log.warn({ turnId, code: outcome.errorCode, detail: outcome.errorMessage?.slice(0, 200) }, "turn failed");
-      store.appendMessage({ conversationId, turnId, role: "system", content: message, cards });
-      emit({
-        type: "error",
-        code: runtimeErrorToProtocol[outcome.errorCode],
-        message,
-        turnId,
-        retryable: outcome.errorCode !== "auth_failed",
-      });
+      // The initial failure already notified the user. Background quota polls
+      // must not flood web/voice subscribers or the conversation transcript.
+      if (!input.retryPending || deferred !== "queued") {
+        store.appendMessage({ conversationId, turnId, role: "system", content: message, cards });
+        emit({
+          type: "error",
+          code: runtimeErrorToProtocol[outcome.errorCode],
+          message,
+          turnId,
+          retryable: outcome.errorCode !== "auth_failed",
+        });
+      }
     } else {
       status = "completed";
       const question = this.askConfirmation(conversationId, cards, speaker !== undefined);
@@ -877,7 +902,8 @@ export class ConversationOrchestrator {
           emit({ type: "state", state: "thinking", turnId: input.turnId });
           break;
         case "retry":
-          if (event.attempt >= 2) emit({ type: "notice", level: "info", code: "claude_retry", message: "Claude está demorando; reintentando." });
+          if (event.reason.includes(" → ")) emit({ type: "notice", level: "info", code: "provider_failover", message: event.reason.startsWith("claude") ? "Claude no está disponible. Continuando con Codex." : "Codex no está disponible. Continuando con Claude." });
+          else if (event.attempt >= 2) emit({ type: "notice", level: "info", code: "claude_retry", message: "El proveedor está demorando; reintentando." });
           break;
         case "result":
           outcome.sessionId = event.sessionId;

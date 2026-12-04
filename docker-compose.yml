@@ -32,6 +32,10 @@ services:
     build:
       context: .
       target: runtime
+    volumes:
+      - jarvis-data:/data
+      - work-data:/work
+      - codex-home:/codex-home
     environment:
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
       WORK_DIR: /work
@@ -140,10 +144,12 @@ services:
     environment:
       NODE_ENV: production
       WORK_DIR: /work
+      CODEX_HOME: /codex-home
       AGENT_SANDBOX_WEAKER_NESTED: "true"
     networks: [agents]
     volumes:
       - work-data:/work
+      - codex-home:/codex-home
     tmpfs:
       - /tmp:size=1g,mode=1777
       - /home/jarvis:size=256m,uid=10001,gid=10001,mode=0700
@@ -258,6 +264,7 @@ networks:
 volumes:
   jarvis-data:
   work-data:
+  codex-home:
   caddy-data:
   caddy-config:
   backup-cache:

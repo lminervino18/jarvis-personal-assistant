@@ -14,6 +14,12 @@ export interface TurnToolset {
   /** Fully qualified tool names (mcp__jarvis__x plus allowed built-ins). */
   allowedTools: string[];
   security: TurnSecurityState;
+  codexTools?: readonly {
+    name: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+    invoke(args: unknown): Promise<{ contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; success: boolean }>;
+  }[];
 }
 
 export interface ClaudeRuntimeOptions {

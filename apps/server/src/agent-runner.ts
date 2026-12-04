@@ -9,6 +9,8 @@ import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildSession } from "./build-chat/build-session.js";
 import { OpsSpool } from "./ops/server-ops.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
+import { CodexAgentBackend } from "./tasks/codex-agent-backend.js";
+import { AgentProviderRouter } from "./tasks/agent-provider-router.js";
 import { loadRunnerConfig } from "./tasks/runner-config.js";
 import { TaskRunner } from "./tasks/task-runner.js";
 import { TaskStore } from "./tasks/task-store.js";
@@ -29,10 +31,12 @@ if (config.agent.bash && config.agent.sandboxRequired) {
   }
 }
 const db = openMigratedDatabase(join(config.workDir, "work.db"), workMigrations);
-const backend = new ClaudeAgentBackend({
+const claudeBackend = new ClaudeAgentBackend({
   ...config.agent,
   onDenied: (role, tool, reason) => logger.warn({ role, tool, reason }, "agent tool denied"),
 });
+const codexBackend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", ...(process.env.CODEX_AGENT_MODEL ? { model: process.env.CODEX_AGENT_MODEL } : {}), timeoutMs: config.agent.timeoutMs });
+const backend = new AgentProviderRouter({ claude: claudeBackend, codex: codexBackend }, join(config.workDir, "ai-providers.json"), join(config.workDir, "ai-agent-provider-state.json"));
 const taskStore = new TaskStore(db);
 const layout = new WorkLayout(config.workDir);
 const runner = new TaskRunner({ store: taskStore, layout, backend, limits: config.limits, log: logger, timezone: config.timezone });
@@ -78,7 +82,7 @@ logger.info(
     concurrency: config.limits.concurrency,
     models: config.agent.models,
     subagentModel: config.agent.subagentModel,
-    auth: config.agent.oauthToken ? "subscription_token" : "local_login",
+    auth: config.agent.oauthToken ? "claude_subscription_token" : process.env.NODE_ENV === "production" ? "codex_subscription_only" : "local_login",
     sandboxRequired: config.agent.sandboxRequired,
   },
   "agent runner started",

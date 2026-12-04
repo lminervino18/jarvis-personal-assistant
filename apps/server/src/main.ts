@@ -7,6 +7,10 @@ import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
 import { PlanUsageReader, registerUsageRoutes } from "./runtime/plan-usage.js";
+import { CodexRuntime } from "./runtime/codex-runtime.js";
+import { ProviderRouter } from "./runtime/provider-router.js";
+import { providerCheckpoint } from "./runtime/provider-checkpoint.js";
+import { CodexAccountMonitor, ProviderSettingsStore, ProviderStateStore, registerProviderRoutes } from "./runtime/provider-routes.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { saveBuildFiles } from "./build-chat/build-files.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
@@ -39,6 +43,8 @@ import { TokenCipher } from "./crypto/token-cipher.js";
 import { ConversationStore } from "./conversation/conversation-store.js";
 import { ConversationHub } from "./conversation/hub.js";
 import { ConversationOrchestrator } from "./conversation/orchestrator.js";
+import { PendingTurnStore } from "./conversation/pending-turn-store.js";
+import { PendingTurnRecovery } from "./conversation/pending-turn-recovery.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { registerDeviceRoutes } from "./devices/device-gateway.js";
@@ -268,7 +274,8 @@ const textOnlySources = new Set(
 for (const warning of voice.warnings) logger.warn(warning);
 
 const toolRegistry = new TurnToolRegistry();
-const runtime: ModelRuntime =
+const store = new ConversationStore(db);
+const claudeRuntime: ModelRuntime =
   config.runtime === "scripted"
     ? new ScriptedRuntime()
     : new ClaudeAgentRuntime({
@@ -284,6 +291,14 @@ const runtime: ModelRuntime =
         systemPrompt: () => assistantContext().prompt,
         toolsetFor: (turnId) => toolRegistry.require(turnId),
       });
+const codexBinary = process.env.CODEX_BINARY ?? "codex";
+const codexCwd = join(config.dataDir, "codex-chat");
+const providerSettings = new ProviderSettingsStore(join(config.dataDir, "ai-providers.json"), config.tasks ? join(config.tasks.workDir, "ai-providers.json") : undefined);
+const providerState = new ProviderStateStore(join(config.dataDir, "ai-provider-state.json"));
+const codexRuntime = new CodexRuntime({ binary: codexBinary, cwd: codexCwd, ...(process.env.CODEX_MODEL ? { model: process.env.CODEX_MODEL } : {}), webSearch: true, systemPrompt: () => assistantContext().prompt, toolsetFor: (turnId) => toolRegistry.require(turnId) });
+const providerRouter = new ProviderRouter({ claude: claudeRuntime, codex: codexRuntime }, (conversationId, turnId) => store.seedContext(conversationId, config.ownerDisplayName, turnId), providerSettings.get(), Date.now, providerState.read(), (state) => providerState.save(state), (turnId) => providerCheckpoint(db, turnId));
+const codexAccount = new CodexAccountMonitor(codexBinary, codexCwd);
+const runtime: ModelRuntime = config.runtime === "scripted" ? claudeRuntime : providerRouter;
 
 const pageStore = new PageStore(db);
 const pages = config.pages
@@ -371,7 +386,13 @@ const watcher = new WhatsAppWatcher({
   db,
   ownerName: config.ownerDisplayName,
   ownerTurn: (request) => ownerMention.turn?.(request) ?? Promise.resolve(undefined),
-  outOfQuota: async () => (await planUsage?.read())?.allowed === false,
+  outOfQuota: async () => {
+    if ((await planUsage?.read())?.allowed !== false) return false;
+    const state = providerRouter.snapshot();
+    if (state.settings.mode === "claude" || !state.providers.find((provider) => provider.id === "codex")?.available) return true;
+    const account = await codexAccount.read().catch(() => undefined);
+    return account?.ordinaryUsageAllowed !== true;
+  },
   replyLimit: { replies: Number(process.env.WHATSAPP_REPLY_LIMIT ?? 5), minutes: Number(process.env.WHATSAPP_REPLY_WINDOW_MINUTES ?? 30) },
   attachments,
   memories: new MemoryStore(db),
@@ -418,8 +439,8 @@ const sharedFile = (token: string) => {
 };
 const pagesServer = pages && config.pages ? buildPagesServer(pages, { trustProxy: config.env === "production", ownerOrigin: config.publicOrigin, sharedFile }) : undefined;
 
-const store = new ConversationStore(db);
 const hub = new ConversationHub();
+const pendingTurns = new PendingTurnStore(db);
 const systemMessageFeed = new SystemMessageFeed(db, hub, logger, undefined, (conversationId, items) => orchestrator.noteSystemMessages(conversationId, items));
 
 const orchestrator = new ConversationOrchestrator({
@@ -427,6 +448,7 @@ const orchestrator = new ConversationOrchestrator({
   hub,
   runtime,
   toolRegistry,
+  pendingTurns,
   services,
   tools: allTools,
   builtinTools,
@@ -454,10 +476,12 @@ ownerMention.turn = async (request) => {
   const turnId = randomUUID();
   services.answeringChats?.add(request.chatId);
   try {
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true, delivery: { kind: "whatsapp", chatJid: request.chatId } });
   } finally {
     services.answeringChats?.delete(request.chatId);
   }
+  if (pendingTurns.status(turnId) === "queued") return "Los motores de JARVIS están sin capacidad. Guardé tu pedido y te responderé automáticamente cuando vuelvan.";
+  if (pendingTurns.status(turnId) === "blocked") return "Guardé tu pedido, pero una acción quedó sin resultado verificable. No la repetiré automáticamente.";
   return ownerAnswer(
     store
       .turnMessages(turnId)
@@ -465,6 +489,9 @@ ownerMention.turn = async (request) => {
       .map((item) => item.text),
   );
 };
+const pendingRecovery = new PendingTurnRecovery({ pending: pendingTurns, store, hub, orchestrator, sendWhatsApp: (id, jid, text) => new WhatsAppOutbox(db).enqueue({ id, chatJid: jid, text }, new Date()), log: logger });
+setInterval(() => void pendingRecovery.runOnce().catch((error: unknown) => logger.warn({ err: String(error).slice(0, 200) }, "pending AI turn scan failed")), 30_000).unref();
+void pendingRecovery.runOnce();
 const devices = new DeviceStore(db);
 
 const app = await buildApp({
@@ -478,6 +505,7 @@ const app = await buildApp({
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
     if (planUsage) registerUsageRoutes(instance, helpers, planUsage);
+    registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns);
     if (speaker) registerEnrollmentRoutes(instance, helpers, { dir: join(config.dataDir, "voice", "enrollment"), speaker });
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
     registerAttachmentRoutes(instance, helpers, attachments, voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined);

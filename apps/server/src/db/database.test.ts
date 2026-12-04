@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { migrate, openDatabase, openMigratedDatabase } from "./database.js";
+import { migrate, migrations, openDatabase, openMigratedDatabase } from "./database.js";
 
 describe("database", () => {
   it("applies migrations once and keeps FTS in sync", () => {
@@ -40,7 +40,7 @@ describe("database", () => {
     try {
       const server = openDatabase(join(dir, "jarvis.db"));
       const worker = openDatabase(join(dir, "jarvis.db"));
-      expect(migrate(server)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+      expect(migrate(server)).toEqual(migrations.map((migration) => migration.version));
       expect(migrate(worker)).toEqual([]);
       server.close();
       worker.close();

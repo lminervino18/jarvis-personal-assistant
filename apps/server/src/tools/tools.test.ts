@@ -43,6 +43,25 @@ describe("runTool", () => {
     expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
   });
 
+  it("reserves a write before its external effect and refuses concurrent replay", async () => {
+    const { ctx, db } = setup();
+    const original = tool("memory_update");
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const delayed = { ...original, async execute(context: ToolContext, input: unknown) {
+      await gate;
+      return (original.execute as (ctx: ToolContext, value: unknown) => Promise<Awaited<ReturnType<typeof runTool>>>)(context, input);
+    } } as AnyToolDefinition;
+    const input = { content: "Le gusta el mate amargo", category: "preference" };
+    const first = runTool(ctx, delayed, input);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await runTool(ctx, delayed, input)).toMatchObject({ ok: false, error: { code: "internal" } });
+    release();
+    expect((await first).ok).toBe(true);
+    expect((await runTool(ctx, delayed, input)).ok).toBe(true);
+    expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
+  });
+
   it("holds state changes for owner confirmation after untrusted content", async () => {
     const { ctx, db, cards } = setup();
     ctx.security.tainted = true;
@@ -56,6 +75,19 @@ describe("runTool", () => {
     expect(rejected.status).toBe("rejected");
     expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 0 });
     expect((await decidePendingAction(ctx, toolsByName, actionId, "confirm")).status).toBe("not_found");
+  });
+
+  it("reuses a pending confirmation when another provider repeats the same call", async () => {
+    const { ctx, db, cards } = setup();
+    ctx.security.tainted = true;
+    const input = { content: "Recordar que la reunión es el lunes", category: "fact" };
+    const first = await runTool(ctx, tool("memory_update"), input);
+    const second = await runTool(ctx, tool("memory_update"), input);
+    expect(first.ok).toBe(false);
+    expect(second.ok).toBe(false);
+    if (!first.ok && !second.ok) expect(second.error.actionId).toBe(first.error.actionId);
+    expect(db.prepare("SELECT count(*) AS n FROM pending_actions").get()).toEqual({ n: 1 });
+    expect(cards).toHaveLength(2);
   });
 
   it("runs state changes at once in the owner's WhatsApp turns, even after untrusted content", async () => {
