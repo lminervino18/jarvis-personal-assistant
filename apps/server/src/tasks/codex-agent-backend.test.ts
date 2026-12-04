@@ -5,21 +5,23 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { CodexAgentBackend } from "./codex-agent-backend.js";
 
-function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch") {
+function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch", failure?: { stage: "thread" | "turn"; message: string }) {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-fixture-"));
   const binary = join(cwd, "fake-codex");
   writeFileSync(binary, `#!/usr/bin/env node
 const rl=require('node:readline').createInterface({input:process.stdin});
 const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+const failure=${JSON.stringify(failure ?? null)};
 rl.on('line',(line)=>{ const m=JSON.parse(line);
   if(m.method==='initialize') return send({id:m.id,result:{}});
   if(m.method==='initialized') return;
   if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
   if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
   if(m.method==='model/list') return send({id:m.id,result:{data:[{model:'codex-fixture',isDefault:true}]}});
-  if(m.method==='thread/start') return send({id:m.id,result:{thread:{id:'thread-1'}}});
+  if(m.method==='thread/start') return failure?.stage==='thread' ? send({id:m.id,error:{code:-32001,message:failure.message}}) : send({id:m.id,result:{thread:{id:'thread-1'}}});
   if(m.method==='turn/start') {
     send({id:m.id,result:{turn:{id:'turn-1'}}});
+    if(failure?.stage==='turn') return send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'failed',error:{message:failure.message}}}});
     send({method:'item/started',params:{threadId:'thread-1',item:{type:'${kind}',id:'item-1'}}});
     send({method:'item/completed',params:{threadId:'thread-1',item:{type:'${kind}',id:'item-1',status:'failed'}}});
     send({method:'item/completed',params:{threadId:'thread-1',item:{type:'agentMessage',id:'item-2',text:'{"answer":"listo"}'}}});
@@ -47,6 +49,17 @@ it("accepts official hosted web search for a Codex planner without enabling nati
     const result = await backend.run({ role: "planner", taskId: "fixture", prompt: "research", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
     expect(result.output).toEqual({ answer: "listo" });
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it.each(["thread", "turn"] as const)("classifies Codex %s errors without treating configuration defects as provider outages", async (stage) => {
+  for (const [message, expected] of [["usage limit reached", "usage_limit"], ["invalid model configuration", "internal"]] as const) {
+    const { cwd, binary } = fakeAgent("webSearch", { stage, message });
+    try {
+      const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+      const result = await backend.run({ role: "planner", taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+      expect(result.error?.code).toBe(expected);
+    } finally { rmSync(cwd, { recursive: true, force: true }); }
+  }
 });
 
 it("registers and executes a workflow-owned JARVIS dynamic tool through App Server", async () => {

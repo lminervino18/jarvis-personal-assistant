@@ -1,11 +1,16 @@
 import type { AgentBackend, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
 import { jsonSchemaOf } from "./schemas.js";
-import { CodexConnection } from "../runtime/codex-runtime.js";
+import { CodexConnection, classifyCodexFailure } from "../runtime/codex-runtime.js";
 import { codexUsageRoute } from "../runtime/codex-usage-policy.js";
 import { createCodexAgentTools } from "./codex-agent-tools.js";
 
 function failure(code: NonNullable<AgentRunResult["error"]>["code"], message: string, sessionId?: string, retryAfterMs?: number): AgentRunResult {
   return { costUsd: 0, turns: 0, models: [], ...(sessionId ? { sessionId } : {}), error: { code, message, ...(retryAfterMs ? { retryAfterMs } : {}) } };
+}
+
+function agentFailureCode(detail: unknown): "usage_limit" | "auth" | "unavailable" | "internal" {
+  const code = classifyCodexFailure(detail);
+  return code === "quota_exceeded" ? "usage_limit" : code === "auth_failed" ? "auth" : code;
 }
 
 function resetDelay(limits: Record<string, unknown>): number | undefined {
@@ -59,7 +64,10 @@ export class CodexAgentBackend implements AgentBackend {
           ? await connection.request("thread/resume", { threadId: request.resumeSessionId, excludeTurns: true })
           : await connection.request("thread/start", { ...(model ? { model } : {}), cwd: request.dirs.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_agent_runner", dynamicTools: [{ type: "namespace", name: "jarvis_dev", description: "Herramientas autorizadas para esta tarea y fase de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] });
         thread = response.thread as Record<string, unknown>;
-      } catch { return failure(request.resumeSessionId ? "resume_failed" : "unavailable", "Codex coding session unavailable"); }
+      } catch (error) {
+        const code = agentFailureCode(error);
+        return failure(request.resumeSessionId && code === "internal" ? "resume_failed" : code, "Codex coding session unavailable");
+      }
       sessionId = String(thread?.id ?? "");
       if (!sessionId) return failure("internal", "Codex returned no session id");
       const turn = await connection.request("turn/start", { threadId: sessionId, input: [{ type: "text", text: request.prompt }], cwd: request.dirs.cwd, approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: jsonSchemaOf(request.outputSchema) });
@@ -104,8 +112,7 @@ export class CodexAgentBackend implements AgentBackend {
           const completed = message.params.turn as Record<string, unknown> | undefined;
           if (turnId && completed?.id !== turnId) continue;
           if (completed?.status !== "completed") {
-            const detail = JSON.stringify(completed?.error ?? "").toLowerCase();
-            const code = /usage_limit|quota|rate.limit/.test(detail) ? "usage_limit" : /auth|unauthorized/.test(detail) ? "auth" : "unavailable";
+            const code = agentFailureCode(completed?.error);
             return { ...failure(code, "Codex coding turn failed", sessionId), models: model ? [model] : [], turns: 1 };
           }
           if (failedMutation) return { ...failure("unavailable", "Codex development tool failed; inspect workspace before continuing", sessionId), models: model ? [model] : [], turns: 1 };

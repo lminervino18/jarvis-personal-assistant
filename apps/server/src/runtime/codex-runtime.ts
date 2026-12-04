@@ -116,7 +116,7 @@ export class CodexConnection {
   }
 }
 
-function classify(message: unknown): "quota_exceeded" | "auth_failed" | "unavailable" | "internal" {
+export function classifyCodexFailure(message: unknown): "quota_exceeded" | "auth_failed" | "unavailable" | "internal" {
   const detail = (message instanceof Error ? message.message : JSON.stringify(message ?? "")).toLowerCase();
   if (/usage[_ .-]limit|quota|rate[_ .-]limit|too[_ .-]many[_ .-]requests/.test(detail)) return "quota_exceeded";
   if (/unauthorized|authentication|not.logged|401/.test(detail)) return "auth_failed";
@@ -204,7 +204,7 @@ export class CodexRuntime implements ModelRuntime {
           : await connection.request("thread/start", { ...(selectedModel ? { model: selectedModel } : {}), cwd: this.options.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_personal_assistant", ...(tools.length ? { dynamicTools: [{ type: "namespace", name: "jarvis", description: "Herramientas autorizadas de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] } : {}) });
         thread = response.thread as Record<string, unknown>;
       } catch (error) {
-        const reason = classify(error);
+        const reason = classifyCodexFailure(error);
         yield { type: "error", code: input.resumeSessionId && reason === "internal" ? "resume_failed" : reason, message: "Codex thread unavailable" };
         return;
       }
@@ -262,7 +262,7 @@ export class CodexRuntime implements ModelRuntime {
           const completed = message.params.turn as Record<string, unknown> | undefined;
           if (turnId && completed?.id !== turnId) continue;
           if (completed?.status !== "completed") {
-            yield { type: "error", code: classify(completed?.error), message: "Codex turn failed", sessionId };
+            yield { type: "error", code: classifyCodexFailure(completed?.error), message: "Codex turn failed", sessionId };
             return;
           }
           yield { type: "result", sessionId, text, durationMs: Date.now() - started, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 } };
