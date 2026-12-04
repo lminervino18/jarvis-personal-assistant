@@ -1,5 +1,5 @@
-/** What the app builder is told on top of Claude Code's own prompt. */
-export function appBuilderPrompt(app: { title: string; slug: string }): string {
+/** Shared app contract, with provider-specific publication and progress instructions. */
+export function appBuilderPrompt(app: { title: string; slug: string }, provider: "claude" | "codex" = "claude"): string {
   return `
 # Constructor de apps de JARVIS
 
@@ -21,10 +21,10 @@ Sos el constructor de apps de J.A.R.V.I.S, el asistente personal de Lorenzo. Arm
 - La URL ya es secreta. Si la app necesita roles (por ejemplo panel, pantalla y jugadores), generá links con tokens propios y pasalos en \`links\` al publicar.
 
 ## Cómo trabajar
-1. Llamá a mcp__jarvis__pasos con la lista de pasos al empezar, y cada vez que empezás o terminás uno: es lo que ve Lorenzo.
+${provider === "claude" ? "1. Llamá a mcp__jarvis__pasos con la lista de pasos al empezar, y cada vez que empezás o terminás uno: es lo que ve Lorenzo." : "1. JARVIS muestra el progreso de la construcción. Trabajá dentro de la carpeta autorizada y retomá los archivos existentes sin repetir efectos."}
 2. Construí, y probá de verdad: levantá la app con \`PORT\`, \`BASE_PATH=/a/prueba\` y un \`DATA_DIR\` temporal, y recorré sus rutas y APIs con fetch o curl. Apagala al terminar.
-3. Pedile al subagente «revisor» que la revise. Arreglá lo que encuentre.
-4. Publicá con mcp__jarvis__publicar_app: un resumen para Lorenzo (qué es y cómo se usa, sin nada técnico) y los links extra por rol, si hay. Se publica sola. No preguntes ni pidas permiso: si algo es ambiguo, decidí lo más razonable y contalo en el resumen.
+${provider === "claude" ? "3. Pedile al subagente «revisor» que la revise. Arreglá lo que encuentre." : "3. JARVIS llamará a un revisor independiente después de tu turno; corregí los problemas concretos que te devuelva."}
+${provider === "claude" ? "4. Publicá con mcp__jarvis__publicar_app: un resumen para Lorenzo (qué es y cómo se usa, sin nada técnico) y los links extra por rol, si hay. Se publica sola. No preguntes ni pidas permiso: si algo es ambiguo, decidí lo más razonable y contalo en el resumen." : "4. No publiques ni envíes mensajes directamente: devolvé JSON con resumen para Lorenzo (qué es y cómo se usa, sin detalles técnicos) y links relativos por rol, si los hay. JARVIS comprobará el contrato y publicará solo después de una revisión aprobada."}
 5. Si te llegan cambios más adelante, retomá desde el código que ya está y volvé a publicar.
 
 ## Reglas

@@ -16,6 +16,8 @@ import { AppHost } from "./app-host.js";
 import { AppError, AppService, newSecret, slugify } from "./app-service.js";
 import { AppSpool, signAppRequest, verifyAppRequest, type AppRequest } from "./app-spool.js";
 import { AppStore } from "./app-store.js";
+import type { AgentBackend, AgentRunRequest } from "../tasks/agent-backend.js";
+import type { ProviderSettings } from "../runtime/provider-router.js";
 
 const KEY = "k".repeat(40);
 const silent = { info: () => {}, warn: () => {} };
@@ -329,5 +331,159 @@ describe("app builder", () => {
     mkdirSync(join(dir, "node_modules", "sharp"), { recursive: true });
     writeFileSync(join(dir, "node_modules", "sharp", "sharp.node"), "x");
     expect(contractProblems(dir)[0]).toContain("módulo nativo");
+  });
+
+  it("continues a quota-limited Claude app with Codex and an independent review", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const calls: AgentRunRequest[] = [];
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      calls.push(request);
+      if (request.role === "executor") {
+        writeFileSync(join(request.dirs.cwd, "app", "server.mjs"), "console.log('app')\n");
+        return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "codex-thread", output: { resumen: "Una app terminada", links: [{ label: "Panel", path: "panel" }] } };
+      }
+      writeFileSync(join(request.dirs.cwd, "app", "reviewer-marker"), "not for publication");
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: true, problems: [] } };
+    } };
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(now.getTime() / 1000) + 3600 } } as unknown as SDKMessage;
+    const queryFn = (() => Object.assign((async function* () { yield init; yield quota; })(), { interrupt: async () => {} })) as never;
+    const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "continuar", title: "Continuar", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(calls.map((call) => call.role)).toEqual(["executor", "reviewer"]);
+    expect(calls[0]?.prompt).toContain("Inspeccioná app/ antes de escribir");
+    expect(calls[0]?.prompt).not.toContain("mcp__jarvis__publicar_app");
+    expect(calls[1]?.dirs.cwd).not.toBe(calls[0]?.dirs.cwd);
+    expect(existsSync(join(root, "work", "apps", String(app.id), "app", "reviewer-marker"))).toBe(false);
+    expect(store.require(app.id)).toMatchObject({ status: "built", summary: "Una app terminada", links: [{ label: "Panel", path: "panel" }], steps: [{ status: "completed" }, { status: "completed" }, { status: "completed" }] });
+    expect(store.require(app.id).sessionId).toBeUndefined();
+  });
+
+  it("retains instructions added while a Codex fallback is running and then hits quota", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(now.getTime() / 1000) + 3600 } } as unknown as SDKMessage;
+    const queryFn = (() => Object.assign((async function* () { yield init; yield quota; })(), { interrupt: async () => {} })) as never;
+    const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      const id = Number(request.taskId.split("-")[1]);
+      store.enqueue(id, "Agregá un panel", now);
+      return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota" } };
+    } };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "instrucciones", title: "Instrucciones", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una app\n\nAgregá un panel" });
+  });
+
+  it("falls back to Codex when Claude authentication fails, but not on arbitrary code errors", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
+    let codexCalls = 0;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      codexCalls++;
+      if (request.role === "executor") {
+        writeFileSync(join(request.dirs.cwd, "app", "server.mjs"), "console.log('app')\n");
+        return { costUsd: 0, turns: 1, models: ["codex"], output: { resumen: "Lista" } };
+      }
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: true, problems: [] } };
+    } };
+    let authFailure = true;
+    const queryFn = (() => { throw new Error(authFailure ? "Claude authentication_failed" : "tool connection closed"); }) as never;
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => now });
+    const first = store.create({ slug: "auth", title: "Auth", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(first.id).status).toBe("built");
+    expect(codexCalls).toBe(2);
+    authFailure = false;
+    const second = store.create({ slug: "bug", title: "Bug", secret: newSecret(), request: "otra app" }, now);
+    await builder.tick();
+    expect(codexCalls).toBe(2);
+    expect(store.require(second.id).status).toBe("queued");
+  });
+
+  it("builds in Solo Codex without invoking Claude and preserves a blocked app", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    let claudeCalls = 0;
+    const queryFn = (() => { claudeCalls++; throw new Error("Claude must not run"); }) as never;
+    const settings: ProviderSettings = { mode: "codex", primary: "codex", claudeEnabled: true, codexEnabled: true };
+    let available = false;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      if (!available) return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota", retryAfterMs: 120_000 } };
+      if (request.role === "executor") {
+        writeFileSync(join(request.dirs.cwd, "app", "server.mjs"), "console.log('app')\n");
+        return { costUsd: 0, turns: 1, models: ["codex"], output: { resumen: "Lista" } };
+      }
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: true, problems: [] } };
+    } };
+    let clock = now;
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => clock });
+    const app = store.create({ slug: "codex", title: "Codex", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(claudeCalls).toBe(0);
+    expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una app" });
+    expect(store.require(app.id).resumeAt).toBe(new Date(now.getTime() + 120_000).toISOString());
+    clock = new Date(now.getTime() + 121_000);
+    available = true;
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "built", summary: "Lista" });
+    expect(claudeCalls).toBe(0);
+  });
+
+  it("does not publish a Codex app until the independent reviewer accepts its repair", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const settings: ProviderSettings = { mode: "codex", primary: "codex", claudeEnabled: false, codexEnabled: true };
+    const prompts: string[] = [];
+    let reviews = 0;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      prompts.push(request.prompt);
+      if (request.role === "executor") {
+        writeFileSync(join(request.dirs.cwd, "app", "server.mjs"), "console.log('app')\n");
+        return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-1", output: { resumen: "Lista" } };
+      }
+      reviews++;
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: reviews > 1, problems: reviews > 1 ? [] : ["Falta comprobar la ruta principal"] } };
+    } };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, codexBackend, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "revisada", title: "Revisada", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(app.id).status).toBe("built");
+    expect(reviews).toBe(2);
+    expect(prompts[2]).toContain("Falta comprobar la ruta principal");
+  });
+
+  it("does not review or publish when the owner stops an app during a Codex build", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const settings: ProviderSettings = { mode: "codex", primary: "codex", claudeEnabled: false, codexEnabled: true };
+    let reviewed = false;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      if (request.role === "reviewer") reviewed = true;
+      store.update(Number(request.taskId.split("-")[1]), { status: "stopped" }, now);
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { resumen: "No publicar" } };
+    } };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, codexBackend, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "cancelada", title: "Cancelada", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(app.id).status).toBe("stopped");
+    expect(reviewed).toBe(false);
+  });
+
+  it("cleans an interrupted Codex review copy after the runner restarts", async () => {
+    const root = temp();
+    const workDir = join(root, "work");
+    const orphan = join(workDir, "app-review-orphan", "workspace");
+    mkdirSync(orphan, { recursive: true });
+    writeFileSync(join(orphan, "partial"), "x");
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const builder = new AppBuilder({ store, workDir, model: "m", reviewerModel: "m", env: {}, log: silent });
+    builder.start();
+    await builder.stop();
+    expect(existsSync(join(workDir, "app-review-orphan"))).toBe(false);
   });
 });

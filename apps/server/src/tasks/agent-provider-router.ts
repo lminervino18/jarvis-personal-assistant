@@ -6,10 +6,10 @@ import type { ProviderId, ProviderSettings } from "../runtime/provider-router.js
 const DEFAULTS: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: false };
 type Health = Record<ProviderId, { retryAt: number; lastError?: string }>;
 
-function readSettings(path: string): ProviderSettings {
+export function readAgentProviderSettings(path: string): ProviderSettings {
   try {
     const value = JSON.parse(readFileSync(path, "utf8")) as ProviderSettings;
-    if (["automatic", "claude", "codex"].includes(value.mode) && ["claude", "codex"].includes(value.primary)) return value;
+    if (["automatic", "claude", "codex"].includes(value.mode) && ["claude", "codex"].includes(value.primary) && typeof value.claudeEnabled === "boolean" && typeof value.codexEnabled === "boolean") return value;
   } catch { /* use defaults */ }
   return DEFAULTS;
 }
@@ -49,7 +49,7 @@ export class AgentProviderRouter implements AgentBackend {
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
-    const settings = readSettings(this.settingsPath);
+    const settings = readAgentProviderSettings(this.settingsPath);
     const order: ProviderId[] = settings.mode === "automatic" ? [settings.primary, settings.primary === "claude" ? "codex" : "claude"] : [settings.mode];
     const candidates = order.filter((id) => (id === "claude" ? settings.claudeEnabled : settings.codexEnabled) && this.health[id].retryAt <= this.now());
     if (!candidates.length) return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "No subscription provider available", retryAfterMs: 60_000 } };

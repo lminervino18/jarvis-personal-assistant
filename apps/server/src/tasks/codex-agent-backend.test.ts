@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { CodexAgentBackend } from "./codex-agent-backend.js";
 
-function fakeAgent(kind: "fileChange" | "mcpToolCall") {
+function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch") {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-fixture-"));
   const binary = join(cwd, "fake-codex");
   writeFileSync(binary, `#!/usr/bin/env node
@@ -39,6 +39,15 @@ it.each(["fileChange", "mcpToolCall"] as const)("refuses an unsafe %s even when 
     expect(result.output).toBeUndefined();
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 }, 120_000);
+
+it("accepts official hosted web search for a Codex planner without enabling native shell tools", async () => {
+  const { cwd, binary } = fakeAgent("webSearch");
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "planner", taskId: "fixture", prompt: "research", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.output).toEqual({ answer: "listo" });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
 
 it("rejects a successful Codex report when its last test command failed", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-failed-check-"));
@@ -105,5 +114,17 @@ it.skipIf(process.env.CODEX_REAL_EDIT_TEST !== "1")("uses search and exact edit 
     expect(items.some((kind) => kind === "dynamicToolCall:search_text")).toBe(true);
     expect(items.some((kind) => kind === "dynamicToolCall:edit_file")).toBe(true);
     expect(readFileSync(join(cwd, "fixture.ts"), "utf8")).toBe("export const total = 42;\n");
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+}, 150_000);
+
+it.skipIf(process.env.CODEX_REAL_AGENT_WEB_TEST !== "1")("uses official hosted web search in a real Codex planner turn", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-web-real-"));
+  try {
+    const items: string[] = [];
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000, onItem: (kind) => items.push(kind) });
+    const result = await backend.run({ role: "planner", taskId: "fixture-web", prompt: "Usá la búsqueda web hospedada para encontrar el título de la página oficial https://developers.openai.com/codex/ y respondé JSON con answer como una frase breve que incluya Codex.", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string().min(1) }), signal: AbortSignal.timeout(120_000) });
+    if (result.error) throw new Error(`${result.error.code}: ${result.error.message}; items=${items.join(",")}`);
+    expect(items).toContain("webSearch:started");
+    expect(result.output).toMatchObject({ answer: expect.stringContaining("Codex") });
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 }, 150_000);

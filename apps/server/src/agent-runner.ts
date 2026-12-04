@@ -10,7 +10,7 @@ import { BuildSession } from "./build-chat/build-session.js";
 import { OpsSpool } from "./ops/server-ops.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
 import { CodexAgentBackend } from "./tasks/codex-agent-backend.js";
-import { AgentProviderRouter } from "./tasks/agent-provider-router.js";
+import { AgentProviderRouter, readAgentProviderSettings } from "./tasks/agent-provider-router.js";
 import { loadRunnerConfig } from "./tasks/runner-config.js";
 import { TaskRunner } from "./tasks/task-runner.js";
 import { TaskStore } from "./tasks/task-store.js";
@@ -61,6 +61,8 @@ const apps = new AppBuilder({
   reviewerModel: config.agent.models.reviewer,
   env: { ...agentEnvironment(config.agent), CI: "true" },
   log: logger,
+  codexBackend,
+  providerSettings: () => readAgentProviderSettings(join(config.workDir, "ai-providers.json")),
 });
 
 const heartbeatFile = process.env.AGENT_HEARTBEAT_FILE ?? "/tmp/agent-runner-heartbeat";

@@ -27,7 +27,7 @@ export class CodexAgentBackend implements AgentBackend {
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     // Native Codex shell/file tools would bypass JARVIS's per-task authorization.
     // Only expose the same explicitly scoped tool bridge used for this phase.
-    const connection = new CodexConnection(this.options.binary, request.dirs.cwd, "chat");
+    const connection = new CodexConnection(this.options.binary, request.dirs.cwd, "chat", request.role !== "reviewer");
     const tools = createCodexAgentTools(request);
     const abort = () => connection.close();
     request.signal.addEventListener("abort", abort, { once: true });
@@ -91,7 +91,7 @@ export class CodexAgentBackend implements AgentBackend {
         if (message.method === "item/started" && message.params?.threadId === sessionId) {
           const item = message.params.item as Record<string, unknown> | undefined;
           this.options.onItem?.(item?.type === "mcpToolCall" ? `mcpToolCall:${String(item.server ?? "unknown")}/${String(item.tool ?? "unknown")}` : `${String(item?.type ?? "unknown")}:started`);
-          if (item?.type && !["agentMessage", "reasoning", "userMessage", "plan", "dynamicToolCall"].includes(String(item.type))) return { ...failure("internal", `Codex attempted ${String(item.type)} outside JARVIS policy`, sessionId), models: model ? [model] : [], turns: 1 };
+          if (item?.type && !["agentMessage", "reasoning", "userMessage", "plan", "dynamicToolCall", ...(request.role !== "reviewer" ? ["webSearch"] : [])].includes(String(item.type))) return { ...failure("internal", `Codex attempted ${String(item.type)} outside JARVIS policy`, sessionId), models: model ? [model] : [], turns: 1 };
         }
         if (message.method === "item/agentMessage/delta" && message.params?.threadId === sessionId) text += String(message.params.delta ?? "");
         if (message.method === "item/completed" && message.params?.threadId === sessionId) {

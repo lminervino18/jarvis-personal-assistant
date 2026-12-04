@@ -1,8 +1,10 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { allowEverything, describeTool } from "../build-chat/build-session.js";
+import type { ProviderSettings } from "../runtime/provider-router.js";
+import type { AgentBackend, AgentRunResult } from "../tasks/agent-backend.js";
 import { APP_REVIEWER_PROMPT, appBuilderPrompt } from "./app-prompt.js";
 import type { App, AppStep, AppStore } from "./app-store.js";
 
@@ -23,9 +25,21 @@ export interface AppBuilderDeps {
   log: { info(data: object, message?: string): void; warn(data: object, message?: string): void };
   now?: () => Date;
   queryFn?: typeof query;
+  codexBackend?: AgentBackend;
+  providerSettings?: () => ProviderSettings;
 }
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
+const CodexAppOutput = z.object({ resumen: z.string().min(1).max(1500), links: z.array(z.object({ label: z.string().min(1).max(40), path: z.string().max(200) })).max(20).optional() });
+const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.string().max(500)).max(20) });
+
+function providerInterruption(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
+  const message = error instanceof Error ? error.message : String(error);
+  return /^(?:authentication_failed|rate_limit|billing_error|overloaded|server_error|ECONNRESET|ETIMEDOUT)$/.test(code)
+    || /(?:authentication_failed|rate.limit|usage.limit|quota.exceeded|overloaded)/i.test(message)
+    || /(?:claude|anthropic|agent sdk).*(?:connection closed|ECONNRESET|ETIMEDOUT|provider unavailable)/i.test(message);
+}
 
 /** Problems that keep an app from running under the production contract, or none. */
 export function contractProblems(appDir: string): string[] {
@@ -52,20 +66,27 @@ export function contractProblems(appDir: string): string[] {
 }
 
 /**
- * Builds the apps the owner asks for, one at a time: a Claude Code session with every permission
- * in the app's own folder, an independent reviewer, and a `publicar_app` tool that hands the
- * finished code to the server. It never touches Docker or the personal database.
+ * Builds the apps the owner asks for, one at a time. Claude Code keeps its existing session
+ * and publication tools; Codex uses the scoped agent backend, an independent reviewer and the
+ * same publication contract. It never touches Docker or the personal database.
  */
 export class AppBuilder {
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | undefined;
   private stream: Query | undefined;
   private current: number | undefined;
+  private codexAbort: AbortController | undefined;
   private crashes = new Map<number, number>();
 
   constructor(private readonly deps: AppBuilderDeps) {}
 
   start(): void {
+    mkdirSync(this.deps.workDir, { recursive: true });
+    for (const entry of readdirSync(this.deps.workDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^app-review-[A-Za-z0-9_-]+$/.test(entry.name)) continue;
+      try { rmSync(join(this.deps.workDir, entry.name), { recursive: true, force: true }); }
+      catch { this.deps.log.warn({ name: entry.name }, "could not clean interrupted app review"); }
+    }
     const requeued = this.deps.store.requeueInterrupted(this.now());
     if (requeued > 0) this.deps.log.info({ requeued }, "apps requeued after a restart");
     this.timer = setInterval(() => void this.tick(), TICK_MS);
@@ -74,6 +95,7 @@ export class AppBuilder {
 
   async stop(): Promise<void> {
     clearInterval(this.timer);
+    this.codexAbort?.abort();
     await this.stream?.interrupt().catch(() => undefined);
     await this.running;
   }
@@ -81,7 +103,10 @@ export class AppBuilder {
   tick(): Promise<void> | undefined {
     if (this.running) {
       const app = this.current ? this.deps.store.get(this.current) : undefined;
-      if (!app || app.status !== "building") void this.stream?.interrupt().catch(() => undefined);
+      if (!app || app.status !== "building") {
+        this.codexAbort?.abort();
+        void this.stream?.interrupt().catch(() => undefined);
+      }
       return this.running;
     }
     const app = this.deps.store.claim(this.now());
@@ -106,10 +131,26 @@ export class AppBuilder {
     const { store, log } = this.deps;
     mkdirSync(join(this.folder(app), "app"), { recursive: true });
     mkdirSync(join(this.folder(app), "input"), { recursive: true });
-    const first = app.version === 0 && !app.sessionId;
+    const first = app.version === 0;
     const prompt = first
-      ? `Lorenzo pide esta app:\n\n${app.working ?? app.request}`
+      ? `Lorenzo pide esta app:\n\n${app.working ?? app.request}\n\nInspeccioná app/ antes de escribir: podría haber trabajo parcial de una sesión anterior.`
       : `Lorenzo pide estos cambios a la app que ya publicaste:\n\n${app.working}\n\nRetomá desde el código que está en app/ y volvé a publicar.`;
+    const settings = this.deps.providerSettings?.();
+    const codexEnabled = !!this.deps.codexBackend && settings?.codexEnabled === true && settings.mode !== "claude";
+    const claudeEnabled = settings?.claudeEnabled !== false && settings?.mode !== "codex";
+    const codexFirst = codexEnabled && (settings?.mode === "codex" || settings?.primary === "codex" && settings?.mode === "automatic");
+    if (codexFirst) {
+      const outcome = await this.tryCodex(app, prompt);
+      if (outcome.published || store.require(app.id).status !== "building") return;
+      if (!claudeEnabled) {
+        this.defer(app.id, outcome.retryAfterMs ?? CRASH_RETRY_MS);
+        return;
+      }
+    }
+    if (!claudeEnabled) {
+      this.defer(app.id, CRASH_RETRY_MS);
+      return;
+    }
     let limitedUntil: number | undefined;
     let lastText = "";
     try {
@@ -122,6 +163,16 @@ export class AppBuilder {
       }
       this.crashes.delete(app.id);
     } catch (error) {
+      if (codexEnabled && providerInterruption(error)) {
+        if (!codexFirst) {
+          const outcome = await this.tryCodex(app, prompt);
+          if (outcome.published || store.require(app.id).status !== "building") return;
+          this.defer(app.id, outcome.retryAfterMs ?? CRASH_RETRY_MS);
+          return;
+        }
+        this.defer(app.id, CRASH_RETRY_MS);
+        return;
+      }
       this.crashed(app, error);
       return;
     } finally {
@@ -130,12 +181,98 @@ export class AppBuilder {
     const after = store.require(app.id);
     if (after.status !== "building") return;
     if (limitedUntil) {
+      if (codexEnabled && !codexFirst) {
+        const outcome = await this.tryCodex(app, prompt);
+        if (outcome.published || store.require(app.id).status !== "building") return;
+      }
+      const current = store.require(app.id);
       const at = new Date(Math.max(limitedUntil, this.now().getTime() + 60_000));
-      store.update(app.id, { status: "queued", pending: [after.working, after.pending].filter(Boolean).join("\n\n"), working: undefined, resumeAt: at.toISOString(), activity: "Esperando que se renueve el plan" }, this.now());
+      store.update(app.id, { status: "queued", pending: [current.working, current.pending].filter(Boolean).join("\n\n"), working: undefined, resumeAt: at.toISOString(), activity: "Esperando que se renueve el plan" }, this.now());
       return;
     }
     log.warn({ app: app.id }, "app session ended without publishing");
     store.update(app.id, { status: "failed", working: undefined, activity: undefined, error: (lastText || "terminó sin publicar la app").slice(0, 800) }, this.now());
+  }
+
+  /** Preserve the claimed instruction and workspace when no model can finish the build. */
+  private defer(id: number, waitMs: number): void {
+    const current = this.deps.store.require(id);
+    if (current.status !== "building") return;
+    const at = new Date(this.now().getTime() + Math.max(60_000, waitMs));
+    this.deps.store.update(id, { status: "queued", pending: [current.working, current.pending].filter(Boolean).join("\n\n"), working: undefined, resumeAt: at.toISOString(), activity: "Esperando disponibilidad de IA" }, this.now());
+  }
+
+  /** One Codex executor and an independent reviewer in a disposable copy of the app workspace. */
+  private async tryCodex(app: App, prompt: string): Promise<{ published: boolean; retryAfterMs?: number }> {
+    const backend = this.deps.codexBackend;
+    if (!backend) return { published: false };
+    const controller = new AbortController();
+    this.codexAbort = controller;
+    const folder = this.folder(app);
+    const dirs = { cwd: folder, readable: [], forbiddenRoot: join(this.deps.workDir, "apps") };
+    const progress = (phase: "build" | "review" | "publish") => {
+      // Preserve a detailed Claude checklist when a partially completed build changes model.
+      const steps = this.deps.store.require(app.id).steps;
+      if (steps.length && steps[0]?.content !== "Construir y probar la app") return;
+      this.setSteps(app.id, [
+        { content: "Construir y probar la app", status: phase === "build" ? "in_progress" : "completed" },
+        { content: "Revisión independiente", status: phase === "build" ? "pending" : phase === "review" ? "in_progress" : "completed" },
+        { content: "Publicar la app", status: phase === "publish" ? "in_progress" : "pending" },
+      ]);
+    };
+    let feedback = "";
+    let sessionId: string | undefined;
+    try {
+      for (let round = 0; round < 3; round++) {
+        if (this.deps.store.require(app.id).status !== "building") return { published: false };
+        progress("build");
+        this.deps.store.update(app.id, { activity: round ? "Corrigiendo la revisión…" : "Construyendo la app…" }, this.now());
+        const run = await backend.run({ role: "executor", taskId: `app-${app.id}`, prompt: `${appBuilderPrompt(app, "codex")}\n\n${prompt}\n\n${feedback}Usá las herramientas autorizadas para inspeccionar, modificar y probar app/.`, dirs, outputSchema: CodexAppOutput, ...(sessionId ? { resumeSessionId: sessionId } : {}), signal: controller.signal });
+        if (run.error) {
+          this.deps.log.warn({ app: app.id, code: run.error.code }, "Codex app build did not finish");
+          return { published: false, retryAfterMs: run.error.retryAfterMs };
+        }
+        if (controller.signal.aborted || this.deps.store.require(app.id).status !== "building") return { published: false };
+        sessionId = run.sessionId;
+        const output = CodexAppOutput.parse(run.output);
+        progress("review");
+        this.deps.store.update(app.id, { activity: "Revisando la app…" }, this.now());
+        // The reviewer may execute tests, so it must never share a writable tree with the
+        // executor or silently modify what JARVIS is about to publish.
+        const reviewRoot = mkdtempSync(join(this.deps.workDir, "app-review-"));
+        let reviewed: AgentRunResult;
+        try {
+          const reviewFolder = join(reviewRoot, "workspace");
+          cpSync(folder, reviewFolder, { recursive: true, mode: constants.COPYFILE_FICLONE });
+          reviewed = await backend.run({ role: "reviewer", taskId: `app-${app.id}-review-${round}`, prompt: `${APP_REVIEWER_PROMPT}\n\nPedido original: ${app.request}\nCambios actuales: ${app.working ?? ""}\nDevolvé JSON con approved y problems.`, dirs: { ...dirs, cwd: reviewFolder }, outputSchema: CodexReviewOutput, signal: controller.signal });
+        } finally {
+          rmSync(reviewRoot, { recursive: true, force: true });
+        }
+        if (reviewed.error) {
+          this.deps.log.warn({ app: app.id, code: reviewed.error.code }, "Codex app review did not finish");
+          return { published: false, retryAfterMs: reviewed.error.retryAfterMs };
+        }
+        if (controller.signal.aborted || this.deps.store.require(app.id).status !== "building") return { published: false };
+        const review = CodexReviewOutput.parse(reviewed.output);
+        const contract = contractProblems(join(folder, "app"));
+        if (review.approved && review.problems.length === 0 && contract.length === 0) {
+          progress("publish");
+          const answer = this.publish(app.id, output);
+          if (answer.startsWith("Listo:")) this.deps.store.update(app.id, { sessionId: undefined }, this.now());
+          if (answer.startsWith("Listo:") && this.deps.store.require(app.id).steps[0]?.content === "Construir y probar la app") {
+            this.deps.store.update(app.id, { steps: this.deps.store.require(app.id).steps.map((step) => ({ ...step, status: "completed" })) }, this.now());
+          }
+          return { published: answer.startsWith("Listo:") };
+        }
+        feedback = `El revisor encontró estos problemas: ${[...review.problems, ...contract].join("; ").slice(0, 3_000)}. Corregilos, volvé a probar y no repitas trabajo ya verificado.\n\n`;
+      }
+      return { published: false };
+    } catch (error) {
+      this.deps.log.warn({ app: app.id, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "Codex app build failed");
+      return { published: false };
+    } finally {
+      if (this.codexAbort === controller) this.codexAbort = undefined;
+    }
   }
 
   private crashed(app: App, error: unknown): void {

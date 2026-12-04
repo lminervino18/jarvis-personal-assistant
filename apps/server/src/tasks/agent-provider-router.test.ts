@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { AgentBackend, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
-import { AgentProviderRouter } from "./agent-provider-router.js";
+import { AgentProviderRouter, readAgentProviderSettings } from "./agent-provider-router.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -28,6 +28,12 @@ function backend(name: string, result: AgentRunResult, calls: AgentRunRequest[])
 }
 
 describe("AgentProviderRouter", () => {
+  it("rejects malformed mirrored provider toggles instead of treating strings as enabled", () => {
+    const paths = setup();
+    writeFileSync(paths.settingsPath, JSON.stringify({ mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: "false" }));
+    expect(readAgentProviderSettings(paths.settingsPath)).toEqual({ mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: false });
+  });
+
   it("continues a quota-limited Claude phase with a seeded Codex phase and persists cooldown", async () => {
     const paths = setup();
     const claudeCalls: AgentRunRequest[] = [];
