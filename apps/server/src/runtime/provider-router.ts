@@ -110,16 +110,22 @@ export class ProviderRouter implements ModelRuntime {
 
   async summarize(prompt: string, signal: AbortSignal): Promise<string> {
     const ids = this.order().filter((id) => this.enabled(id) && this.health.get(id)!.retryAt <= this.now());
+    let lastError: unknown;
     for (const id of ids) {
       const provider = this.providers[id];
       if (!provider) continue;
       try {
         if (provider.summarize) return await provider.summarize(prompt, signal);
         if (provider.complete) return await provider.complete({ system: "Resumís conversaciones. Respondés solo con el resumen pedido, sin usar herramientas.", prompt }, signal);
-      } catch {
-        if (signal.aborted) break;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const failure = completionFailure(error);
+        if (!failure) throw error;
+        this.cooldown(id, failure);
+        lastError = error;
       }
     }
+    if (lastError) throw lastError;
     throw new Error("summary runtime unavailable");
   }
 

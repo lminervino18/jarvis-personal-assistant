@@ -171,6 +171,26 @@ describe("ProviderRouter", () => {
     expect(codexCalls).toBe(1);
   });
 
+  it("fails over a summary only for a classified provider failure", async () => {
+    let codexCalls = 0;
+    const claude: ModelRuntime = { name: "claude", async *runTurn() {}, async summarize() { throw Object.assign(new Error("usage_limit"), { retryAfterMs: 90_000 }); } };
+    const codex: ModelRuntime = { name: "codex", async *runTurn() {}, async complete() { codexCalls++; return "resumen"; } };
+    const router = new ProviderRouter({ claude, codex }, () => "history", settings, () => 1_000);
+    expect(await router.summarize("historial", new AbortController().signal)).toBe("resumen");
+    expect(codexCalls).toBe(1);
+    expect(router.snapshot().providers.find((provider) => provider.id === "claude")?.retryAt).toBe(new Date(91_000).toISOString());
+  });
+
+  it("does not hide an internal summary error by switching providers", async () => {
+    let codexCalls = 0;
+    const error = new Error("broken JARVIS summary state");
+    const claude: ModelRuntime = { name: "claude", async *runTurn() {}, async summarize() { throw error; } };
+    const codex: ModelRuntime = { name: "codex", async *runTurn() {}, async complete() { codexCalls++; return "wrong"; } };
+    const router = new ProviderRouter({ claude, codex }, () => "history", settings);
+    await expect(router.summarize("historial", new AbortController().signal)).rejects.toBe(error);
+    expect(codexCalls).toBe(0);
+  });
+
   it("fails over auxiliary completions on a classified Claude quota error", async () => {
     const claudeCalls: string[] = [];
     const codexCalls: string[] = [];
