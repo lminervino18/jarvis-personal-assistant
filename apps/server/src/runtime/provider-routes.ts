@@ -55,7 +55,7 @@ export function codexUsageSnapshot(auth: Record<string, unknown>, limits: Record
   const credits = creditBucket?.credits as Record<string, unknown> | undefined;
   const reportedBalance = typeof credits?.balance === "string" ? credits.balance : undefined;
   const plan = auth.planType ?? Object.values(buckets).find((item) => typeof item?.planType === "string")?.planType ?? null;
-  return { connected: true, account: auth.email ?? auth.id ?? null, plan, ordinaryUsageAllowed: limits?.ordinaryUsageAllowed === true, windows,
+  return { connected: true, account: auth.email ?? auth.id ?? null, plan, ...(typeof limits?.ordinaryUsageAllowed === "boolean" ? { ordinaryUsageAllowed: limits.ordinaryUsageAllowed } : {}), windows,
     ...(credits ? { credits: { hasCredits: credits.hasCredits === true, unlimited: credits.unlimited === true, ...(reportedBalance ? { balance: reportedBalance } : {}) } } : {}), checkedAt };
 }
 
@@ -81,6 +81,9 @@ export class CodexAccountMonitor {
       const data = codexUsageSnapshot(auth, limits, new Date().toISOString());
       this.cached = { at: Date.now(), data };
       return data;
+    } catch (error) {
+      if (this.cached) return { ...this.cached.data, stale: true };
+      throw error;
     } finally { connection.close(); await connection.waitClosed(); }
   }
 

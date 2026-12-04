@@ -12,7 +12,7 @@ interface Snapshot {
   history?: { provider: ProviderId; event: string; at: string }[];
   pending?: { queued: number; running: number; blocked: number };
   providers: { id: ProviderId; installed: boolean; enabled: boolean; available: boolean; retryAt?: string; turns: number; averageResponseMs?: number; capabilities?: { streaming: boolean; sessions: boolean; jarvisTools: boolean; attachments: boolean; codeExecution: boolean } }[];
-  codex: { connected: boolean; ordinaryUsageAllowed?: boolean; account?: string | null; plan?: string | null; windows?: Window[]; credits?: { hasCredits: boolean; unlimited: boolean; balance?: string }; checkedAt?: string | null };
+  codex: { connected: boolean; stale?: boolean; ordinaryUsageAllowed?: boolean; account?: string | null; plan?: string | null; windows?: Window[]; credits?: { hasCredits: boolean; unlimited: boolean; balance?: string }; checkedAt?: string | null };
 }
 interface ClaudeUsage { session: { utilization: number; resetsAt: string }; week: { utilization: number; resetsAt: string }; checkedAt: string; allowed: boolean }
 
@@ -34,6 +34,7 @@ function UsageWindow({ title, percent, reset }: { title: string; percent?: numbe
 
 function availability(id: ProviderId, status: Snapshot["providers"][number] | undefined, codex: Snapshot["codex"] | undefined): string {
   if (!status?.enabled || !status.available) return "No disponible";
+  if (id === "codex" && codex?.stale) return "Último dato conocido";
   if (id === "codex") return codex?.ordinaryUsageAllowed === true ? "Cuota disponible" : codex?.ordinaryUsageAllowed === false && codex.credits?.hasCredits ? "Créditos disponibles" : "No verificado";
   return status.turns > 0 ? "Último turno correcto" : "No verificado";
 }
@@ -97,10 +98,10 @@ export function AIGroup() {
           {id === "claude" ? <><UsageWindow title="Sesión" percent={claude ? claude.session.utilization * 100 : undefined} reset={claude?.session.resetsAt} /><UsageWindow title="Semana" percent={claude ? claude.week.utilization * 100 : undefined} reset={claude?.week.resetsAt} /></>
             : snapshot?.codex.windows?.length ? snapshot.codex.windows.map((window) => <UsageWindow key={`${window.bucket}-${window.name}`} title={`${window.bucket} · ${window.durationMinutes ?? "?"} min`} percent={window.usedPercent} reset={window.resetsAt} />) : <UsageWindow title="Consumo" />}
           {id === "codex" && <div className="usage-head"><span>Créditos disponibles</span><span className="row-value">{snapshot?.codex.credits?.unlimited ? "Ilimitados (según Codex)" : snapshot?.codex.credits?.balance ? snapshot.codex.credits.balance : snapshot?.codex.credits?.hasCredits === false ? "Sin créditos" : "No disponible"}</span></div>}
-          <div className="usage-head"><span>Última actualización</span><span className="row-value">{stamp(id === "claude" ? claude?.checkedAt : snapshot?.codex.checkedAt)}</span></div>
+          <div className="usage-head"><span>{id === "codex" && snapshot?.codex.stale ? "Último dato conocido" : "Última actualización"}</span><span className="row-value">{stamp(id === "claude" ? claude?.checkedAt : snapshot?.codex.checkedAt)}</span></div>
           <div className="ai-actions"><button type="button" className="row-link" onClick={() => void refreshUsage(id)}>Actualizar consumo</button>{id === "codex" && (snapshot?.codex.connected ? <button type="button" className="row-link" onClick={() => void disconnect()}>Desvincular</button> : <button type="button" className="row-link" onClick={() => void connect()}>Conectar ChatGPT</button>)}</div>
           {id === "codex" && login && <p className="group-footer">Abrí <a href={login.verificationUrl} target="_blank" rel="noreferrer">ChatGPT</a> e ingresá el código <strong>{login.userCode}</strong>.</p>}
-          {id === "codex" && <p className="group-footer">Codex usa las mismas herramientas personales y adjuntos compatibles que Claude en el chat. Las tareas de desarrollo delegadas todavía requieren integración adicional.</p>}
+          {id === "codex" && <p className="group-footer">Codex usa las herramientas personales y adjuntos compatibles del chat; Construir y las tareas de desarrollo también disponen de un adaptador Codex.</p>}
           {id === "codex" && <details className="ai-history"><summary>Cuota y créditos</summary><p className="group-footer">Las barras muestran solo datos publicados por Codex; «No disponible» no significa 0 %. JARVIS usa primero la cuota incluida y, si Codex informa créditos existentes disponibles, puede seguir con ellos. No compra créditos ni usa facturación por API, pero una recarga automática que ya tengas activada en ChatGPT puede generar cargos. Revisá tu saldo y esa opción en <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noreferrer">Uso de Codex</a>.</p></details>}
         </div>}
       </div>;
