@@ -201,12 +201,14 @@ describe("Construir as a conversation", () => {
     await env.session.tick();
     expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T14:00:00.000Z" });
     expect(env.visible().at(-1)).toBe("assistant: Se terminó el uso del plan de Claude. Sigo solo a las 11:00 del sábado.");
+    expect(env.store.pending().some((message) => message.role === "owner" && message.text === "Hacé algo largo")).toBe(true);
 
     await env.session.tick();
     expect(env.prompts).toHaveLength(1);
     env.advance(4 * 3_600_000 + 1000);
     await env.session.tick();
     expect(env.prompts[1]).toContain("[Aviso del sistema] Se renovó el uso del plan");
+    expect(env.prompts[1]).toContain("Hacé algo largo");
     expect(env.visible().at(-1)).toBe("assistant: Sigo.");
   });
 
@@ -323,6 +325,23 @@ describe("Construir with Codex", () => {
     expect(env.prompts).toHaveLength(1);
     expect(env.store.state()).toMatchObject({ sessionId: "codex:thread-2", status: "idle" });
     expect(env.visible().at(-1)).toBe("assistant: Continué y terminé.");
+    expect(env.store.pending()).toEqual([]);
+  });
+
+  it("retains the original Construir request when both providers are quota-limited", async () => {
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Date.parse("2026-11-28T14:00:00Z") / 1000 } } as unknown as SDKMessage;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota" } };
+    } };
+    const env = setup([async function* () { yield init(); yield quota; }, async function* () { yield init(); yield say({ type: "text", text: "Terminé tras renovar el plan." }); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    env.service.request("No pierdas esta construcción");
+    await env.session.tick();
+    expect(env.store.state().status).toBe("waiting");
+    expect(env.store.pending().some((message) => message.role === "owner" && message.text === "No pierdas esta construcción")).toBe(true);
+    env.advance(4 * 3_600_000 + 1_000);
+    await env.session.tick();
+    expect(env.prompts[1]).toContain("No pierdas esta construcción");
+    expect(env.visible().at(-1)).toBe("assistant: Terminé tras renovar el plan.");
     expect(env.store.pending()).toEqual([]);
   });
 

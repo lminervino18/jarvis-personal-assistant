@@ -254,9 +254,9 @@ export class BuildSession {
         }
         if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
       }
-      if (store.state().sessionId && !store.state().sessionId?.startsWith("codex:")) store.markHandled(pendingIds);
       const at = new Date(Math.max(limitedUntil, this.now().getTime() + 60_000));
       store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
+      store.post("system", "Al retomar tras el límite, inspeccioná el código, las publicaciones y las operaciones ya realizadas antes de continuar. No repitas efectos persistentes.", this.now());
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
     }
