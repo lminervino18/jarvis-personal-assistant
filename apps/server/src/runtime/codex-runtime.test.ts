@@ -10,7 +10,7 @@ import { CodexConnection, CodexRuntime } from "./codex-runtime.js";
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-function fakeCodex(allowed: boolean, invokeTool = false, inspectImage = false): { binary: string; cwd: string } {
+function fakeCodex(allowed: boolean, invokeTool = false, inspectImage = false, threadFailure?: string): { binary: string; cwd: string } {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-test-"));
   dirs.push(cwd);
   const binary = join(cwd, "fake-codex");
@@ -25,7 +25,7 @@ rl.on('line', (line) => {
   if (msg.method==='account/read') return send({id:msg.id,result:{account:{type:process.env.OPENAI_API_KEY?'apiKey':'chatgpt'}}});
   if (msg.method==='account/rateLimits/read') return send({id:msg.id,result:{ordinaryUsageAllowed:${allowed}}});
   if (msg.method==='model/list') return send({id:msg.id,result:{data:[{model:'codex-default',isDefault:true}]}});
-  if (msg.method==='thread/start' || msg.method==='thread/resume') return send({id:msg.id,result:{thread:{id:'thread-1'}}});
+  if (msg.method==='thread/start' || msg.method==='thread/resume') { const failure=${JSON.stringify(threadFailure ?? null)}; return failure ? send({id:msg.id,error:{code:-32001,message:failure}}) : send({id:msg.id,result:{thread:{id:'thread-1'}}}); }
   if (msg.method==='turn/start') {
     send({id:msg.id,result:{turn:{id:'turn-1'}}});
     if (${inspectImage}) {
@@ -74,6 +74,15 @@ describe("CodexRuntime", () => {
     const events = [];
     for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
     expect(events).toEqual([expect.objectContaining({ type: "error", code: "quota_exceeded" })]);
+  });
+
+  it("classifies thread quota failures separately from configuration defects", async () => {
+    for (const [reason, code] of [["usage limit reached", "quota_exceeded"], ["invalid model configuration", "internal"]] as const) {
+      const runtime = new CodexRuntime({ ...fakeCodex(true, false, false, reason), systemPrompt: () => "JARVIS" });
+      const events = [];
+      for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
+      expect(events).toEqual([expect.objectContaining({ type: "error", code })]);
+    }
   });
 
   it("executes a dynamic tool through JARVIS's per-turn toolset", async () => {

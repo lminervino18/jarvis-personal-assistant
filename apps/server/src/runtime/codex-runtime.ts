@@ -58,7 +58,7 @@ export class CodexConnection {
       if (typeof message.id === "number" && this.pending.has(message.id)) {
         const pending = this.pending.get(message.id)!;
         this.pending.delete(message.id);
-        if (message.error) pending.reject(new Error(`codex rpc ${message.error.code ?? "error"}${typeof message.error.data?.reason === "string" ? `: ${message.error.data.reason}` : ""}`));
+        if (message.error) pending.reject(new Error(`codex rpc ${message.error.code ?? "error"}: ${message.error.message ?? ""}${typeof message.error.data?.reason === "string" ? ` ${message.error.data.reason}` : ""}`));
         else pending.resolve(message.result ?? {});
       } else if (this.waiter) {
         const waiter = this.waiter;
@@ -117,8 +117,8 @@ export class CodexConnection {
 }
 
 function classify(message: unknown): "quota_exceeded" | "auth_failed" | "unavailable" | "internal" {
-  const detail = JSON.stringify(message ?? "").toLowerCase();
-  if (/usage_limit|quota|rate.limit|too.many.requests/.test(detail)) return "quota_exceeded";
+  const detail = (message instanceof Error ? message.message : JSON.stringify(message ?? "")).toLowerCase();
+  if (/usage[_ .-]limit|quota|rate[_ .-]limit|too[_ .-]many[_ .-]requests/.test(detail)) return "quota_exceeded";
   if (/unauthorized|authentication|not.logged|401/.test(detail)) return "auth_failed";
   if (/timeout|unavailable|overload|connection/.test(detail)) return "unavailable";
   return "internal";
@@ -203,8 +203,9 @@ export class CodexRuntime implements ModelRuntime {
           ? await connection.request("thread/resume", { threadId: input.resumeSessionId, excludeTurns: true })
           : await connection.request("thread/start", { ...(selectedModel ? { model: selectedModel } : {}), cwd: this.options.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_personal_assistant", ...(tools.length ? { dynamicTools: [{ type: "namespace", name: "jarvis", description: "Herramientas autorizadas de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] } : {}) });
         thread = response.thread as Record<string, unknown>;
-      } catch {
-        yield { type: "error", code: input.resumeSessionId ? "resume_failed" : "unavailable", message: "Codex thread unavailable" };
+      } catch (error) {
+        const reason = classify(error);
+        yield { type: "error", code: input.resumeSessionId && reason === "internal" ? "resume_failed" : reason, message: "Codex thread unavailable" };
         return;
       }
       sessionId = String(thread.id ?? "");
