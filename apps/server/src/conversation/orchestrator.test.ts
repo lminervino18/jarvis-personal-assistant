@@ -62,6 +62,17 @@ const turn = (conversationId: string, text: string) => ({
 });
 
 describe("partial provider failure", () => {
+  it("keeps a request queued and identifies both exhausted providers without a guessed reset", async () => {
+    const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
+      yield { type: "error", code: "quota_exceeded", message: "All enabled AI providers have exhausted quota" };
+    } };
+    const { orchestrator, conversationId, store, pendingTurns } = setup(40, { runtime, pendingTurns: true });
+    const input = turn(conversationId, "terminá mi tarea");
+    await orchestrator.startTurn(input);
+    expect(pendingTurns?.status(input.turnId)).toBe("queued");
+    expect(store.turnMessages(input.turnId).find((item) => item.role === "system")?.text).toContain("Claude y Codex agotaron su cuota");
+  });
+
   it("delivers a discrete recovery notice when the primary works again", async () => {
     const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
       yield { type: "provider_recovered", provider: "claude" };

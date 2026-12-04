@@ -184,6 +184,13 @@ describe("ProviderRouter", () => {
     expect(events).toEqual([{ type: "error", code: "internal", message: "No enabled AI provider can process attachments" }]);
   });
 
+  it("reports both exhausted subscriptions as quota, without inventing a reset time", async () => {
+    const router = new ProviderRouter({ claude: runtime([], []), codex: runtime([], []) }, () => "history", settings, () => 1_000, { switches: 1, health: { claude: { retryAt: 31_000, lastError: "quota_exceeded", turns: 1, totalMs: 1 }, codex: { retryAt: 91_000, lastError: "quota_exceeded", turns: 1, totalMs: 1 } }, history: [] });
+    const events: RuntimeEvent[] = [];
+    for await (const event of router.runTurn(input())) events.push(event);
+    expect(events).toEqual([{ type: "error", code: "quota_exceeded", message: "All enabled AI providers have exhausted quota" }]);
+  });
+
   it("summarizes with Codex when Claude is in cooldown", async () => {
     let codexCalls = 0;
     const codex: ModelRuntime = { name: "fixture", async *runTurn() { /* not used */ }, async complete(request) { codexCalls++; expect(request.system).toContain("Resumís conversaciones"); return "resumen"; } };

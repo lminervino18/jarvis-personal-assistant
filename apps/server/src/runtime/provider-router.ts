@@ -190,8 +190,13 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   async *runTurn(input: RuntimeTurnInput): AsyncIterable<RuntimeEvent> {
-    const candidates = this.order().filter((id) => this.enabled(id) && this.providers[id] && this.health.get(id)!.retryAt <= this.now() && (!input.files?.length || CAPABILITIES[id].attachments));
+    const eligible = this.order().filter((id) => this.enabled(id) && this.providers[id] && (!input.files?.length || CAPABILITIES[id].attachments));
+    const candidates = eligible.filter((id) => this.health.get(id)!.retryAt <= this.now());
     if (!candidates.length) {
+      if (eligible.length > 0 && eligible.every((id) => this.health.get(id)!.lastError === "quota_exceeded" && this.health.get(id)!.retryAt > this.now())) {
+        yield { type: "error", code: "quota_exceeded", message: eligible.length > 1 ? "All enabled AI providers have exhausted quota" : "Selected AI provider has exhausted quota" };
+        return;
+      }
       yield { type: "error", code: input.files?.length ? "internal" : "unavailable", message: input.files?.length ? "No enabled AI provider can process attachments" : "No AI provider is currently available" };
       return;
     }

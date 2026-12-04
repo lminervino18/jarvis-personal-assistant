@@ -165,6 +165,7 @@ const runtimeErrorToProtocol: Record<RuntimeErrorCode, ErrorCode> = {
 function failureMessage(outcome: TurnOutcome, timezone: string): string {
   switch (outcome.errorCode) {
     case "quota_exceeded": {
+      if (outcome.errorMessage === "All enabled AI providers have exhausted quota") return "Claude y Codex agotaron su cuota por ahora. Los recordatorios existentes siguen funcionando.";
       const resetsAt = outcome.retryAfterMs
         ? new Date(Date.now() + outcome.retryAfterMs).toLocaleTimeString("es-AR", { timeZone: timezone, hour: "2-digit", minute: "2-digit" })
         : undefined;
