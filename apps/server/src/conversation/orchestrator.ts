@@ -13,6 +13,7 @@ import { confirmQuestion, spokenDecision, type ConfirmCardView, type SpokenDecis
 import type { TurnToolRegistry } from "./turn-tool-registry.js";
 import { ackForTool, type AckKind } from "../voice/acknowledgment.js";
 import { providerCheckpoint } from "../runtime/provider-checkpoint.js";
+import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import type { PendingTurnStore } from "./pending-turn-store.js";
 
 export interface Logger {
@@ -165,7 +166,7 @@ const runtimeErrorToProtocol: Record<RuntimeErrorCode, ErrorCode> = {
 function failureMessage(outcome: TurnOutcome, timezone: string): string {
   switch (outcome.errorCode) {
     case "quota_exceeded": {
-      if (outcome.errorMessage === "All enabled AI providers have exhausted quota") return "Claude y Codex agotaron su cuota por ahora. Los recordatorios existentes siguen funcionando.";
+      if (outcome.errorMessage === "All enabled AI providers have exhausted quota") return "Los proveedores de IA habilitados agotaron su cuota por ahora. Los recordatorios existentes siguen funcionando.";
       const resetsAt = outcome.retryAfterMs
         ? new Date(Date.now() + outcome.retryAfterMs).toLocaleTimeString("es-AR", { timeZone: timezone, hour: "2-digit", minute: "2-digit" })
         : undefined;
@@ -903,11 +904,15 @@ export class ConversationOrchestrator {
           emit({ type: "state", state: "thinking", turnId: input.turnId });
           break;
         case "retry":
-          if (event.reason.includes(" → ")) emit({ type: "notice", level: "info", code: "provider_failover", message: event.reason.startsWith("claude") ? "Claude no está disponible. Continuando con Codex." : "Codex no está disponible. Continuando con Claude." });
-          else if (event.attempt >= 2) emit({ type: "notice", level: "info", code: "claude_retry", message: "El proveedor está demorando; reintentando." });
+          if (event.reason.includes(" → ")) {
+            const match = event.reason.match(/^(claude|codex|antigravity) → (claude|codex|antigravity)/);
+            const fromLabel = match ? PROVIDER_LABELS[match[1] as keyof typeof PROVIDER_LABELS] : "El proveedor actual";
+            const toLabel = match ? PROVIDER_LABELS[match[2] as keyof typeof PROVIDER_LABELS] : "el respaldo";
+            emit({ type: "notice", level: "info", code: "provider_failover", message: `${fromLabel} no está disponible. Continuando con ${toLabel}.` });
+          } else if (event.attempt >= 2) emit({ type: "notice", level: "info", code: "claude_retry", message: "El proveedor está demorando; reintentando." });
           break;
         case "provider_recovered":
-          emit({ type: "notice", level: "info", code: "provider_recovered", message: `${event.provider === "claude" ? "Claude" : "Codex"} volvió a estar disponible.` });
+          emit({ type: "notice", level: "info", code: "provider_recovered", message: `${PROVIDER_LABELS[event.provider]} volvió a estar disponible.` });
           break;
         case "result":
           outcome.sessionId = event.sessionId;

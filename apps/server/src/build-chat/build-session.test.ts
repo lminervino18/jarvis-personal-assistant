@@ -565,6 +565,21 @@ describe("Construir with Codex", () => {
     expect(env.visible().at(-1)).toContain("MEJI3V");
     expect(env.store.pending()).toEqual([]);
   }, 250_000);
+
+  it("falls back to Antigravity in Construir when Claude and Codex both hit quota", async () => {
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } } as unknown as SDKMessage;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() { return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "codex limit" } }; } };
+    const agyBackend: AgentBackend = { name: "fake-agy", runsCommands: true, async run() { return { costUsd: 0, turns: 1, models: ["gemini-4-carbon-medium"], sessionId: "agy-b1", output: { answer: "Listo desde Antigravity." } }; } };
+    const env = setup([async function* () { yield init(); yield quota; }], undefined, {
+      backends: { codex: codexBackend, antigravity: agyBackend },
+      providerSettings: () => ({ mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["claude", "codex", "antigravity"] }),
+    });
+    env.service.request("Hacé un ajuste");
+    await env.session.tick();
+    expect(env.store.state().status).toBe("idle");
+    expect(env.store.state().sessionId).toBe("antigravity:agy-b1");
+    expect(env.visible().at(-1)).toBe("assistant: Listo desde Antigravity.");
+  });
 });
 
 describe("Construir's checkout", () => {

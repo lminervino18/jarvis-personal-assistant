@@ -31,7 +31,15 @@ describe("AgentProviderRouter", () => {
   it("rejects malformed mirrored provider toggles instead of treating strings as enabled", () => {
     const paths = setup();
     writeFileSync(paths.settingsPath, JSON.stringify({ mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: "false" }));
-    expect(readAgentProviderSettings(paths.settingsPath)).toEqual({ mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: false });
+    expect(readAgentProviderSettings(paths.settingsPath)).toEqual({
+      mode: "automatic",
+      primary: "claude",
+      claudeEnabled: true,
+      codexEnabled: false,
+      antigravityEnabled: false,
+      antigravityFamily: "auto",
+      fallbackOrder: ["claude", "codex", "antigravity"],
+    });
   });
 
   it("continues a quota-limited Claude phase with a seeded Codex phase and persists cooldown", async () => {
@@ -88,5 +96,36 @@ describe("AgentProviderRouter", () => {
     expect((await router.run(request(paths.dir, "claude-session"))).output).toEqual({ answer: "ok" });
     expect(codexCalls[0]?.resumeSessionId).toBeUndefined();
     expect(codexCalls[0]?.prompt).toContain("Transferencia verificada de JARVIS: claude");
+  });
+
+  it("fails over across Claude, Codex, and Antigravity preserving antigravity session prefixes", async () => {
+    const paths = setup();
+    writeFileSync(paths.settingsPath, JSON.stringify({
+      mode: "automatic",
+      primary: "claude",
+      claudeEnabled: true,
+      codexEnabled: true,
+      antigravityEnabled: true,
+      antigravityFamily: "auto",
+      fallbackOrder: ["claude", "codex", "antigravity"],
+    }));
+    const agyCalls: AgentRunRequest[] = [];
+    const router = new AgentProviderRouter(
+      {
+        claude: backend("claude", { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "limit" } }, []),
+        codex: backend("codex", { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "limit" } }, []),
+        antigravity: backend("antigravity", { costUsd: 0, turns: 1, models: ["gemini-4-neon-medium"], sessionId: "agy-sess-1", output: { answer: "from-agy" } }, agyCalls),
+      },
+      paths.settingsPath,
+      paths.statePath,
+      () => 1_000,
+    );
+    const first = await router.run(request(paths.dir, "codex:old-thread"));
+    expect(first).toMatchObject({ sessionId: "antigravity:agy-sess-1", output: { answer: "from-agy" } });
+    expect(agyCalls[0]?.resumeSessionId).toBeUndefined();
+    expect(agyCalls[0]?.prompt).toContain("Estado Git:");
+    const second = await router.run(request(paths.dir, "antigravity:agy-sess-1"));
+    expect(second).toMatchObject({ sessionId: "antigravity:agy-sess-1" });
+    expect(agyCalls[1]?.resumeSessionId).toBe("agy-sess-1");
   });
 });

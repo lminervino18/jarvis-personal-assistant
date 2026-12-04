@@ -3,28 +3,51 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { CodexConnection } from "./codex-runtime.js";
-import type { ProviderRouter, ProviderSettings, RouterState } from "./provider-router.js";
+import type { AntigravityAccountMonitor } from "./antigravity-runtime.js";
+import {
+  DEFAULT_PROVIDER_SETTINGS,
+  isProviderEnabled,
+  normalizeProviderSettings,
+  type NormalizedProviderSettings,
+  type ProviderId,
+  type ProviderRouter,
+  type ProviderSettings,
+  type RouterState,
+} from "./provider-router.js";
 import type { PendingTurnStore } from "../conversation/pending-turn-store.js";
 
-const Settings = z.object({ mode: z.enum(["automatic", "claude", "codex"]), primary: z.enum(["claude", "codex"]), claudeEnabled: z.boolean(), codexEnabled: z.boolean() });
+const ProviderEnum = z.enum(["claude", "codex", "antigravity"]);
+const Settings = z.object({
+  mode: z.enum(["automatic", "claude", "codex", "antigravity"]),
+  primary: ProviderEnum,
+  claudeEnabled: z.boolean(),
+  codexEnabled: z.boolean(),
+  antigravityEnabled: z.boolean().default(false),
+  antigravityFamily: z.enum(["auto", "gemini", "claude"]).default("auto"),
+  fallbackOrder: z.array(ProviderEnum).optional(),
+});
 
 export class ProviderSettingsStore {
-  private current: ProviderSettings;
+  private current: NormalizedProviderSettings;
   constructor(private readonly path: string, private readonly mirrorPath?: string) {
-    const defaults: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: false };
-    try { this.current = Settings.parse(JSON.parse(readFileSync(path, "utf8"))); } catch { this.current = defaults; }
+    try {
+      this.current = normalizeProviderSettings(Settings.parse(JSON.parse(readFileSync(path, "utf8"))));
+    } catch {
+      this.current = { ...DEFAULT_PROVIDER_SETTINGS };
+    }
     if (mirrorPath) this.writeMirror(this.current);
   }
-  get(): ProviderSettings { return { ...this.current }; }
+  get(): NormalizedProviderSettings { return { ...this.current, fallbackOrder: [...this.current.fallbackOrder] }; }
   save(settings: ProviderSettings): void {
+    const normalized = normalizeProviderSettings(settings);
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(settings), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify(normalized), { mode: 0o600 });
     renameSync(tmp, this.path);
-    this.writeMirror(settings);
-    this.current = settings;
+    this.writeMirror(normalized);
+    this.current = normalized;
   }
 
-  private writeMirror(settings: ProviderSettings): void {
+  private writeMirror(settings: NormalizedProviderSettings): void {
     if (!this.mirrorPath) return;
     const tmp = `${this.mirrorPath}.tmp`;
     writeFileSync(tmp, JSON.stringify(settings), { mode: 0o600 });
@@ -121,22 +144,44 @@ export class CodexAccountMonitor {
   }
 }
 
-export function registerProviderRoutes(app: FastifyInstance, helpers: RouteHelpers, router: ProviderRouter, store: ProviderSettingsStore, codex: CodexAccountMonitor, pending?: PendingTurnStore): void {
+export function registerProviderRoutes(
+  app: FastifyInstance,
+  helpers: RouteHelpers,
+  router: ProviderRouter,
+  store: ProviderSettingsStore,
+  codex: CodexAccountMonitor,
+  pending?: PendingTurnStore,
+  antigravity?: AntigravityAccountMonitor,
+): void {
+  const readAntigravity = (force = false) =>
+    antigravity?.read(force).catch(() => ({ installed: false, connected: false, checkedAt: null }))
+      ?? Promise.resolve({ installed: false, connected: false, checkedAt: null });
+
   app.get("/api/ai", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    return { ...router.snapshot(), codex: await codex.read().catch(() => ({ connected: false, checkedAt: null })), pending: pending?.counts() };
+    const [codexData, antigravityData] = await Promise.all([
+      codex.read().catch(() => ({ connected: false, checkedAt: null })),
+      readAntigravity(),
+    ]);
+    return { ...router.snapshot(), codex: codexData, antigravity: antigravityData, pending: pending?.counts() };
   });
   app.put("/api/ai/settings", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
     const parsed = Settings.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_settings" });
-    const installed = new Set(router.snapshot().providers.filter((provider) => provider.installed).map((provider) => provider.id));
-    if (parsed.data.mode === "codex" && !installed.has("codex")) return reply.code(409).send({ error: "codex_runtime_not_installed" });
-    if (parsed.data.mode === "claude" && !installed.has("claude")) return reply.code(409).send({ error: "claude_runtime_not_installed" });
-    if (parsed.data.mode === "codex" && !parsed.data.codexEnabled || parsed.data.mode === "claude" && !parsed.data.claudeEnabled) return reply.code(409).send({ error: "selected_runtime_disabled" });
-    if (!([...installed].some((id) => id === "claude" ? parsed.data.claudeEnabled : parsed.data.codexEnabled))) return reply.code(409).send({ error: "no_enabled_runtime" });
-    store.save(parsed.data);
-    router.configure(parsed.data);
+    const normalized = normalizeProviderSettings(parsed.data);
+    const installed = new Set<ProviderId>(router.snapshot().providers.filter((provider) => provider.installed).map((provider) => provider.id));
+    if (normalized.mode !== "automatic" && !installed.has(normalized.mode)) {
+      return reply.code(409).send({ error: `${normalized.mode}_runtime_not_installed` });
+    }
+    if (normalized.mode !== "automatic" && !isProviderEnabled(normalized, normalized.mode)) {
+      return reply.code(409).send({ error: "selected_runtime_disabled" });
+    }
+    if (!([...installed].some((id) => isProviderEnabled(normalized, id)))) {
+      return reply.code(409).send({ error: "no_enabled_runtime" });
+    }
+    store.save(normalized);
+    router.configure(normalized);
     return router.snapshot();
   });
   app.post("/api/ai/codex/connect", async (request, reply) => {
@@ -150,6 +195,10 @@ export function registerProviderRoutes(app: FastifyInstance, helpers: RouteHelpe
   });
   app.post("/api/ai/refresh", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    return { codex: await codex.read(true).catch(() => ({ connected: false, checkedAt: null })) };
+    const [codexData, antigravityData] = await Promise.all([
+      codex.read(true).catch(() => ({ connected: false, checkedAt: null })),
+      readAntigravity(true),
+    ]);
+    return { codex: codexData, antigravity: antigravityData };
   });
 }

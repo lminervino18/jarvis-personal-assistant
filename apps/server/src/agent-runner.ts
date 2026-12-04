@@ -10,7 +10,9 @@ import { BuildSession } from "./build-chat/build-session.js";
 import { OpsSpool } from "./ops/server-ops.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
 import { CodexAgentBackend } from "./tasks/codex-agent-backend.js";
+import { AntigravityAgentBackend } from "./tasks/antigravity-agent-backend.js";
 import { AgentProviderRouter, readAgentProviderSettings } from "./tasks/agent-provider-router.js";
+import { safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
 import { loadRunnerConfig } from "./tasks/runner-config.js";
 import { TaskRunner } from "./tasks/task-runner.js";
 import { TaskStore } from "./tasks/task-store.js";
@@ -35,8 +37,37 @@ const claudeBackend = new ClaudeAgentBackend({
   ...config.agent,
   onDenied: (role, tool, reason) => logger.warn({ role, tool, reason }, "agent tool denied"),
 });
-const codexBackend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", ...(process.env.CODEX_AGENT_MODEL ? { model: process.env.CODEX_AGENT_MODEL } : {}), timeoutMs: config.agent.timeoutMs });
-const backend = new AgentProviderRouter({ claude: claudeBackend, codex: codexBackend }, join(config.workDir, "ai-providers.json"), join(config.workDir, "ai-agent-provider-state.json"));
+const settingsPath = join(config.workDir, "ai-providers.json");
+const codexBackend = new CodexAgentBackend({
+  binary: process.env.CODEX_BINARY ?? "codex",
+  ...(process.env.CODEX_AGENT_MODEL ? { model: process.env.CODEX_AGENT_MODEL } : {}),
+  roleModels: {
+    ...(process.env.CODEX_PLANNER_MODEL ? { planner: process.env.CODEX_PLANNER_MODEL } : {}),
+    ...(process.env.CODEX_EXECUTOR_MODEL ? { executor: process.env.CODEX_EXECUTOR_MODEL } : {}),
+    ...(process.env.CODEX_REVIEWER_MODEL ? { reviewer: process.env.CODEX_REVIEWER_MODEL } : {}),
+  },
+  timeoutMs: config.agent.timeoutMs,
+});
+const antigravityBinary = process.env.ANTIGRAVITY_BINARY ?? "agy";
+const antigravityInstalled = spawnSync(antigravityBinary, ["--version"], { env: safeAntigravityEnv(), timeout: 3_000 }).status === 0;
+const antigravityBackend = antigravityInstalled
+  ? new AntigravityAgentBackend({
+      binary: antigravityBinary,
+      family: () => readAgentProviderSettings(settingsPath).antigravityFamily,
+      ...(process.env.ANTIGRAVITY_AGENT_MODEL ? { model: process.env.ANTIGRAVITY_AGENT_MODEL } : {}),
+      roleModels: {
+        ...(process.env.ANTIGRAVITY_PLANNER_MODEL ? { planner: process.env.ANTIGRAVITY_PLANNER_MODEL } : {}),
+        ...(process.env.ANTIGRAVITY_EXECUTOR_MODEL ? { executor: process.env.ANTIGRAVITY_EXECUTOR_MODEL } : {}),
+        ...(process.env.ANTIGRAVITY_REVIEWER_MODEL ? { reviewer: process.env.ANTIGRAVITY_REVIEWER_MODEL } : {}),
+      },
+      timeoutMs: config.agent.timeoutMs,
+    })
+  : undefined;
+const backend = new AgentProviderRouter(
+  { claude: claudeBackend, codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
+  settingsPath,
+  join(config.workDir, "ai-agent-provider-state.json"),
+);
 const taskStore = new TaskStore(db);
 const layout = new WorkLayout(config.workDir);
 const runner = new TaskRunner({ store: taskStore, layout, backend, limits: config.limits, log: logger, timezone: config.timezone });
@@ -53,7 +84,8 @@ const build = new BuildSession({
   timezone: config.timezone,
   ops: new OpsSpool(join(config.workDir, "ops")),
   codexBackend,
-  providerSettings: () => readAgentProviderSettings(join(config.workDir, "ai-providers.json")),
+  backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
+  providerSettings: () => readAgentProviderSettings(settingsPath),
 });
 
 const apps = new AppBuilder({
@@ -64,7 +96,8 @@ const apps = new AppBuilder({
   env: { ...agentEnvironment(config.agent), CI: "true" },
   log: logger,
   codexBackend,
-  providerSettings: () => readAgentProviderSettings(join(config.workDir, "ai-providers.json")),
+  backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
+  providerSettings: () => readAgentProviderSettings(settingsPath),
 });
 
 const heartbeatFile = process.env.AGENT_HEARTBEAT_FILE ?? "/tmp/agent-runner-heartbeat";
@@ -86,7 +119,8 @@ logger.info(
     concurrency: config.limits.concurrency,
     models: config.agent.models,
     subagentModel: config.agent.subagentModel,
-    auth: config.agent.oauthToken ? "claude_subscription_token" : process.env.NODE_ENV === "production" ? "codex_subscription_only" : "local_login",
+    auth: config.agent.oauthToken ? "claude_subscription_token" : process.env.NODE_ENV === "production" ? "external_subscription_only" : "local_login",
+    antigravityInstalled,
     sandboxRequired: config.agent.sandboxRequired,
   },
   "agent runner started",

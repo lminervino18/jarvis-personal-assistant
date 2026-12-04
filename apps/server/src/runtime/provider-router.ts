@@ -1,13 +1,28 @@
-import type { CompletionRequest, ModelRuntime, RuntimeEvent, RuntimeTurnInput, ToolName } from "@jarvis/contracts";
+import type { CompletionRequest, ModelProviderId, ModelRuntime, RuntimeEvent, RuntimeTurnInput, ToolName } from "@jarvis/contracts";
 import { stateChangingTools } from "@jarvis/contracts";
+import { ALL_PROVIDERS, isForeignModel, type AntigravityModelFamily } from "./model-profiles.js";
 
-export type ProviderId = "claude" | "codex";
-export type ProviderMode = "automatic" | "claude" | "codex";
+export type ProviderId = ModelProviderId;
+export type ProviderMode = "automatic" | ProviderId;
+
 export interface ProviderSettings {
   mode: ProviderMode;
   primary: ProviderId;
   claudeEnabled: boolean;
   codexEnabled: boolean;
+  antigravityEnabled?: boolean;
+  antigravityFamily?: AntigravityModelFamily;
+  fallbackOrder?: ProviderId[];
+}
+
+export interface NormalizedProviderSettings {
+  mode: ProviderMode;
+  primary: ProviderId;
+  claudeEnabled: boolean;
+  codexEnabled: boolean;
+  antigravityEnabled: boolean;
+  antigravityFamily: AntigravityModelFamily;
+  fallbackOrder: ProviderId[];
 }
 
 export interface ProviderStatus {
@@ -30,16 +45,98 @@ export interface ProviderCapabilities {
   codeExecution: boolean;
 }
 
+export interface ProviderHealth {
+  retryAt: number;
+  lastError?: string;
+  turns: number;
+  totalMs: number;
+}
+
 export interface RouterState {
   switches: number;
   lastSwitch?: { from: ProviderId; to: ProviderId; reason: string; at: string };
   active?: ProviderId;
   activeModel?: string;
-  health: Record<ProviderId, { retryAt: number; lastError?: string; turns: number; totalMs: number }>;
+  health: Partial<Record<ProviderId, ProviderHealth>>;
   history: { provider: ProviderId; event: string; at: string }[];
 }
 
-const DEFAULT_SETTINGS: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: false };
+export const DEFAULT_PROVIDER_SETTINGS: NormalizedProviderSettings = {
+  mode: "automatic",
+  primary: "claude",
+  claudeEnabled: true,
+  codexEnabled: false,
+  antigravityEnabled: false,
+  antigravityFamily: "auto",
+  fallbackOrder: [...ALL_PROVIDERS],
+};
+
+export function normalizeProviderOrder(primary: ProviderId, fallbackOrder?: readonly ProviderId[]): ProviderId[] {
+  const seen = new Set<ProviderId>([primary]);
+  const ordered: ProviderId[] = [primary];
+  for (const id of fallbackOrder ?? []) {
+    if (ALL_PROVIDERS.includes(id) && !seen.has(id)) {
+      seen.add(id);
+      ordered.push(id);
+    }
+  }
+  for (const id of ALL_PROVIDERS) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      ordered.push(id);
+    }
+  }
+  return ordered;
+}
+
+export function normalizeProviderSettings(settings?: Partial<ProviderSettings>): NormalizedProviderSettings {
+  const mode = settings?.mode && (settings.mode === "automatic" || ALL_PROVIDERS.includes(settings.mode))
+    ? settings.mode
+    : DEFAULT_PROVIDER_SETTINGS.mode;
+  const primary = settings?.primary && ALL_PROVIDERS.includes(settings.primary)
+    ? settings.primary
+    : DEFAULT_PROVIDER_SETTINGS.primary;
+  const family = settings?.antigravityFamily === "gemini" || settings?.antigravityFamily === "claude" || settings?.antigravityFamily === "auto"
+    ? settings.antigravityFamily
+    : DEFAULT_PROVIDER_SETTINGS.antigravityFamily;
+  return {
+    mode,
+    primary,
+    claudeEnabled: settings?.claudeEnabled ?? DEFAULT_PROVIDER_SETTINGS.claudeEnabled,
+    codexEnabled: settings?.codexEnabled ?? DEFAULT_PROVIDER_SETTINGS.codexEnabled,
+    antigravityEnabled: settings?.antigravityEnabled ?? DEFAULT_PROVIDER_SETTINGS.antigravityEnabled,
+    antigravityFamily: family,
+    fallbackOrder: normalizeProviderOrder(primary, settings?.fallbackOrder),
+  };
+}
+
+export function isProviderEnabled(settings: ProviderSettings, id: ProviderId): boolean {
+  if (id === "claude") return settings.claudeEnabled;
+  if (id === "codex") return settings.codexEnabled;
+  return settings.antigravityEnabled === true;
+}
+
+export function providerOrder(settings: ProviderSettings): ProviderId[] {
+  if (settings.mode !== "automatic") return [settings.mode];
+  return normalizeProviderOrder(settings.primary, settings.fallbackOrder);
+}
+
+export function sessionOwner(sessionId: string | undefined): ProviderId | undefined {
+  if (!sessionId) return undefined;
+  if (sessionId.startsWith("codex:")) return "codex";
+  if (sessionId.startsWith("antigravity:")) return "antigravity";
+  return "claude";
+}
+
+export function stripSessionPrefix(sessionId: string | undefined): string | undefined {
+  if (!sessionId) return undefined;
+  return sessionId.replace(/^(?:codex|antigravity):/, "");
+}
+
+export function prefixSessionId(provider: ProviderId, sessionId: string): string {
+  return provider === "claude" ? sessionId : `${provider}:${sessionId}`;
+}
+
 const FAILOVER_ERRORS = new Set(["quota_exceeded", "auth_failed", "unavailable"]);
 type FailoverCode = "quota_exceeded" | "auth_failed" | "unavailable";
 
@@ -50,7 +147,7 @@ function completionFailure(error: unknown): { code: FailoverCode; retryAfterMs?:
   const message = typeof value.message === "string" ? value.message.toLowerCase() : "";
   const retryAfterMs = typeof value.retryAfterMs === "number" && Number.isFinite(value.retryAfterMs) && value.retryAfterMs > 0 ? value.retryAfterMs : undefined;
   const classified = code === "quota_exceeded" || /(?:usage[_ .-]limit|quota[_ .-]exceeded|quota exhausted)/.test(message) ? "quota_exceeded"
-    : code === "auth_failed" || value.status === 401 || value.status === 403 || /(?:authentication failed|not logged in|requires chatgpt subscription login)/.test(message) ? "auth_failed"
+    : code === "auth_failed" || value.status === 401 || value.status === 403 || /(?:authentication failed|authentication required|not logged in|requires chatgpt subscription login)/.test(message) ? "auth_failed"
     : code === "unavailable" || value.status === 429 || typeof value.status === "number" && value.status >= 500 || /(?:provider unavailable|runtime unavailable|connection closed|timeout|rate[_ .-]limit)/.test(message) ? "unavailable"
     : undefined;
   return classified ? { code: classified, ...(retryAfterMs ? { retryAfterMs } : {}) } : undefined;
@@ -63,25 +160,37 @@ function continuation(previous: string, next: string): string {
   }
   return next;
 }
+
 const CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
   claude: { streaming: true, sessions: true, jarvisTools: true, attachments: true, codeExecution: false },
   codex: { streaming: true, sessions: true, jarvisTools: true, attachments: true, codeExecution: false },
+  antigravity: { streaming: true, sessions: true, jarvisTools: true, attachments: true, codeExecution: false },
 };
 
 /** Routes only at a safe turn boundary. A partial answer or tool execution is never replayed. */
 export class ProviderRouter implements ModelRuntime {
   readonly name = "provider-router";
-  private settings: ProviderSettings;
-  private readonly health = new Map<ProviderId, { retryAt: number; lastError?: string; turns: number; totalMs: number }>();
+  private settings: NormalizedProviderSettings;
+  private readonly health = new Map<ProviderId, ProviderHealth>();
   private switches = 0;
   private lastSwitch?: { from: ProviderId; to: ProviderId; reason: string; at: string };
   private active?: ProviderId;
   private activeModel?: string;
   private history: RouterState["history"] = [];
 
-  constructor(private readonly providers: Partial<Record<ProviderId, ModelRuntime>>, private readonly seed: (conversationId: string, turnId: string) => string | undefined, settings?: Partial<ProviderSettings>, private readonly now: () => number = Date.now, initial?: RouterState, private readonly persist?: (state: RouterState) => void, private readonly checkpoint?: (turnId: string) => string | undefined) {
-    this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    for (const id of ["claude", "codex"] as const) this.health.set(id, initial?.health?.[id] ?? { retryAt: 0, turns: 0, totalMs: 0 });
+  constructor(
+    private readonly providers: Partial<Record<ProviderId, ModelRuntime>>,
+    private readonly seed: (conversationId: string, turnId: string) => string | undefined,
+    settings?: Partial<ProviderSettings>,
+    private readonly now: () => number = Date.now,
+    initial?: RouterState,
+    private readonly persist?: (state: RouterState) => void,
+    private readonly checkpoint?: (turnId: string) => string | undefined,
+  ) {
+    this.settings = normalizeProviderSettings(settings);
+    for (const id of ALL_PROVIDERS) {
+      this.health.set(id, initial?.health?.[id] ? { ...initial.health[id]! } : { retryAt: 0, turns: 0, totalMs: 0 });
+    }
     this.switches = initial?.switches ?? 0;
     this.lastSwitch = initial?.lastSwitch;
     this.active = initial?.active;
@@ -90,7 +199,18 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   state(): RouterState {
-    return { switches: this.switches, ...(this.lastSwitch ? { lastSwitch: this.lastSwitch } : {}), ...(this.active ? { active: this.active } : {}), ...(this.activeModel ? { activeModel: this.activeModel } : {}), health: { claude: { ...this.health.get("claude")! }, codex: { ...this.health.get("codex")! } }, history: this.history.slice(-100) };
+    return {
+      switches: this.switches,
+      ...(this.lastSwitch ? { lastSwitch: this.lastSwitch } : {}),
+      ...(this.active ? { active: this.active } : {}),
+      ...(this.activeModel ? { activeModel: this.activeModel } : {}),
+      health: {
+        claude: { ...this.health.get("claude")! },
+        codex: { ...this.health.get("codex")! },
+        antigravity: { ...this.health.get("antigravity")! },
+      },
+      history: this.history.slice(-100),
+    };
   }
 
   private record(id: ProviderId, event: string): void {
@@ -104,8 +224,9 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   configure(settings: ProviderSettings): void {
-    if (settings.mode !== "automatic" && settings.mode !== "claude" && settings.mode !== "codex") throw new Error("invalid provider mode");
-    this.settings = { ...settings };
+    if (settings.mode !== "automatic" && !ALL_PROVIDERS.includes(settings.mode)) throw new Error("invalid provider mode");
+    if (!ALL_PROVIDERS.includes(settings.primary)) throw new Error("invalid primary provider");
+    this.settings = normalizeProviderSettings(settings);
   }
 
   async summarize(prompt: string, signal: AbortSignal): Promise<string> {
@@ -116,7 +237,7 @@ export class ProviderRouter implements ModelRuntime {
       if (!provider) continue;
       try {
         if (provider.summarize) return await provider.summarize(prompt, signal);
-        if (provider.complete) return await provider.complete({ system: "Resumís conversaciones. Respondés solo con el resumen pedido, sin usar herramientas.", prompt }, signal);
+        if (provider.complete) return await provider.complete({ system: "Resumís conversaciones. Respondés solo con el resumen pedido, sin usar herramientas.", prompt, role: "fast", effort: "low" }, signal);
       } catch (error) {
         if (signal.aborted) throw error;
         const failure = completionFailure(error);
@@ -136,7 +257,8 @@ export class ProviderRouter implements ModelRuntime {
     for (const id of ids) {
       const started = this.now();
       try {
-        const result = await this.providers[id]!.complete!(id === "codex" && request.model?.startsWith("claude-") ? { ...request, model: undefined } : request, signal);
+        const adapted = isForeignModel(id, request.model) ? { ...request, model: undefined } : request;
+        const result = await this.providers[id]!.complete!(adapted, signal);
         const state = this.health.get(id)!;
         state.retryAt = 0;
         state.lastError = undefined;
@@ -156,30 +278,43 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   warm(turnId: string, signal: AbortSignal): Promise<void> {
-    return this.order()[0] === "claude" && this.settings.claudeEnabled && this.health.get("claude")!.retryAt <= this.now() ? this.providers.claude?.warm?.(turnId, signal) ?? Promise.resolve() : Promise.resolve();
+    return this.order()[0] === "claude" && this.settings.claudeEnabled && this.health.get("claude")!.retryAt <= this.now()
+      ? this.providers.claude?.warm?.(turnId, signal) ?? Promise.resolve()
+      : Promise.resolve();
   }
 
   prepare(turnId: string, resumeSessionId: string | undefined): void {
-    if (this.order()[0] === "claude" && this.settings.claudeEnabled && this.health.get("claude")!.retryAt <= this.now()) this.providers.claude?.prepare?.(turnId, resumeSessionId?.startsWith("codex:") ? undefined : resumeSessionId);
+    if (this.order()[0] === "claude" && this.settings.claudeEnabled && this.health.get("claude")!.retryAt <= this.now()) {
+      this.providers.claude?.prepare?.(turnId, sessionOwner(resumeSessionId) === "claude" ? resumeSessionId : undefined);
+    }
   }
 
   discard(turnId: string): void { this.providers.claude?.discard?.(turnId); }
 
   snapshot() {
-    const status = (["claude", "codex"] as const).map((id): ProviderStatus => {
+    const status = ALL_PROVIDERS.map((id): ProviderStatus => {
       const state = this.health.get(id)!;
-      return { id, installed: !!this.providers[id], enabled: this.enabled(id), available: !!this.providers[id] && this.enabled(id) && state.retryAt <= this.now(), ...(state.retryAt > this.now() ? { retryAt: new Date(state.retryAt).toISOString() } : {}), ...(state.lastError ? { lastError: state.lastError } : {}), turns: state.turns, ...(state.turns ? { averageResponseMs: Math.round(state.totalMs / state.turns) } : {}), capabilities: CAPABILITIES[id] };
+      return {
+        id,
+        installed: !!this.providers[id],
+        enabled: this.enabled(id),
+        available: !!this.providers[id] && this.enabled(id) && state.retryAt <= this.now(),
+        ...(state.retryAt > this.now() ? { retryAt: new Date(state.retryAt).toISOString() } : {}),
+        ...(state.lastError ? { lastError: state.lastError } : {}),
+        turns: state.turns,
+        ...(state.turns ? { averageResponseMs: Math.round(state.totalMs / state.turns) } : {}),
+        capabilities: CAPABILITIES[id],
+      };
     });
     return { settings: this.settings, active: this.active, activeModel: this.activeModel, switches: this.switches, lastSwitch: this.lastSwitch, providers: status, history: this.history.slice(-20) };
   }
 
   private enabled(id: ProviderId): boolean {
-    return id === "claude" ? this.settings.claudeEnabled : this.settings.codexEnabled;
+    return isProviderEnabled(this.settings, id);
   }
 
   private order(): ProviderId[] {
-    if (this.settings.mode !== "automatic") return [this.settings.mode];
-    return [this.settings.primary, this.settings.primary === "claude" ? "codex" : "claude"];
+    return providerOrder(this.settings);
   }
 
   private cooldown(id: ProviderId, failure: { code: FailoverCode; retryAfterMs?: number }): void {
@@ -205,8 +340,8 @@ export class ProviderRouter implements ModelRuntime {
     let handoffRecorded = false;
     for (const [index, id] of candidates.entries()) {
       const provider = this.providers[id]!;
-      const originalProvider = input.resumeSessionId?.startsWith("codex:") ? "codex" : input.resumeSessionId ? "claude" : undefined;
-      const resumeSessionId = originalProvider === id ? input.resumeSessionId?.replace(/^codex:/, "") : undefined;
+      const originalProvider = sessionOwner(input.resumeSessionId);
+      const resumeSessionId = originalProvider === id ? stripSessionPrefix(input.resumeSessionId) : undefined;
       const baseSeed = resumeSessionId ? input.seedContext : (input.seedContext ?? this.seed(input.conversationId, input.turnId));
       const seedContext = [baseSeed, priorCheckpoint].filter(Boolean).join("\n\n") || undefined;
       const providerInput = priorText || priorCheckpoint
@@ -230,16 +365,16 @@ export class ProviderRouter implements ModelRuntime {
             else { visible = true; emittedText += event.text; yield event; }
             continue;
           }
-          if (event.type === "tool_start") { visible = true; if (event.name !== "web_search" && event.name !== "WebSearch") openTools.add(event.toolUseId); }
+          if (event.type === "tool_start") { visible = true; if (event.name !== "web_search" && event.name !== "WebSearch" && event.name !== "search_web") openTools.add(event.toolUseId); }
           if (event.type === "tool_run") visible = true;
           if (event.type === "tool_end") {
             visible = true;
             openTools.delete(event.toolUseId);
             if (event.isError) failedTool = true;
-            if (stateChangingTools.has(event.name.replace(/^mcp__jarvis__/, "") as ToolName)) completedEffects = true;
+            if (stateChangingTools.has(event.name.replace(/^(?:mcp__jarvis__|mcp_jarvis_)/, "") as ToolName)) completedEffects = true;
           }
           if (event.type === "session" || event.type === "result") {
-            const sessionId = id === "codex" ? `codex:${event.sessionId}` : event.sessionId;
+            const sessionId = prefixSessionId(id, event.sessionId);
             if (event.type === "session") this.activeModel = event.model;
             if (event.type === "result" && priorText) {
               const addition = continuation(priorText, bufferedText || event.text);

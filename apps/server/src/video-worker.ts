@@ -1,13 +1,19 @@
 import { existsSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { z } from "zod";
+import type { ModelRuntime } from "@jarvis/contracts";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { openMigratedDatabase } from "./db/database.js";
 import { EDIT_LEASE_MS, EditPipeline } from "./edits/edit-pipeline.js";
 import { EditStore } from "./edits/edit-store.js";
 import { run } from "./edits/media.js";
 import { createLogger } from "./logger.js";
+import { AntigravityAccountMonitor, AntigravityRuntime, safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
 import { ClaudeAgentRuntime } from "./runtime/claude-runtime.js";
+import { CodexRuntime } from "./runtime/codex-runtime.js";
+import { ProviderRouter } from "./runtime/provider-router.js";
+import { ProviderSettingsStore, ProviderStateStore } from "./runtime/provider-routes.js";
 import { TransferStore } from "./transfers/transfer-store.js";
 import { narratorFromEnv } from "./videos/narrator.js";
 import { LEASE_MS, VideoPipeline } from "./videos/video-pipeline.js";
@@ -56,6 +62,8 @@ const pipeline = narrator
   : undefined;
 
 const edits = new EditStore(db);
+const providerSettingsPath = join(dataDir, "ai-providers.json");
+const providerState = new ProviderStateStore(join(dataDir, "ai-video-provider-state.json"));
 const claude = env.CLAUDE_CODE_OAUTH_TOKEN
   ? new ClaudeAgentRuntime({
       workspaceDir: "/tmp/editor-claude",
@@ -71,8 +79,32 @@ const claude = env.CLAUDE_CODE_OAUTH_TOKEN
       },
     })
   : undefined;
-if (!claude) logger.error("video editor needs CLAUDE_CODE_OAUTH_TOKEN; edits stay queued");
-const editor = claude
+const codexBinary = process.env.CODEX_BINARY ?? "codex";
+const codexAvailable = Boolean(process.env.CODEX_BRIDGE_SOCKET) || spawnSync(codexBinary, ["--version"], { timeout: 3_000 }).status === 0;
+const codex = codexAvailable
+  ? new CodexRuntime({ binary: codexBinary, cwd: "/tmp/editor-codex", ...(process.env.CODEX_MODEL ? { model: process.env.CODEX_MODEL } : {}), systemPrompt: () => "" })
+  : undefined;
+const antigravityBinary = process.env.ANTIGRAVITY_BINARY ?? "agy";
+const antigravityAvailable = spawnSync(antigravityBinary, ["--version"], { env: safeAntigravityEnv(), timeout: 3_000 }).status === 0;
+const antigravity = antigravityAvailable
+  ? new AntigravityRuntime({
+      binary: antigravityBinary,
+      cwd: "/tmp/editor-antigravity",
+      monitor: new AntigravityAccountMonitor(antigravityBinary),
+      family: () => new ProviderSettingsStore(providerSettingsPath).get().antigravityFamily,
+      systemPrompt: () => "",
+    })
+  : undefined;
+const editorProviders: Partial<Record<"claude" | "codex" | "antigravity", ModelRuntime>> = {
+  ...(claude ? { claude } : {}),
+  ...(codex ? { codex } : {}),
+  ...(antigravity ? { antigravity } : {}),
+};
+const editorRouter = Object.keys(editorProviders).length > 0
+  ? new ProviderRouter(editorProviders, () => undefined, new ProviderSettingsStore(providerSettingsPath).get(), Date.now, providerState.read(), (state) => providerState.save(state))
+  : undefined;
+if (!editorRouter) logger.error("video editor needs CLAUDE_CODE_OAUTH_TOKEN, Codex, or Antigravity; edits stay queued");
+const editor = editorRouter
   ? new EditPipeline({
       db,
       store: edits,
@@ -80,7 +112,10 @@ const editor = claude
       transfers: { store: new TransferStore(db), dir: join(dataDir, "transfers") },
       run,
       ...(stt instanceof OpenAiCompatibleStt ? { transcriber: stt } : {}),
-      complete: (request, signal) => claude.complete(request, signal),
+      complete: (request, signal) => {
+        editorRouter.configure(new ProviderSettingsStore(providerSettingsPath).get());
+        return editorRouter.complete(request, signal);
+      },
       model: env.EDITOR_MODEL ?? env.CLAUDE_MODEL,
       editsDir: join(dataDir, "edits"),
       bundleDir: env.VIDEO_BUNDLE_DIR,

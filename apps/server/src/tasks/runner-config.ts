@@ -77,12 +77,14 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
   const production = parsed.NODE_ENV === "production";
   const oauthToken = parsed.AGENT_CLAUDE_CODE_OAUTH_TOKEN || undefined;
   const workDir = resolve(parsed.WORK_DIR);
-  let subscriptionCodexEnabled = false;
+  let subscriptionExternalEnabled = false;
   try {
-    const settings = JSON.parse(readFileSync(join(workDir, "ai-providers.json"), "utf8")) as { mode?: string; codexEnabled?: boolean };
-    subscriptionCodexEnabled = settings.codexEnabled === true && settings.mode !== "claude";
+    const settings = JSON.parse(readFileSync(join(workDir, "ai-providers.json"), "utf8")) as { mode?: string; codexEnabled?: boolean; antigravityEnabled?: boolean };
+    const codexOk = settings.codexEnabled === true && (settings.mode === "automatic" || settings.mode === "codex");
+    const agyOk = settings.antigravityEnabled === true && (settings.mode === "automatic" || settings.mode === "antigravity");
+    subscriptionExternalEnabled = codexOk || agyOk;
   } catch { /* settings not mirrored yet */ }
-  if (production && !oauthToken && !subscriptionCodexEnabled) throw new Error("AGENT_CLAUDE_CODE_OAUTH_TOKEN or an enabled ChatGPT Codex provider is required in production");
+  if (production && !oauthToken && !subscriptionExternalEnabled) throw new Error("AGENT_CLAUDE_CODE_OAUTH_TOKEN or an enabled Codex/Antigravity provider is required in production");
   const sandboxRequired = parsed.AGENT_SANDBOX_REQUIRED === undefined ? production : flag("false").parse(parsed.AGENT_SANDBOX_REQUIRED);
   const roles = <T>(planner: T, executor: T, reviewer: T): Record<AgentRole, T> => ({ planner, executor, reviewer });
   return {

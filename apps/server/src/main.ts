@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { join, resolve } from "node:path";
@@ -8,6 +9,7 @@ import { loadConfig } from "./config.js";
 import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
 import { PlanUsageMonitor, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
+import { AntigravityAccountMonitor, AntigravityRuntime, safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
 import { ProviderRouter } from "./runtime/provider-router.js";
 import { providerCheckpoint } from "./runtime/provider-checkpoint.js";
 import { CodexAccountMonitor, ProviderSettingsStore, ProviderStateStore, registerProviderRoutes } from "./runtime/provider-routes.js";
@@ -295,10 +297,33 @@ const claudeRuntime: ModelRuntime =
       });
 const codexBinary = process.env.CODEX_BINARY ?? "codex";
 const codexCwd = join(config.dataDir, "codex-chat");
+const antigravityBinary = process.env.ANTIGRAVITY_BINARY ?? "agy";
+const antigravityCwd = join(config.dataDir, "antigravity-chat");
+const antigravityInstalled = spawnSync(antigravityBinary, ["--version"], { env: safeAntigravityEnv(), timeout: 3_000 }).status === 0;
 const providerSettings = new ProviderSettingsStore(join(config.dataDir, "ai-providers.json"), config.tasks ? join(config.tasks.workDir, "ai-providers.json") : undefined);
 const providerState = new ProviderStateStore(join(config.dataDir, "ai-provider-state.json"));
-const codexRuntime = new CodexRuntime({ binary: codexBinary, cwd: codexCwd, ...(process.env.CODEX_MODEL ? { model: process.env.CODEX_MODEL } : {}), webSearch: true, systemPrompt: () => assistantContext().prompt, toolsetFor: (turnId) => toolRegistry.require(turnId) });
-const providerRouter = new ProviderRouter({ claude: claudeRuntime, codex: codexRuntime }, (conversationId, turnId) => store.seedContext(conversationId, config.ownerDisplayName, turnId), providerSettings.get(), Date.now, providerState.read(), (state) => providerState.save(state), (turnId) => providerCheckpoint(db, turnId));
+const codexRuntime = new CodexRuntime({ binary: codexBinary, cwd: codexCwd, ...(process.env.CODEX_MODEL ? { model: process.env.CODEX_MODEL } : {}), ...(process.env.CODEX_FAST_MODEL ? { fastModel: process.env.CODEX_FAST_MODEL } : {}), webSearch: true, systemPrompt: () => assistantContext().prompt, toolsetFor: (turnId) => toolRegistry.require(turnId) });
+const antigravityAccount = new AntigravityAccountMonitor(antigravityBinary);
+const antigravityRuntime = antigravityInstalled
+  ? new AntigravityRuntime({
+      binary: antigravityBinary,
+      cwd: antigravityCwd,
+      monitor: antigravityAccount,
+      family: () => providerSettings.get().antigravityFamily,
+      webSearch: true,
+      systemPrompt: () => assistantContext().prompt,
+      toolsetFor: (turnId) => toolRegistry.require(turnId),
+    })
+  : undefined;
+const providerRouter = new ProviderRouter(
+  { claude: claudeRuntime, codex: codexRuntime, ...(antigravityRuntime ? { antigravity: antigravityRuntime } : {}) },
+  (conversationId, turnId) => store.seedContext(conversationId, config.ownerDisplayName, turnId),
+  providerSettings.get(),
+  Date.now,
+  providerState.read(),
+  (state) => providerState.save(state),
+  (turnId) => providerCheckpoint(db, turnId),
+);
 const codexAccount = new CodexAccountMonitor(codexBinary, codexCwd);
 const runtime: ModelRuntime = config.runtime === "scripted" ? claudeRuntime : providerRouter;
 
@@ -388,12 +413,25 @@ const watcher = new WhatsAppWatcher({
   ownerName: config.ownerDisplayName,
   ownerTurn: (request) => ownerMention.turn?.(request) ?? Promise.resolve(undefined),
   outOfQuota: async () => {
-    const observed = planUsage.read();
-    if (observed?.allowed !== false || observed.stale) return false;
     const state = providerRouter.snapshot();
-    if (state.settings.mode === "claude" || !state.providers.find((provider) => provider.id === "codex")?.available) return true;
-    const account = await codexAccount.read().catch(() => undefined);
-    return account?.ordinaryUsageAllowed !== true && (account?.credits as { hasCredits?: boolean } | undefined)?.hasCredits !== true;
+    const available = state.providers.filter((provider) => provider.available);
+    if (!available.length) return true;
+    const claudeObserved = planUsage.read();
+    const claudeOk = available.some((provider) => provider.id === "claude") && (claudeObserved?.allowed !== false || claudeObserved.stale === true);
+    if (claudeOk) return false;
+    if (available.some((provider) => provider.id === "codex")) {
+      const account = await codexAccount.read().catch(() => undefined);
+      if (account?.ordinaryUsageAllowed === true || (account?.credits as { hasCredits?: boolean } | undefined)?.hasCredits === true) return false;
+    }
+    if (available.some((provider) => provider.id === "antigravity")) {
+      const account = await antigravityAccount.read().catch(() => undefined);
+      if (account?.connected) {
+        const family = state.settings.antigravityFamily;
+        const pools = family === "gemini" ? ["gemini"] as const : family === "claude" ? ["claude"] as const : ["gemini", "claude"] as const;
+        if (pools.some((pool) => account.pools?.[pool]?.available !== false)) return false;
+      }
+    }
+    return true;
   },
   replyLimit: { replies: Number(process.env.WHATSAPP_REPLY_LIMIT ?? 5), minutes: Number(process.env.WHATSAPP_REPLY_WINDOW_MINUTES ?? 30) },
   attachments,
@@ -507,7 +545,7 @@ const app = await buildApp({
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
     registerUsageRoutes(instance, helpers, planUsage);
-    registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns);
+    registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount);
     if (speaker) registerEnrollmentRoutes(instance, helpers, { dir: join(config.dataDir, "voice", "enrollment"), speaker });
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
     registerAttachmentRoutes(instance, helpers, attachments, voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined);

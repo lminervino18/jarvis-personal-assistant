@@ -12,7 +12,17 @@ import type { TaskStore } from "../tasks/task-store.js";
 import type { AgentBackend, AgentDynamicTool, AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
 import { claudeProviderInterruption } from "../tasks/provider-interruption.js";
-import type { ProviderSettings } from "../runtime/provider-router.js";
+import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
+import {
+  isProviderEnabled,
+  normalizeProviderSettings,
+  prefixSessionId,
+  providerOrder,
+  sessionOwner,
+  stripSessionPrefix,
+  type ProviderId,
+  type ProviderSettings,
+} from "../runtime/provider-router.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import type { BuildChatStore, BuildMessage, BuildTodo } from "./build-chat-store.js";
 import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
@@ -48,6 +58,7 @@ export interface BuildSessionDeps {
   /** How often to look for an operation's answer; a second by default. */
   opsPollMs?: number;
   codexBackend?: AgentBackend;
+  backends?: Partial<Record<Exclude<ProviderId, "claude">, AgentBackend>>;
   providerSettings?: () => ProviderSettings;
 }
 
@@ -190,6 +201,16 @@ export class BuildSession {
     return `${message.text}\n\n[El dueño adjuntó ${message.files.names.length === 1 ? "este archivo" : "estos archivos"} en ${folder}: ${message.files.names.join(", ")}. Son suyos y privados: leelos y usalos para lo que pidió, sin mandarlos a servicios externos ni guardarlos en el repositorio.]`;
   }
 
+  private externalBackend(id: Exclude<ProviderId, "claude">): AgentBackend | undefined {
+    return this.deps.backends?.[id] ?? (id === "codex" ? this.deps.codexBackend : undefined);
+  }
+
+  private providerPlan(): ProviderId[] {
+    if (!this.deps.providerSettings) return ["claude"];
+    const settings = normalizeProviderSettings(this.deps.providerSettings());
+    return providerOrder(settings).filter((id) => isProviderEnabled(settings, id) && (id === "claude" || !!this.externalBackend(id)));
+  }
+
   private async turn(): Promise<void> {
     const { store } = this.deps;
     const pending = store.pending();
@@ -200,83 +221,78 @@ export class BuildSession {
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
     const asked = pending.map((message) => this.described(message)).join("\n\n");
-    const settings = this.deps.providerSettings?.();
-    const codexEnabled = !!this.deps.codexBackend && settings?.codexEnabled === true && settings.mode !== "claude";
-    const claudeEnabled = settings?.claudeEnabled !== false && settings?.mode !== "codex";
-    const codexFirst = codexEnabled && (settings?.mode === "codex" || settings?.mode === "automatic" && settings.primary === "codex");
-    let limitedUntil: number | undefined;
-    let preparedWorkspace = false;
+    const plan = this.providerPlan();
+    if (!plan.length) { this.waitForProvider(pendingIds); return; }
     let base: string;
     let prompt: string;
     try {
       const prepared = await this.prepareWorkspace();
-      preparedWorkspace = true;
       base = prepared.base;
       prompt = prepared.note ? `[Aviso del sistema] ${prepared.note}\n\n${asked}` : asked;
-      if (codexFirst) {
-        const outcome = await this.tryCodex(base, prompt);
-        if (outcome.done || store.state().stopRequested) {
-          const stopped = store.state().stopRequested;
-          store.markHandled(pendingIds);
-          store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-          if (stopped) store.post("assistant", "Listo, frené.", this.now());
-          return;
-        }
-        if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
-        if (!claudeEnabled) { this.waitForProvider(pendingIds, outcome.retryAfterMs); return; }
-        prompt = `[Transferencia de JARVIS: Codex se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
-      }
-      if (!claudeEnabled) { this.waitForProvider(pendingIds); return; }
-      const stream = (this.deps.queryFn ?? query)({ prompt, options: this.options(base, store.state().sessionId) });
-      this.stream = stream;
-      for await (const message of stream) limitedUntil = this.absorb(message) ?? limitedUntil;
-      this.crashes = 0;
     } catch (error) {
-      const baseCommit = store.state().baseCommit;
-      if (preparedWorkspace && codexEnabled && baseCommit && claudeProviderInterruption(error)) {
-        if (!codexFirst) {
-          const outcome = await this.tryCodex(baseCommit, asked);
-          if (outcome.done || store.state().stopRequested) {
-            const stopped = store.state().stopRequested;
-            store.markHandled(pendingIds);
-            store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-            if (stopped) store.post("assistant", "Listo, frené.", this.now());
-            return;
-          }
-          if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
-          this.waitForProvider(pendingIds, outcome.retryAfterMs);
-          return;
-        }
-        this.waitForProvider(pendingIds);
-        return;
-      }
       this.crashed(error, pendingIds);
       return;
-    } finally {
-      this.stream = undefined;
     }
-    const stopped = store.state().stopRequested;
-    if (limitedUntil) {
-      if (codexEnabled && !codexFirst) {
-        const outcome = await this.tryCodex(base, prompt);
-        if (outcome.done || store.state().stopRequested) {
-          const stopped = store.state().stopRequested;
-          store.markHandled(pendingIds);
-          store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-          if (stopped) store.post("assistant", "Listo, frené.", this.now());
+    let currentPrompt = prompt;
+    let claudeLimitedUntil: number | undefined;
+    let lastRetryAfterMs: number | undefined;
+    for (const [index, id] of plan.entries()) {
+      const hasNext = index < plan.length - 1;
+      if (id === "claude") {
+        let limitedUntil: number | undefined;
+        try {
+          const stream = (this.deps.queryFn ?? query)({ prompt: currentPrompt, options: this.options(base, store.state().sessionId) });
+          this.stream = stream;
+          for await (const message of stream) limitedUntil = this.absorb(message) ?? limitedUntil;
+          this.crashes = 0;
+        } catch (error) {
+          if (claudeProviderInterruption(error) && (hasNext || index > 0)) {
+            currentPrompt = `[Transferencia de JARVIS: Claude se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked}`;
+            continue;
+          }
+          this.crashed(error, pendingIds);
           return;
+        } finally {
+          this.stream = undefined;
         }
-        if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
+        if (limitedUntil) {
+          claudeLimitedUntil = limitedUntil;
+          if (hasNext) {
+            currentPrompt = `[Transferencia de JARVIS: Claude agotó su cuota. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
+            continue;
+          }
+          break;
+        }
+        const stopped = store.state().stopRequested;
+        store.markHandled(pendingIds);
+        store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
+        if (stopped) store.post("assistant", "Listo, frené.", this.now());
+        return;
       }
-      const at = new Date(Math.max(limitedUntil, this.now().getTime() + 60_000));
+      const backend = this.externalBackend(id);
+      if (!backend) continue;
+      const outcome = await this.tryExternalBackend(id, backend, base, currentPrompt);
+      if (outcome.done || store.state().stopRequested) {
+        const stopped = store.state().stopRequested;
+        store.markHandled(pendingIds);
+        store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
+        if (stopped) store.post("assistant", "Listo, frené.", this.now());
+        return;
+      }
+      if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
+      lastRetryAfterMs = outcome.retryAfterMs ?? lastRetryAfterMs;
+      if (hasNext) {
+        currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
+      }
+    }
+    if (claudeLimitedUntil) {
+      const at = new Date(Math.max(claudeLimitedUntil, this.now().getTime() + 60_000));
       store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
       store.post("system", "Al retomar tras el límite, inspeccioná el código, las publicaciones y las operaciones ya realizadas antes de continuar. No repitas efectos persistentes.", this.now());
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
     }
-    store.markHandled(pendingIds);
-    store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-    if (stopped) store.post("assistant", "Listo, frené.", this.now());
+    this.waitForProvider(pendingIds, lastRetryAfterMs);
   }
 
   private waitForProvider(ids: number[], retryAfterMs = CRASH_RETRY_MS): void {
@@ -293,8 +309,7 @@ export class BuildSession {
     this.deps.store.post("assistant", "Se interrumpió el trabajo en un punto que no puedo repetir con seguridad. Conservé el código y lo dejé quieto para no duplicar acciones; necesito verificar el estado antes de continuar.", this.now());
   }
 
-  private async reviewCodex(base: string, signal: AbortSignal): Promise<AgentRunResult> {
-    const backend = this.deps.codexBackend!;
+  private async reviewExternal(backend: AgentBackend, base: string, signal: AbortSignal): Promise<AgentRunResult> {
     const reviewParent = join(this.deps.layout.root, "build-reviews");
     mkdirSync(reviewParent, { recursive: true });
     const reviewRoot = mkdtempSync(join(reviewParent, "review-"));
@@ -307,9 +322,7 @@ export class BuildSession {
     }
   }
 
-  private async tryCodex(base: string, prompt: string): Promise<{ done: boolean; retryAfterMs?: number; unsafeReplay?: boolean }> {
-    const backend = this.deps.codexBackend;
-    if (!backend) return { done: false };
+  private async tryExternalBackend(provider: Exclude<ProviderId, "claude">, backend: AgentBackend, base: string, prompt: string): Promise<{ done: boolean; retryAfterMs?: number; unsafeReplay?: boolean }> {
     const controller = new AbortController();
     this.codexAbort = controller;
     let published = false;
@@ -340,7 +353,7 @@ export class BuildSession {
         const parsed = PublishInput.safeParse(raw);
         if (!parsed.success || !isCommitTitle(parsed.data.commitTitle.trim())) return codexText("Título o resumen de publicación inválido; usá Conventional Commit en inglés.");
         this.deps.store.update({ activity: "Revisando el cambio…" }, this.now());
-        const reviewed = await this.reviewCodex(base, controller.signal);
+        const reviewed = await this.reviewExternal(backend, base, controller.signal);
         if (controller.signal.aborted || this.deps.store.state().stopRequested) return codexText("La sesión se detuvo antes de publicar.", false);
         if (reviewed.error) return codexText(`El revisor no está disponible: ${reviewed.error.code}`, false);
         const verdict = CodexReviewOutput.safeParse(reviewed.output);
@@ -354,13 +367,13 @@ export class BuildSession {
       },
     };
     const previous = this.deps.store.state().sessionId;
-    const resumeSessionId = previous?.startsWith("codex:") ? previous.slice("codex:".length) : undefined;
+    const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
     const history = this.deps.store.messages(24).map((item) => `${item.role}: ${item.text.slice(0, 800)}`).join("\n").slice(-6_000);
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
-      const result = await backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, "codex")}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resumeSessionId ? { resumeSessionId } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, server, publish] : [steps, publish] });
+      const result = await backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resumeSessionId ? { resumeSessionId } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, server, publish] : [steps, publish] });
       if (published) {
-        this.deps.store.update({ sessionId: result.sessionId ? `codex:${result.sessionId}` : null }, this.now());
+        this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
         this.deps.store.post("assistant", "Lo estoy publicando.", this.now());
         return { done: true };
       }
@@ -369,11 +382,11 @@ export class BuildSession {
       const output = CodexBuildOutput.safeParse(result.output);
       if (!output.success) return { done: false, unsafeReplay: true };
       if (controller.signal.aborted || this.deps.store.state().stopRequested) return { done: false };
-      this.deps.store.update({ sessionId: result.sessionId ? `codex:${result.sessionId}` : null }, this.now());
+      this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
       if (output.data.answer.trim()) this.deps.store.post("assistant", output.data.answer.trim(), this.now());
       return { done: true };
     } catch (error) {
-      this.deps.log.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "Codex build turn failed");
+      this.deps.log.warn({ provider, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "External build turn failed");
       return { done: false, unsafeReplay: true };
     } finally {
       if (this.codexAbort === controller) this.codexAbort = undefined;
@@ -469,7 +482,7 @@ export class BuildSession {
       cwd: this.deps.workspace,
       env: this.deps.env,
       model: this.deps.model,
-      ...(sessionId && !sessionId.startsWith("codex:") ? { resume: sessionId } : {}),
+      ...(sessionId && sessionOwner(sessionId) === "claude" ? { resume: sessionId } : {}),
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       canUseTool: allowEverything,

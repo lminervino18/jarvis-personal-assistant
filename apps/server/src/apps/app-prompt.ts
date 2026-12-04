@@ -1,5 +1,7 @@
+import type { ProviderId } from "../runtime/provider-router.js";
+
 /** Shared app contract, with provider-specific publication and progress instructions. */
-export function appBuilderPrompt(app: { title: string; slug: string }, provider: "claude" | "codex" = "claude"): string {
+export function appBuilderPrompt(app: { title: string; slug: string }, provider: ProviderId = "claude"): string {
   return `
 # Constructor de apps de JARVIS
 

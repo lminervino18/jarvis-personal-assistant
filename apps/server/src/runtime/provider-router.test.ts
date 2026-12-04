@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelRuntime, RuntimeEvent, RuntimeTurnInput } from "@jarvis/contracts";
 import { ProviderRouter } from "./provider-router.js";
 import { CodexRuntime } from "./codex-runtime.js";
+import { AntigravityAccountMonitor, AntigravityRuntime } from "./antigravity-runtime.js";
 import { providerCheckpoint } from "./provider-checkpoint.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { toolsByName } from "../tools/index.js";
@@ -264,9 +265,97 @@ describe("ProviderRouter", () => {
   it("reports an uninstalled provider separately from one merely in cooldown", () => {
     const router = new ProviderRouter({ claude: runtime([], []) }, () => undefined, settings);
     expect(router.snapshot().providers.find((provider) => provider.id === "codex")).toMatchObject({ installed: false, available: false });
+    expect(router.snapshot().providers.find((provider) => provider.id === "antigravity")).toMatchObject({ installed: false, available: false });
     expect(router.snapshot().providers.find((provider) => provider.id === "claude")).toMatchObject({ installed: true, available: true });
   });
+
+  it("fails over across all three providers respecting configured fallbackOrder and prefixes antigravity sessions", async () => {
+    const order: string[] = [];
+    const agyCalls: RuntimeTurnInput[] = [];
+    const router = new ProviderRouter(
+      {
+        claude: { name: "claude", async *runTurn() { order.push("claude"); yield { type: "error", code: "quota_exceeded", message: "limit" }; } },
+        codex: { name: "codex", async *runTurn() { order.push("codex"); yield { type: "error", code: "quota_exceeded", message: "limit" }; } },
+        antigravity: runtime([{ type: "session", sessionId: "agy-1", model: "gemini-4-hydrogen-medium", tools: [], mcpServers: ["jarvis"], authSource: "google-ai-pro" }, { type: "text_delta", text: "desde antigravity" }, { type: "result", sessionId: "agy-1", text: "desde antigravity", durationMs: 1, numTurns: 1, usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 15 } }], agyCalls),
+      },
+      () => "historial verificado",
+      { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["claude", "codex", "antigravity"] },
+    );
+    const events: RuntimeEvent[] = [];
+    for await (const event of router.runTurn(input("claude-s1"))) events.push(event);
+    expect(order).toEqual(["claude", "codex"]);
+    expect(agyCalls[0]).toMatchObject({ resumeSessionId: undefined, seedContext: "historial verificado" });
+    expect(events.find((event) => event.type === "result")).toMatchObject({ sessionId: "antigravity:agy-1", text: "desde antigravity" });
+    expect(router.snapshot().active).toBe("antigravity");
+    expect(router.snapshot().activeModel).toBe("gemini-4-hydrogen-medium");
+  });
+
+  it("honors Solo Antigravity and strips foreign Claude model names in complete()", async () => {
+    const receivedModels: (string | undefined)[] = [];
+    const router = new ProviderRouter(
+      {
+        claude: { name: "claude", runTurn() { throw new Error("must not run"); } },
+        antigravity: {
+          name: "antigravity",
+          async *runTurn() { yield { type: "result", sessionId: "s-agy", text: "ok", durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 2 } }; },
+          async complete(req) { receivedModels.push(req.model); return "hecho"; },
+        },
+      },
+      () => undefined,
+      { mode: "antigravity", primary: "antigravity", claudeEnabled: true, codexEnabled: false, antigravityEnabled: true },
+    );
+    expect(await router.complete({ system: "s", prompt: "p", role: "fast", model: "claude-haiku-5-5" }, new AbortController().signal)).toBe("hecho");
+    expect(receivedModels).toEqual([undefined]);
+  });
 });
+
+it.skipIf(process.env.ANTIGRAVITY_REAL_FAILOVER_TEST !== "1")("continues a real Antigravity turn after Claude and Codex quota exhaustion with verified memory write", async () => {
+  const db = openMigratedDatabase(":memory:");
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-real-agy-failover-"));
+  try {
+    const now = new Date().toISOString();
+    db.prepare("INSERT INTO conversations (id, created_at, updated_at) VALUES (?, ?, ?)").run("c1", now, now);
+    const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set() }, emitCard: () => {}, emitPlayerCommand: () => {} };
+    const claude: ModelRuntime = { name: "simulated-claude", async *runTurn() {
+      yield { type: "tool_start", toolUseId: "write", name: "mcp__jarvis__memory_update" };
+      const result = await runTool(ctx, toolsByName.get("memory_update")!, { content: "La clave de failover Antigravity es SOLAZUL", category: "fact" });
+      expect(result.ok).toBe(true);
+      yield { type: "tool_end", toolUseId: "write", name: "mcp__jarvis__memory_update", isError: false };
+      yield { type: "error", code: "quota_exceeded", message: "fixture limit" };
+    } };
+    const codex: ModelRuntime = { name: "simulated-codex", async *runTurn() {
+      yield { type: "error", code: "quota_exceeded", message: "fixture limit" };
+    } };
+    let searched = 0;
+    const search = createCodexTurnTools(ctx, [toolsByName.get("memory_search")!])[0]!;
+    const binary = process.env.ANTIGRAVITY_BINARY ?? "agy";
+    const antigravity = new AntigravityRuntime({
+      binary,
+      cwd,
+      monitor: new AntigravityAccountMonitor(binary),
+      family: () => "auto",
+      systemPrompt: () => "Sos JARVIS. Usá la herramienta memory_search del servidor jarvis y respondé en español.",
+      toolsetFor: () => ({ server: {} as never, allowedTools: [], security: ctx.security, codexTools: [{ ...search, async invoke(args) { searched++; return search.invoke(args); } }] }),
+    });
+    const router = new ProviderRouter(
+      { claude, codex, antigravity },
+      () => "Historial verificado de prueba",
+      { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["claude", "codex", "antigravity"] },
+      Date.now,
+      undefined,
+      undefined,
+      (turnId) => providerCheckpoint(db, turnId),
+    );
+    const events: RuntimeEvent[] = [];
+    for await (const event of router.runTurn({ ...input(), text: "Buscá en memoria la clave de failover Antigravity y decime cuál es.", signal: AbortSignal.timeout(90_000) })) events.push(event);
+    if (events.at(-1)?.type === "error") throw new Error(JSON.stringify(events.at(-1)));
+    expect(searched).toBeGreaterThan(0);
+    const result = events.find((event) => event.type === "result");
+    expect(result).toMatchObject({ sessionId: expect.stringMatching(/^antigravity:/) });
+    expect(result?.type === "result" ? result.text : "").toContain("SOLAZUL");
+    expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
+  } finally { db.close(); rmSync(cwd, { recursive: true, force: true }); }
+}, 120_000);
 
 it.skipIf(process.env.CODEX_REAL_FAILOVER_TEST !== "1")("continues a real Codex turn after a simulated Claude quota and verified memory write", async () => {
   const db = openMigratedDatabase(":memory:");

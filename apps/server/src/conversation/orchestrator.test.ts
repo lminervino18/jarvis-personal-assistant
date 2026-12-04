@@ -70,7 +70,7 @@ describe("partial provider failure", () => {
     const input = turn(conversationId, "terminá mi tarea");
     await orchestrator.startTurn(input);
     expect(pendingTurns?.status(input.turnId)).toBe("queued");
-    expect(store.turnMessages(input.turnId).find((item) => item.role === "system")?.text).toContain("Claude y Codex agotaron su cuota");
+    expect(store.turnMessages(input.turnId).find((item) => item.role === "system")?.text).toContain("Los proveedores de IA habilitados agotaron su cuota");
   });
 
   it("delivers a discrete recovery notice when the primary works again", async () => {

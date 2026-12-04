@@ -486,4 +486,24 @@ describe("app builder", () => {
     await builder.stop();
     expect(existsSync(join(workDir, "app-review-orphan"))).toBe(false);
   });
+
+  it("builds and reviews an app with Antigravity after Claude and Codex both exhaust quota", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(now.getTime() / 1000) + 3600 } } as unknown as SDKMessage;
+    const queryFn = (() => Object.assign((async function* () { yield init; yield quota; })(), { interrupt: async () => {} })) as never;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() { return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "codex quota" } }; } };
+    const agyBackend: AgentBackend = { name: "fake-agy", runsCommands: true, async run(request) {
+      if (request.role === "executor") {
+        writeFileSync(join(request.dirs.cwd, "app", "server.mjs"), "console.log('agy')\n");
+        return { costUsd: 0, turns: 1, models: ["gemini-4-carbon-medium"], output: { resumen: "App creada con Antigravity" } };
+      }
+      return { costUsd: 0, turns: 1, models: ["gemini-4-neon-medium"], output: { approved: true, problems: [] } };
+    } };
+    const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["claude", "codex", "antigravity"] };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: codexBackend, antigravity: agyBackend }, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "agy-app", title: "Agy App", secret: newSecret(), request: "una app simple" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "built", summary: "App creada con Antigravity" });
+  });
 });

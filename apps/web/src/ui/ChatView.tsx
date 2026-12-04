@@ -56,7 +56,7 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
     if (demo || snapshot.busy) return;
     let alive = true;
     void fetch("/api/ai", { credentials: "same-origin" }).then((response) => response.ok ? response.json() as Promise<{ active?: string; activeModel?: string }> : null).then((state) => {
-      if (alive) setProvider(state?.active ? `${state.active === "claude" ? "Claude" : "Codex"}${state.activeModel && state.activeModel !== "No disponible" ? ` · ${state.activeModel}` : ""}` : null);
+      if (alive) setProvider(state?.active ? `${state.active === "claude" ? "Claude" : state.active === "codex" ? "Codex" : "Antigravity"}${state.activeModel && state.activeModel !== "No disponible" ? ` · ${state.activeModel}` : ""}` : null);
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [demo, snapshot.busy]);
