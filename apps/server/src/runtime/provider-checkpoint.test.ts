@@ -16,3 +16,15 @@ it("transfers only verified effects and pending confirmations from the interrupt
     expect(providerCheckpoint(db, "missing")).toBeUndefined();
   } finally { db.close(); }
 });
+
+it("refuses a failover checkpoint that would omit completed effects", () => {
+  const db = openMigratedDatabase(":memory:");
+  try {
+    const now = new Date().toISOString();
+    const insert = db.prepare("INSERT INTO tool_executions (idempotency_key, tool, turn_id, result_json, created_at) VALUES (?, ?, ?, ?, ?)");
+    for (let index = 0; index < 31; index++) insert.run(`effect-${index}`, "memory_update", "overflow", '{"ok":true}', now);
+    expect(providerCheckpoint(db, "overflow")).toBeUndefined();
+    for (let index = 0; index < 11; index++) insert.run(`large-${index}`, "memory_update", "large", JSON.stringify({ content: "x".repeat(2_000) }), now);
+    expect(providerCheckpoint(db, "large")).toBeUndefined();
+  } finally { db.close(); }
+});
