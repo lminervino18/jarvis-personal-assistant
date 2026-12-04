@@ -107,6 +107,12 @@ export class BuildChatStore {
     for (const id of ids) mark.run(id);
   }
 
+  /** Retry the same request after both providers become unavailable without duplicating it. */
+  requeue(ids: number[]): void {
+    const mark = this.db.prepare("UPDATE build_messages SET handled = 0 WHERE id = ? AND role != 'assistant'");
+    for (const id of ids) mark.run(id);
+  }
+
   /** The conversation the owner sees: their messages and the answers, the last `limit`. */
   messages(limit = 200): BuildMessage[] {
     const rows = this.db.prepare("SELECT id, role, text, created_at, files_json FROM build_messages WHERE role != 'system' ORDER BY id DESC LIMIT ?").all(limit) as MessageRow[];

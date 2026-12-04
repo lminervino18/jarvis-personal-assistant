@@ -49,6 +49,35 @@ it("accepts official hosted web search for a Codex planner without enabling nati
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
+it("registers and executes a workflow-owned JARVIS dynamic tool through App Server", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-workflow-tool-"));
+  const binary = join(cwd, "fake-codex");
+  writeFileSync(binary, `#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+let registered=false;
+rl.on('line',(line)=>{ const m=JSON.parse(line);
+  if(m.method==='initialize') return send({id:m.id,result:{}});
+  if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
+  if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
+  if(m.method==='model/list') return send({id:m.id,result:{data:[]}});
+  if(m.method==='thread/start') { registered=m.params.dynamicTools[0].tools.some(t=>t.name==='pasos'); return send({id:m.id,result:{thread:{id:'thread-1'}}}); }
+  if(m.method==='turn/start') {
+    send({id:m.id,result:{turn:{id:'turn-1'}}});
+    send({id:'tool-1',method:'item/tool/call',params:{threadId:'thread-1',turnId:'turn-1',namespace:'jarvis_dev',tool:registered?'pasos':'missing',arguments:{step:'working'}}});
+    send({method:'item/completed',params:{threadId:'thread-1',item:{type:'agentMessage',text:'{"answer":"listo"}'}}});
+    send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'completed'}}});
+  }
+});`, { mode: 0o700 });
+  let invoked = 0;
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal, dynamicTools: [{ name: "pasos", description: "Progress", inputSchema: { type: "object", properties: { step: { type: "string" } }, required: ["step"] }, async invoke() { invoked++; return { success: true, contentItems: [{ type: "inputText", text: "updated" }] }; } }] });
+    expect(invoked).toBe(1);
+    expect(result.output).toEqual({ answer: "listo" });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
 it("rejects a successful Codex report when its last test command failed", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-failed-check-"));
   const binary = join(cwd, "fake-codex");

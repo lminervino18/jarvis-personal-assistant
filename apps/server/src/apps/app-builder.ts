@@ -5,6 +5,7 @@ import { z } from "zod";
 import { allowEverything, describeTool } from "../build-chat/build-session.js";
 import type { ProviderSettings } from "../runtime/provider-router.js";
 import type { AgentBackend, AgentRunResult } from "../tasks/agent-backend.js";
+import { claudeProviderInterruption } from "../tasks/provider-interruption.js";
 import { APP_REVIEWER_PROMPT, appBuilderPrompt } from "./app-prompt.js";
 import type { App, AppStep, AppStore } from "./app-store.js";
 
@@ -32,14 +33,6 @@ export interface AppBuilderDeps {
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
 const CodexAppOutput = z.object({ resumen: z.string().min(1).max(1500), links: z.array(z.object({ label: z.string().min(1).max(40), path: z.string().max(200) })).max(20).optional() });
 const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.string().max(500)).max(20) });
-
-function providerInterruption(error: unknown): boolean {
-  const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-  const message = error instanceof Error ? error.message : String(error);
-  return /^(?:authentication_failed|rate_limit|billing_error|overloaded|server_error|ECONNRESET|ETIMEDOUT)$/.test(code)
-    || /(?:authentication_failed|rate.limit|usage.limit|quota.exceeded|overloaded)/i.test(message)
-    || /(?:claude|anthropic|agent sdk).*(?:connection closed|ECONNRESET|ETIMEDOUT|provider unavailable)/i.test(message);
-}
 
 /** Problems that keep an app from running under the production contract, or none. */
 export function contractProblems(appDir: string): string[] {
@@ -163,7 +156,7 @@ export class AppBuilder {
       }
       this.crashes.delete(app.id);
     } catch (error) {
-      if (codexEnabled && providerInterruption(error)) {
+      if (codexEnabled && claudeProviderInterruption(error)) {
         if (!codexFirst) {
           const outcome = await this.tryCodex(app, prompt);
           if (outcome.published || store.require(app.id).status !== "building") return;

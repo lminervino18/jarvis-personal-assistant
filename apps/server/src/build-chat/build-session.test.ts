@@ -7,9 +7,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import { TaskStore } from "../tasks/task-store.js";
 import { WorkLayout } from "../tasks/workspace.js";
+import type { OpsSpool } from "../ops/server-ops.js";
+import type { AgentBackend, AgentRunRequest } from "../tasks/agent-backend.js";
+import { CodexAgentBackend } from "../tasks/codex-agent-backend.js";
+import type { ProviderSettings } from "../runtime/provider-router.js";
 import { BuildChatService } from "./build-chat-service.js";
 import { BuildChatStore } from "./build-chat-store.js";
-import { allowEverything, BuildSession, describeTool, runsInBackground } from "./build-session.js";
+import { allowEverything, BuildSession, describeTool, runsInBackground, type BuildSessionDeps } from "./build-session.js";
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -20,7 +24,7 @@ const init = (session = "s1") => ({ type: "system", subtype: "init", session_id:
 const say = (...content: object[]) => ({ type: "assistant", parent_tool_use_id: null, message: { content } }) as unknown as SDKMessage;
 const done = () => ({ type: "result", subtype: "success", session_id: "s1" }) as unknown as SDKMessage;
 
-function setup(scripts: Script[], diff = "diff --git a/a b/a\n") {
+function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<BuildSessionDeps> = {}) {
   const root = mkdtempSync(join(tmpdir(), "jarvis-construir-"));
   dirs.push(root);
   const db = openMigratedDatabase(":memory:", workMigrations);
@@ -63,6 +67,7 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n") {
     queryFn,
     git,
     setup: async () => {},
+    ...extra,
   });
   tasks.beat(now, {});
   const service = new BuildChatService(store, tasks, () => now);
@@ -285,6 +290,216 @@ describe("Construir as a conversation", () => {
     env.advance(5 * 60_000);
     expect(env.service.view().state.status).toBe("offline");
   });
+});
+
+describe("Construir with Codex", () => {
+  const codexOnly: ProviderSettings = { mode: "codex", primary: "codex", claudeEnabled: true, codexEnabled: true };
+  const automatic: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
+
+  it("answers in Solo Codex without opening Claude and retains a provider-native session", async () => {
+    const calls: AgentRunRequest[] = [];
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      calls.push(request);
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-1", output: { answer: "Te ayudo con eso." } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("¿Qué hace JARVIS?");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(0);
+    expect(calls[0]?.prompt).toContain("¿Qué hace JARVIS?");
+    expect(calls[0]?.prompt).not.toContain("mcp__jarvis__publicar");
+    expect(env.store.state()).toMatchObject({ sessionId: "codex:thread-1", status: "idle" });
+    expect(env.visible().at(-1)).toBe("assistant: Te ayudo con eso.");
+  });
+
+  it("continues a Claude quota-limited request with Codex without asking again", async () => {
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Date.parse("2026-11-28T14:00:00Z") / 1000 } } as unknown as SDKMessage;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-2", output: { answer: "Continué y terminé." } };
+    } };
+    const env = setup([async function* () { yield init(); yield quota; }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    env.service.request("Hacé algo largo");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(1);
+    expect(env.store.state()).toMatchObject({ sessionId: "codex:thread-2", status: "idle" });
+    expect(env.visible().at(-1)).toBe("assistant: Continué y terminé.");
+    expect(env.store.pending()).toEqual([]);
+  });
+
+  it("fails over Claude authentication errors but not a generic tool disconnect", async () => {
+    let codexCalls = 0;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      codexCalls++;
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "auth-thread", output: { answer: "Sigo acá." } };
+    } };
+    const auth = setup([async function* () { yield init(); throw new Error("Claude authentication_failed"); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    auth.service.request("Hacé algo");
+    await auth.session.tick();
+    expect(codexCalls).toBe(1);
+    expect(auth.visible().at(-1)).toBe("assistant: Sigo acá.");
+
+    const toolError = setup([async function* () { yield init(); throw new Error("tool connection closed"); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    toolError.service.request("Otro pedido");
+    await toolError.session.tick();
+    expect(codexCalls).toBe(1);
+    expect(toolError.store.state().status).toBe("waiting");
+  });
+
+  it("keeps a Solo Codex request durable when usage is exhausted and resumes it later", async () => {
+    let available = false;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return available ? { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-3", output: { answer: "Retomé." } }
+        : { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota", retryAfterMs: 120_000 } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("No pierdas este pedido");
+    await env.session.tick();
+    expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:02:00.000Z" });
+    expect(env.store.pending().filter((message) => message.role === "owner")).toHaveLength(1);
+    available = true;
+    env.advance(121_000);
+    await env.session.tick();
+    expect(env.visible().at(-1)).toBe("assistant: Retomé.");
+    expect(env.store.pending()).toEqual([]);
+  });
+
+  it("recovers the original request after a process dies mid-Codex turn", async () => {
+    const seen: string[] = [];
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      seen.push(request.prompt);
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "recovered-thread", output: { answer: "Retomé después del reinicio." } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("Arreglá lo que falta");
+    env.store.update({ status: "working" }, env.at());
+    env.session.start();
+    await env.session.tick();
+    await env.session.stop();
+    expect(seen[0]).toContain("Arreglá lo que falta");
+    expect(env.visible().at(-1)).toBe("assistant: Retomé después del reinicio.");
+    expect(env.store.pending()).toEqual([]);
+  });
+
+  it("reviews in an isolated copy before publishing through the existing signed task", async () => {
+    let reviewCwd = "";
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      if (request.role === "reviewer") {
+        reviewCwd = request.dirs.cwd;
+        writeFileSync(join(reviewCwd, "reviewer-marker"), "not published");
+        return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: true, problems: [] } };
+      }
+      const steps = request.dynamicTools?.find((item) => item.name === "pasos");
+      const publish = request.dynamicTools?.find((item) => item.name === "publicar");
+      expect((await steps?.invoke({ steps: [{ text: "Construir", status: "completed" }] }))?.success).toBe(true);
+      expect((await publish?.invoke({ commitTitle: "feat(build): add feature", summary: "Una mejora terminada." }))?.contentItems[0]?.text).toContain("publicador");
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-publish", output: { answer: "Lo estoy publicando." } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("Construí una mejora");
+    await env.session.tick();
+    expect(reviewCwd).not.toBe(env.workspace);
+    expect(existsSync(join(env.workspace, "reviewer-marker"))).toBe(false);
+    expect(env.store.state()).toMatchObject({ status: "idle", sessionId: "codex:thread-publish", todos: [{ content: "Construir", status: "completed" }] });
+    expect(env.tasks.require(env.store.state().shipTaskId!)).toMatchObject({ status: "ready", source: "build-chat" });
+  });
+
+  it("does not strand a normal answer after Codex calls publicar with invalid arguments", async () => {
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      const publish = request.dynamicTools?.find((item) => item.name === "publicar");
+      expect((await publish?.invoke({ commitTitle: "not a conventional commit", summary: "No se publica." }))?.contentItems[0]?.text).toContain("inválido");
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-no-publish", output: { answer: "No publiqué ningún cambio." } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("Decime si hay cambios para publicar");
+    await env.session.tick();
+    expect(env.store.state().status).toBe("idle");
+    expect(env.store.pending()).toEqual([]);
+    expect(env.visible().at(-1)).toBe("assistant: No publiqué ningún cambio.");
+  });
+
+  it("does not replay a publication if Codex loses quota after the publish boundary", async () => {
+    const settings: ProviderSettings = { mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: true };
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      if (request.role === "reviewer") return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: true, problems: [] } };
+      const publish = request.dynamicTools?.find((item) => item.name === "publicar");
+      await expect(publish?.invoke({ commitTitle: "feat(build): fix issue", summary: "Corrección" })).rejects.toThrow("publication interrupted");
+      return { costUsd: 0, turns: 1, models: [], error: { code: "usage_limit", message: "quota" } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => settings, git: async (args) => {
+      if (args[0] === "clone") mkdirSync(join(env.workspace, ".git"), { recursive: true });
+      if (args[0] === "rev-parse") return "base123\n";
+      if (args[0] === "add") throw new Error("publication interrupted");
+      return "";
+    } });
+    env.service.request("Publicá el cambio");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(0);
+    expect(env.visible().at(-1)).toContain("no puedo repetir con seguridad");
+  });
+
+  it("exposes the same server-operations bridge and never replays a mutable operation after failure", async () => {
+    const settings: ProviderSettings = { mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: true };
+    let operations = 0;
+    const ops = {
+      available: () => true,
+      submit: () => ({ id: "op-1" }),
+      result: () => (operations++, { ok: true, output: "Reiniciado" }),
+    } as unknown as OpsSpool;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      const server = request.dynamicTools?.find((item) => item.name === "servidor");
+      expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]?.text).toBe("Reiniciado");
+      return { costUsd: 0, turns: 1, models: ["codex"], error: { code: "usage_limit", message: "quota" } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => settings, ops });
+    env.service.request("Reiniciá el servidor");
+    await env.session.tick();
+    expect(operations).toBe(1);
+    expect(env.prompts).toHaveLength(0);
+    expect(env.store.state().status).toBe("idle");
+    expect(env.visible().at(-1)).toContain("no puedo repetir con seguridad");
+  });
+
+  it.skipIf(process.env.CODEX_REAL_BUILD_TEST !== "1")("answers through the real ChatGPT Codex subscription in Construir", async () => {
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000 });
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("Respondé brevemente en castellano: ¿qué significa el nombre JARVIS? No cambies archivos ni publiques.");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(0);
+    expect(env.store.state().status).toBe("idle");
+    expect(env.store.state().sessionId).toMatch(/^codex:/);
+    expect(env.visible().at(-1)).toMatch(/^assistant: .+/);
+  }, 150_000);
+
+  it.skipIf(process.env.CODEX_REAL_BUILD_EDIT_TEST !== "1")("edits a fixture through the real Codex Construir tool bridge", async () => {
+    const items: string[] = [];
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000, onItem: (kind) => items.push(kind) });
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    mkdirSync(join(env.workspace, ".git"), { recursive: true });
+    writeFileSync(join(env.workspace, "fixture.txt"), "El total es 41.\n");
+    env.store.update({ baseCommit: "base123" }, env.at());
+    env.service.request("Prueba local: llamá a jarvis_dev.pasos con un paso en curso; luego usá jarvis_dev.edit_file para cambiar 41 por 42 en fixture.txt y jarvis_dev.read_file para verificar. No uses comandos ni publiques. Respondé brevemente en JSON con answer.");
+    await env.session.tick();
+    expect(env.store.state().status).toBe("idle");
+    expect(readFileSync(join(env.workspace, "fixture.txt"), "utf8")).toBe("El total es 42.\n");
+    expect(items).toContain("dynamicToolCall:edit_file");
+    expect(env.store.state().todos.length).toBeGreaterThan(0);
+    expect(env.store.state().sessionId).toMatch(/^codex:/);
+    expect(env.visible().at(-1)).toMatch(/^assistant: (?!Se interrumpió).+/);
+  }, 150_000);
+
+  it.skipIf(process.env.CODEX_REAL_BUILD_RESUME_TEST !== "1")("resumes a real ChatGPT Codex Construir thread on a second owner turn", async () => {
+    const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000 });
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    env.service.request("Guardá para esta conversación la clave de prueba MEJI3V. Respondé brevemente, sin herramientas ni archivos.");
+    await env.session.tick();
+    const firstSession = env.store.state().sessionId;
+    expect(firstSession).toMatch(/^codex:/);
+    env.service.request("¿Cuál era la clave de prueba del mensaje anterior? Respondé solo la clave.");
+    await env.session.tick();
+    expect(env.store.state().sessionId).toBe(firstSession);
+    expect(env.visible().at(-1)).toContain("MEJI3V");
+    expect(env.store.pending()).toEqual([]);
+  }, 250_000);
 });
 
 describe("Construir's checkout", () => {

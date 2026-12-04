@@ -27,8 +27,9 @@ export class CodexAgentBackend implements AgentBackend {
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     // Native Codex shell/file tools would bypass JARVIS's per-task authorization.
     // Only expose the same explicitly scoped tool bridge used for this phase.
+    const tools = [...createCodexAgentTools(request), ...(request.dynamicTools ?? [])];
+    if (new Set(tools.map((tool) => tool.name)).size !== tools.length) return failure("internal", "Duplicate JARVIS tool name");
     const connection = new CodexConnection(this.options.binary, request.dirs.cwd, "chat", request.role !== "reviewer");
-    const tools = createCodexAgentTools(request);
     const abort = () => connection.close();
     request.signal.addEventListener("abort", abort, { once: true });
     const timeout = setTimeout(() => connection.close(), this.options.timeoutMs);
@@ -75,7 +76,7 @@ export class CodexAgentBackend implements AgentBackend {
           this.options.onItem?.(`dynamicToolCall:${tool.name}`);
           try {
             const result = await tool.invoke(params?.arguments);
-            if (!result.success && ["write_file", "edit_file", "run_command"].includes(tool.name)) failedMutation = true;
+            if (!result.success && (["write_file", "edit_file", "run_command"].includes(tool.name) || request.dynamicTools?.includes(tool))) failedMutation = true;
             if (tool.name === "run_command" && typeof result.exitCode === "number") {
               const command = typeof (params?.arguments as Record<string, unknown> | undefined)?.command === "string" ? String((params?.arguments as Record<string, unknown>).command) : undefined;
               if (result.exitCode !== 0) failedCommand = command ?? "unknown command";
@@ -83,7 +84,7 @@ export class CodexAgentBackend implements AgentBackend {
             }
             connection.respond(message.id, { success: result.success, contentItems: result.contentItems });
           } catch {
-            if (["write_file", "edit_file", "run_command"].includes(tool.name)) failedMutation = true;
+            if (["write_file", "edit_file", "run_command"].includes(tool.name) || request.dynamicTools?.includes(tool)) failedMutation = true;
             connection.respond(message.id, { success: false, contentItems: [{ type: "inputText", text: "JARVIS development tool failed" }] });
           }
           continue;

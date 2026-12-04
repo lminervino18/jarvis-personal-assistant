@@ -33,6 +33,15 @@ export interface AgentRunRequest {
   outputSchema: z.ZodType;
   resumeSessionId?: string;
   signal: AbortSignal;
+  /** Workflow-specific JARVIS tools; implementations may ignore these only when unused. */
+  dynamicTools?: AgentDynamicTool[];
+}
+
+export interface AgentDynamicTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  invoke(args: unknown): Promise<{ success: boolean; contentItems: { type: "inputText"; text: string }[]; exitCode?: number }>;
 }
 
 export interface AgentRunResult {

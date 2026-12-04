@@ -52,6 +52,8 @@ const build = new BuildSession({
   log: logger,
   timezone: config.timezone,
   ops: new OpsSpool(join(config.workDir, "ops")),
+  codexBackend,
+  providerSettings: () => readAgentProviderSettings(join(config.workDir, "ai-providers.json")),
 });
 
 const apps = new AppBuilder({
