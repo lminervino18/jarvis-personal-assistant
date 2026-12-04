@@ -39,8 +39,8 @@ RUN apt-get update \
  && npm install --global --no-fund --no-audit @openai/codex@0.173.0 \
  && groupadd --gid 10001 jarvis \
  && useradd --uid 10001 --gid jarvis --create-home --home-dir /home/jarvis --shell /usr/sbin/nologin jarvis \
- && mkdir -p /data /work /codex-home /app/models \
- && chown jarvis:jarvis /data /work /codex-home
+ && mkdir -p /data/codex-chat /work /codex-home /codex-bridge /app/models \
+ && chown jarvis:jarvis /data /data/codex-chat /work /codex-home /codex-bridge
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \

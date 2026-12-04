@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
 import type { CompletionRequest, ModelRuntime, RuntimeEvent, RuntimeTurnInput } from "@jarvis/contracts";
@@ -12,12 +13,12 @@ import { codexUsageRoute } from "./codex-usage-policy.js";
 type Message = { id?: number | string; method?: string; result?: Record<string, unknown>; error?: { code?: number; message?: string; data?: Record<string, unknown> }; params?: Record<string, unknown> };
 const execFileAsync = promisify(execFile);
 
-function safeEnv(): NodeJS.ProcessEnv {
+export function safeCodexEnv(): NodeJS.ProcessEnv {
   const allowed = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "CODEX_HOME", "TMPDIR"];
   return Object.fromEntries(allowed.filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
 }
 
-function disabledConfiguredMcpArgs(): string[] {
+export function disabledConfiguredMcpArgs(): string[] {
   const path = join(process.env.CODEX_HOME ?? join(homedir(), ".codex"), "config.toml");
   try {
     const contents = readFileSync(path, "utf8");
@@ -36,7 +37,11 @@ export class CodexConnection {
   private ended = false;
 
   constructor(binary: string, cwd: string, mode: "chat" | "agent" = "chat", webSearch = false) {
-    this.proc = spawn(binary, ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${mode === "chat" ? "read-only" : "workspace-write"}"`, "-c", `web_search="${webSearch ? "live" : "disabled"}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(mode === "chat" ? ["-c", "features.shell_tool=false"] : []), "-c", "features.apps=false"], { cwd, env: safeEnv(), stdio: ["pipe", "pipe", "pipe"] });
+    const bridge = process.env.CODEX_BRIDGE_SOCKET;
+    const command = bridge ? process.execPath : binary;
+    const args = bridge ? [process.env.CODEX_BRIDGE_CLIENT ?? fileURLToPath(new URL("./codex-bridge-main.js", import.meta.url)), "client", mode, webSearch ? "live" : "disabled"]
+      : ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${mode === "chat" ? "read-only" : "workspace-write"}"`, "-c", `web_search="${webSearch ? "live" : "disabled"}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(mode === "chat" ? ["-c", "features.shell_tool=false"] : []), "-c", "features.apps=false"];
+    this.proc = spawn(command, args, { cwd, env: { ...safeCodexEnv(), ...(bridge ? { CODEX_BRIDGE_SOCKET: bridge } : {}) }, stdio: ["pipe", "pipe", "pipe"] });
     this.exited = new Promise((resolve) => this.proc.once("exit", () => resolve()));
     this.proc.stderr.resume();
     this.proc.on("error", () => this.close());
