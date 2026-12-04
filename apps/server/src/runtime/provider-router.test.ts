@@ -38,6 +38,16 @@ describe("ProviderRouter", () => {
     expect(router.snapshot().switches).toBe(1);
   });
 
+  it("counts a successful failover once when Claude was already active", async () => {
+    const result: RuntimeEvent = { type: "result", sessionId: "thread", text: "seguimos", durationMs: 1, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 } };
+    const router = new ProviderRouter({ claude: runtime([{ type: "error", code: "quota_exceeded", message: "limit" }], []), codex: runtime([result], []) }, () => "history", settings, () => 1_000, { switches: 0, active: "claude", health: { claude: { retryAt: 0, turns: 1, totalMs: 1 }, codex: { retryAt: 0, turns: 0, totalMs: 0 } }, history: [] });
+    const events: RuntimeEvent[] = [];
+    for await (const event of router.runTurn(input())) events.push(event);
+    expect(events.at(-1)).toMatchObject({ type: "result", sessionId: "codex:thread" });
+    expect(router.snapshot().switches).toBe(1);
+    expect(router.snapshot().lastSwitch).toMatchObject({ from: "claude", to: "codex", reason: "quota_exceeded" });
+  });
+
   it("never replays a turn after a tool call", async () => {
     const codexCalls: RuntimeTurnInput[] = [];
     const router = new ProviderRouter({ claude: runtime([{ type: "tool_start", toolUseId: "x", name: "send" }, { type: "error", code: "quota_exceeded", message: "limit" }], []), codex: runtime([], codexCalls) }, () => "history", settings);

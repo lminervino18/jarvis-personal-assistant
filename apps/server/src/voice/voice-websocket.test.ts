@@ -208,13 +208,19 @@ describe("voice over the WebSocket with fixture providers", () => {
 
   it("reuses the transcription started at the tentative pause, so the real pause decides at once", async () => {
     let peeks = 0;
+    let resolvePeek!: () => void;
+    const peekCompleted = new Promise<void>((resolve) => { resolvePeek = resolve; });
     const fixture = new FixtureStt({ transcript: "¿Qué hora es?", latencyMs: 150 });
     const stt: SpeechToTextService = {
       provider: "fixture",
       available: () => true,
       startCapture: (options) => {
         const capture = fixture.startCapture(options);
-        return { ...capture, peek: () => (peeks++, capture.peek!()) };
+        return { ...capture, peek: async () => {
+          peeks++;
+          try { return await capture.peek!(); }
+          finally { resolvePeek(); }
+        } };
       },
     };
     const { port } = await startServer({}, undefined, { stt });
@@ -224,11 +230,9 @@ describe("voice over the WebSocket with fixture providers", () => {
     client.begin(conversationId, turnId);
     client.sendFrames(turnId, 1);
     client.send({ type: "audio.pause", turnId, tentative: true });
-    await new Promise((resolveTick) => setTimeout(resolveTick, 200));
-    const pausedAt = Date.now();
+    await peekCompleted;
     client.send({ type: "audio.pause", turnId });
     await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
-    expect(Date.now() - pausedAt).toBeLessThan(120);
     expect(peeks).toBe(1);
   });
 

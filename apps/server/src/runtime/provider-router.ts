@@ -197,6 +197,7 @@ export class ProviderRouter implements ModelRuntime {
     }
     let priorText = "";
     let priorCheckpoint = "";
+    let handoffRecorded = false;
     for (const [index, id] of candidates.entries()) {
       const provider = this.providers[id]!;
       const originalProvider = input.resumeSessionId?.startsWith("codex:") ? "codex" : input.resumeSessionId ? "claude" : undefined;
@@ -254,7 +255,7 @@ export class ProviderRouter implements ModelRuntime {
         state.retryAt = 0;
         state.turns++;
         state.totalMs += this.now() - started;
-        if (this.active && this.active !== id) {
+        if (this.active && this.active !== id && !handoffRecorded) {
           this.switches++;
           this.lastSwitch = { from: this.active, to: id, reason: "provider available at turn boundary", at: new Date(this.now()).toISOString() };
         }
@@ -277,6 +278,7 @@ export class ProviderRouter implements ModelRuntime {
       if (verified) priorCheckpoint = verified;
       const next = candidates[index + 1]!;
       this.switches++;
+      handoffRecorded = true;
       this.lastSwitch = { from: id, to: next, reason: failure.code, at: new Date(this.now()).toISOString() };
       this.record(next, `failover_from_${id}`);
       yield { type: "retry", attempt: 1, maxRetries: 1, delayMs: 0, reason: `${id} → ${next}: ${failure.code}` };
