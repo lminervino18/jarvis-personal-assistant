@@ -48,6 +48,17 @@ describe("ProviderRouter", () => {
     expect(router.snapshot().lastSwitch).toMatchObject({ from: "claude", to: "codex", reason: "quota_exceeded" });
   });
 
+  it("announces a recovered primary only once after a verified successful turn", async () => {
+    const result: RuntimeEvent = { type: "result", sessionId: "claude-session", text: "listo", durationMs: 1, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 } };
+    const router = new ProviderRouter({ claude: runtime([result], []), codex: runtime([], []) }, () => "history", settings, () => 1_000, { switches: 1, active: "codex", health: { claude: { retryAt: 0, lastError: "quota_exceeded", turns: 0, totalMs: 0 }, codex: { retryAt: 0, turns: 1, totalMs: 1 } }, history: [] });
+    const first: RuntimeEvent[] = [];
+    for await (const event of router.runTurn(input())) first.push(event);
+    expect(first.filter((event) => event.type === "provider_recovered")).toEqual([{ type: "provider_recovered", provider: "claude" }]);
+    const second: RuntimeEvent[] = [];
+    for await (const event of router.runTurn(input())) second.push(event);
+    expect(second.some((event) => event.type === "provider_recovered")).toBe(false);
+  });
+
   it("never replays a turn after a tool call", async () => {
     const codexCalls: RuntimeTurnInput[] = [];
     const router = new ProviderRouter({ claude: runtime([{ type: "tool_start", toolUseId: "x", name: "send" }, { type: "error", code: "quota_exceeded", message: "limit" }], []), codex: runtime([], codexCalls) }, () => "history", settings);

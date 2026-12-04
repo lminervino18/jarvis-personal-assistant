@@ -905,6 +905,9 @@ export class ConversationOrchestrator {
           if (event.reason.includes(" → ")) emit({ type: "notice", level: "info", code: "provider_failover", message: event.reason.startsWith("claude") ? "Claude no está disponible. Continuando con Codex." : "Codex no está disponible. Continuando con Claude." });
           else if (event.attempt >= 2) emit({ type: "notice", level: "info", code: "claude_retry", message: "El proveedor está demorando; reintentando." });
           break;
+        case "provider_recovered":
+          emit({ type: "notice", level: "info", code: "provider_recovered", message: `${event.provider === "claude" ? "Claude" : "Codex"} volvió a estar disponible.` });
+          break;
         case "result":
           outcome.sessionId = event.sessionId;
           outcome.usage = event.usage;

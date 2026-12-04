@@ -47,6 +47,7 @@ export type RuntimeEvent =
   | { type: "tool_run"; toolUseId: string; name: string }
   | { type: "tool_end"; toolUseId: string; name: string; isError: boolean; errorCode?: string }
   | { type: "retry"; attempt: number; maxRetries: number; delayMs: number; reason: string }
+  | { type: "provider_recovered"; provider: "claude" | "codex" }
   | {
       type: "result";
       sessionId: string;

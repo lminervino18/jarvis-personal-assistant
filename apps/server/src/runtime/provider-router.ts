@@ -260,7 +260,10 @@ export class ProviderRouter implements ModelRuntime {
           this.lastSwitch = { from: this.active, to: id, reason: "provider available at turn boundary", at: new Date(this.now()).toISOString() };
         }
         this.active = id;
-        if (recovered) this.record(id, "recovered"); else this.saveState();
+        if (recovered) {
+          this.record(id, "recovered");
+          yield { type: "provider_recovered", provider: id };
+        } else this.saveState();
         return;
       }
       if (FAILOVER_ERRORS.has(failure.code)) {

@@ -62,6 +62,18 @@ const turn = (conversationId: string, text: string) => ({
 });
 
 describe("partial provider failure", () => {
+  it("delivers a discrete recovery notice when the primary works again", async () => {
+    const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
+      yield { type: "provider_recovered", provider: "claude" };
+      yield { type: "result", sessionId: "recovered", text: "Listo.", durationMs: 1, numTurns: 1, usage: noUsage };
+    } };
+    const { orchestrator, conversationId, hub } = setup(40, { runtime });
+    const events: OutgoingServerMessage[] = [];
+    hub.subscribe(conversationId, { send: (event) => events.push(event) });
+    await orchestrator.startTurn(turn(conversationId, "seguí"));
+    expect(events.filter((event) => event.type === "notice" && event.code === "provider_recovered")).toEqual([expect.objectContaining({ message: "Claude volvió a estar disponible." })]);
+  });
+
   it("persists emitted text as interrupted context when both providers fail", async () => {
     const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
       yield { type: "text_delta", text: "Ya comprobé la primera parte." };
