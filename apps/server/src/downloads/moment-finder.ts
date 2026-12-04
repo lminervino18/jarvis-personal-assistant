@@ -123,7 +123,7 @@ export class MomentFinder {
   }
 
   private async ask(prompt: string, signal: AbortSignal, duration: number, files?: RuntimeFile[]): Promise<Moment[] | undefined> {
-    const answer = await this.options.complete({ system: SYSTEM, prompt, effort: "medium", ...(this.options.model ? { model: this.options.model } : {}), ...(files ? { files } : {}) }, signal);
+    const answer = await this.options.complete({ system: SYSTEM, prompt, role: "completion", effort: "medium", ...(this.options.model ? { model: this.options.model } : {}), ...(files ? { files } : {}) }, signal);
     return parseMoments(answer, duration);
   }
 

@@ -201,7 +201,7 @@ export class PageService {
     if (!runtime.complete) throw new Error("el modelo no está disponible para escribir páginas");
     let request = prompt;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const reply = await runtime.complete({ system: PAGE_SYSTEM_PROMPT, prompt: request, model, effort: "medium" }, AbortSignal.timeout(GENERATION_TIMEOUT_MS));
+      const reply = await runtime.complete({ system: PAGE_SYSTEM_PROMPT, prompt: request, role: "completion", model, effort: "medium" }, AbortSignal.timeout(GENERATION_TIMEOUT_MS));
       const html = extractHtml(reply);
       const problems = html ? pageProblems(html) : ["no devolvió un documento HTML completo"];
       if (html && problems.length === 0) return html;

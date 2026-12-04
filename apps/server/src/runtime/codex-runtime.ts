@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
-import type { CompletionRequest, ModelRuntime, RuntimeEvent, RuntimeTurnInput } from "@jarvis/contracts";
+import type { CompletionRequest, ModelRole, ModelRuntime, RuntimeEvent, RuntimeTurnInput, RuntimeUsage } from "@jarvis/contracts";
 import type { TurnToolset } from "./claude-runtime.js";
 import { codexUsageRoute } from "./codex-usage-policy.js";
+import { resolveCodexModel, RuntimeCompletionError, type CodexCatalogEntry, type ReasoningEffort } from "./model-profiles.js";
 
 type Message = { id?: number | string; method?: string; result?: Record<string, unknown>; error?: { code?: number; message?: string; data?: Record<string, unknown> }; params?: Record<string, unknown> };
 const execFileAsync = promisify(execFile);
@@ -124,20 +125,60 @@ export function classifyCodexFailure(message: unknown): "quota_exceeded" | "auth
   return "internal";
 }
 
+export function parseCodexCatalog(catalog: Record<string, unknown>): CodexCatalogEntry[] {
+  const models = Array.isArray(catalog.data) ? catalog.data as Record<string, unknown>[] : [];
+  return models
+    .filter((item): item is Record<string, unknown> & { model: string } => typeof item.model === "string" && item.model.length > 0)
+    .map((item) => {
+      const levels = Array.isArray(item.supportedReasoningEfforts)
+        ? (item.supportedReasoningEfforts as Record<string, unknown>[]).map((level) => typeof level === "string" ? level : typeof level?.reasoningEffort === "string" ? level.reasoningEffort : typeof level?.effort === "string" ? level.effort : "").filter(Boolean)
+        : undefined;
+      return {
+        model: item.model,
+        isDefault: item.isDefault === true,
+        ...(typeof item.defaultReasoningEffort === "string" ? { defaultEffort: item.defaultReasoningEffort } : {}),
+        ...(levels?.length ? { supportedEfforts: levels } : {}),
+      };
+    });
+}
+
+function extractUsage(params: Record<string, unknown> | undefined): RuntimeUsage | undefined {
+  const raw = (params?.tokenUsage ?? params?.usage) as Record<string, unknown> | undefined;
+  const total = (raw?.total ?? raw?.last ?? raw) as Record<string, unknown> | undefined;
+  if (!total || typeof total !== "object") return undefined;
+  const num = (key: string) => (typeof total[key] === "number" && Number.isFinite(total[key]) ? total[key] : 0);
+  const inputTokens = num("inputTokens") || num("input_tokens");
+  const outputTokens = num("outputTokens") || num("output_tokens");
+  const cacheReadTokens = num("cachedInputTokens") || num("cacheReadTokens") || num("cached_input_tokens");
+  const contextTokens = num("totalTokens") || num("total_tokens") || inputTokens + outputTokens;
+  if (!inputTokens && !outputTokens && !contextTokens) return undefined;
+  return { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens: 0, contextTokens };
+}
+
 /** Official Codex app-server transport using JARVIS's per-turn policy for dynamic tools. */
 export class CodexRuntime implements ModelRuntime {
   readonly name = "codex-app-server";
-  constructor(private readonly options: { binary: string; cwd: string; model?: string; webSearch?: boolean; systemPrompt(): string; toolsetFor?(turnId: string): TurnToolset }) {
+  constructor(private readonly options: { binary: string; cwd: string; model?: string; fastModel?: string; role?: ModelRole; effort?: ReasoningEffort; webSearch?: boolean; systemPrompt(): string; toolsetFor?(turnId: string): TurnToolset }) {
     mkdirSync(options.cwd, { recursive: true, mode: 0o700 });
   }
 
   async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
-    const isolated = new CodexRuntime({ binary: this.options.binary, cwd: this.options.cwd, ...(request.model ? { model: request.model } : this.options.model ? { model: this.options.model } : {}), webSearch: request.webSearch === true, systemPrompt: () => request.system });
+    const role = request.role ?? "completion";
+    const isolated = new CodexRuntime({
+      binary: this.options.binary,
+      cwd: this.options.cwd,
+      role,
+      ...(request.model ? { model: request.model } : this.options.model ? { model: this.options.model } : {}),
+      ...(this.options.fastModel ? { fastModel: this.options.fastModel } : {}),
+      ...(request.effort ? { effort: request.effort } : {}),
+      webSearch: request.webSearch === true,
+      systemPrompt: () => request.system,
+    });
     for await (const event of isolated.runTurn({ conversationId: randomUUID(), turnId: randomUUID(), text: request.prompt, ...(request.files?.length ? { files: request.files } : {}), replyMode: "text", signal })) {
-      if (event.type === "error") throw new Error(`Codex completion ${event.code}`);
+      if (event.type === "error") throw new RuntimeCompletionError(event.code, event.message || `Codex completion ${event.code}`, event.retryAfterMs);
       if (event.type === "result") return event.text;
     }
-    throw new Error("Codex completion ended without result");
+    throw new RuntimeCompletionError("unavailable", "Codex completion ended without result");
   }
 
   async *runTurn(input: RuntimeTurnInput): AsyncIterable<RuntimeEvent> {
@@ -188,15 +229,19 @@ export class CodexRuntime implements ModelRuntime {
         yield { type: "error", code: "quota_exceeded", message: "ChatGPT did not authorize ordinary Codex usage for this turn; check Usage in ChatGPT", ...(resets.length ? { retryAfterMs: Math.min(...resets) } : {}) };
         return;
       }
-      let selectedModel = this.options.model;
-      if (!selectedModel) {
+      const role = this.options.role ?? "chat";
+      let catalog: CodexCatalogEntry[] = [];
+      if (!this.options.model) {
         try {
-          const catalog = await connection.request("model/list", { limit: 100, includeHidden: false });
-          const models = Array.isArray(catalog.data) ? catalog.data as Record<string, unknown>[] : [];
-          const defaultModel = models.find((item) => item.isDefault === true);
-          if (typeof defaultModel?.model === "string") selectedModel = defaultModel.model;
+          catalog = parseCodexCatalog(await connection.request("model/list", { limit: 100, includeHidden: false }));
         } catch { /* model name is optional; never guess */ }
       }
+      const resolved = resolveCodexModel(role, catalog, {
+        ...(this.options.model ? { default: this.options.model } : {}),
+        ...(this.options.fastModel ? { fast: this.options.fastModel } : {}),
+      });
+      const selectedModel = resolved.model;
+      const selectedEffort = this.options.effort ?? resolved.effort;
       let thread: Record<string, unknown>;
       try {
         const response = input.resumeSessionId
@@ -212,10 +257,15 @@ export class CodexRuntime implements ModelRuntime {
       if (!sessionId) throw new Error("codex thread missing id");
       yield { type: "session", sessionId, model: input.resumeSessionId && !this.options.model ? "No disponible" : selectedModel ?? "No disponible", tools: tools.map((tool) => `jarvis.${tool.name}`), mcpServers: [], authSource: "chatgpt" };
       const prompt = [input.resumeSessionId ? "" : this.options.systemPrompt(), input.seedContext ? `[Historial verificado de JARVIS]\n${input.seedContext}\n[Fin del historial]` : "", input.text].filter(Boolean).join("\n\n");
-      const turn = await connection.request("turn/start", { threadId: sessionId, input: [{ type: "text", text: prompt }, ...attachmentInputs], approvalPolicy: "never", sandboxPolicy: { type: "readOnly" } });
+      const turn = await connection.request("turn/start", { threadId: sessionId, input: [{ type: "text", text: prompt }, ...attachmentInputs], ...(selectedEffort ? { effort: selectedEffort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" } });
       const turnId = String((turn.turn as Record<string, unknown> | undefined)?.id ?? "");
+      let usage: RuntimeUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 };
       for (;;) {
         const message = await connection.next();
+        if (message.method === "thread/tokenUsage/updated" && message.params?.threadId === sessionId) {
+          usage = extractUsage(message.params) ?? usage;
+          continue;
+        }
         if (message.method === "item/started" && message.params?.threadId === sessionId) {
           const item = message.params.item as Record<string, unknown> | undefined;
           const kind = String(item?.type ?? "");
@@ -265,7 +315,7 @@ export class CodexRuntime implements ModelRuntime {
             yield { type: "error", code: classifyCodexFailure(completed?.error), message: "Codex turn failed", sessionId };
             return;
           }
-          yield { type: "result", sessionId, text, durationMs: Date.now() - started, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 } };
+          yield { type: "result", sessionId, text, durationMs: Date.now() - started, numTurns: 1, usage: extractUsage(completed) ?? usage };
           return;
         }
         if (message.method === "connection/closed") throw new Error("codex connection closed");

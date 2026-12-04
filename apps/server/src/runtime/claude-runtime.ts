@@ -3,6 +3,7 @@ import { query, type McpSdkServerConfigWithInstance, type Options, type Query, t
 import type { CompletionRequest, ModelRuntime, RuntimeEvent, RuntimeFile, RuntimeTurnInput } from "@jarvis/contracts";
 import type { TurnSecurityState } from "../tools/types.js";
 import { temporalContext } from "../util/time.js";
+import { resolveClaudeModel, RuntimeCompletionError } from "./model-profiles.js";
 import { buildRuntimeEnv } from "./runtime-env.js";
 import { createMapperState, mapSdkMessage } from "./sdk-events.js";
 import { createToolPolicyHook } from "./tool-policy.js";
@@ -139,11 +140,18 @@ export class ClaudeAgentRuntime implements ModelRuntime {
   }
 
   async summarize(prompt: string, signal: AbortSignal): Promise<string> {
-    return this.complete({ system: SUMMARY_SYSTEM_PROMPT, prompt, model: this.options.summaryModel ?? DEFAULT_SUMMARY_MODEL, effort: "low" }, signal);
+    return this.complete({ system: SUMMARY_SYSTEM_PROMPT, prompt, role: "fast", model: this.options.summaryModel ?? DEFAULT_SUMMARY_MODEL, effort: "low" }, signal);
   }
 
   async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
     const options = this.options;
+    const resolved = resolveClaudeModel(request.role ?? "completion", {
+      model: options.model,
+      summaryModel: options.summaryModel ?? DEFAULT_SUMMARY_MODEL,
+      effort: options.effort,
+      explicitModel: request.model,
+      explicitEffort: request.effort,
+    });
     const abortController = new AbortController();
     const abort = () => abortController.abort();
     if (signal.aborted) abort();
@@ -166,21 +174,45 @@ export class ClaudeAgentRuntime implements ModelRuntime {
         allowedTools: request.webSearch ? ["WebSearch"] : [],
         disallowedTools: FORBIDDEN_BUILTINS,
         permissionMode: "dontAsk",
-        model: request.model ?? options.model,
-        effort: request.effort ?? "low",
+        model: resolved.model,
+        effort: resolved.effort ?? "low",
         maxTurns: request.webSearch ? 4 : 1,
         persistSession: false,
         stderr: options.onStderr,
       },
     });
+    let providerError: RuntimeCompletionError | undefined;
     try {
       for await (const message of untilAborted(stream, signal)) {
-        if (message.type === "rate_limit_event") options.onRateLimit?.(message.rate_limit_info);
+        if (message.type === "rate_limit_event") {
+          options.onRateLimit?.(message.rate_limit_info);
+          const info = message.rate_limit_info;
+          if (info.status === "rejected" || (!options.allowOverage && (info.isUsingOverage || info.overageInUse))) {
+            const retryAfterMs = typeof info.resetsAt === "number" ? Math.max(0, info.resetsAt * 1000 - Date.now()) : undefined;
+            providerError = new RuntimeCompletionError("quota_exceeded", "Claude subscription quota exhausted", retryAfterMs);
+            abortController.abort();
+            throw providerError;
+          }
+        }
+        if (message.type === "assistant" && message.error) {
+          const code = message.error === "rate_limit" || message.error === "billing_error"
+            ? "quota_exceeded"
+            : message.error === "authentication_failed"
+              ? "auth_failed"
+              : message.error === "server_error"
+                ? "unavailable"
+                : undefined;
+          if (code) providerError ??= new RuntimeCompletionError(code, `Claude completion ${message.error}`);
+        }
         if (message.type === "result") {
-          if (message.subtype !== "success") throw new Error(`completion failed: ${message.subtype}`);
+          if (message.subtype !== "success") {
+            if (providerError) throw providerError;
+            throw new Error(`completion failed: ${message.subtype}`);
+          }
           return message.result;
         }
       }
+      if (providerError) throw providerError;
       throw new Error(signal.aborted ? "completion cancelled" : "completion ended without a result");
     } finally {
       signal.removeEventListener("abort", abort);

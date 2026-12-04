@@ -1,7 +1,8 @@
-import type { AgentBackend, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
+import type { AgentBackend, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
 import { jsonSchemaOf } from "./schemas.js";
-import { CodexConnection, classifyCodexFailure } from "../runtime/codex-runtime.js";
+import { CodexConnection, classifyCodexFailure, parseCodexCatalog } from "../runtime/codex-runtime.js";
 import { codexUsageRoute } from "../runtime/codex-usage-policy.js";
+import { parseStructuredJson, resolveCodexModel, type CodexCatalogEntry } from "../runtime/model-profiles.js";
 import { createCodexAgentTools } from "./codex-agent-tools.js";
 
 function failure(code: NonNullable<AgentRunResult["error"]>["code"], message: string, sessionId?: string, retryAfterMs?: number): AgentRunResult {
@@ -27,7 +28,7 @@ export class CodexAgentBackend implements AgentBackend {
   readonly name = "codex-app-server-agent";
   readonly runsCommands = true;
 
-  constructor(private readonly options: { binary: string; model?: string; timeoutMs: number; onItem?(kind: string): void }) {}
+  constructor(private readonly options: { binary: string; model?: string; roleModels?: Partial<Record<AgentRole, string>>; timeoutMs: number; onItem?(kind: string): void }) {}
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     // Native Codex shell/file tools would bypass JARVIS's per-task authorization.
@@ -39,7 +40,7 @@ export class CodexAgentBackend implements AgentBackend {
     request.signal.addEventListener("abort", abort, { once: true });
     const timeout = setTimeout(() => connection.close(), this.options.timeoutMs);
     let sessionId: string | undefined;
-    let model = this.options.model;
+    let model: string | undefined;
     let text = "";
     let finalText = "";
     let failedMutation = false;
@@ -50,14 +51,18 @@ export class CodexAgentBackend implements AgentBackend {
       if ((account.account as Record<string, unknown> | undefined)?.type !== "chatgpt") return failure("auth", "Codex requires ChatGPT subscription login");
       const limits = await connection.request("account/rateLimits/read", { excludeResetCreditDetails: true });
       if (codexUsageRoute(limits) === "unavailable") return failure("usage_limit", "ChatGPT Codex usage and existing credits unavailable", undefined, resetDelay(limits));
-      if (!model) {
+      let catalog: CodexCatalogEntry[] = [];
+      const explicitModel = this.options.roleModels?.[request.role] ?? this.options.model;
+      if (!explicitModel) {
         try {
-          const catalog = await connection.request("model/list", { limit: 100, includeHidden: false });
-          const models = Array.isArray(catalog.data) ? catalog.data as Record<string, unknown>[] : [];
-          const defaultModel = models.find((item) => item.isDefault === true);
-          if (typeof defaultModel?.model === "string") model = defaultModel.model;
+          catalog = parseCodexCatalog(await connection.request("model/list", { limit: 100, includeHidden: false }));
         } catch { /* the app-server can choose its own default */ }
       }
+      const resolved = resolveCodexModel(request.role, catalog, {
+        ...(this.options.model ? { agent: this.options.model } : {}),
+        ...(this.options.roleModels ?? {}),
+      });
+      model = resolved.model;
       let thread: Record<string, unknown>;
       try {
         const response = request.resumeSessionId
@@ -70,7 +75,7 @@ export class CodexAgentBackend implements AgentBackend {
       }
       sessionId = String(thread?.id ?? "");
       if (!sessionId) return failure("internal", "Codex returned no session id");
-      const turn = await connection.request("turn/start", { threadId: sessionId, input: [{ type: "text", text: request.prompt }], cwd: request.dirs.cwd, approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: jsonSchemaOf(request.outputSchema) });
+      const turn = await connection.request("turn/start", { threadId: sessionId, input: [{ type: "text", text: request.prompt }], cwd: request.dirs.cwd, ...(resolved.effort ? { effort: resolved.effort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: jsonSchemaOf(request.outputSchema) });
       const turnId = String((turn.turn as Record<string, unknown> | undefined)?.id ?? "");
       for (;;) {
         const message = await connection.next();
@@ -118,7 +123,7 @@ export class CodexAgentBackend implements AgentBackend {
           if (failedMutation) return { ...failure("internal", "JARVIS development tool failed; inspect workspace before continuing", sessionId), models: model ? [model] : [], turns: 1 };
           if (failedCommand) return { ...failure("invalid_output", "A Codex test or build command failed and was not rerun successfully", sessionId), models: model ? [model] : [], turns: 1 };
           let output: unknown;
-          try { output = JSON.parse(finalText || text); } catch { return { ...failure("invalid_output", "Codex did not return structured JSON", sessionId), models: model ? [model] : [], turns: 1 }; }
+          try { output = parseStructuredJson(finalText || text); } catch { return { ...failure("invalid_output", "Codex did not return structured JSON", sessionId), models: model ? [model] : [], turns: 1 }; }
           const parsed = request.outputSchema.safeParse(output);
           if (!parsed.success) return { ...failure("invalid_output", "Codex returned invalid structured output", sessionId), models: model ? [model] : [], turns: 1 };
           return { output: parsed.data, sessionId, costUsd: 0, turns: 1, models: model ? [model] : [] };

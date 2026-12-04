@@ -23,6 +23,10 @@ export interface RuntimeFile {
   data: string;
 }
 
+export type ModelProviderId = "claude" | "codex" | "antigravity";
+
+export type ModelRole = "chat" | "fast" | "completion" | "planner" | "executor" | "reviewer" | "subagent";
+
 export type RuntimeErrorCode =
   | "cancelled"
   | "quota_exceeded"
@@ -47,7 +51,7 @@ export type RuntimeEvent =
   | { type: "tool_run"; toolUseId: string; name: string }
   | { type: "tool_end"; toolUseId: string; name: string; isError: boolean; errorCode?: string }
   | { type: "retry"; attempt: number; maxRetries: number; delayMs: number; reason: string }
-  | { type: "provider_recovered"; provider: "claude" | "codex" }
+  | { type: "provider_recovered"; provider: ModelProviderId }
   | {
       type: "result";
       sessionId: string;
@@ -63,6 +67,8 @@ export interface CompletionRequest {
   prompt: string;
   /** Images or PDFs the model looks at, in order, before the prompt. */
   files?: RuntimeFile[];
+  /** Semantic responsibility so each provider chooses its own model and effort automatically. */
+  role?: ModelRole;
   model?: string;
   effort?: "low" | "medium" | "high";
   /** Lets the model search the web (a few searches) before answering; nothing else. */

@@ -203,7 +203,7 @@ export async function planEdit(deps: PlannerDeps, request: PlanRequest): Promise
   let prompt = base;
   let problems: string[] = [];
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    const answer = await deps.complete({ system: SYSTEM, prompt, files, ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, request.signal);
+    const answer = await deps.complete({ system: SYSTEM, prompt, files, role: "completion", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, request.signal);
     try {
       const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
       const plan = EditPlan.parse(JSON.parse(json));

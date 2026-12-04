@@ -469,7 +469,7 @@ export function sarcasticReplier(options: { complete(request: CompletionRequest,
       transcript,
       `Te llamó ${request.mention.fromOwner ? `${owner}, tu dueño` : request.mention.who} con: «${request.mention.text}». Respondele.`,
     ].join("\n\n");
-    const answer = await options.complete({ system, prompt, effort: "low", webSearch: true, ...(options.model ? { model: options.model } : {}) }, AbortSignal.timeout(REPLY_TIMEOUT_MS));
+    const answer = await options.complete({ system, prompt, role: "chat", effort: "low", webSearch: true, ...(options.model ? { model: options.model } : {}) }, AbortSignal.timeout(REPLY_TIMEOUT_MS));
     return answer.trim().replace(/^["«]|["»]$/g, "") || undefined;
   };
 }

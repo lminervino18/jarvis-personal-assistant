@@ -243,7 +243,7 @@ export class ChatStudies {
       this.update(row.id, { status: "reading", chunks_total: chunks.length });
       for (let index = notes.length; index < chunks.length; index++) {
         const note = await runtime.complete(
-          { system: chunkSystem(ownerName, row.chat_name, row.focus), prompt: `[inicio del tramo ${index + 1} de ${chunks.length}]\n${chunks[index]}\n[fin del tramo]`, model, effort: row.focus ? "medium" : "low" },
+          { system: chunkSystem(ownerName, row.chat_name, row.focus), prompt: `[inicio del tramo ${index + 1} de ${chunks.length}]\n${chunks[index]}\n[fin del tramo]`, role: "fast", model, effort: row.focus ? "medium" : "low" },
           AbortSignal.timeout(CALL_TIMEOUT_MS),
         );
         notes.push(note.trim());
@@ -267,7 +267,7 @@ export class ChatStudies {
 
   private async complete(system: string, notes: string[]): Promise<string> {
     return this.deps.runtime.complete?.(
-      { system, prompt: notes.map((note, index) => `[notas del tramo ${index + 1}]\n${note}`).join("\n\n"), model: this.deps.model, effort: "low" },
+      { system, prompt: notes.map((note, index) => `[notas del tramo ${index + 1}]\n${note}`).join("\n\n"), role: "fast", model: this.deps.model, effort: "low" },
       AbortSignal.timeout(CALL_TIMEOUT_MS),
     ) as Promise<string>;
   }
