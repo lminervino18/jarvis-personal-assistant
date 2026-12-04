@@ -82,6 +82,21 @@ it("retains a completed turn for post-crash delivery instead of replaying the mo
   } finally { db.close(); }
 });
 
+it("does not expire a completed answer awaiting WhatsApp delivery", () => {
+  const db = openMigratedDatabase(":memory:");
+  try {
+    const now = new Date("2026-12-03T10:00:00Z");
+    db.prepare("INSERT INTO conversations (id, created_at, updated_at) VALUES (?, ?, ?)").run("conversation", now.toISOString(), now.toISOString());
+    const queue = new PendingTurnStore(db);
+    queue.enqueue(input, 10_000, "quota_exceeded", now);
+    db.prepare("INSERT INTO turns (id, conversation_id, input_mode, reply_mode, status, started_at) VALUES (?, ?, 'text', 'text', 'completed', ?)").run(input.id, "conversation", now.toISOString());
+    const afterTtl = new Date(now.getTime() + 7 * 60 * 60_000);
+    expect(queue.reconcile(afterTtl)).toEqual([]);
+    expect(queue.status(input.id)).toBe("queued");
+    expect(queue.claimDue(afterTtl)?.id).toBe(input.id);
+  } finally { db.close(); }
+});
+
 it("marks stale instructions for review and reports expiration once", () => {
   const db = openMigratedDatabase(":memory:");
   try {

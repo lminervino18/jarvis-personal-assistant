@@ -76,15 +76,18 @@ export class PendingTurnStore {
       .run(this.hasUncertainEffect(row.id) ? "blocked" : "queued", now.toISOString(), row.id);
     const uncertainQueued = this.db.prepare("SELECT id FROM pending_ai_turns WHERE status = 'queued' AND id IN (SELECT turn_id FROM tool_executions WHERE result_json = '{\"inProgress\":true}')").all() as { id: string }[];
     for (const row of uncertainQueued) this.block(row.id, "uncertain external effect");
-    const expired = this.db.prepare("SELECT * FROM pending_ai_turns WHERE status = 'queued' AND expires_at <= ?").all(now.toISOString()) as Row[];
-    this.db.prepare("UPDATE pending_ai_turns SET status = 'blocked', last_error = 'expired' WHERE status = 'queued' AND expires_at <= ?").run(now.toISOString());
+    // The TTL protects against executing stale instructions, not against
+    // delivering an answer that has already finished. Keep completed turns
+    // retryable until their outbox delivery succeeds.
+    const expired = this.db.prepare("SELECT * FROM pending_ai_turns WHERE status = 'queued' AND expires_at <= ? AND id NOT IN (SELECT id FROM turns WHERE status = 'completed')").all(now.toISOString()) as Row[];
+    this.db.prepare("UPDATE pending_ai_turns SET status = 'blocked', last_error = 'expired' WHERE status = 'queued' AND expires_at <= ? AND id NOT IN (SELECT id FROM turns WHERE status = 'completed')").run(now.toISOString());
     return expired.map(unpack);
   }
 
   claimDue(now = new Date()): PendingTurn | undefined {
     return this.db.transaction(() => {
       for (;;) {
-        const row = this.db.prepare("SELECT * FROM pending_ai_turns WHERE status = 'queued' AND next_attempt_at <= ? AND expires_at > ? ORDER BY next_attempt_at, created_at LIMIT 1").get(now.toISOString(), now.toISOString()) as Row | undefined;
+        const row = this.db.prepare("SELECT * FROM pending_ai_turns WHERE status = 'queued' AND next_attempt_at <= ? AND (expires_at > ? OR id IN (SELECT id FROM turns WHERE status = 'completed')) ORDER BY next_attempt_at, created_at LIMIT 1").get(now.toISOString(), now.toISOString()) as Row | undefined;
         if (!row) return undefined;
         if (this.hasUncertainEffect(row.id)) { this.block(row.id, "uncertain external effect"); continue; }
         const claimed = this.db.prepare("UPDATE pending_ai_turns SET status = 'running', lease_until = ? WHERE id = ? AND status = 'queued'")
