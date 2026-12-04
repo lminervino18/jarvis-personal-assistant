@@ -212,6 +212,22 @@ describe("Construir as a conversation", () => {
     expect(env.visible().at(-1)).toBe("assistant: Sigo.");
   });
 
+  it("backs off after repeated internal failures without dropping or hot-looping the request", async () => {
+    const broken = async function* (): AsyncGenerator<SDKMessage> { yield init(); throw new Error("internal JARVIS failure"); };
+    const env = setup([broken, broken, broken, broken]);
+    env.service.request("Conservá esta tarea");
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await env.session.tick();
+      if (attempt < 3) env.advance(60_001);
+    }
+    expect(env.prompts).toHaveLength(4);
+    expect(env.store.state()).toMatchObject({ status: "waiting" });
+    expect(env.store.pending().some((message) => message.role === "owner" && message.text === "Conservá esta tarea")).toBe(true);
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(4);
+    expect(env.visible().at(-1)).toContain("voy a reintentarlo más tarde");
+  });
+
   it("publishes through a reviewed-and-ready task, one at a time, and tells the agent how it went", async () => {
     const env = setup([]);
     env.store.update({ baseCommit: "base123" }, env.at());

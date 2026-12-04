@@ -373,8 +373,9 @@ export class BuildSession {
     if (/no conversation found/i.test(detail)) store.update({ sessionId: null }, this.now());
     this.crashes += 1;
     if (this.crashes > MAX_CRASHES) {
-      store.update({ status: "idle", activity: null }, this.now());
-      store.post("assistant", "Se me cortó la sesión varias veces seguidas y la dejé quieta. Escribime y la retomo.", this.now());
+      const at = new Date(this.now().getTime() + USAGE_WAIT_MS);
+      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString() }, this.now());
+      store.post("assistant", "Se me cortó la sesión varias veces seguidas. Conservé tu pedido y voy a reintentarlo más tarde sin que tengas que repetirlo.", this.now());
       this.crashes = 0;
       return;
     }
