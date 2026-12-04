@@ -1,90 +1,66 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyInstance } from "fastify";
 import type { RouteHelpers } from "../app.js";
 
-/** How much of one plan window is used (0 to 1) and when it starts over. */
-export interface PlanWindow {
-  utilization: number;
-  resetsAt: string;
-}
-
-/** The subscription's usage: the 5-hour session window and the weekly one. */
+export interface PlanWindow { utilization: number; resetsAt?: string; checkedAt: string; stale?: boolean }
 export interface PlanUsage {
-  session: PlanWindow;
-  week: PlanWindow;
-  /** False when Claude refuses requests until a window resets. */
-  allowed: boolean;
+  session?: PlanWindow;
+  week?: PlanWindow;
+  opusWeek?: PlanWindow;
+  sonnetWeek?: PlanWindow;
+  allowed?: boolean;
   checkedAt: string;
+  stale?: boolean;
 }
 
-// This legacy reader consumes a model token per probe; avoid background quota drain.
-const CACHE_MS = 15 * 60_000;
-const PROBE_MODEL = "claude-haiku-4-5";
+const STALE_MS = 15 * 60_000;
 
-function windowOf(headers: Headers, name: "5h" | "7d"): PlanWindow | undefined {
-  const utilization = Number(headers.get(`anthropic-ratelimit-unified-${name}-utilization`));
-  const reset = Number(headers.get(`anthropic-ratelimit-unified-${name}-reset`));
-  if (!Number.isFinite(utilization) || !Number.isFinite(reset) || reset <= 0) return undefined;
-  return { utilization: Math.min(1, Math.max(0, utilization)), resetsAt: new Date(reset * 1000).toISOString() };
-}
-
-/** The plan usage in Anthropic's unified rate-limit headers, or undefined when they are missing. */
-export function usageFromHeaders(headers: Headers, now: Date): PlanUsage | undefined {
-  const session = windowOf(headers, "5h");
-  const week = windowOf(headers, "7d");
-  if (!session || !week) return undefined;
-  return { session, week, allowed: headers.get("anthropic-ratelimit-unified-status") !== "rejected", checkedAt: now.toISOString() };
-}
-
-/**
- * Reads the subscription's usage. The long-lived token cannot call the usage endpoint (it lacks
- * `user:profile`), but every Messages response carries the plan's rate-limit headers, so it asks
- * Haiku for one token and reads them. Cached for two minutes.
- */
-export class PlanUsageReader {
-  private cached: { at: number; usage: PlanUsage | undefined } | undefined;
-  private pending: Promise<PlanUsage | undefined> | undefined;
-
-  constructor(
-    private readonly token: string,
-    private readonly fetchFn: typeof fetch = fetch,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
-
-  async read(force = false): Promise<PlanUsage | undefined> {
-    const at = this.now().getTime();
-    if (!force && this.cached && at - this.cached.at < CACHE_MS) return this.cached.usage;
-    this.pending ??= this.probe().finally(() => (this.pending = undefined));
-    const usage = await this.pending;
-    this.cached = { at, usage };
-    return usage;
-  }
-
-  private async probe(): Promise<PlanUsage | undefined> {
+/** Observes subscription usage events already emitted by the official Claude Agent SDK. */
+export class PlanUsageMonitor {
+  private current?: PlanUsage;
+  constructor(private readonly path: string, private readonly now: () => Date = () => new Date()) {
     try {
-      const response = await this.fetchFn("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: { authorization: `Bearer ${this.token}`, "anthropic-beta": "oauth-2025-04-20", "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: PROBE_MODEL, max_tokens: 1, system: "You are Claude Code, Anthropic's official CLI for Claude.", messages: [{ role: "user", content: "." }] }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      await response.body?.cancel();
-      return usageFromHeaders(response.headers, this.now());
-    } catch {
-      return undefined;
-    }
+      const stored = JSON.parse(readFileSync(path, "utf8")) as PlanUsage;
+      if (typeof stored.checkedAt === "string" && (stored.session || stored.week || stored.opusWeek || stored.sonnetWeek || typeof stored.allowed === "boolean")) this.current = stored;
+    } catch { /* no observation yet */ }
+  }
+
+  observe(info: SDKRateLimitInfo): void {
+    const prior = this.current;
+    const checkedAt = this.now().toISOString();
+    const window = typeof info.utilization === "number" && Number.isFinite(info.utilization)
+      ? { utilization: Math.max(0, Math.min(1, info.utilization)), ...(typeof info.resetsAt === "number" && Number.isFinite(info.resetsAt) && info.resetsAt > 0 ? { resetsAt: new Date(info.resetsAt * 1000).toISOString() } : {}), checkedAt }
+      : undefined;
+    const session = info.rateLimitType === "five_hour" && window ? window : prior?.session;
+    const week = info.rateLimitType === "seven_day" && window ? window : prior?.week;
+    const opusWeek = info.rateLimitType === "seven_day_opus" && window ? window : prior?.opusWeek;
+    const sonnetWeek = info.rateLimitType === "seven_day_sonnet" && window ? window : prior?.sonnetWeek;
+    const allowed = info.status === "rejected" ? false : info.status === "allowed" || info.status === "allowed_warning" ? true : prior?.allowed;
+    if (!session && !week && !opusWeek && !sonnetWeek && allowed === undefined) return;
+    this.current = { ...(session ? { session } : {}), ...(week ? { week } : {}), ...(opusWeek ? { opusWeek } : {}), ...(sonnetWeek ? { sonnetWeek } : {}), ...(allowed !== undefined ? { allowed } : {}), checkedAt };
+    const tmp = `${this.path}.tmp`;
+    try { writeFileSync(tmp, JSON.stringify(this.current), { mode: 0o600 }); renameSync(tmp, this.path); }
+    catch { /* usage visibility must not fail a model turn */ }
+  }
+
+  read(): PlanUsage | undefined {
+    if (!this.current) return undefined;
+    const staleWindow = (window: PlanWindow | undefined) => window ? { ...window, ...(this.now().getTime() - Date.parse(window.checkedAt) > STALE_MS ? { stale: true } : {}) } : undefined;
+    return { ...this.current, ...(this.current.session ? { session: staleWindow(this.current.session) } : {}), ...(this.current.week ? { week: staleWindow(this.current.week) } : {}), ...(this.current.opusWeek ? { opusWeek: staleWindow(this.current.opusWeek) } : {}), ...(this.current.sonnetWeek ? { sonnetWeek: staleWindow(this.current.sonnetWeek) } : {}), ...(this.now().getTime() - Date.parse(this.current.checkedAt) > STALE_MS ? { stale: true } : {}) };
   }
 }
 
-/** `GET /api/usage`: the plan usage for Configuración, or 503 when it cannot be read now. */
-export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, reader: PlanUsageReader): void {
+/** Refresh never sends a model request; it returns the last officially observed event. */
+export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, monitor: PlanUsageMonitor): void {
   app.get("/api/usage", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    const usage = await reader.read();
+    const usage = monitor.read();
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
   app.post("/api/usage/refresh", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    const usage = await reader.read(true);
+    const usage = monitor.read();
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
 }

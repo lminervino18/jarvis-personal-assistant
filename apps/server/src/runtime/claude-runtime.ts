@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { query, type McpSdkServerConfigWithInstance, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type McpSdkServerConfigWithInstance, type Options, type Query, type SDKMessage, type SDKRateLimitInfo, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { CompletionRequest, ModelRuntime, RuntimeEvent, RuntimeFile, RuntimeTurnInput } from "@jarvis/contracts";
 import type { TurnSecurityState } from "../tools/types.js";
 import { temporalContext } from "../util/time.js";
@@ -38,6 +38,7 @@ export interface ClaudeRuntimeOptions {
   now?: () => Date;
   onDeniedTool?: (name: string) => void;
   onStderr?: (line: string) => void;
+  onRateLimit?: (info: SDKRateLimitInfo) => void;
 }
 
 const WARM_PROMPT = "[calentamiento interno del sistema, no es un pedido del dueño: respondé solamente «ok»]";
@@ -174,6 +175,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     });
     try {
       for await (const message of untilAborted(stream, signal)) {
+        if (message.type === "rate_limit_event") options.onRateLimit?.(message.rate_limit_info);
         if (message.type === "result") {
           if (message.subtype !== "success") throw new Error(`completion failed: ${message.subtype}`);
           return message.result;
@@ -227,6 +229,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     });
     try {
       for await (const message of untilAborted(stream, signal)) {
+        if (message.type === "rate_limit_event") this.options.onRateLimit?.(message.rate_limit_info);
         if (message.type === "result") return;
       }
     } finally {
@@ -301,6 +304,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     let finished = false;
     try {
       for await (const message of untilAborted(prepared?.messages ?? stream, input.signal)) {
+        if (message.type === "rate_limit_event") options.onRateLimit?.(message.rate_limit_info);
         for (const event of mapSdkMessage(message, state)) {
           yield event;
           if (event.type === "error") {

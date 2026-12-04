@@ -14,7 +14,8 @@ interface Snapshot {
   providers: { id: ProviderId; installed: boolean; enabled: boolean; available: boolean; retryAt?: string; turns: number; averageResponseMs?: number; capabilities?: { streaming: boolean; sessions: boolean; jarvisTools: boolean; attachments: boolean; codeExecution: boolean } }[];
   codex: { connected: boolean; stale?: boolean; ordinaryUsageAllowed?: boolean; account?: string | null; plan?: string | null; windows?: Window[]; credits?: { hasCredits: boolean; unlimited: boolean; balance?: string }; checkedAt?: string | null };
 }
-interface ClaudeUsage { session: { utilization: number; resetsAt: string }; week: { utilization: number; resetsAt: string }; checkedAt: string; allowed: boolean }
+interface ClaudeWindow { utilization: number; resetsAt?: string; checkedAt: string; stale?: boolean }
+interface ClaudeUsage { session?: ClaudeWindow; week?: ClaudeWindow; opusWeek?: ClaudeWindow; sonnetWeek?: ClaudeWindow; checkedAt: string; allowed?: boolean; stale?: boolean }
 
 const label = (id: ProviderId) => id === "claude" ? "Claude" : "Codex";
 const stamp = (iso?: string | null) => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "No disponible";
@@ -23,11 +24,11 @@ async function json<T>(url: string, init?: RequestInit): Promise<T | null> {
   try { const response = await fetch(url, { credentials: "same-origin", ...init }); return response.ok ? await response.json() as T : null; } catch { return null; }
 }
 
-function UsageWindow({ title, percent, reset }: { title: string; percent?: number; reset?: string }) {
+function UsageWindow({ title, percent, reset, staleAt }: { title: string; percent?: number; reset?: string; staleAt?: string }) {
   const valid = percent !== undefined && Number.isFinite(percent);
   const used = valid ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
   return <div className="ai-window">
-    <div className="usage-head"><span>{title}</span><span className="row-value">{valid ? `${used} %` : "No disponible"}{reset ? ` · reinicia ${stamp(reset)}` : ""}</span></div>
+    <div className="usage-head"><span>{title}</span><span className="row-value">{valid ? `${used} %` : "No disponible"}{reset ? ` · reinicia ${stamp(reset)}` : ""}{staleAt ? ` · dato de ${stamp(staleAt)}` : ""}</span></div>
     {valid && <div className="usage-bar" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used}><div className="usage-fill" data-level={used >= 90 ? "high" : used >= 70 ? "mid" : "low"} style={{ width: `${used}%` }} /></div>}
   </div>;
 }
@@ -95,12 +96,13 @@ export function AIGroup() {
           <div className="usage-head"><span>Cuenta</span><span className="row-value">{id === "codex" ? snapshot?.codex.account ?? "No disponible" : "No disponible"}</span></div>
           <div className="usage-head"><span>Plan</span><span className="row-value">{id === "codex" ? snapshot?.codex.plan ?? "No disponible" : "No disponible"}</span></div>
           <div className="usage-head"><span>Modelo en uso</span><span className="row-value">{snapshot?.active === id ? snapshot.activeModel ?? "No disponible" : "No disponible"}</span></div>
-          {id === "claude" ? <><UsageWindow title="Sesión" percent={claude ? claude.session.utilization * 100 : undefined} reset={claude?.session.resetsAt} /><UsageWindow title="Semana" percent={claude ? claude.week.utilization * 100 : undefined} reset={claude?.week.resetsAt} /></>
-            : snapshot?.codex.windows?.length ? snapshot.codex.windows.map((window) => <UsageWindow key={`${window.bucket}-${window.name}`} title={`${window.bucket} · ${window.durationMinutes ?? "?"} min`} percent={window.usedPercent} reset={window.resetsAt} />) : <UsageWindow title="Consumo" />}
+          {id === "claude" ? <><UsageWindow title="Sesión" percent={claude?.session ? claude.session.utilization * 100 : undefined} reset={claude?.session?.resetsAt} staleAt={claude?.session?.stale ? claude.session.checkedAt : undefined} /><UsageWindow title="Semana" percent={claude?.week ? claude.week.utilization * 100 : undefined} reset={claude?.week?.resetsAt} staleAt={claude?.week?.stale ? claude.week.checkedAt : undefined} />{claude?.opusWeek && <UsageWindow title="Semana Opus" percent={claude.opusWeek.utilization * 100} reset={claude.opusWeek.resetsAt} staleAt={claude.opusWeek.stale ? claude.opusWeek.checkedAt : undefined} />}{claude?.sonnetWeek && <UsageWindow title="Semana Sonnet" percent={claude.sonnetWeek.utilization * 100} reset={claude.sonnetWeek.resetsAt} staleAt={claude.sonnetWeek.stale ? claude.sonnetWeek.checkedAt : undefined} />}</>
+            : snapshot?.codex.windows?.length ? snapshot.codex.windows.map((window) => <UsageWindow key={`${window.bucket}-${window.name}`} title={`${window.bucket} · ${window.durationMinutes ?? "?"} min`} percent={window.usedPercent} reset={window.resetsAt} staleAt={snapshot.codex.stale ? snapshot.codex.checkedAt ?? undefined : undefined} />) : <UsageWindow title="Consumo" />}
           {id === "codex" && <div className="usage-head"><span>Créditos disponibles</span><span className="row-value">{snapshot?.codex.credits?.unlimited ? "Ilimitados (según Codex)" : snapshot?.codex.credits?.balance ? snapshot.codex.credits.balance : snapshot?.codex.credits?.hasCredits === false ? "Sin créditos" : "No disponible"}</span></div>}
-          <div className="usage-head"><span>{id === "codex" && snapshot?.codex.stale ? "Último dato conocido" : "Última actualización"}</span><span className="row-value">{stamp(id === "claude" ? claude?.checkedAt : snapshot?.codex.checkedAt)}</span></div>
+          <div className="usage-head"><span>{id === "claude" && claude?.stale || id === "codex" && snapshot?.codex.stale ? "Último dato conocido" : "Última actualización"}</span><span className="row-value">{stamp(id === "claude" ? claude?.checkedAt : snapshot?.codex.checkedAt)}</span></div>
           <div className="ai-actions"><button type="button" className="row-link" onClick={() => void refreshUsage(id)}>Actualizar consumo</button>{id === "codex" && (snapshot?.codex.connected ? <button type="button" className="row-link" onClick={() => void disconnect()}>Desvincular</button> : <button type="button" className="row-link" onClick={() => void connect()}>Conectar ChatGPT</button>)}</div>
           {id === "codex" && login && <p className="group-footer">Abrí <a href={login.verificationUrl} target="_blank" rel="noreferrer">ChatGPT</a> e ingresá el código <strong>{login.userCode}</strong>.</p>}
+          {id === "claude" && <p className="group-footer">El consumo se actualiza con los eventos del SDK durante turnos normales; consultar aquí no gasta cuota.</p>}
           {id === "codex" && <p className="group-footer">Codex usa las herramientas personales y adjuntos compatibles del chat; Construir y las tareas de desarrollo también disponen de un adaptador Codex.</p>}
           {id === "codex" && <details className="ai-history"><summary>Cuota y créditos</summary><p className="group-footer">Las barras muestran solo datos publicados por Codex; «No disponible» no significa 0 %. JARVIS usa primero la cuota incluida y, si Codex informa créditos existentes disponibles, puede seguir con ellos. No compra créditos ni usa facturación por API, pero una recarga automática que ya tengas activada en ChatGPT puede generar cargos. Revisá tu saldo y esa opción en <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noreferrer">Uso de Codex</a>.</p></details>}
         </div>}

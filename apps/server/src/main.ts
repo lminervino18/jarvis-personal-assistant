@@ -6,7 +6,7 @@ import { builtinTools, type ModelRuntime } from "@jarvis/contracts";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
-import { PlanUsageReader, registerUsageRoutes } from "./runtime/plan-usage.js";
+import { PlanUsageMonitor, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
 import { ProviderRouter } from "./runtime/provider-router.js";
 import { providerCheckpoint } from "./runtime/provider-checkpoint.js";
@@ -275,6 +275,7 @@ for (const warning of voice.warnings) logger.warn(warning);
 
 const toolRegistry = new TurnToolRegistry();
 const store = new ConversationStore(db);
+const planUsage = new PlanUsageMonitor(join(config.dataDir, "claude-usage.json"));
 const claudeRuntime: ModelRuntime =
   config.runtime === "scripted"
     ? new ScriptedRuntime()
@@ -290,6 +291,7 @@ const claudeRuntime: ModelRuntime =
         oauthToken: config.claude.oauthToken,
         systemPrompt: () => assistantContext().prompt,
         toolsetFor: (turnId) => toolRegistry.require(turnId),
+        onRateLimit: (info) => planUsage.observe(info),
       });
 const codexBinary = process.env.CODEX_BINARY ?? "codex";
 const codexCwd = join(config.dataDir, "codex-chat");
@@ -378,7 +380,6 @@ if (media && runtime.complete) {
     }),
   );
 }
-const planUsage = config.claude.oauthToken ? new PlanUsageReader(config.claude.oauthToken) : undefined;
 /** Set once the orchestrator exists: the owner's @jarvis in WhatsApp runs as a turn of the main chat. */
 const ownerMention: { turn?: (request: MentionRequest) => Promise<string | undefined> } = {};
 const studyFollowUp: { run?: (studies: ChatStudy[]) => Promise<void> } = {};
@@ -387,11 +388,12 @@ const watcher = new WhatsAppWatcher({
   ownerName: config.ownerDisplayName,
   ownerTurn: (request) => ownerMention.turn?.(request) ?? Promise.resolve(undefined),
   outOfQuota: async () => {
-    if ((await planUsage?.read())?.allowed !== false) return false;
+    const observed = planUsage.read();
+    if (observed?.allowed !== false || observed.stale) return false;
     const state = providerRouter.snapshot();
     if (state.settings.mode === "claude" || !state.providers.find((provider) => provider.id === "codex")?.available) return true;
     const account = await codexAccount.read().catch(() => undefined);
-    return account?.ordinaryUsageAllowed !== true;
+    return account?.ordinaryUsageAllowed !== true && (account?.credits as { hasCredits?: boolean } | undefined)?.hasCredits !== true;
   },
   replyLimit: { replies: Number(process.env.WHATSAPP_REPLY_LIMIT ?? 5), minutes: Number(process.env.WHATSAPP_REPLY_WINDOW_MINUTES ?? 30) },
   attachments,
@@ -504,7 +506,7 @@ const app = await buildApp({
   registerRoutes: async (instance, helpers) => {
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
-    if (planUsage) registerUsageRoutes(instance, helpers, planUsage);
+    registerUsageRoutes(instance, helpers, planUsage);
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns);
     if (speaker) registerEnrollmentRoutes(instance, helpers, { dir: join(config.dataDir, "voice", "enrollment"), speaker });
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);

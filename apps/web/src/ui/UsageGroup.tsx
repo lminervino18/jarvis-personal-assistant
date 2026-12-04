@@ -2,13 +2,19 @@ import { useEffect, useState } from "react";
 
 interface PlanWindow {
   utilization: number;
-  resetsAt: string;
+  resetsAt?: string;
+  checkedAt: string;
+  stale?: boolean;
 }
 
 export interface PlanUsage {
-  session: PlanWindow;
-  week: PlanWindow;
-  allowed: boolean;
+  session?: PlanWindow;
+  week?: PlanWindow;
+  opusWeek?: PlanWindow;
+  sonnetWeek?: PlanWindow;
+  allowed?: boolean;
+  checkedAt: string;
+  stale?: boolean;
 }
 
 export async function fetchUsage(): Promise<PlanUsage | null> {
@@ -29,7 +35,8 @@ export function resetLabel(iso: string, now = new Date()): string {
   return `el ${day} ${time}`;
 }
 
-function UsageRow({ label, window }: { label: string; window: PlanWindow }) {
+function UsageRow({ label, window }: { label: string; window?: PlanWindow }) {
+  if (!window) return <div className="row usage-row"><span>{label}</span><span className="row-value">No disponible</span></div>;
   const percent = Math.round(window.utilization * 100);
   const level = percent >= 90 ? "high" : percent >= 70 ? "mid" : "low";
   return (
@@ -37,7 +44,7 @@ function UsageRow({ label, window }: { label: string; window: PlanWindow }) {
       <div className="usage-head">
         <span>{label}</span>
         <span className="row-value">
-          {percent} % · se renueva {resetLabel(window.resetsAt)}
+          {percent} %{window.resetsAt ? ` · se renueva ${resetLabel(window.resetsAt)}` : ""}{window.stale ? ` · último dato ${new Date(window.checkedAt).toLocaleString("es-AR")}` : ""}
         </span>
       </div>
       <div className="usage-bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
@@ -63,6 +70,8 @@ export function UsageGroup() {
         <>
           <UsageRow label="Sesión (5 h)" window={usage.session} />
           <UsageRow label="Semana" window={usage.week} />
+          {usage.opusWeek && <UsageRow label="Semana Opus" window={usage.opusWeek} />}
+          {usage.sonnetWeek && <UsageRow label="Semana Sonnet" window={usage.sonnetWeek} />}
         </>
       ) : (
         <div className="row">
@@ -70,7 +79,7 @@ export function UsageGroup() {
           <span className="row-value">{usage === undefined ? "…" : "No disponible"}</span>
         </div>
       )}
-      <p className="group-footer">{usage && !usage.allowed ? "Se llegó al límite: Jarvis vuelve cuando se renueve." : "Uso del plan de Claude que comparten el chat, las llamadas y Construir."}</p>
+      <p className="group-footer">{usage?.allowed === false ? "Claude llegó al límite; JARVIS puede continuar con Codex si está habilitado." : usage?.stale ? `Último dato conocido: ${new Date(usage.checkedAt).toLocaleString("es-AR")}.` : "Datos observados durante el uso normal de Claude; consultar no consume cuota."}</p>
     </div>
   );
 }
