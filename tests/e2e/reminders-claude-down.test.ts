@@ -25,7 +25,7 @@ describe("reminders while Claude is unavailable", () => {
   it("fires a due reminder into the chat before any Claude call", async () => {
     stack.insertReminder("Tomar la medicación", new Date(Date.now() - 1_000));
     const live = await client.waitFor("history", (event) => event.items.some((item) => item.text === "Recordatorio: Tomar la medicación"));
-    const item = live.items[0];
+    const item = live.items.find((entry) => entry.text === "Recordatorio: Tomar la medicación");
     expect(item?.role).toBe("system");
     expect(item?.cards[0]).toMatchObject({ kind: "reminder", status: "fired", text: "Tomar la medicación" });
   });
@@ -35,7 +35,7 @@ describe("reminders while Claude is unavailable", () => {
     client.sendText(conversationId, turnId, "¿Qué tengo hoy?");
     const error = await client.waitFor("error", (event) => event.turnId === turnId, 45_000);
     expect(["claude_auth_failed", "claude_unavailable"]).toContain(error.code);
-    expect(error.message).toMatch(/Claude/);
+    expect(error.message).toMatch(/proveedor de inteligencia artificial/);
     const end = await client.waitFor("turn.end", (event) => event.turnId === turnId);
     expect(end.status).toBe("failed");
     expect((await fetch(`${stack.baseUrl}/healthz`)).ok).toBe(true);

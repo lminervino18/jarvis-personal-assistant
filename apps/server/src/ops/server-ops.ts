@@ -262,12 +262,22 @@ export async function runPendingOps(dir: string, ops: ServerOps, log: { info(dat
       request = undefined;
     }
     if (request) {
-      const result = await ops.run(request);
       mkdirSync(join(dir, "results"), { recursive: true });
-      const pending = join(dir, "results", `.${OPS_PREFIX}${request.id}.json`);
-      writeFileSync(pending, JSON.stringify(result), { mode: 0o644 });
-      renameSync(pending, join(dir, "results", `${OPS_PREFIX}${request.id}.json`));
-      log.info({ id: request.id, action: request.action, ok: result.ok }, "server operation finished");
+      mkdirSync(join(dir, "inflight"), { recursive: true });
+      const resultPath = join(dir, "results", `${OPS_PREFIX}${request.id}.json`);
+      const marker = join(dir, "inflight", `${OPS_PREFIX}${request.id}`);
+      if (!existsSync(resultPath)) {
+        let claimed = false;
+        try { writeFileSync(marker, request.id, { flag: "wx", mode: 0o600 }); claimed = true; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+        // A host crash may have happened during the external effect. Never execute it again.
+        const result = claimed ? await ops.run(request) : { id: request.id, ok: false, output: "La operación anterior quedó en estado incierto tras reiniciar el publicador; verificá el servidor antes de repetirla.", at: new Date().toISOString() };
+        const pending = join(dir, "results", `.${OPS_PREFIX}${request.id}.json`);
+        writeFileSync(pending, JSON.stringify(result), { mode: 0o644 });
+        renameSync(pending, resultPath);
+        log.info({ id: request.id, action: request.action, ok: result.ok }, "server operation finished");
+      } else log.info({ id: request.id, action: request.action }, "duplicate server operation reused result");
+      rmSync(marker, { force: true });
     } else log.warn({ name }, "unreadable server operation request");
     mkdirSync(join(dir, "done"), { recursive: true });
     renameSync(path, join(dir, "done", name));

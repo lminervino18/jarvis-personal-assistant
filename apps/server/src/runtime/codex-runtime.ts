@@ -27,6 +27,11 @@ export function disabledConfiguredMcpArgs(): string[] {
   } catch { return []; }
 }
 
+/** Identical App Server policy for direct local tests and the production sidecar. */
+export function codexAppServerArgs(mode: "chat" | "agent", webSearch: boolean): string[] {
+  return ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${mode === "chat" ? "read-only" : "workspace-write"}"`, "-c", `web_search="${webSearch ? "live" : "disabled"}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(mode === "chat" ? ["-c", "features.shell_tool=false"] : []), "-c", "features.apps=false"];
+}
+
 export class CodexConnection {
   private readonly proc: ChildProcessWithoutNullStreams;
   private readonly exited: Promise<void>;
@@ -40,7 +45,7 @@ export class CodexConnection {
     const bridge = process.env.CODEX_BRIDGE_SOCKET;
     const command = bridge ? process.execPath : binary;
     const args = bridge ? [process.env.CODEX_BRIDGE_CLIENT ?? fileURLToPath(new URL("./codex-bridge-main.js", import.meta.url)), "client", mode, webSearch ? "live" : "disabled"]
-      : ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${mode === "chat" ? "read-only" : "workspace-write"}"`, "-c", `web_search="${webSearch ? "live" : "disabled"}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(mode === "chat" ? ["-c", "features.shell_tool=false"] : []), "-c", "features.apps=false"];
+      : codexAppServerArgs(mode, webSearch);
     this.proc = spawn(command, args, { cwd, env: { ...safeCodexEnv(), ...(bridge ? { CODEX_BRIDGE_SOCKET: bridge } : {}) }, stdio: ["pipe", "pipe", "pipe"] });
     this.exited = new Promise((resolve) => this.proc.once("exit", () => resolve()));
     this.proc.stderr.resume();

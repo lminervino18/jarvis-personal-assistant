@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -80,6 +80,17 @@ const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.
 const BuildStepsInput = z.object({ steps: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "completed"]) })).min(1).max(30) });
 const ServerInput = z.object({ accion: z.enum(OPS_ACTIONS), servicio: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), desde: z.string().regex(/^\d{1,4}[smhd]$/).optional(), lineas: z.number().int().min(1).max(2000).optional(), base: z.enum(["jarvis", "trabajo"]).optional(), sql: z.string().min(1).max(4000).optional(), buscar: z.string().max(200).optional(), limite: z.number().int().min(1).max(500).optional() });
 const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000) });
+const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
+
+/** The same owner request and operation arguments always address one host-side operation. */
+export function buildOperationId(turnKey: string, input: object): string {
+  const canonical = Object.fromEntries(Object.entries(input).sort(([left], [right]) => left.localeCompare(right)));
+  const bytes = createHash("sha1").update("jarvis-build-operation-v1\0").update(turnKey).update("\0").update(JSON.stringify(canonical)).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 const ALWAYS_BACKGROUND = new Set(["Monitor", "ScheduleWakeup", "CronCreate", "Workflow", "RemoteTrigger"]);
 const FOREGROUND_ONLY =
@@ -112,6 +123,7 @@ export class BuildSession {
   private codexAbort: AbortController | undefined;
   private timer: NodeJS.Timeout | undefined;
   private crashes = 0;
+  private operationTurnKey?: string;
 
   constructor(private readonly deps: BuildSessionDeps) {}
 
@@ -157,7 +169,7 @@ export class BuildSession {
       if (state.status === "waiting") store.post("system", "Se renovó el uso del plan: seguí con lo que estabas haciendo.", this.now());
     }
     if (store.pending().length === 0) return undefined;
-    this.running = this.turn().finally(() => (this.running = undefined));
+    this.running = this.turn().finally(() => { this.running = undefined; this.operationTurnKey = undefined; });
     return this.running;
   }
 
@@ -182,6 +194,8 @@ export class BuildSession {
     const { store } = this.deps;
     const pending = store.pending();
     const pendingIds = pending.map((message) => message.id);
+    const ownerIds = pending.filter((message) => message.role === "owner").map((message) => message.id);
+    this.operationTurnKey = ownerIds.length ? `owner:${ownerIds[0]}` : `system:${pendingIds[0]}`;
     const todos = store.state().todos;
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
@@ -315,7 +329,7 @@ export class BuildSession {
         if (controller.signal.aborted || this.deps.store.state().stopRequested) return codexText("La sesión está detenida.", false);
         const parsed = ServerInput.safeParse(raw);
         if (!parsed.success) return codexText("Operación de servidor inválida", false);
-        if (["reiniciar", "limpiar-disco", "limpieza", "volver-atras"].includes(parsed.data.accion)) unsafeReplay = true;
+        if (MUTABLE_SERVER_ACTIONS.has(parsed.data.accion)) unsafeReplay = true;
         return codexText(await this.serverOperation(parsed.data));
       },
     };
@@ -481,9 +495,12 @@ export class BuildSession {
   async serverOperation(input: { accion: (typeof OPS_ACTIONS)[number]; servicio?: string; desde?: string; lineas?: number; base?: "jarvis" | "trabajo"; sql?: string; buscar?: string; limite?: number }): Promise<string> {
     const ops = this.deps.ops;
     if (!ops?.available()) return "No tengo acceso al servidor desde acá.";
+    const id = this.operationTurnKey && MUTABLE_SERVER_ACTIONS.has(input.accion) ? buildOperationId(this.operationTurnKey, input) : randomUUID();
+    const existing = ops.result(id);
+    if (existing) return existing.ok ? existing.output || "Hecho." : `No se pudo: ${existing.output}`;
     const request = ops.submit(
       {
-        id: randomUUID(),
+        id,
         action: input.accion,
         ...(input.servicio ? { service: input.servicio } : {}),
         ...(input.desde ? { since: input.desde } : {}),

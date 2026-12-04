@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -79,5 +79,41 @@ describe("server operations", () => {
     expect(result?.ok).toBe(true);
     expect(result?.output).toContain("## Servicios\nserver Up");
     expect(result?.output).toContain("## Memoria (MB)\n(no disponible");
+  });
+
+  it("does not rerun a mutable operation with the same request id after a runner retry", async () => {
+    const work = join(tempDir(), "ops");
+    const publish = tempDir();
+    const spool = new OpsSpool(work);
+    expect(spool.available()).toBe(true);
+    const id = "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a20";
+    const calls: string[][] = [];
+    const ops = new ServerOps({ jarvisDir: "/opt/jarvis" }, fakeExec({ "docker compose config --services": "server", "docker compose restart": "reiniciado", "docker compose ps": "server Up" }, calls), () => at);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      spool.submit({ id, action: "reiniciar", service: "server" }, at);
+      relayOps(work, publish);
+      await runPendingOps(publish, ops, quiet);
+      relayOps(work, publish);
+    }
+    expect(calls.filter((call) => call.join(" ").startsWith("docker compose restart"))).toHaveLength(1);
+    expect(spool.result(id)).toMatchObject({ ok: true });
+  });
+
+  it("fails closed when an operation was in flight during a host crash", async () => {
+    const work = join(tempDir(), "ops");
+    const publish = tempDir();
+    const spool = new OpsSpool(work);
+    expect(spool.available()).toBe(true);
+    const id = "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a21";
+    mkdirSync(join(publish, "inflight"));
+    writeFileSync(join(publish, "inflight", `ops-${id}`), id);
+    spool.submit({ id, action: "reiniciar", service: "server" }, at);
+    relayOps(work, publish);
+    const calls: string[][] = [];
+    const ops = new ServerOps({ jarvisDir: "/opt/jarvis" }, fakeExec({ "docker compose restart": "reiniciado" }, calls), () => at);
+    await runPendingOps(publish, ops, quiet);
+    relayOps(work, publish);
+    expect(calls).toEqual([]);
+    expect(spool.result(id)).toMatchObject({ ok: false, output: expect.stringContaining("estado incierto") });
   });
 });

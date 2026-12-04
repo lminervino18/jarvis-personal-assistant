@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, rmSync } from "node:fs";
 import { createConnection, createServer, type Server } from "node:net";
 import { dirname } from "node:path";
-import { disabledConfiguredMcpArgs, safeCodexEnv } from "./codex-runtime.js";
+import { codexAppServerArgs, safeCodexEnv } from "./codex-runtime.js";
 
 const MAX_HELLO_BYTES = 1024;
 type Hello = { mode: "chat" | "agent"; webSearch: "live" | "disabled" };
@@ -16,10 +16,6 @@ export function parseHello(line: string): Hello | undefined {
     if (hello.webSearch !== "live" && hello.webSearch !== "disabled") return undefined;
     return hello as Hello;
   } catch { return undefined; }
-}
-
-function appServerArgs(hello: Hello): string[] {
-  return ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${hello.mode === "chat" ? "read-only" : "workspace-write"}"`, "-c", `web_search="${hello.webSearch}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(hello.mode === "chat" ? ["-c", "features.shell_tool=false"] : []), "-c", "features.apps=false"];
 }
 
 /** Runs in the credential-only sidecar; no /data, /work or service tokens are mounted here. */
@@ -50,7 +46,7 @@ export function startCodexBridge(socketPath: string, binary: string, cwd: string
       const hello = parseHello(helloBuffer.subarray(0, newline).toString("utf8"));
       if (!hello) { stop(); return; }
       client.removeAllListeners("data");
-      child = spawn(binary, appServerArgs(hello), { cwd, env: safeCodexEnv(), stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(binary, codexAppServerArgs(hello.mode, hello.webSearch === "live"), { cwd, env: safeCodexEnv(), stdio: ["pipe", "pipe", "pipe"] });
       child.stderr.resume();
       child.on("error", stop);
       child.on("exit", stop);

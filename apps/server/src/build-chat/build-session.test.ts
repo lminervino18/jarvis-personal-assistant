@@ -13,7 +13,7 @@ import { CodexAgentBackend } from "../tasks/codex-agent-backend.js";
 import type { ProviderSettings } from "../runtime/provider-router.js";
 import { BuildChatService } from "./build-chat-service.js";
 import { BuildChatStore } from "./build-chat-store.js";
-import { allowEverything, BuildSession, describeTool, runsInBackground, type BuildSessionDeps } from "./build-session.js";
+import { allowEverything, buildOperationId, BuildSession, describeTool, runsInBackground, type BuildSessionDeps } from "./build-session.js";
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -314,6 +314,15 @@ describe("Construir with Codex", () => {
   const codexOnly: ProviderSettings = { mode: "codex", primary: "codex", claudeEnabled: true, codexEnabled: true };
   const automatic: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
 
+  it("uses one stable host-operation id for replay of the same owner request", () => {
+    const input = { accion: "reiniciar", servicio: "server" };
+    expect(buildOperationId("owner:42", input)).toBe(buildOperationId("owner:42", input));
+    expect(buildOperationId("owner:42", input)).toBe(buildOperationId("owner:42", { servicio: "server", accion: "reiniciar" }));
+    expect(buildOperationId("owner:42", input)).not.toBe(buildOperationId("owner:43", input));
+    expect(buildOperationId("owner:42", input)).not.toBe(buildOperationId("owner:42", { ...input, servicio: "video" }));
+    expect(buildOperationId("owner:42", input)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
   it("answers in Solo Codex without opening Claude and retains a provider-native session", async () => {
     const calls: AgentRunRequest[] = [];
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
@@ -492,6 +501,26 @@ describe("Construir with Codex", () => {
     expect(env.prompts).toHaveLength(0);
     expect(env.store.state().status).toBe("idle");
     expect(env.visible().at(-1)).toContain("no puedo repetir con seguridad");
+  });
+
+  it("reuses the same host result when Codex repeats an operation in one owner turn", async () => {
+    const submitted: string[] = [];
+    const ops = {
+      available: () => true,
+      submit: (input: { id: string }) => (submitted.push(input.id), input),
+      result: (id: string) => submitted.includes(id) ? { id, ok: true, output: "Reiniciado" } : undefined,
+    } as unknown as OpsSpool;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      const server = request.dynamicTools?.find((item) => item.name === "servidor");
+      for (let attempt = 0; attempt < 2; attempt++) expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]?.text).toBe("Reiniciado");
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Ya está reiniciado." } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly, ops });
+    env.service.request("Reiniciá el servidor");
+    await env.session.tick();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]).toBe(buildOperationId("owner:1", { accion: "reiniciar", servicio: "server" }));
+    expect(env.visible().at(-1)).toBe("assistant: Ya está reiniciado.");
   });
 
   it.skipIf(process.env.CODEX_REAL_BUILD_TEST !== "1")("answers through the real ChatGPT Codex subscription in Construir", async () => {

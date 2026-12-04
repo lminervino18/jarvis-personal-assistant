@@ -51,7 +51,7 @@ describe("restarting the server and worker without losing data", () => {
     const ready = await client.hello([OUTPUT]);
     expect(ready.conversationId).toBe(conversationId);
     const history = await client.waitFor("history");
-    expect(history.items.map((item) => item.text).slice(0, 2)).toEqual([
+    expect(history.items.filter((item) => item.role !== "system").map((item) => item.text).slice(0, 2)).toEqual([
       "Anotá que prefiero el café sin azúcar.",
       "Recibido: Anotá que prefiero el café sin azúcar.",
     ]);
@@ -65,16 +65,16 @@ describe("restarting the server and worker without losing data", () => {
     const live = await client.waitFor("history", (event) => event.items.some((item) => item.text.includes("Llamar a la contadora")));
     expect(live.items.every((item) => item.role === "system")).toBe(true);
 
-    const systemTexts = stack.rows<{ content: string }>("SELECT content FROM messages WHERE role = 'system' AND turn_id IS NULL ORDER BY rid").map((row) => row.content);
+    const systemTexts = stack.rows<{ content: string }>("SELECT content FROM messages WHERE role = 'system' AND turn_id IS NULL AND (content LIKE 'Recordatorio:%' OR content LIKE 'Recordatorio atrasado%') ORDER BY rid").map((row) => row.content);
     expect(systemTexts).toHaveLength(2);
     expect(systemTexts.some((text) => text.startsWith("Recordatorio atrasado") && text.includes("Pagar el alquiler"))).toBe(true);
     expect(systemTexts).toContain("Recordatorio: Llamar a la contadora");
 
     await new Promise((resolveTick) => setTimeout(resolveTick, 2_500));
-    const outbox = stack.rows<{ kind: string; status: string }>("SELECT kind, status FROM outbox");
+    const outbox = stack.rows<{ kind: string; status: string }>("SELECT kind, status FROM outbox WHERE dedupe_key LIKE 'reminder:%'");
     expect(outbox.filter((row) => row.kind === "chat_message")).toHaveLength(2);
     expect(outbox.every((row) => row.status === "sent")).toBe(true);
-    expect(stack.rows("SELECT id FROM messages WHERE role = 'system' AND turn_id IS NULL")).toHaveLength(2);
+    expect(stack.rows("SELECT id FROM messages WHERE role = 'system' AND turn_id IS NULL AND (content LIKE 'Recordatorio:%' OR content LIKE 'Recordatorio atrasado%')")).toHaveLength(2);
   });
 
   it("recovers the conversation after a restart even though the scripted session is gone", async () => {
