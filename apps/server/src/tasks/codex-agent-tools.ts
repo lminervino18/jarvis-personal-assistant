@@ -62,7 +62,9 @@ export function codexCommandSandboxArgs(request: AgentRunRequest, command: strin
     .filter((path): path is string => typeof path === "string" && isAbsolute(path) && existsSync(path));
   const masked = [...new Set(privateDirs)].flatMap((path) => ["--tmpfs", path]);
   const mounts = [cwd, ...readable].flatMap((path) => [...mountDirs(path, workRoot), path === cwd ? "--bind" : "--ro-bind", path, path]);
-  return ["--ro-bind", "/", "/", ...masked, "--dev", "/dev", "--proc", "/proc", "--unshare-user", "--unshare-pid", "--unshare-net", "--die-with-parent", ...mounts, "--chdir", cwd, "--", "/bin/sh", "-lc", command];
+  // Claude's runner can install dependencies and consult project services. Keep network parity;
+  // isolate filesystem credentials and sibling workspaces rather than disabling that capability.
+  return ["--ro-bind", "/", "/", ...masked, "--dev", "/dev", "--proc", "/proc", "--unshare-user", "--unshare-pid", "--die-with-parent", ...mounts, "--chdir", cwd, "--", "/bin/sh", "-lc", command];
 }
 
 /** File and command tools for Codex coding phases; auth/config directories are hidden from commands. */
@@ -143,7 +145,7 @@ export function createCodexAgentTools(request: AgentRunRequest): Tool[] {
     } });
   }
   if (request.role === "executor" || request.role === "reviewer") {
-    tools.push({ name: "run_command", description: "Ejecutar pruebas o comandos del repositorio dentro de Bubblewrap, sin acceso a credenciales ni otros trabajos y sin red", inputSchema: { type: "object", properties: { command: { type: "string" }, timeoutMs: { type: "integer", minimum: 1000, maximum: 120000 } }, required: ["command"], additionalProperties: false }, async invoke(raw) {
+    tools.push({ name: "run_command", description: "Ejecutar pruebas, instalar dependencias o comandos del repositorio dentro de Bubblewrap, sin acceso a credenciales ni otros trabajos", inputSchema: { type: "object", properties: { command: { type: "string" }, timeoutMs: { type: "integer", minimum: 1000, maximum: 120000 } }, required: ["command"], additionalProperties: false }, async invoke(raw) {
       try {
         const { command, timeoutMs } = object(raw);
         if (typeof command !== "string" || !command.trim() || command.length > 4000) throw new Error("invalid command");

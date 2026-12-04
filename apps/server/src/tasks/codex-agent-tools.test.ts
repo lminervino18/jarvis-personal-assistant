@@ -81,6 +81,7 @@ describe("Codex coding tools", () => {
     expect(args.join(" ")).toContain(`--tmpfs ${codexHome}`);
     expect(args.join(" ")).toContain(`--bind ${task} ${task}`);
     expect(args).toContain("--unshare-pid");
+    expect(args).not.toContain("--unshare-net");
     expect(args.slice(-3)).toEqual(["/bin/sh", "-lc", "pnpm check"]);
   });
 
