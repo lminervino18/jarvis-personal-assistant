@@ -494,9 +494,10 @@ describe("Construir with Codex", () => {
     await env.session.tick();
     const firstSession = env.store.state().sessionId;
     expect(firstSession).toMatch(/^codex:/);
-    env.service.request("¿Cuál era la clave de prueba del mensaje anterior? Respondé solo la clave.");
+    env.service.request("¿Cuál era la clave de prueba del mensaje anterior? Antes de responder, llamá a jarvis_dev.pasos con un paso completado llamado Recordar clave. Respondé solo la clave.");
     await env.session.tick();
     expect(env.store.state().sessionId).toBe(firstSession);
+    expect(env.store.state().todos).toEqual([{ content: "Recordar clave", status: "completed" }]);
     expect(env.visible().at(-1)).toContain("MEJI3V");
     expect(env.store.pending()).toEqual([]);
   }, 250_000);
