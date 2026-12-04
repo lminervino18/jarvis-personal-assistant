@@ -38,4 +38,17 @@ describe("passive Claude subscription usage", () => {
       expect(new PlanUsageMonitor(path, () => now).read()?.session?.stale).toBe(true);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+
+  it("marks Claude unavailable when only disabled paid overage remains", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-claude-overage-"));
+    try {
+      const info = { status: "allowed" as const, isUsingOverage: true };
+      const blocked = new PlanUsageMonitor(join(dir, "blocked.json"));
+      blocked.observe(info);
+      expect(blocked.read()?.allowed).toBe(false);
+      const enabled = new PlanUsageMonitor(join(dir, "enabled.json"), () => new Date(), true);
+      enabled.observe(info);
+      expect(enabled.read()?.allowed).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 });

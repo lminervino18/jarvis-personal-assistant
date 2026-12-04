@@ -19,7 +19,7 @@ const STALE_MS = 15 * 60_000;
 /** Observes subscription usage events already emitted by the official Claude Agent SDK. */
 export class PlanUsageMonitor {
   private current?: PlanUsage;
-  constructor(private readonly path: string, private readonly now: () => Date = () => new Date()) {
+  constructor(private readonly path: string, private readonly now: () => Date = () => new Date(), private readonly allowOverage = false) {
     try {
       const stored = JSON.parse(readFileSync(path, "utf8")) as PlanUsage;
       if (typeof stored.checkedAt === "string" && (stored.session || stored.week || stored.opusWeek || stored.sonnetWeek || typeof stored.allowed === "boolean")) this.current = stored;
@@ -36,7 +36,7 @@ export class PlanUsageMonitor {
     const week = info.rateLimitType === "seven_day" && window ? window : prior?.week;
     const opusWeek = info.rateLimitType === "seven_day_opus" && window ? window : prior?.opusWeek;
     const sonnetWeek = info.rateLimitType === "seven_day_sonnet" && window ? window : prior?.sonnetWeek;
-    const allowed = info.status === "rejected" ? false : info.status === "allowed" || info.status === "allowed_warning" ? true : prior?.allowed;
+    const allowed = info.status === "rejected" || !this.allowOverage && (info.isUsingOverage || info.overageInUse) ? false : info.status === "allowed" || info.status === "allowed_warning" ? true : prior?.allowed;
     if (!session && !week && !opusWeek && !sonnetWeek && allowed === undefined) return;
     this.current = { ...(session ? { session } : {}), ...(week ? { week } : {}), ...(opusWeek ? { opusWeek } : {}), ...(sonnetWeek ? { sonnetWeek } : {}), ...(allowed !== undefined ? { allowed } : {}), checkedAt };
     const tmp = `${this.path}.tmp`;

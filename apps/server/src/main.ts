@@ -275,7 +275,7 @@ for (const warning of voice.warnings) logger.warn(warning);
 
 const toolRegistry = new TurnToolRegistry();
 const store = new ConversationStore(db);
-const planUsage = new PlanUsageMonitor(join(config.dataDir, "claude-usage.json"));
+const planUsage = new PlanUsageMonitor(join(config.dataDir, "claude-usage.json"), () => new Date(), config.claude.allowOverage);
 const claudeRuntime: ModelRuntime =
   config.runtime === "scripted"
     ? new ScriptedRuntime()
