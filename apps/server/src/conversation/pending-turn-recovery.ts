@@ -25,7 +25,14 @@ export class PendingTurnRecovery {
     try {
       for (const expired of pending.reconcile(this.deps.now?.())) {
         const notice = "No pude retomar tu pedido antes de que venciera. Lo conservé para revisión, pero no ejecutaré instrucciones que podrían estar desactualizadas.";
-        if (expired.delivery) this.deps.sendWhatsApp(`ai-expired-${expired.id}`, expired.delivery.chatJid, notice);
+        if (expired.delivery) {
+          try { this.deps.sendWhatsApp(`ai-expired-${expired.id}`, expired.delivery.chatJid, notice); }
+          catch (error) {
+            // One broken delivery channel must not hide the expiry from web/voice
+            // or prevent unrelated queued turns from being recovered.
+            this.deps.log.error({ turnId: expired.id, err: error instanceof Error ? error.message : "unknown" }, "pending AI expiry WhatsApp delivery failed");
+          }
+        }
         const item = store.appendMessage({ conversationId: expired.conversationId, turnId: null, role: "system", content: notice });
         hub.emit(expired.conversationId, { type: "history", conversationId: expired.conversationId, items: [item], hasMore: false });
         if (expired.inputMode === "voice") hub.announce(expired.conversationId, notice);

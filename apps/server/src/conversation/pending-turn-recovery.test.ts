@@ -102,3 +102,28 @@ it("retries only WhatsApp delivery after the model already completed", async () 
     expect(pending.status(turnId)).toBeUndefined();
   } finally { db.close(); }
 });
+
+it("still announces an expired request when WhatsApp delivery fails", async () => {
+  const db = openMigratedDatabase(":memory:");
+  try {
+    const clock = { time: Date.now() };
+    const now = () => new Date(clock.time);
+    const store = new ConversationStore(db);
+    const hub = new ConversationHub();
+    const pending = new PendingTurnStore(db);
+    const conversation = store.create();
+    const announced: string[] = [];
+    hub.subscribe(conversation.id, { send: () => {}, announce: (text) => announced.push(text) });
+    const turnId = crypto.randomUUID();
+    pending.enqueue({ id: turnId, conversationId: conversation.id, text: "Recordame esto", inputMode: "voice", replyMode: "voice", attachments: [], skipConfirmations: false, delivery: { kind: "whatsapp", chatJid: "123@s.whatsapp.net" } }, 60_000, "quota_exceeded", now());
+    const orchestrator = { activeTurn: () => undefined } as unknown as ConversationOrchestrator;
+    const errors: object[] = [];
+    const recovery = new PendingTurnRecovery({ pending, store, hub, orchestrator, sendWhatsApp: () => { throw new Error("outbox down"); }, log: { ...silent, error: (data) => errors.push(data) }, now });
+    clock.time += 7 * 60 * 60_000;
+    await recovery.runOnce();
+    expect(pending.status(turnId)).toBe("blocked");
+    expect(announced).toHaveLength(1);
+    expect(store.history(conversation.id, 10).items.some((item) => item.role === "system" && item.text.includes("venciera"))).toBe(true);
+    expect(errors).toHaveLength(1);
+  } finally { db.close(); }
+});
