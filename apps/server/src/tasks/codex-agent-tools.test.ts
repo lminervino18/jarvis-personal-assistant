@@ -79,6 +79,7 @@ describe("Codex coding tools", () => {
     const args = codexCommandSandboxArgs(input, "pnpm check", [codexHome]);
     expect(args.join(" ")).toContain(`--tmpfs ${workRoot}`);
     expect(args.join(" ")).toContain(`--tmpfs ${codexHome}`);
+    expect(args.join(" ")).toContain("--tmpfs /tmp");
     expect(args.join(" ")).toContain(`--bind ${task} ${task}`);
     expect(args).toContain("--unshare-pid");
     expect(args).not.toContain("--unshare-net");
