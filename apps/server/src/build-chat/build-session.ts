@@ -385,7 +385,10 @@ export class BuildSession {
         this.deps.store.post("assistant", "Lo estoy publicando.", this.now());
         return { done: true };
       }
-      if (result.error) return { done: false, retryAfterMs: result.error.retryAfterMs, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !["usage_limit", "auth", "unavailable", "timeout"].includes(result.error.code) };
+      if (result.error) {
+        this.deps.log.warn({ provider, code: result.error.code, message: result.error.message.slice(0, 240) }, "External build turn did not finish");
+        return { done: false, retryAfterMs: result.error.retryAfterMs, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !["usage_limit", "auth", "unavailable", "timeout"].includes(result.error.code) };
+      }
       if (publicationMayHaveStarted) return { done: false, unsafeReplay: true };
       const output = CodexBuildOutput.safeParse(result.output);
       if (!output.success) return { done: false, unsafeReplay: true };

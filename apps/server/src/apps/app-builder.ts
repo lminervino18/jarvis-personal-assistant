@@ -239,7 +239,7 @@ export class AppBuilder {
         this.deps.store.update(app.id, { activity: round ? "Corrigiendo la revisión…" : "Construyendo la app…" }, this.now());
         const run = await backend.run({ role: "executor", taskId: `app-${app.id}`, prompt: `${appBuilderPrompt(app, provider)}\n\n${prompt}\n\n${feedback}Usá las herramientas autorizadas para inspeccionar, modificar y probar app/.`, dirs, outputSchema: CodexAppOutput, ...(sessionId ? { resumeSessionId: sessionId } : {}), signal: controller.signal });
         if (run.error) {
-          this.deps.log.warn({ app: app.id, provider, code: run.error.code }, "External app build did not finish");
+          this.deps.log.warn({ app: app.id, provider, code: run.error.code, message: run.error.message.slice(0, 240) }, "External app build did not finish");
           return { published: false, retryAfterMs: run.error.retryAfterMs };
         }
         if (controller.signal.aborted || this.deps.store.require(app.id).status !== "building") return { published: false };
@@ -259,7 +259,7 @@ export class AppBuilder {
           rmSync(reviewRoot, { recursive: true, force: true });
         }
         if (reviewed.error) {
-          this.deps.log.warn({ app: app.id, provider, code: reviewed.error.code }, "External app review did not finish");
+          this.deps.log.warn({ app: app.id, provider, code: reviewed.error.code, message: reviewed.error.message.slice(0, 240) }, "External app review did not finish");
           return { published: false, retryAfterMs: reviewed.error.retryAfterMs };
         }
         if (controller.signal.aborted || this.deps.store.require(app.id).status !== "building") return { published: false };

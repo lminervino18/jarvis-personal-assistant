@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { CodexAgentBackend } from "./codex-agent-backend.js";
+import { CodexAgentBackend, strictCodexOutputSchema } from "./codex-agent-backend.js";
 
 function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch", failure?: { stage: "thread" | "turn" | "tool"; message: string }) {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-fixture-"));
@@ -134,6 +134,38 @@ rl.on('line',(line)=>{ const m=JSON.parse(line);
     expect(result.output).toBeUndefined();
   } finally { process.env.PATH = path; rmSync(cwd, { recursive: true, force: true }); }
 }, 30_000);
+
+it("makes optional schema fields strict-compatible for OpenAI and strips null optionals", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-strict-schema-"));
+  const binary = join(cwd, "fake-codex");
+  writeFileSync(binary, `#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+rl.on('line',(line)=>{ const m=JSON.parse(line);
+  if(m.method==='initialize') return send({id:m.id,result:{}});
+  if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
+  if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
+  if(m.method==='model/list') return send({id:m.id,result:{data:[]}});
+  if(m.method==='thread/start') return send({id:m.id,result:{thread:{id:'thread-strict'}}});
+  if(m.method==='turn/start') {
+    const s = m.params.outputSchema;
+    const valid = s.additionalProperties === false && Array.isArray(s.required) && s.required.includes('resumen') && s.required.includes('links');
+    send({id:m.id,result:{turn:{id:'turn-1'}}});
+    send({method:'item/completed',params:{threadId:'thread-strict',item:{type:'agentMessage',text:JSON.stringify({resumen: valid ? 'ok-strict' : 'bad-schema', links: null})}}});
+    send({method:'turn/completed',params:{threadId:'thread-strict',turn:{id:'turn-1',status:'completed'}}});
+  }
+});`, { mode: 0o700 });
+  try {
+    const schema = z.object({ resumen: z.string(), links: z.array(z.object({ label: z.string(), path: z.string() })).optional() });
+    const wired = strictCodexOutputSchema({ type: "object", properties: { resumen: { type: "string" }, links: { type: "array", items: { type: "object", properties: { label: { type: "string" } }, required: ["label"] } } }, required: ["resumen"] });
+    expect(wired.required).toEqual(["resumen", "links"]);
+    expect(wired.additionalProperties).toBe(false);
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture-strict", prompt: "go", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: schema, signal: new AbortController().signal });
+    expect(result.error).toBeUndefined();
+    expect(result.output).toEqual({ resumen: "ok-strict" });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
 
 it("attaches image originals from input/ as localImage inputs for Codex executor turns", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-input-images-"));

@@ -14,6 +14,52 @@ const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
 const MAX_INPUT_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_INPUT_ATTACHMENTS = 6;
 
+/**
+ * OpenAI strict JSON Schema requires `additionalProperties: false` and `required` listing every key in `properties`.
+ * Any optional property becomes nullable on the wire and `null` is stripped before Zod validation.
+ */
+export function strictCodexOutputSchema(node: unknown): Record<string, unknown> {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return (node ?? {}) as Record<string, unknown>;
+  const record = { ...(node as Record<string, unknown>) };
+  if (record.type === "object" && record.properties && typeof record.properties === "object" && !Array.isArray(record.properties)) {
+    const props = record.properties as Record<string, unknown>;
+    const existingRequired = new Set(Array.isArray(record.required) ? record.required.map(String) : []);
+    const nextProps: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(props)) {
+      const child = strictCodexOutputSchema(value);
+      nextProps[key] = existingRequired.has(key) ? child : { anyOf: [child, { type: "null" }] };
+    }
+    record.properties = nextProps;
+    record.required = Object.keys(nextProps);
+    record.additionalProperties = false;
+  }
+  if (record.items && typeof record.items === "object") {
+    record.items = Array.isArray(record.items)
+      ? record.items.map((item) => strictCodexOutputSchema(item))
+      : strictCodexOutputSchema(record.items);
+  }
+  for (const composite of ["anyOf", "oneOf", "allOf"] as const) {
+    if (Array.isArray(record[composite])) {
+      record[composite] = (record[composite] as unknown[]).map((item) => strictCodexOutputSchema(item));
+    }
+  }
+  return record;
+}
+
+function stripNullOptionals(value: unknown, schemaNode: unknown): unknown {
+  if (value === null || value === undefined || typeof value !== "object" || !schemaNode || typeof schemaNode !== "object") return value;
+  const schema = schemaNode as Record<string, unknown>;
+  if (Array.isArray(value)) return value.map((item) => stripNullOptionals(item, schema.items));
+  const props = (schema.properties ?? {}) as Record<string, unknown>;
+  const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : []);
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (val === null && !required.has(key)) continue;
+    out[key] = stripNullOptionals(val, props[key]);
+  }
+  return out;
+}
+
 type TurnInputItem = { type: "text"; text: string } | { type: "localImage"; path: string };
 
 /** Surfaces image and PDF originals placed in `<cwd>/input/` directly to Codex vision and text context. */
@@ -129,9 +175,11 @@ export class CodexAgentBackend implements AgentBackend {
       }
       sessionId = String(thread?.id ?? "");
       if (!sessionId) return failure("internal", "Codex returned no session id");
+      const rawSchema = jsonSchemaOf(request.outputSchema);
+      const wireSchema = strictCodexOutputSchema(rawSchema);
       const attachments = request.role === "executor" && !request.resumeSessionId ? await collectInputAttachments(request.dirs.cwd) : [];
       const turnInput: TurnInputItem[] = [{ type: "text", text: request.prompt }, ...attachments];
-      const turn = await connection.request("turn/start", { threadId: sessionId, input: turnInput, cwd: request.dirs.cwd, ...(resolved.effort ? { effort: resolved.effort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: jsonSchemaOf(request.outputSchema) });
+      const turn = await connection.request("turn/start", { threadId: sessionId, input: turnInput, cwd: request.dirs.cwd, ...(resolved.effort ? { effort: resolved.effort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: wireSchema });
       const turnId = String((turn.turn as Record<string, unknown> | undefined)?.id ?? "");
       for (;;) {
         const message = await connection.next();
@@ -174,12 +222,15 @@ export class CodexAgentBackend implements AgentBackend {
           if (turnId && completed?.id !== turnId) continue;
           if (completed?.status !== "completed") {
             const code = agentFailureCode(completed?.error);
-            return { ...failure(code, "Codex coding turn failed", sessionId), models: model ? [model] : [], turns: 1 };
+            const detail = typeof (completed?.error as Record<string, unknown> | undefined)?.message === "string"
+              ? String((completed?.error as Record<string, unknown>).message).slice(0, 300)
+              : "Codex coding turn failed";
+            return { ...failure(code, detail, sessionId), models: model ? [model] : [], turns: 1 };
           }
           if (failedMutation) return { ...failure("internal", "JARVIS development tool failed; inspect workspace before continuing", sessionId), models: model ? [model] : [], turns: 1 };
           if (failedCommand) return { ...failure("invalid_output", "A Codex test or build command failed and was not rerun successfully", sessionId), models: model ? [model] : [], turns: 1 };
           let output: unknown;
-          try { output = parseStructuredJson(finalText || text); } catch { return { ...failure("invalid_output", "Codex did not return structured JSON", sessionId), models: model ? [model] : [], turns: 1 }; }
+          try { output = stripNullOptionals(parseStructuredJson(finalText || text), rawSchema); } catch { return { ...failure("invalid_output", "Codex did not return structured JSON", sessionId), models: model ? [model] : [], turns: 1 }; }
           const parsed = request.outputSchema.safeParse(output);
           if (!parsed.success) return { ...failure("invalid_output", "Codex returned invalid structured output", sessionId), models: model ? [model] : [], turns: 1 };
           return { output: parsed.data, sessionId, costUsd: 0, turns: 1, models: model ? [model] : [] };
