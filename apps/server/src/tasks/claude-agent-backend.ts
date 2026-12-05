@@ -2,6 +2,7 @@ import { query, type Options, type SDKMessage, type SDKRateLimitInfo } from "@an
 import type { Effort } from "../runtime/claude-runtime.js";
 import { createAgentPolicyHook, OUTPUT_TOOL } from "./agent-policy.js";
 import type { AgentBackend, AgentErrorCode, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
+import { isClaudeQuotaError } from "./provider-interruption.js";
 import { jsonSchemaOf } from "./schemas.js";
 
 export interface ClaudeAgentConfig {
@@ -140,7 +141,14 @@ export class ClaudeAgentBackend implements AgentBackend {
     } catch (error) {
       if (!result.error && !stopReason) {
         const detail = error instanceof Error ? error.message : String(error);
-        result.error = { code: /no conversation found/i.test(detail) ? "resume_failed" : "unavailable", message: detail.slice(0, 300) };
+        const code: AgentErrorCode = /no conversation found/i.test(detail)
+          ? "resume_failed"
+          : isClaudeQuotaError(error)
+            ? "usage_limit"
+            : /authentication_failed|not logged in|oauth.*expired/i.test(detail)
+              ? "auth"
+              : "unavailable";
+        result.error = { code, message: detail.slice(0, 300) };
       }
     } finally {
       clearTimeout(timer);
@@ -254,7 +262,11 @@ export class ClaudeAgentBackend implements AgentBackend {
                 ? "invalid_output"
                 : /no conversation found/i.test(detail)
                   ? "resume_failed"
-                  : "internal";
+                  : isClaudeQuotaError(detail)
+                    ? "usage_limit"
+                    : /authentication_failed|not logged in|oauth.*expired/i.test(detail)
+                      ? "auth"
+                      : "internal";
         result.error ??= { code, message: `${message.subtype}: ${detail}` };
         return;
       }

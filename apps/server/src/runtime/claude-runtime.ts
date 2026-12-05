@@ -4,6 +4,7 @@ import type { CompletionRequest, ModelRuntime, RuntimeEvent, RuntimeFile, Runtim
 import type { TurnSecurityState } from "../tools/types.js";
 import { temporalContext } from "../util/time.js";
 import { resolveClaudeModel, RuntimeCompletionError } from "./model-profiles.js";
+import { isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { buildRuntimeEnv } from "./runtime-env.js";
 import { createMapperState, mapSdkMessage } from "./sdk-events.js";
 import { createToolPolicyHook } from "./tool-policy.js";
@@ -207,6 +208,8 @@ export class ClaudeAgentRuntime implements ModelRuntime {
         if (message.type === "result") {
           if (message.subtype !== "success") {
             if (providerError) throw providerError;
+            const detail = message.errors.join("; ");
+            if (isClaudeQuotaError(detail)) throw new RuntimeCompletionError("quota_exceeded", "Claude subscription quota exhausted");
             throw new Error(`completion failed: ${message.subtype}`);
           }
           return message.result;
@@ -214,6 +217,10 @@ export class ClaudeAgentRuntime implements ModelRuntime {
       }
       if (providerError) throw providerError;
       throw new Error(signal.aborted ? "completion cancelled" : "completion ended without a result");
+    } catch (error) {
+      if (error instanceof RuntimeCompletionError) throw error;
+      if (isClaudeQuotaError(error)) throw new RuntimeCompletionError("quota_exceeded", "Claude subscription quota exhausted");
+      throw error;
     } finally {
       signal.removeEventListener("abort", abort);
       stream.close();

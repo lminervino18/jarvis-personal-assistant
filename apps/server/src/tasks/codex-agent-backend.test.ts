@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -134,6 +134,34 @@ rl.on('line',(line)=>{ const m=JSON.parse(line);
     expect(result.output).toBeUndefined();
   } finally { process.env.PATH = path; rmSync(cwd, { recursive: true, force: true }); }
 }, 30_000);
+
+it("attaches image originals from input/ as localImage inputs for Codex executor turns", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-input-images-"));
+  const binary = join(cwd, "fake-codex");
+  mkdirSync(join(cwd, "input"), { recursive: true });
+  writeFileSync(join(cwd, "input", "shield.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  writeFileSync(binary, `#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+rl.on('line',(line)=>{ const m=JSON.parse(line);
+  if(m.method==='initialize') return send({id:m.id,result:{}});
+  if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
+  if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
+  if(m.method==='model/list') return send({id:m.id,result:{data:[]}});
+  if(m.method==='thread/start') return send({id:m.id,result:{thread:{id:'thread-img'}}});
+  if(m.method==='turn/start') {
+    const hasImg = Array.isArray(m.params.input) && m.params.input.some(i => i.type === 'localImage' && i.path.endsWith('shield.png'));
+    send({id:m.id,result:{turn:{id:'turn-1'}}});
+    send({method:'item/completed',params:{threadId:'thread-img',item:{type:'agentMessage',text:JSON.stringify({answer: hasImg ? 'saw-image' : 'no-image'})}}});
+    send({method:'turn/completed',params:{threadId:'thread-img',turn:{id:'turn-1',status:'completed'}}});
+  }
+});`, { mode: 0o700 });
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture-img", prompt: "inspect", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.output).toEqual({ answer: "saw-image" });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
 
 it.skipIf(process.env.CODEX_REAL_AGENT_TEST !== "1")("returns a real schema-valid planner result on ChatGPT subscription", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-real-"));

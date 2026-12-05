@@ -64,7 +64,7 @@ export function codexCommandSandboxArgs(request: AgentRunRequest, command: strin
   const mounts = [cwd, ...readable].flatMap((path) => [...mountDirs(path, workRoot), path === cwd ? "--bind" : "--ro-bind", path, path]);
   // Claude's runner can install dependencies and consult project services. Keep network parity;
   // isolate filesystem credentials and sibling workspaces rather than disabling that capability.
-  return ["--ro-bind", "/", "/", "--tmpfs", "/tmp", ...masked, "--dev", "/dev", "--proc", "/proc", "--unshare-user", "--unshare-pid", "--die-with-parent", ...mounts, "--chdir", cwd, "--", "/bin/sh", "-lc", command];
+  return ["--ro-bind", "/", "/", "--tmpfs", "/tmp", ...masked, "--dev", "/dev", "--proc", "/proc", "--unshare-user", "--unshare-pid", "--die-with-parent", ...mounts, "--chdir", cwd, "--", "/bin/sh", "-c", command];
 }
 
 /** File and command tools for Codex coding phases; auth/config directories are hidden from commands. */

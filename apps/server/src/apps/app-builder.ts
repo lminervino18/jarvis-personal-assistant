@@ -12,7 +12,7 @@ import {
   type ProviderSettings,
 } from "../runtime/provider-router.js";
 import type { AgentBackend, AgentRunResult } from "../tasks/agent-backend.js";
-import { claudeProviderInterruption } from "../tasks/provider-interruption.js";
+import { claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { APP_REVIEWER_PROMPT, appBuilderPrompt } from "./app-prompt.js";
 import type { App, AppStep, AppStore } from "./app-store.js";
 
@@ -168,7 +168,13 @@ export class AppBuilder {
           }
           this.crashes.delete(app.id);
         } catch (error) {
-          if (claudeProviderInterruption(error) && (hasNext || index > 0)) continue;
+          if (claudeProviderInterruption(error)) {
+            const quota = isClaudeQuotaError(error);
+            if (quota) claudeLimitedUntil = claudeLimitedUntil ?? this.now().getTime() + USAGE_WAIT_MS;
+            log.warn({ app: app.id, err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude app session interrupted");
+            if (hasNext || index > 0) continue;
+            if (quota) break;
+          }
           this.crashed(app, error);
           return;
         } finally {
@@ -191,7 +197,7 @@ export class AppBuilder {
       if (outcome.published || store.require(app.id).status !== "building") return;
       lastRetryAfterMs = outcome.retryAfterMs ?? lastRetryAfterMs;
     }
-    if (claudeLimitedUntil) {
+    if (claudeLimitedUntil && plan.length === 1) {
       const current = store.require(app.id);
       const at = new Date(Math.max(claudeLimitedUntil, this.now().getTime() + 60_000));
       store.update(app.id, { status: "queued", pending: [current.working, current.pending].filter(Boolean).join("\n\n"), working: undefined, resumeAt: at.toISOString(), activity: "Esperando que se renueve el plan" }, this.now());
@@ -307,11 +313,17 @@ export class AppBuilder {
       const info = message.rate_limit_info;
       return info.status === "rejected" ? { limitedUntil: info.resetsAt ? info.resetsAt * 1000 : this.now().getTime() + USAGE_WAIT_MS } : {};
     }
+    if (message.type === "result" && message.subtype !== "success") {
+      return isClaudeQuotaError(message.errors.join("; ")) ? { limitedUntil: this.now().getTime() + USAGE_WAIT_MS } : {};
+    }
     if (message.type !== "assistant" || message.parent_tool_use_id) return {};
     if (message.error === "rate_limit" || message.error === "billing_error") return { limitedUntil: this.now().getTime() + USAGE_WAIT_MS };
     let said: string | undefined;
     for (const block of message.message.content) {
-      if (block.type === "text" && block.text.trim()) said = block.text.trim();
+      if (block.type === "text" && block.text.trim()) {
+        if (isClaudeQuotaError(block.text)) return { limitedUntil: this.now().getTime() + USAGE_WAIT_MS };
+        said = block.text.trim();
+      }
       if (block.type === "tool_use" && block.name !== "mcp__jarvis__pasos") store.update(app.id, { activity: describeTool(block.name, (block.input ?? {}) as Record<string, unknown>) }, this.now());
     }
     return said ? { text: said } : {};

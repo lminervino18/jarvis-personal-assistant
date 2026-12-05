@@ -566,6 +566,25 @@ describe("Construir with Codex", () => {
     expect(env.store.pending()).toEqual([]);
   }, 250_000);
 
+  it("falls back to Codex when Claude throws a weekly limit error string instead of a rate_limit_event", async () => {
+    const weeklyLimit = async function* (): AsyncGenerator<SDKMessage> {
+      yield init();
+      throw new Error("Claude Code returned an error result: You've hit your weekly limit · resets Dec 7, 3am (America/Argentina/Buenos_Aires)");
+    };
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 1, models: ["gpt-6.2-sol"], sessionId: "cx-w1", output: { answer: "Seguí con Codex sin trabarme." } };
+    } };
+    const env = setup([weeklyLimit], undefined, {
+      backends: { codex: codexBackend },
+      providerSettings: () => ({ mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, antigravityEnabled: false, fallbackOrder: ["claude", "codex", "antigravity"] }),
+    });
+    env.service.request("Arreglá configuración");
+    await env.session.tick();
+    expect(env.store.state().status).toBe("idle");
+    expect(env.store.state().sessionId).toBe("codex:cx-w1");
+    expect(env.visible().at(-1)).toBe("assistant: Seguí con Codex sin trabarme.");
+  });
+
   it("falls back to Antigravity in Construir when Claude and Codex both hit quota", async () => {
     const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } } as unknown as SDKMessage;
     const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() { return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "codex limit" } }; } };

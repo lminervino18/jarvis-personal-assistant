@@ -83,7 +83,7 @@ describe("Codex coding tools", () => {
     expect(args.join(" ")).toContain(`--bind ${task} ${task}`);
     expect(args).toContain("--unshare-pid");
     expect(args).not.toContain("--unshare-net");
-    expect(args.slice(-3)).toEqual(["/bin/sh", "-lc", "pnpm check"]);
+    expect(args.slice(-3)).toEqual(["/bin/sh", "-c", "pnpm check"]);
   });
 
   it("keeps planner read-only and lets the independent reviewer run isolated checks", () => {

@@ -1,9 +1,63 @@
+import { execFile } from "node:child_process";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { extname, join } from "node:path";
+import { promisify } from "node:util";
 import type { AgentBackend, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
 import { jsonSchemaOf } from "./schemas.js";
 import { CodexConnection, classifyCodexFailure, parseCodexCatalog } from "../runtime/codex-runtime.js";
 import { codexUsageRoute } from "../runtime/codex-usage-policy.js";
 import { parseStructuredJson, resolveCodexModel, type CodexCatalogEntry } from "../runtime/model-profiles.js";
 import { createCodexAgentTools } from "./codex-agent-tools.js";
+
+const execFileAsync = promisify(execFile);
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const MAX_INPUT_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_INPUT_ATTACHMENTS = 6;
+
+type TurnInputItem = { type: "text"; text: string } | { type: "localImage"; path: string };
+
+/** Surfaces image and PDF originals placed in `<cwd>/input/` directly to Codex vision and text context. */
+async function collectInputAttachments(cwd: string): Promise<TurnInputItem[]> {
+  const inputDir = join(cwd, "input");
+  if (!existsSync(inputDir)) return [];
+  try {
+    if (lstatSync(inputDir).isSymbolicLink() || !lstatSync(inputDir).isDirectory()) return [];
+  } catch {
+    return [];
+  }
+  const items: TurnInputItem[] = [];
+  let count = 0;
+  for (const entry of readdirSync(inputDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (count >= MAX_INPUT_ATTACHMENTS) break;
+    if (!entry.isFile() || entry.isSymbolicLink()) continue;
+    const fullPath = join(inputDir, entry.name);
+    try {
+      const info = lstatSync(fullPath);
+      if (info.isSymbolicLink() || !info.isFile() || info.size <= 0 || info.size > MAX_INPUT_FILE_BYTES) continue;
+    } catch {
+      continue;
+    }
+    const ext = extname(entry.name).toLowerCase();
+    if (IMAGE_EXTENSIONS.has(ext)) {
+      items.push({ type: "text", text: `[Imagen adjunta original: input/${entry.name}]` });
+      items.push({ type: "localImage", path: fullPath });
+      count++;
+      continue;
+    }
+    if (ext === ".pdf") {
+      const extracted = await execFileAsync("pdftotext", ["-layout", fullPath, "-"], {
+        encoding: "utf8",
+        timeout: 20_000,
+        maxBuffer: 2_000_000,
+      }).then((result) => result.stdout, () => undefined);
+      if (extracted?.trim()) {
+        items.push({ type: "text", text: `[Texto extraído del PDF original: input/${entry.name}]\n${extracted.slice(0, 60_000)}` });
+        count++;
+      }
+    }
+  }
+  return items;
+}
 
 function failure(code: NonNullable<AgentRunResult["error"]>["code"], message: string, sessionId?: string, retryAfterMs?: number): AgentRunResult {
   return { costUsd: 0, turns: 0, models: [], ...(sessionId ? { sessionId } : {}), error: { code, message, ...(retryAfterMs ? { retryAfterMs } : {}) } };
@@ -75,7 +129,9 @@ export class CodexAgentBackend implements AgentBackend {
       }
       sessionId = String(thread?.id ?? "");
       if (!sessionId) return failure("internal", "Codex returned no session id");
-      const turn = await connection.request("turn/start", { threadId: sessionId, input: [{ type: "text", text: request.prompt }], cwd: request.dirs.cwd, ...(resolved.effort ? { effort: resolved.effort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: jsonSchemaOf(request.outputSchema) });
+      const attachments = request.role === "executor" && !request.resumeSessionId ? await collectInputAttachments(request.dirs.cwd) : [];
+      const turnInput: TurnInputItem[] = [{ type: "text", text: request.prompt }, ...attachments];
+      const turn = await connection.request("turn/start", { threadId: sessionId, input: turnInput, cwd: request.dirs.cwd, ...(resolved.effort ? { effort: resolved.effort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: jsonSchemaOf(request.outputSchema) });
       const turnId = String((turn.turn as Record<string, unknown> | undefined)?.id ?? "");
       for (;;) {
         const message = await connection.next();

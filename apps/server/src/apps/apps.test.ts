@@ -487,6 +487,27 @@ describe("app builder", () => {
     expect(existsSync(join(workDir, "app-review-orphan"))).toBe(false);
   });
 
+  it("falls back to Codex when Claude throws a weekly limit error string during an app build", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const queryFn = (() => Object.assign((async function* () {
+      yield init;
+      throw new Error("Claude Code returned an error result: You've hit your weekly limit · resets Dec 7, 3am (America/Argentina/Buenos_Aires)");
+    })(), { interrupt: async () => {} })) as never;
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      if (request.role === "executor") {
+        writeFileSync(join(request.dirs.cwd, "app", "server.mjs"), "console.log('codex')\n");
+        return { costUsd: 0, turns: 1, models: ["gpt-6.2-sol"], output: { resumen: "App creada con Codex tras límite semanal" } };
+      }
+      return { costUsd: 0, turns: 1, models: ["gpt-6.2-sol"], output: { approved: true, problems: [] } };
+    } };
+    const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, antigravityEnabled: false, fallbackOrder: ["claude", "codex", "antigravity"] };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "torneo", title: "Torneo", secret: newSecret(), request: "una app de torneos" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "built", summary: "App creada con Codex tras límite semanal" });
+  });
+
   it("builds and reviews an app with Antigravity after Claude and Codex both exhaust quota", async () => {
     const root = temp();
     const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));

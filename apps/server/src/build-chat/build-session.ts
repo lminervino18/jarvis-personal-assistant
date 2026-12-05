@@ -11,7 +11,7 @@ import type { ExecutionReport } from "../tasks/schemas.js";
 import type { TaskStore } from "../tasks/task-store.js";
 import type { AgentBackend, AgentDynamicTool, AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
-import { claudeProviderInterruption } from "../tasks/provider-interruption.js";
+import { claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import {
   isProviderEnabled,
@@ -177,7 +177,9 @@ export class BuildSession {
     if (state.resumeAt) {
       if (Date.parse(state.resumeAt) > this.now().getTime()) return undefined;
       store.update({ resumeAt: null, status: "idle" }, this.now());
-      if (state.status === "waiting") store.post("system", "Se renovó el uso del plan: seguí con lo que estabas haciendo.", this.now());
+      if (state.status === "waiting" && store.messages(1)[0]?.text.startsWith("Se terminó el uso del plan")) {
+        store.post("system", "Se renovó el uso del plan: seguí con lo que estabas haciendo.", this.now());
+      }
     }
     if (store.pending().length === 0) return undefined;
     this.running = this.turn().finally(() => { this.running = undefined; this.operationTurnKey = undefined; });
@@ -246,9 +248,15 @@ export class BuildSession {
           for await (const message of stream) limitedUntil = this.absorb(message) ?? limitedUntil;
           this.crashes = 0;
         } catch (error) {
-          if (claudeProviderInterruption(error) && (hasNext || index > 0)) {
-            currentPrompt = `[Transferencia de JARVIS: Claude se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked}`;
-            continue;
+          if (claudeProviderInterruption(error)) {
+            const quota = isClaudeQuotaError(error);
+            if (quota) claudeLimitedUntil = claudeLimitedUntil ?? this.now().getTime() + USAGE_WAIT_MS;
+            this.deps.log.warn({ err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude build session interrupted");
+            if (hasNext || index > 0) {
+              currentPrompt = `[Transferencia de JARVIS: Claude ${quota ? "agotó su cuota" : "se interrumpió"}. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked}`;
+              continue;
+            }
+            if (quota) break;
           }
           this.crashed(error, pendingIds);
           return;
@@ -285,7 +293,7 @@ export class BuildSession {
         currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
       }
     }
-    if (claudeLimitedUntil) {
+    if (claudeLimitedUntil && plan.length === 1) {
       const at = new Date(Math.max(claudeLimitedUntil, this.now().getTime() + 60_000));
       store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
       store.post("system", "Al retomar tras el límite, inspeccioná el código, las publicaciones y las operaciones ya realizadas antes de continuar. No repitas efectos persistentes.", this.now());
@@ -423,10 +431,17 @@ export class BuildSession {
       if (info.status === "rejected") return info.resetsAt ? info.resetsAt * 1000 : this.now().getTime() + USAGE_WAIT_MS;
       return undefined;
     }
+    if (message.type === "result" && message.subtype !== "success") {
+      if (isClaudeQuotaError(message.errors.join("; "))) return this.now().getTime() + USAGE_WAIT_MS;
+      return undefined;
+    }
     if (message.type !== "assistant" || message.parent_tool_use_id) return undefined;
     if (message.error === "rate_limit" || message.error === "billing_error") return this.now().getTime() + USAGE_WAIT_MS;
     for (const block of message.message.content) {
-      if (block.type === "text" && block.text.trim()) store.post("assistant", block.text.trim(), this.now());
+      if (block.type === "text" && block.text.trim()) {
+        if (isClaudeQuotaError(block.text)) return this.now().getTime() + USAGE_WAIT_MS;
+        store.post("assistant", block.text.trim(), this.now());
+      }
       if (block.type !== "tool_use") continue;
       const input = (block.input ?? {}) as Record<string, unknown>;
       if (block.name === "TodoWrite" && Array.isArray(input.todos)) {
