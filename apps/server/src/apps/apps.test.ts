@@ -456,6 +456,17 @@ describe("app builder", () => {
     expect(store.require(app.id).resumeAt).toBe(new Date(now.getTime() + 2 * 60 * 60_000).toISOString());
   });
 
+  it("does not wait for a distant quota reset when another provider had a repairable failure", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const settings: ProviderSettings = { mode: "automatic", primary: "codex", claudeEnabled: false, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["codex", "antigravity"] };
+    const failed = (code: "invalid_output" | "usage_limit", retryAfterMs?: number): AgentBackend => ({ name: code, runsCommands: true, async run() { return { costUsd: 0, turns: 1, models: [], error: { code, message: code, ...(retryAfterMs ? { retryAfterMs } : {}) } }; } });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, backends: { codex: failed("invalid_output"), antigravity: failed("usage_limit", 150 * 60 * 60_000) }, providerSettings: () => settings, now: () => now });
+    const app = store.create({ slug: "reparable", title: "Reparable", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(app.id).resumeAt).toBe(new Date(now.getTime() + 10 * 60_000).toISOString());
+  });
+
   it("does not publish a Codex app until the independent reviewer accepts its repair", async () => {
     const root = temp();
     const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));

@@ -435,7 +435,7 @@ describe("Construir with Codex", () => {
       const steps = request.dynamicTools?.find((item) => item.name === "pasos");
       const publish = request.dynamicTools?.find((item) => item.name === "publicar");
       expect((await steps?.invoke({ steps: [{ text: "Construir", status: "completed" }] }))?.success).toBe(true);
-      expect((await publish?.invoke({ commitTitle: "feat(build): add feature", summary: "Una mejora terminada." }))?.contentItems[0]?.text).toContain("publicador");
+      expect((await publish?.invoke({ commitTitle: "feat(build): add feature", summary: "Una mejora terminada." }))?.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("publicador") });
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-publish", output: { answer: "Lo estoy publicando." } };
     } };
     const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
@@ -450,7 +450,7 @@ describe("Construir with Codex", () => {
   it("does not strand a normal answer after Codex calls publicar with invalid arguments", async () => {
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
       const publish = request.dynamicTools?.find((item) => item.name === "publicar");
-      expect((await publish?.invoke({ commitTitle: "not a conventional commit", summary: "No se publica." }))?.contentItems[0]?.text).toContain("inválido");
+      expect((await publish?.invoke({ commitTitle: "not a conventional commit", summary: "No se publica." }))?.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("inválido") });
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-no-publish", output: { answer: "No publiqué ningún cambio." } };
     } };
     const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
@@ -491,7 +491,7 @@ describe("Construir with Codex", () => {
     } as unknown as OpsSpool;
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
       const server = request.dynamicTools?.find((item) => item.name === "servidor");
-      expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]?.text).toBe("Reiniciado");
+      expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]).toEqual({ type: "inputText", text: "Reiniciado" });
       return { costUsd: 0, turns: 1, models: ["codex"], error: { code: "usage_limit", message: "quota" } };
     } };
     const env = setup([], undefined, { codexBackend: backend, providerSettings: () => settings, ops });
@@ -512,7 +512,7 @@ describe("Construir with Codex", () => {
     } as unknown as OpsSpool;
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
       const server = request.dynamicTools?.find((item) => item.name === "servidor");
-      for (let attempt = 0; attempt < 2; attempt++) expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]?.text).toBe("Reiniciado");
+      for (let attempt = 0; attempt < 2; attempt++) expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]).toEqual({ type: "inputText", text: "Reiniciado" });
       return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Ya está reiniciado." } };
     } };
     const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly, ops });

@@ -41,7 +41,7 @@ export interface AgentDynamicTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  invoke(args: unknown): Promise<{ success: boolean; contentItems: { type: "inputText"; text: string }[]; exitCode?: number }>;
+  invoke(args: unknown): Promise<{ success: boolean; contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; exitCode?: number }>;
 }
 
 export interface AgentRunResult {

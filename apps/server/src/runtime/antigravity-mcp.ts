@@ -241,6 +241,7 @@ let ok = false;
 if (serverPrefix && name.startsWith(serverPrefix)) ok = true;
 else if (serverName && name === "call_mcp_tool" && String(args.ServerName || "") === serverName) ok = true;
 else if (allowFinish && name === "finish") ok = true;
+else if (name === "update_steps") ok = true;
 else if (allowWebSearch && name === "search_web") ok = true;
 else if (allowedReadDir && (name === "read_file" || name === "view_file") && insideNoSymlink(allowedReadDir, args.Path || args.AbsolutePath)) ok = true;
 

@@ -21,7 +21,7 @@ describe("Codex coding tools", () => {
     const tools = createCodexAgentTools(input);
     expect((await tools.find((tool) => tool.name === "write_file")!.invoke({ path: "src/ok.txt", content: "LISTO\n" })).success).toBe(true);
     expect(readFileSync(join(input.dirs.cwd, "src/ok.txt"), "utf8")).toBe("LISTO\n");
-    expect((await tools.find((tool) => tool.name === "read_file")!.invoke({ path: "src/ok.txt" })).contentItems[0]?.text).toBe("LISTO\n");
+    expect((await tools.find((tool) => tool.name === "read_file")!.invoke({ path: "src/ok.txt" })).contentItems[0]).toEqual({ type: "inputText", text: "LISTO\n" });
   });
 
   it("rejects traversal and symlink escapes", async () => {
@@ -49,12 +49,12 @@ describe("Codex coding tools", () => {
     expect(readFileSync(join(input.dirs.cwd, "src/main.ts"), "utf8")).toBe("const answer = 42;\n");
     expect(statSync(join(input.dirs.cwd, "src/main.ts")).mode & 0o777).toBe(0o755);
     expect((await edit.invoke({ path: "src/main.ts", oldText: "missing", newText: "0" })).success).toBe(false);
-    expect((await search.invoke({ query: "answer" })).contentItems[0]?.text).toContain("src/main.ts:1: const answer = 42;");
+    expect((await search.invoke({ query: "answer" })).contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("src/main.ts:1: const answer = 42;") });
     const outside = mkdtempSync(join(tmpdir(), "jarvis-search-outside-"));
     dirs.push(outside);
     writeFileSync(join(outside, "secret.txt"), "PRIVATE_TOKEN");
     symlinkSync(outside, join(input.dirs.cwd, "linked"));
-    expect((await search.invoke({ query: "PRIVATE_TOKEN" })).contentItems[0]?.text).toContain("Sin coincidencias");
+    expect((await search.invoke({ query: "PRIVATE_TOKEN" })).contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("Sin coincidencias") });
   });
 
   it("reads Git status without exposing a shell", async () => {
@@ -63,7 +63,7 @@ describe("Codex coding tools", () => {
     writeFileSync(join(input.dirs.cwd, "new.txt"), "new");
     const status = await createCodexAgentTools(input).find((tool) => tool.name === "git_status")!.invoke({});
     expect(status.success).toBe(true);
-    expect(status.contentItems[0]?.text).toContain("new.txt");
+    expect(status.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("new.txt") });
   });
 
   it("masks host Codex credentials and unrelated work before mounting one task for commands", () => {
@@ -87,7 +87,17 @@ describe("Codex coding tools", () => {
   });
 
   it("keeps planner read-only and lets the independent reviewer run isolated checks", () => {
-    expect(createCodexAgentTools(request("planner")).map((tool) => tool.name)).toEqual(["read_file", "list_files", "search_text", "git_status"]);
-    expect(createCodexAgentTools(request("reviewer")).map((tool) => tool.name)).toEqual(["read_file", "list_files", "search_text", "git_status", "run_command"]);
+    expect(createCodexAgentTools(request("planner")).map((tool) => tool.name)).toEqual(["read_file", "view_image", "list_files", "search_text", "git_status"]);
+    expect(createCodexAgentTools(request("reviewer")).map((tool) => tool.name)).toEqual(["read_file", "view_image", "list_files", "search_text", "git_status", "run_command"]);
+  });
+
+  it("views only images inside the authorized workspace", async () => {
+    const input = request("reviewer");
+    const tool = createCodexAgentTools(input).find((entry) => entry.name === "view_image")!;
+    writeFileSync(join(input.dirs.cwd, "shield.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    expect((await tool.invoke({ path: "shield.png" })).contentItems[0]).toEqual({ type: "inputImage", imageUrl: "data:image/png;base64,iVBORw==" });
+    expect((await tool.invoke({ path: "../secret.png" })).success).toBe(false);
+    writeFileSync(join(input.dirs.cwd, "secret.txt"), "not an image");
+    expect((await tool.invoke({ path: "secret.txt" })).success).toBe(false);
   });
 });

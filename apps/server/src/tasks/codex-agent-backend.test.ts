@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { CodexAgentBackend, strictCodexOutputSchema } from "./codex-agent-backend.js";
 
-function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch", failure?: { stage: "thread" | "turn" | "tool"; message: string }) {
+function fakeAgent(kind: "fileChange" | "mcpToolCall" | "webSearch" | "imageView", failure?: { stage: "thread" | "turn" | "tool"; message: string }) {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-agent-fixture-"));
   const binary = join(cwd, "fake-codex");
   writeFileSync(binary, `#!/usr/bin/env node
@@ -51,6 +51,15 @@ it("accepts official hosted web search for a Codex planner without enabling nati
   try {
     const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
     const result = await backend.run({ role: "planner", taskId: "fixture", prompt: "research", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.output).toEqual({ answer: "listo" });
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("accepts a read-only image view notification during app review", async () => {
+  const { cwd, binary } = fakeAgent("imageView");
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "reviewer", taskId: "fixture", prompt: "inspect", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
     expect(result.output).toEqual({ answer: "listo" });
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });

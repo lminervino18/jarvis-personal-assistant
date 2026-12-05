@@ -13,6 +13,7 @@ function fakeAgentAgy(options: {
   writeFixture?: boolean;
   failWriteOutside?: boolean;
   attemptForbiddenTool?: boolean;
+  updateSteps?: boolean;
   failGeminiQuota?: boolean;
 } = {}): { binary: string; workspace: string } {
   const root = mkdtempSync(join(tmpdir(), "jarvis-agy-agent-test-"));
@@ -59,6 +60,9 @@ if (${JSON.stringify(options.failGeminiQuota === true)} && model.startsWith('gem
 if (${JSON.stringify(options.attemptForbiddenTool === true)}) {
   emit({ event: 'step_update', step_update: { conversation_id: 'agy-agent-1', step_index: 1, state: 'ACTIVE', step_type: 'tool', tool_name: 'write_file' } });
   process.exit(0);
+}
+if (${JSON.stringify(options.updateSteps === true)}) {
+  emit({ event: 'step_update', step_update: { conversation_id: 'agy-agent-1', step_index: 1, state: 'COMPLETED', step_type: 'tool', tool_name: 'update_steps' } });
 }
 
 (async () => {
@@ -137,6 +141,13 @@ describe("AntigravityAgentBackend", () => {
     const backend = new AntigravityAgentBackend({ binary: fake.binary, timeoutMs: 30_000 });
     const result = await backend.run(makeRequest(fake.workspace, "executor"));
     expect(result.error?.code).toBe("internal");
+  });
+
+  it("permits harmless Antigravity planning updates", async () => {
+    const fake = fakeAgentAgy({ updateSteps: true });
+    const backend = new AntigravityAgentBackend({ binary: fake.binary, timeoutMs: 30_000 });
+    const result = await backend.run(makeRequest(fake.workspace, "executor"));
+    expect(result.error).toBeUndefined();
   });
 
   it.skipIf(process.env.ANTIGRAVITY_REAL_AGENT_TEST !== "1")("executes a real Antigravity planner and scoped executor turn", async () => {

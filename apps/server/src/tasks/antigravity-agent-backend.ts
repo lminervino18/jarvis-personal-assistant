@@ -35,6 +35,8 @@ function isAllowedAgentTool(toolName: string, webSearch: boolean): boolean {
   if (toolName.startsWith("mcp_jarvis_dev_")) return true;
   if (toolName === "call_mcp_tool") return true;
   if (toolName === "finish") return true;
+  // CLI planning metadata cannot read, write or execute task files.
+  if (toolName === "update_steps") return true;
   if (webSearch && toolName === "search_web") return true;
   return false;
 }
@@ -151,7 +153,7 @@ export class AntigravityAgentBackend implements AgentBackend {
 
       const instruction = [
         `Trabajás como agente de desarrollo de JARVIS (rol: ${request.role}).`,
-        "Usá exclusivamente las herramientas autorizadas del servidor MCP jarvis_dev (read_file, list_files, search_text, git_status y, cuando estén disponibles, write_file, edit_file, run_command y herramientas de flujo). Las rutas relativas apuntan al repositorio de trabajo autorizado.",
+        "Usá exclusivamente las herramientas autorizadas del servidor MCP jarvis_dev (read_file, view_image, list_files, search_text, git_status y, cuando estén disponibles, write_file, edit_file, run_command y herramientas de flujo). Las rutas relativas apuntan al repositorio de trabajo autorizado.",
         request.prompt,
       ].join("\n\n");
 

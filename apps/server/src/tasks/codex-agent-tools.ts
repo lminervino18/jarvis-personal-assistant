@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import type { AgentRunRequest } from "./agent-backend.js";
 
 const exec = promisify(execFile);
-type ToolOutput = { success: boolean; contentItems: { type: "inputText"; text: string }[]; exitCode?: number };
+type ToolOutput = { success: boolean; contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; exitCode?: number };
 type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; invoke(args: unknown): Promise<ToolOutput> };
 const reply = (success: boolean, text: string): ToolOutput => ({ success, contentItems: [{ type: "inputText", text: text.slice(0, 60_000) }] });
 
@@ -74,6 +74,15 @@ export function createCodexAgentTools(request: AgentRunRequest): Tool[] {
   const tools: Tool[] = [
     { name: "read_file", description: "Leer un archivo autorizado del repositorio o del contexto de la tarea", inputSchema: pathSchema, async invoke(raw) {
       try { const { path } = object(raw); return reply(true, readFileSync(safePath(path, readRoots), "utf8").slice(0, 60_000)); } catch { return reply(false, "No se pudo leer el archivo autorizado."); }
+    } },
+    { name: "view_image", description: "Ver una imagen PNG, JPEG o WebP autorizada (sin acceso a otras carpetas)", inputSchema: pathSchema, async invoke(raw) {
+      try {
+        const { path } = object(raw);
+        const safe = safePath(path, readRoots);
+        const mime = /\.png$/i.test(safe) ? "image/png" : /\.(?:jpg|jpeg)$/i.test(safe) ? "image/jpeg" : /\.webp$/i.test(safe) ? "image/webp" : undefined;
+        if (!mime || !statSync(safe).isFile() || statSync(safe).size > 8 * 1024 * 1024) return reply(false, "Imagen no admitida o demasiado grande.");
+        return { success: true, contentItems: [{ type: "inputImage", imageUrl: `data:${mime};base64,${readFileSync(safe).toString("base64")}` }] };
+      } catch { return reply(false, "No se pudo ver la imagen autorizada."); }
     } },
     { name: "list_files", description: "Listar entradas de un directorio autorizado", inputSchema: { type: "object", properties: { path: { type: "string" } }, additionalProperties: false }, async invoke(raw) {
       try { const { path } = object(raw); const dir = safePath(path ?? ".", readRoots); return reply(true, readdirSync(dir, { withFileTypes: true }).slice(0, 200).map((entry) => `${entry.isDirectory() ? "d" : "f"} ${entry.name}`).join("\n")); } catch { return reply(false, "No se pudo listar el directorio autorizado."); }

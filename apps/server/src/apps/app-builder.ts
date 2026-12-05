@@ -19,6 +19,7 @@ import type { App, AppStep, AppStore } from "./app-store.js";
 const TICK_MS = 3_000;
 const USAGE_WAIT_MS = 30 * 60_000;
 const CRASH_RETRY_MS = 60_000;
+const NON_QUOTA_RETRY_MS = 10 * 60_000;
 const MAX_CRASHES = 3;
 const MAX_APP_BYTES = 1024 * 1024 * 1024;
 const MAX_WALK_ENTRIES = 200_000;
@@ -197,9 +198,10 @@ export class AppBuilder {
       if (outcome.published || store.require(app.id).status !== "building") return;
       // Providers have independent quota windows. Retry when the first one can
       // recover, not when the last provider in the fallback order recovers.
-      if (outcome.retryAfterMs !== undefined) {
-        nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.retryAfterMs);
-      }
+      // A provider that failed for a non-quota reason can be retried before
+      // another provider's distant quota reset. Never let the latter park a
+      // repairable app for days.
+      nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.retryAfterMs ?? NON_QUOTA_RETRY_MS);
     }
     if (claudeLimitedUntil && plan.length === 1) {
       const current = store.require(app.id);

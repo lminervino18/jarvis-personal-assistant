@@ -178,7 +178,7 @@ export class CodexAgentBackend implements AgentBackend {
       const rawSchema = jsonSchemaOf(request.outputSchema);
       const wireSchema = strictCodexOutputSchema(rawSchema);
       const attachments = request.role === "executor" && !request.resumeSessionId ? await collectInputAttachments(request.dirs.cwd) : [];
-      const turnInput: TurnInputItem[] = [{ type: "text", text: request.prompt }, ...attachments];
+      const turnInput: TurnInputItem[] = [{ type: "text", text: `Usá exclusivamente herramientas jarvis_dev para archivos y comandos. Para inspeccionar imágenes del trabajo usá jarvis_dev.view_image, no herramientas nativas.\n\n${request.prompt}` }, ...attachments];
       const turn = await connection.request("turn/start", { threadId: sessionId, input: turnInput, cwd: request.dirs.cwd, ...(resolved.effort ? { effort: resolved.effort } : {}), approvalPolicy: "never", sandboxPolicy: { type: "readOnly" }, outputSchema: wireSchema });
       const turnId = String((turn.turn as Record<string, unknown> | undefined)?.id ?? "");
       for (;;) {
@@ -209,7 +209,9 @@ export class CodexAgentBackend implements AgentBackend {
         if (message.method === "item/started" && message.params?.threadId === sessionId) {
           const item = message.params.item as Record<string, unknown> | undefined;
           this.options.onItem?.(item?.type === "mcpToolCall" ? `mcpToolCall:${String(item.server ?? "unknown")}/${String(item.tool ?? "unknown")}` : `${String(item?.type ?? "unknown")}:started`);
-          if (item?.type && !["agentMessage", "reasoning", "userMessage", "plan", "dynamicToolCall", ...(request.role !== "reviewer" ? ["webSearch"] : [])].includes(String(item.type))) return { ...failure("internal", `Codex attempted ${String(item.type)} outside JARVIS policy`, sessionId), models: model ? [model] : [], turns: 1 };
+          // imageView is read-only and runs in the credential-only sidecar,
+          // which has no task workspace or JARVIS service tokens mounted.
+          if (item?.type && !["agentMessage", "reasoning", "userMessage", "plan", "dynamicToolCall", "imageView", ...(request.role !== "reviewer" ? ["webSearch"] : [])].includes(String(item.type))) return { ...failure("internal", `Codex attempted ${String(item.type)} outside JARVIS policy`, sessionId), models: model ? [model] : [], turns: 1 };
         }
         if (message.method === "item/agentMessage/delta" && message.params?.threadId === sessionId) text += String(message.params.delta ?? "");
         if (message.method === "item/completed" && message.params?.threadId === sessionId) {
