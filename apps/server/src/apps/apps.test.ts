@@ -434,6 +434,28 @@ describe("app builder", () => {
     expect(claudeCalls).toBe(0);
   });
 
+  it("retries when the earliest exhausted provider recovers, regardless of fallback order", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const settings: ProviderSettings = {
+      mode: "automatic", primary: "codex", claudeEnabled: false, codexEnabled: true,
+      antigravityEnabled: true, fallbackOrder: ["codex", "antigravity"],
+    };
+    const limited = (retryAfterMs: number): AgentBackend => ({
+      name: "limited", runsCommands: true,
+      async run() { return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota", retryAfterMs } }; },
+    });
+    const builder = new AppBuilder({
+      store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent,
+      backends: { codex: limited(2 * 60 * 60_000), antigravity: limited(150 * 60 * 60_000) },
+      providerSettings: () => settings, now: () => now,
+    });
+    const app = store.create({ slug: "reintento", title: "Reintento", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una app" });
+    expect(store.require(app.id).resumeAt).toBe(new Date(now.getTime() + 2 * 60 * 60_000).toISOString());
+  });
+
   it("does not publish a Codex app until the independent reviewer accepts its repair", async () => {
     const root = temp();
     const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));

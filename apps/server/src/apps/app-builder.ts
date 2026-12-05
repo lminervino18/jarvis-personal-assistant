@@ -152,7 +152,7 @@ export class AppBuilder {
       return;
     }
     let claudeLimitedUntil: number | undefined;
-    let lastRetryAfterMs: number | undefined;
+    let nextRetryAfterMs: number | undefined;
     for (const [index, id] of plan.entries()) {
       const hasNext = index < plan.length - 1;
       if (id === "claude") {
@@ -195,7 +195,11 @@ export class AppBuilder {
       if (!backend) continue;
       const outcome = await this.tryExternalBackend(id, backend, app, prompt);
       if (outcome.published || store.require(app.id).status !== "building") return;
-      lastRetryAfterMs = outcome.retryAfterMs ?? lastRetryAfterMs;
+      // Providers have independent quota windows. Retry when the first one can
+      // recover, not when the last provider in the fallback order recovers.
+      if (outcome.retryAfterMs !== undefined) {
+        nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.retryAfterMs);
+      }
     }
     if (claudeLimitedUntil && plan.length === 1) {
       const current = store.require(app.id);
@@ -203,7 +207,7 @@ export class AppBuilder {
       store.update(app.id, { status: "queued", pending: [current.working, current.pending].filter(Boolean).join("\n\n"), working: undefined, resumeAt: at.toISOString(), activity: "Esperando que se renueve el plan" }, this.now());
       return;
     }
-    this.defer(app.id, lastRetryAfterMs ?? CRASH_RETRY_MS);
+    this.defer(app.id, nextRetryAfterMs ?? CRASH_RETRY_MS);
   }
 
   /** Preserve the claimed instruction and workspace when no model can finish the build. */
