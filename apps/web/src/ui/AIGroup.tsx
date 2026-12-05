@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
+import { resetLabel } from "./UsageGroup.js";
 
-type ProviderId = "claude" | "codex" | "antigravity";
+export type ProviderId = "claude" | "codex" | "antigravity";
 type AntigravityFamily = "auto" | "gemini" | "claude";
 const ALL_PROVIDERS: readonly ProviderId[] = ["claude", "codex", "antigravity"];
 
@@ -13,9 +14,34 @@ interface Settings {
   antigravityFamily: AntigravityFamily;
   fallbackOrder: ProviderId[];
 }
-interface Window { bucket: string; name: string; usedPercent: number; durationMinutes?: number; resetsAt?: string }
-interface AntigravityWindow { pool: "gemini" | "claude"; group: string; bucket: string; name: string; window: string; usedPercent: number; remainingFraction: number; resetsAt?: string }
-interface AntigravityPool { pool: "gemini" | "claude"; name: string; available: boolean; retryAfterMs?: number; windows: AntigravityWindow[] }
+
+interface CodexWindow {
+  bucket: string;
+  name: string;
+  usedPercent: number;
+  durationMinutes?: number;
+  resetsAt?: string;
+}
+
+interface AntigravityWindow {
+  pool: "gemini" | "claude";
+  group: string;
+  bucket: string;
+  name: string;
+  window: string;
+  usedPercent: number;
+  remainingFraction: number;
+  resetsAt?: string;
+}
+
+interface AntigravityPool {
+  pool: "gemini" | "claude";
+  name: string;
+  available: boolean;
+  retryAfterMs?: number;
+  windows: AntigravityWindow[];
+}
+
 interface AntigravityStatus {
   installed: boolean;
   connected: boolean;
@@ -23,58 +49,67 @@ interface AntigravityStatus {
   plan?: string | null;
   pools?: Partial<Record<"gemini" | "claude", AntigravityPool>>;
   windows?: AntigravityWindow[];
-  models?: { id: string; label: string; pool: "gemini" | "claude" }[];
   checkedAt?: string | null;
 }
-interface Snapshot {
+
+export interface AISnapshot {
   settings: Settings;
   active?: ProviderId;
   activeModel?: string;
   switches: number;
-  lastSwitch?: { from: ProviderId; to: ProviderId; reason: string; at: string };
-  history?: { provider: ProviderId; event: string; at: string }[];
   pending?: { queued: number; running: number; blocked: number };
-  providers: { id: ProviderId; installed: boolean; enabled: boolean; available: boolean; retryAt?: string; turns: number; averageResponseMs?: number; capabilities?: { streaming: boolean; sessions: boolean; jarvisTools: boolean; attachments: boolean; codeExecution: boolean } }[];
-  codex: { connected: boolean; stale?: boolean; ordinaryUsageAllowed?: boolean; account?: string | null; plan?: string | null; windows?: Window[]; credits?: { hasCredits: boolean; unlimited: boolean; balance?: string }; checkedAt?: string | null };
+  providers: {
+    id: ProviderId;
+    installed: boolean;
+    enabled: boolean;
+    available: boolean;
+    retryAt?: string;
+    lastError?: string;
+    turns: number;
+  }[];
+  codex: {
+    connected: boolean;
+    stale?: boolean;
+    ordinaryUsageAllowed?: boolean;
+    account?: string | null;
+    plan?: string | null;
+    windows?: CodexWindow[];
+    credits?: { hasCredits: boolean; unlimited: boolean; balance?: string };
+    checkedAt?: string | null;
+  };
   antigravity?: AntigravityStatus;
 }
-interface ClaudeWindow { utilization: number; resetsAt?: string; checkedAt: string; stale?: boolean }
-interface ClaudeUsage { session?: ClaudeWindow; week?: ClaudeWindow; opusWeek?: ClaudeWindow; sonnetWeek?: ClaudeWindow; checkedAt: string; allowed?: boolean; stale?: boolean }
 
-const label = (id: ProviderId) => id === "claude" ? "Claude" : id === "codex" ? "Codex" : "Antigravity";
-const stamp = (iso?: string | null) => iso ? new Date(iso).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "No disponible";
+interface ClaudeWindow {
+  utilization: number;
+  resetsAt?: string;
+  checkedAt: string;
+  stale?: boolean;
+}
+
+export interface ClaudeUsageData {
+  session?: ClaudeWindow;
+  week?: ClaudeWindow;
+  opusWeek?: ClaudeWindow;
+  sonnetWeek?: ClaudeWindow;
+  checkedAt: string;
+  allowed?: boolean;
+  stale?: boolean;
+}
+
+const PROVIDER_NAME: Record<ProviderId, string> = {
+  claude: "Claude",
+  codex: "OpenAI",
+  antigravity: "Antigravity",
+};
 
 async function json<T>(url: string, init?: RequestInit): Promise<T | null> {
-  try { const response = await fetch(url, { credentials: "same-origin", ...init }); return response.ok ? await response.json() as T : null; } catch { return null; }
-}
-
-function UsageWindow({ title, percent, reset, staleAt }: { title: string; percent?: number; reset?: string; staleAt?: string }) {
-  const valid = percent !== undefined && Number.isFinite(percent);
-  const used = valid ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
-  return <div className="ai-window">
-    <div className="usage-head"><span>{title}</span><span className="row-value">{valid ? `${used} %` : "No disponible"}{reset ? ` · reinicia ${stamp(reset)}` : ""}{staleAt ? ` · dato de ${stamp(staleAt)}` : ""}</span></div>
-    {valid && <div className="usage-bar" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used}><div className="usage-fill" data-level={used >= 90 ? "high" : used >= 70 ? "mid" : "low"} style={{ width: `${used}%` }} /></div>}
-  </div>;
-}
-
-function availability(id: ProviderId, status: Snapshot["providers"][number] | undefined, snapshot: Snapshot | null): string {
-  if (!status?.installed) return "No instalado";
-  if (!status.enabled || !status.available) return "No disponible";
-  if (id === "codex") {
-    const codex = snapshot?.codex;
-    if (codex?.stale) return "Último dato conocido";
-    return codex?.ordinaryUsageAllowed === true ? "Cuota disponible" : codex?.ordinaryUsageAllowed === false && codex.credits?.hasCredits ? "Créditos disponibles" : "No verificado";
+  try {
+    const response = await fetch(url, { credentials: "same-origin", ...init });
+    return response.ok ? ((await response.json()) as T) : null;
+  } catch {
+    return null;
   }
-  if (id === "antigravity") {
-    const agy = snapshot?.antigravity;
-    if (!agy?.installed) return "No instalado";
-    if (!agy.connected) return "Sin vincular";
-    if (agy.stale) return "Último dato conocido";
-    const family = snapshot?.settings.antigravityFamily ?? "auto";
-    const pools = family === "gemini" ? (["gemini"] as const) : family === "claude" ? (["claude"] as const) : (["gemini", "claude"] as const);
-    return pools.some((pool) => agy.pools?.[pool]?.available !== false) ? "Cuota disponible" : "Cuota agotada";
-  }
-  return status.turns > 0 ? "Último turno correcto" : "No verificado";
 }
 
 function normalizeOrder(primary: ProviderId, current: readonly ProviderId[] | undefined): ProviderId[] {
@@ -84,113 +119,478 @@ function normalizeOrder(primary: ProviderId, current: readonly ProviderId[] | un
   return result;
 }
 
-/** Owner-only provider controls. Unknown plan and quota values are never synthesized. */
-export function AIGroup() {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [claude, setClaude] = useState<ClaudeUsage | null>(null);
+function isFuture(iso?: string): boolean {
+  if (!iso) return false;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) && parsed > Date.now();
+}
+
+export interface ProviderVisualState {
+  tone: "connected" | "warning" | "exhausted" | "off";
+  text: string;
+  exhausted: boolean;
+  selectable: boolean;
+  resetAt?: string;
+}
+
+/** Computes honest, real-data-only status and whether the provider can be manually selected. */
+export function providerVisualState(id: ProviderId, snapshot: AISnapshot | null, claude: ClaudeUsageData | null): ProviderVisualState {
+  if (!snapshot) return { tone: "off", text: "Cargando…", exhausted: false, selectable: false };
+  const status = snapshot.providers.find((item) => item.id === id);
+  if (!status?.installed) return { tone: "off", text: "No instalado", exhausted: false, selectable: false };
+
+  const inQuotaCooldown = status.lastError === "quota_exceeded" && isFuture(status.retryAt);
+
+  if (id === "claude") {
+    const exhausted = inQuotaCooldown || claude?.allowed === false;
+    const resetAt = status.retryAt ?? claude?.week?.resetsAt ?? claude?.session?.resetsAt;
+    if (exhausted) {
+      return {
+        tone: "exhausted",
+        text: resetAt && isFuture(resetAt) ? `Cuota agotada · vuelve ${resetLabel(resetAt)}` : "Cuota agotada",
+        exhausted: true,
+        selectable: false,
+        resetAt,
+      };
+    }
+    if (!status.enabled) return { tone: "off", text: "Desactivado", exhausted: false, selectable: true };
+    if (!status.available) return { tone: "warning", text: "Con demora", exhausted: false, selectable: true };
+    return { tone: "connected", text: "Disponible", exhausted: false, selectable: true };
+  }
+
+  if (id === "codex") {
+    const codex = snapshot.codex;
+    if (!codex?.connected) return { tone: "off", text: "Sin vincular", exhausted: false, selectable: false };
+    const noQuota = codex.ordinaryUsageAllowed === false && !codex.credits?.hasCredits;
+    const exhausted = inQuotaCooldown || noQuota;
+    const resetAt = status.retryAt ?? codex.windows?.find((w) => w.usedPercent >= 100)?.resetsAt;
+    if (exhausted) {
+      return {
+        tone: "exhausted",
+        text: resetAt && isFuture(resetAt) ? `Cuota agotada · vuelve ${resetLabel(resetAt)}` : "Cuota agotada",
+        exhausted: true,
+        selectable: false,
+        resetAt,
+      };
+    }
+    if (!status.enabled) return { tone: "off", text: "Desactivado", exhausted: false, selectable: true };
+    if (!status.available) return { tone: "warning", text: "Con demora", exhausted: false, selectable: true };
+    return { tone: "connected", text: "Disponible", exhausted: false, selectable: true };
+  }
+
+  const agy = snapshot.antigravity;
+  if (!agy?.installed) return { tone: "off", text: "No instalado", exhausted: false, selectable: false };
+  if (!agy.connected) return { tone: "off", text: "Sin vincular", exhausted: false, selectable: false };
+  const family = snapshot.settings.antigravityFamily ?? "auto";
+  const pools = family === "gemini" ? (["gemini"] as const) : family === "claude" ? (["claude"] as const) : (["gemini", "claude"] as const);
+  const allPoolsExhausted = pools.length > 0 && pools.every((pool) => agy.pools?.[pool]?.available === false);
+  const exhausted = inQuotaCooldown || allPoolsExhausted;
+  const resetAt = status.retryAt ?? agy.windows?.find((w) => w.usedPercent >= 100)?.resetsAt;
+  if (exhausted) {
+    return {
+      tone: "exhausted",
+      text: resetAt && isFuture(resetAt) ? `Cuota agotada · vuelve ${resetLabel(resetAt)}` : "Cuota agotada",
+      exhausted: true,
+      selectable: false,
+      resetAt,
+    };
+  }
+  if (!status.enabled) return { tone: "off", text: "Desactivado", exhausted: false, selectable: true };
+  if (!status.available) return { tone: "warning", text: "Con demora", exhausted: false, selectable: true };
+  return { tone: "connected", text: "Disponible", exhausted: false, selectable: true };
+}
+
+function ProviderLogo({ id, size = 30, on = true }: { id: ProviderId | "automatic"; size?: number; on?: boolean }) {
+  const iconSize = Math.round(size * 0.6);
+  return (
+    <span className="ai-logo" data-provider={id} data-on={on} style={{ width: size, height: size }} aria-hidden="true">
+      {id === "claude" && (
+        <svg viewBox="0 0 24 24" width={iconSize} height={iconSize} fill="currentColor">
+          <path d="M12 2.25 13.7 8.4l5.4-3.35-3.35 5.4L21.9 12l-6.15 1.55 3.35 5.4-5.4-3.35L12 21.75l-1.7-6.15-5.4 3.35 3.35-5.4L2.1 12l6.15-1.55-3.35-5.4 5.4 3.35L12 2.25Z" />
+        </svg>
+      )}
+      {id === "codex" && (
+        <svg viewBox="0 0 24 24" width={iconSize} height={iconSize} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3.4a4.4 4.4 0 0 1 4.1 2.8 4.4 4.4 0 0 1 3.7 6.3 4.4 4.4 0 0 1-1.6 6 4.4 4.4 0 0 1-6.2 2.1 4.4 4.4 0 0 1-6.1-1.9 4.4 4.4 0 0 1-1.7-6.1A4.4 4.4 0 0 1 7.9 6.2 4.4 4.4 0 0 1 12 3.4Z" />
+          <path d="M12 7.2v4.8l4.1 2.4M12 12l-4.1 2.4M12 12V7.2" />
+        </svg>
+      )}
+      {id === "antigravity" && (
+        <svg viewBox="0 0 24 24" width={iconSize} height={iconSize} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4.5 18.5 12 4.2l7.5 14.3" />
+          <path d="M7.6 14.2c2.5-1.5 6.3-1.5 8.8 0" />
+          <circle cx="12" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
+        </svg>
+      )}
+      {id === "automatic" && (
+        <svg viewBox="0 0 24 24" width={iconSize} height={iconSize} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg className="ai-chevron" data-open={open} viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m9 6 6 6-6 6" />
+    </svg>
+  );
+}
+
+function LimitMeter({ title, percent, resetAt, emptyText = "Sin datos" }: { title: string; percent?: number; resetAt?: string; emptyText?: string }) {
+  const valid = percent !== undefined && Number.isFinite(percent);
+  const used = valid ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
+  const level = used >= 90 ? "high" : used >= 70 ? "mid" : "low";
+  return (
+    <div className="ai-limit-item">
+      <div className="usage-head">
+        <span className="ai-limit-label">{title}</span>
+        <span className="ai-limit-value">
+          {valid ? `${used} %` : emptyText}
+          {resetAt && isFuture(resetAt) ? ` · vuelve ${resetLabel(resetAt)}` : ""}
+        </span>
+      </div>
+      {valid && (
+        <div className="usage-bar" role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used}>
+          <div className="usage-fill" data-level={level} style={{ width: `${used}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Owner-only AI provider settings: active engine, clean switcher (exhausted disabled), and 2-limit quota meters per provider. */
+export function AIGroup({ initialSnapshot = null, initialClaude = null }: { initialSnapshot?: AISnapshot | null; initialClaude?: ClaudeUsageData | null } = {}) {
+  const [snapshot, setSnapshot] = useState<AISnapshot | null>(initialSnapshot);
+  const [claude, setClaude] = useState<ClaudeUsageData | null>(initialClaude);
   const [expanded, setExpanded] = useState<ProviderId | null>(null);
+  const [refreshing, setRefreshing] = useState<ProviderId | null>(null);
   const [login, setLogin] = useState<{ verificationUrl: string; userCode: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
   const refresh = async () => {
-    const [next, usage] = await Promise.all([json<Snapshot>("/api/ai"), json<ClaudeUsage>("/api/usage")]);
-    setSnapshot(next); setClaude(usage);
+    const [next, usage] = await Promise.all([json<AISnapshot>("/api/ai"), json<ClaudeUsageData>("/api/usage")]);
+    if (next) setSnapshot(next);
+    if (usage) setClaude(usage);
   };
-  useEffect(() => { void refresh(); }, []);
+
+  useEffect(() => {
+    if (!initialSnapshot) void refresh();
+  }, []);
+
   useEffect(() => {
     if (!login || snapshot?.codex.connected) return;
     const timer = window.setInterval(() => void refresh(), 15_000);
     return () => window.clearInterval(timer);
   }, [login, snapshot?.codex.connected]);
-  useEffect(() => { if (snapshot?.codex.connected) setLogin(null); }, [snapshot?.codex.connected]);
+
+  useEffect(() => {
+    if (snapshot?.codex.connected) setLogin(null);
+  }, [snapshot?.codex.connected]);
+
   const save = async (patch: Partial<Settings>) => {
     if (!snapshot) return;
     setMessage(null);
     const primary = patch.primary ?? snapshot.settings.primary;
     const fallbackOrder = normalizeOrder(primary, patch.fallbackOrder ?? snapshot.settings.fallbackOrder);
     const settings: Settings = { ...snapshot.settings, ...patch, primary, fallbackOrder };
-    const next = await json<Snapshot>("/api/ai/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) });
-    if (next) setSnapshot({ ...snapshot, ...next }); else setMessage("No pude guardar la configuración.");
+    const next = await json<AISnapshot>("/api/ai/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    });
+    if (next) setSnapshot({ ...snapshot, ...next });
+    else setMessage("No pude guardar el cambio.");
   };
-  const connect = async () => {
+
+  const selectMode = (mode: Settings["mode"]) => {
+    if (!snapshot) return;
+    if (mode === "automatic") {
+      void save({ mode: "automatic" });
+      return;
+    }
+    const enablePatch: Partial<Settings> =
+      mode === "claude"
+        ? { claudeEnabled: true }
+        : mode === "codex"
+          ? { codexEnabled: true }
+          : { antigravityEnabled: true };
+    void save({ mode, primary: mode, ...enablePatch });
+  };
+
+  const refreshProvider = async (id: ProviderId) => {
+    setRefreshing(id);
+    if (id === "claude") {
+      const next = await json<ClaudeUsageData>("/api/usage/refresh", { method: "POST" });
+      if (next) setClaude(next);
+    } else {
+      await json("/api/ai/refresh", { method: "POST" });
+    }
+    const nextSnapshot = await json<AISnapshot>("/api/ai");
+    if (nextSnapshot) setSnapshot(nextSnapshot);
+    setRefreshing(null);
+  };
+
+  const connectCodex = async () => {
     const result = await json<{ verificationUrl: string; userCode: string }>("/api/ai/codex/connect", { method: "POST" });
-    if (result?.verificationUrl && result.userCode) setLogin(result); else setMessage("No pude iniciar la vinculación de Codex.");
+    if (result?.verificationUrl && result.userCode) setLogin(result);
+    else setMessage("No pude iniciar la vinculación de OpenAI.");
   };
-  const disconnect = async () => {
-    if (!confirm("¿Desvincular la cuenta de ChatGPT del servidor?")) return;
+
+  const disconnectCodex = async () => {
+    if (!confirm("¿Desvincular tu cuenta de OpenAI del servidor?")) return;
     await json("/api/ai/codex/disconnect", { method: "POST" });
-    setLogin(null); await refresh();
-  };
-  const refreshUsage = async (id: ProviderId) => {
-    if (id === "claude") setClaude(await json<ClaudeUsage>("/api/usage/refresh", { method: "POST" }));
-    else await json("/api/ai/refresh", { method: "POST" });
-    setSnapshot(await json<Snapshot>("/api/ai"));
+    setLogin(null);
+    await refresh();
   };
 
-  const order = snapshot ? normalizeOrder(snapshot.settings.primary, snapshot.settings.fallbackOrder) : [...ALL_PROVIDERS];
-  const secondaryChoices = ALL_PROVIDERS.filter((id) => id !== order[0]);
-  const secondary = order[1] ?? secondaryChoices[0]!;
+  const visual = Object.fromEntries(
+    ALL_PROVIDERS.map((id) => [id, providerVisualState(id, snapshot, claude)]),
+  ) as Record<ProviderId, ProviderVisualState>;
 
-  return <section className="group ai-group" aria-label="Inteligencia artificial">
-    <h3 className="ai-title">Inteligencia artificial</h3>
-    <div className="row"><span>Motor</span><select aria-label="Motor de inteligencia artificial" value={snapshot?.settings.mode ?? "automatic"} onChange={(e) => void save({ mode: e.target.value as Settings["mode"] })} disabled={!snapshot}>
-      <option value="automatic">Automático</option>
-      <option value="claude" disabled={!snapshot?.providers.find((item) => item.id === "claude")?.installed}>Solo Claude</option>
-      <option value="codex" disabled={!snapshot?.providers.find((item) => item.id === "codex")?.installed}>Solo Codex</option>
-      <option value="antigravity" disabled={!snapshot?.providers.find((item) => item.id === "antigravity")?.installed}>Solo Antigravity</option>
-    </select></div>
-    {snapshot?.settings.mode === "automatic" && <>
-      <div className="row"><span>Principal</span><select aria-label="Proveedor principal" value={snapshot.settings.primary} onChange={(e) => void save({ primary: e.target.value as ProviderId })}>
-        {ALL_PROVIDERS.map((id) => <option key={id} value={id} disabled={!snapshot.providers.find((item) => item.id === id)?.installed}>{label(id)}</option>)}
-      </select></div>
-      <div className="row"><span>Primer respaldo</span><select aria-label="Primer respaldo" value={secondary} onChange={(e) => {
-        const picked = e.target.value as ProviderId;
-        const rest = ALL_PROVIDERS.filter((id) => id !== order[0] && id !== picked);
-        void save({ fallbackOrder: [order[0]!, picked, ...rest] });
-      }}>
-        {secondaryChoices.map((id) => <option key={id} value={id} disabled={!snapshot.providers.find((item) => item.id === id)?.installed}>{label(id)}</option>)}
-      </select></div>
-    </>}
-    <div className="row"><span>Activo</span><span className="row-value">{snapshot?.active ? `${label(snapshot.active)} · ${snapshot.activeModel ?? "No disponible"}` : "No disponible"}</span></div>
-    {!!snapshot?.pending && (snapshot.pending.queued > 0 || snapshot.pending.running > 0 || snapshot.pending.blocked > 0) && <div className="row"><span>Solicitudes conservadas</span><span className="row-value">{snapshot.pending.queued} pendientes · {snapshot.pending.running} retomando · {snapshot.pending.blocked} requieren revisión</span></div>}
-    {ALL_PROVIDERS.map((id) => {
-      const status = snapshot?.providers.find((item) => item.id === id);
-      const enabled = id === "claude" ? snapshot?.settings.claudeEnabled : id === "codex" ? snapshot?.settings.codexEnabled : snapshot?.settings.antigravityEnabled;
-      const togglePatch = (checked: boolean): Partial<Settings> => id === "claude" ? { claudeEnabled: checked } : id === "codex" ? { codexEnabled: checked } : { antigravityEnabled: checked };
-      return <div key={id} className="ai-provider">
-        <div className="row">
-          <button type="button" className="ai-expand" aria-expanded={expanded === id} onClick={() => setExpanded(expanded === id ? null : id)}>{expanded === id ? "⌄" : "›"} {label(id)}</button>
-          <span className="row-value">{availability(id, status, snapshot)}</span>
-          <input type="checkbox" role="switch" className="switch" aria-label={`Habilitar ${label(id)}`} checked={enabled ?? false} disabled={!status?.installed} onChange={(e) => void save(togglePatch(e.target.checked))} />
-        </div>
-        {expanded === id && <div className="ai-detail">
-          <div className="usage-head"><span>Cuenta</span><span className="row-value">{id === "codex" ? snapshot?.codex.account ?? "No disponible" : id === "antigravity" ? (snapshot?.antigravity?.connected ? "Google (sesión local agy)" : "Sin vincular") : "No disponible"}</span></div>
-          <div className="usage-head"><span>Plan</span><span className="row-value">{id === "codex" ? snapshot?.codex.plan ?? "No disponible" : id === "antigravity" ? snapshot?.antigravity?.plan ?? "No disponible" : "No disponible"}</span></div>
-          <div className="usage-head"><span>Modelo en uso</span><span className="row-value">{snapshot?.active === id ? snapshot.activeModel ?? "No disponible" : "No disponible"}</span></div>
-          {id === "antigravity" && <div className="row"><span>Familia de modelos</span><select aria-label="Familia de modelos de Antigravity" value={snapshot?.settings.antigravityFamily ?? "auto"} onChange={(e) => void save({ antigravityFamily: e.target.value as AntigravityFamily })}>
-            <option value="auto">Automático (Gemini → Claude)</option>
-            <option value="gemini">Solo Gemini</option>
-            <option value="claude">Solo Claude</option>
-          </select></div>}
-          {id === "claude" && <><UsageWindow title="Sesión" percent={claude?.session ? claude.session.utilization * 100 : undefined} reset={claude?.session?.resetsAt} staleAt={claude?.session?.stale ? claude.session.checkedAt : undefined} /><UsageWindow title="Semana" percent={claude?.week ? claude.week.utilization * 100 : undefined} reset={claude?.week?.resetsAt} staleAt={claude?.week?.stale ? claude.week.checkedAt : undefined} />{claude?.opusWeek && <UsageWindow title="Semana Opus" percent={claude.opusWeek.utilization * 100} reset={claude.opusWeek.resetsAt} staleAt={claude.opusWeek.stale ? claude.opusWeek.checkedAt : undefined} />}{claude?.sonnetWeek && <UsageWindow title="Semana Sonnet" percent={claude.sonnetWeek.utilization * 100} reset={claude.sonnetWeek.resetsAt} staleAt={claude.sonnetWeek.stale ? claude.sonnetWeek.checkedAt : undefined} />}</>}
-          {id === "codex" && (snapshot?.codex.windows?.length ? snapshot.codex.windows.map((window) => <UsageWindow key={`${window.bucket}-${window.name}`} title={`${window.bucket} · ${window.durationMinutes ?? "?"} min`} percent={window.usedPercent} reset={window.resetsAt} staleAt={snapshot.codex.stale ? snapshot.codex.checkedAt ?? undefined : undefined} />) : <UsageWindow title="Consumo" />)}
-          {id === "antigravity" && (snapshot?.antigravity?.windows?.length
-            ? snapshot.antigravity.windows.map((window) => <UsageWindow key={window.bucket} title={`${window.pool === "claude" ? "Claude (AGY)" : "Gemini"} · ${window.window === "5h" ? "5 horas" : window.window === "weekly" ? "Semana" : window.name}`} percent={window.usedPercent} reset={window.resetsAt} staleAt={snapshot.antigravity?.stale ? snapshot.antigravity.checkedAt ?? undefined : undefined} />)
-            : <UsageWindow title="Consumo" />)}
-          {id === "codex" && <div className="usage-head"><span>Créditos disponibles</span><span className="row-value">{snapshot?.codex.credits?.unlimited ? "Ilimitados (según Codex)" : snapshot?.codex.credits?.balance ? snapshot.codex.credits.balance : snapshot?.codex.credits?.hasCredits === false ? "Sin créditos" : "No disponible"}</span></div>}
-          <div className="usage-head"><span>{(id === "claude" && claude?.stale) || (id === "codex" && snapshot?.codex.stale) || (id === "antigravity" && snapshot?.antigravity?.stale) ? "Último dato conocido" : "Última actualización"}</span><span className="row-value">{stamp(id === "claude" ? claude?.checkedAt : id === "codex" ? snapshot?.codex.checkedAt : snapshot?.antigravity?.checkedAt)}</span></div>
-          <div className="ai-actions">
-            <button type="button" className="row-link" onClick={() => void refreshUsage(id)}>Actualizar consumo</button>
-            {id === "codex" && (snapshot?.codex.connected ? <button type="button" className="row-link" onClick={() => void disconnect()}>Desvincular</button> : <button type="button" className="row-link" onClick={() => void connect()}>Conectar ChatGPT</button>)}
+  const mode = snapshot?.settings.mode ?? "automatic";
+  const activeId = snapshot?.active;
+  const enabledCount = ALL_PROVIDERS.filter((id) =>
+    id === "claude" ? snapshot?.settings.claudeEnabled : id === "codex" ? snapshot?.settings.codexEnabled : snapshot?.settings.antigravityEnabled,
+  ).length;
+
+  const codexFiveHour = snapshot?.codex.windows?.find((w) => (w.durationMinutes !== undefined && w.durationMinutes <= 360) || w.name === "primary");
+  const codexWeekly = snapshot?.codex.windows?.find((w) => (w.durationMinutes !== undefined && w.durationMinutes >= 1440) || w.name === "secondary");
+
+  return (
+    <section className="group ai-section" aria-label="Inteligencia artificial">
+      <h3 className="ai-section-heading">Inteligencia artificial</h3>
+
+      <div className="ai-card">
+        <div className="ai-row ai-active-row">
+          <div className="ai-active-copy">
+            <span className="ai-row-title">En uso ahora</span>
+            <small className="ai-row-sub">
+              {mode === "automatic" ? "Automático · cambia solo si se agota la cuota" : `Fijado en ${PROVIDER_NAME[mode]}`}
+            </small>
           </div>
-          {id === "codex" && login && <p className="group-footer">Abrí <a href={login.verificationUrl} target="_blank" rel="noreferrer">ChatGPT</a> e ingresá el código <strong>{login.userCode}</strong>.</p>}
-          {id === "claude" && <p className="group-footer">El consumo se actualiza con los eventos del SDK durante turnos normales; consultar aquí no gasta cuota.</p>}
-          {id === "codex" && <p className="group-footer">Codex usa las herramientas personales y adjuntos compatibles del chat; Construir y las tareas de desarrollo también disponen de un adaptador Codex.</p>}
-          {id === "antigravity" && <p className="group-footer">Usa la sesión oficial de Google AI Pro en Antigravity CLI (`agy`) sin API keys ni créditos pagos adicionales (`useG1Credits: false`). JARVIS asigna automáticamente el modelo adecuado por tarea (chat rápido, resúmenes, planificación, ejecución y revisión).</p>}
-          {id === "codex" && <details className="ai-history"><summary>Cuota y créditos</summary><p className="group-footer">Las barras muestran solo datos publicados por Codex; «No disponible» no significa 0 %. JARVIS usa primero la cuota incluida y, si Codex informa créditos existentes disponibles, puede seguir con ellos. No compra créditos ni usa facturación por API, pero una recarga automática que ya tengas activada en ChatGPT puede generar cargos. Revisá tu saldo y esa opción en <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noreferrer">Uso de Codex</a>.</p></details>}
-        </div>}
-      </div>;
-    })}
-    <p className="group-footer">{snapshot ? `${snapshot.switches} cambios automáticos. ${snapshot.lastSwitch ? `Último: ${label(snapshot.lastSwitch.from)} → ${label(snapshot.lastSwitch.to)} (${snapshot.lastSwitch.reason}).` : "Sin cambios registrados."}` : "Cargando…"} {message}</p>
-    {!!snapshot?.history?.length && <details className="ai-history"><summary>Historial de disponibilidad</summary><ul>{snapshot.history.slice(-5).reverse().map((event, index) => <li key={`${event.at}-${index}`}>{stamp(event.at)} · {label(event.provider)} · {event.event}</li>)}</ul></details>}
-  </section>;
+          <span className="ai-active-pill" data-live={Boolean(activeId)}>
+            {activeId ? (
+              <>
+                <ProviderLogo id={activeId} size={20} on />
+                <span>{PROVIDER_NAME[activeId]}</span>
+              </>
+            ) : (
+              <span>{snapshot ? "Sin motor" : "…"}</span>
+            )}
+          </span>
+        </div>
+
+        <div className="ai-row ai-picker-row">
+          <div className="ai-segmented" role="radiogroup" aria-label="Cambiar inteligencia artificial">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === "automatic"}
+              className="ai-segment"
+              data-active={mode === "automatic"}
+              disabled={!snapshot}
+              onClick={() => selectMode("automatic")}
+            >
+              <ProviderLogo id="automatic" size={18} on={mode === "automatic"} />
+              <span>Auto</span>
+            </button>
+            {ALL_PROVIDERS.map((id) => {
+              const state = visual[id];
+              const isSelected = mode === id;
+              const disabled = !snapshot || !state.selectable;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  className="ai-segment"
+                  data-active={isSelected}
+                  data-exhausted={state.exhausted}
+                  disabled={disabled}
+                  title={state.exhausted ? `${PROVIDER_NAME[id]}: ${state.text}` : undefined}
+                  onClick={() => selectMode(id)}
+                >
+                  <ProviderLogo id={id} size={18} on={!disabled} />
+                  <span>{PROVIDER_NAME[id]}</span>
+                  {state.exhausted && <small className="ai-segment-tag">Sin cuota</small>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="ai-card ai-providers-card">
+        {ALL_PROVIDERS.map((id) => {
+          const state = visual[id];
+          const status = snapshot?.providers.find((item) => item.id === id);
+          const enabled =
+            id === "claude"
+              ? snapshot?.settings.claudeEnabled ?? false
+              : id === "codex"
+                ? snapshot?.settings.codexEnabled ?? false
+                : snapshot?.settings.antigravityEnabled ?? false;
+          const isOpen = expanded === id;
+          const isActive = activeId === id;
+          const togglePatch = (checked: boolean): Partial<Settings> =>
+            id === "claude" ? { claudeEnabled: checked } : id === "codex" ? { codexEnabled: checked } : { antigravityEnabled: checked };
+
+          return (
+            <div key={id} className="ai-provider-item">
+              <div className="ai-row ai-provider-row">
+                <button
+                  type="button"
+                  className="ai-provider-trigger"
+                  aria-expanded={isOpen}
+                  aria-label={`Ver límites de ${PROVIDER_NAME[id]}`}
+                  onClick={() => setExpanded(isOpen ? null : id)}
+                >
+                  <ProviderLogo id={id} size={32} on={state.tone === "connected"} />
+                  <span className="connection-name">
+                    <span className="ai-provider-title">
+                      <span className="connection-account">{PROVIDER_NAME[id]}</span>
+                      {isActive && <span className="ai-live-tag">En uso</span>}
+                    </span>
+                    <small className="connection-status" data-status={state.tone}>
+                      {state.text}
+                    </small>
+                  </span>
+                  <Chevron open={isOpen} />
+                </button>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="switch"
+                  aria-label={`Habilitar ${PROVIDER_NAME[id]}`}
+                  checked={enabled}
+                  disabled={!status?.installed || (enabled && enabledCount <= 1)}
+                  onChange={(e) => void save(togglePatch(e.target.checked))}
+                />
+              </div>
+
+              {isOpen && (
+                <div className="ai-limits">
+                  {id === "claude" && (
+                    <>
+                      <LimitMeter
+                        title="Límite de sesión (5 h)"
+                        percent={claude?.session ? claude.session.utilization * 100 : undefined}
+                        resetAt={claude?.session?.resetsAt}
+                        emptyText={state.exhausted ? "Cuota agotada" : "Sin datos todavía"}
+                      />
+                      <LimitMeter
+                        title="Límite semanal"
+                        percent={claude?.week ? claude.week.utilization * 100 : undefined}
+                        resetAt={claude?.week?.resetsAt ?? state.resetAt}
+                        emptyText={state.exhausted ? "Cuota agotada" : "Sin datos todavía"}
+                      />
+                    </>
+                  )}
+
+                  {id === "codex" && (
+                    <>
+                      <LimitMeter
+                        title="Límite de sesión (5 h)"
+                        percent={codexFiveHour?.usedPercent}
+                        resetAt={codexFiveHour?.resetsAt}
+                        emptyText={snapshot?.codex.connected ? "Sin datos todavía" : "Sin vincular"}
+                      />
+                      <LimitMeter
+                        title="Límite semanal"
+                        percent={codexWeekly?.usedPercent}
+                        resetAt={codexWeekly?.resetsAt}
+                        emptyText={snapshot?.codex.connected ? "Sin datos todavía" : "Sin vincular"}
+                      />
+                    </>
+                  )}
+
+                  {id === "antigravity" && (
+                    <>
+                      {snapshot?.antigravity?.windows?.length ? (
+                        snapshot.antigravity.windows.map((window) => (
+                          <LimitMeter
+                            key={window.bucket}
+                            title={`${window.pool === "claude" ? "Claude" : "Gemini"} · ${window.window === "5h" ? "5 horas" : window.window === "weekly" ? "Semanal" : window.name}`}
+                            percent={window.usedPercent}
+                            resetAt={window.resetsAt}
+                          />
+                        ))
+                      ) : (
+                        <>
+                          <LimitMeter title="Límite de sesión (5 h)" emptyText={snapshot?.antigravity?.connected ? "Sin datos todavía" : "Sin vincular"} />
+                          <LimitMeter title="Límite semanal" emptyText={snapshot?.antigravity?.connected ? "Sin datos todavía" : "Sin vincular"} />
+                        </>
+                      )}
+                      {snapshot?.antigravity?.connected && (
+                        <div className="ai-family-row">
+                          <span className="ai-limit-label">Modelos</span>
+                          <div className="ai-family-pills" role="radiogroup" aria-label="Modelos de Antigravity">
+                            {(["auto", "gemini", "claude"] as const).map((family) => (
+                              <button
+                                key={family}
+                                type="button"
+                                role="radio"
+                                aria-checked={(snapshot.settings.antigravityFamily ?? "auto") === family}
+                                className="ai-mini-pill"
+                                data-active={(snapshot.settings.antigravityFamily ?? "auto") === family}
+                                onClick={() => void save({ antigravityFamily: family })}
+                              >
+                                {family === "auto" ? "Auto" : family === "gemini" ? "Gemini" : "Claude"}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  <div className="ai-limits-actions">
+                    <button
+                      type="button"
+                      className="ai-subtle-action"
+                      disabled={refreshing === id}
+                      onClick={() => void refreshProvider(id)}
+                    >
+                      {refreshing === id ? "Actualizando…" : "Actualizar límites"}
+                    </button>
+                    {id === "codex" &&
+                      (snapshot?.codex.connected ? (
+                        <button type="button" className="ai-subtle-action ai-subtle-danger" onClick={() => void disconnectCodex()}>
+                          Desvincular
+                        </button>
+                      ) : (
+                        <button type="button" className="connection-button" onClick={() => void connectCodex()}>
+                          Conectar
+                        </button>
+                      ))}
+                  </div>
+
+                  {id === "codex" && login && (
+                    <p className="ai-login-note">
+                      Abrí{" "}
+                      <a href={login.verificationUrl} target="_blank" rel="noreferrer">
+                        ChatGPT
+                      </a>{" "}
+                      e ingresá el código <strong>{login.userCode}</strong>.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {!!snapshot?.pending && (snapshot.pending.queued > 0 || snapshot.pending.running > 0 || snapshot.pending.blocked > 0) && (
+        <p className="group-footer">
+          {snapshot.pending.queued + snapshot.pending.running} pedidos en espera · se retoman automáticamente.
+        </p>
+      )}
+      {message && <p className="group-footer ai-error-text">{message}</p>}
+    </section>
+  );
 }
