@@ -193,11 +193,12 @@ export class CodexAgentBackend implements AgentBackend {
           this.options.onItem?.(`dynamicToolCall:${tool.name}`);
           try {
             const result = await tool.invoke(params?.arguments);
-            if (!result.success && (["write_file", "edit_file", "run_command"].includes(tool.name) || request.dynamicTools?.includes(tool))) failedMutation = true;
+            const recoverable = "recoverable" in result && result.recoverable === true;
+            if (!result.success && !recoverable && (["write_file", "edit_file", "run_command"].includes(tool.name) || request.dynamicTools?.includes(tool))) failedMutation = true;
             if (tool.name === "run_command" && typeof result.exitCode === "number") {
               const command = typeof (params?.arguments as Record<string, unknown> | undefined)?.command === "string" ? String((params?.arguments as Record<string, unknown>).command) : undefined;
               if (result.exitCode !== 0) failedCommand = command ?? "unknown command";
-              else if (command === failedCommand) failedCommand = undefined;
+              else failedCommand = undefined;
             }
             connection.respond(message.id, { success: result.success, contentItems: result.contentItems });
           } catch {

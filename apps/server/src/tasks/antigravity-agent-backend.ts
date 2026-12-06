@@ -128,14 +128,15 @@ export class AntigravityAgentBackend implements AgentBackend {
         onToolResult: (tool, rawArgs, result) => {
           this.options.onItem?.(`mcpToolCall:${tool.name}`);
           const isMutation = ["write_file", "edit_file", "run_command"].includes(tool.name) || (request.dynamicTools?.some((item) => item.name === tool.name) ?? false);
+          const recoverable = "recoverable" in result && result.recoverable === true;
           if (isMutation) mutated = true;
-          if (!result.success && isMutation) failedMutation = true;
+          if (!result.success && !recoverable && isMutation) failedMutation = true;
           if (tool.name === "run_command" && typeof result.exitCode === "number") {
             const command = typeof (rawArgs as Record<string, unknown> | undefined)?.command === "string"
               ? String((rawArgs as Record<string, unknown>).command)
               : undefined;
             if (result.exitCode !== 0) failedCommand = command ?? "unknown command";
-            else if (command === failedCommand) failedCommand = undefined;
+            else failedCommand = undefined;
           }
         },
       });

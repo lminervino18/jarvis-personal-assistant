@@ -12,6 +12,7 @@ export interface AntigravityMcpTool {
     success: boolean;
     contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[];
     exitCode?: number;
+    recoverable?: boolean;
   }>;
 }
 

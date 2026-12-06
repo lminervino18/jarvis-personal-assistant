@@ -113,6 +113,42 @@ rl.on('line',(line)=>{ const m=JSON.parse(line);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
+it("allows a turn to succeed after a recoverable edit_file miss and a later passing verification command", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-recoverable-"));
+  const binary = join(cwd, "fake-codex");
+  const bwrap = join(cwd, "bwrap");
+  writeFileSync(join(cwd, "note.txt"), "hello world\n");
+  writeFileSync(bwrap, "#!/bin/sh\nfor last; do :; done\nsh -c \"$last\"\n", { mode: 0o700 });
+  writeFileSync(binary, `#!/usr/bin/env node
+const rl=require('node:readline').createInterface({input:process.stdin});
+const send=(m)=>process.stdout.write(JSON.stringify(m)+'\\n');
+rl.on('line',(line)=>{ const m=JSON.parse(line);
+  if(m.method==='initialize') return send({id:m.id,result:{}});
+  if(m.method==='account/read') return send({id:m.id,result:{account:{type:'chatgpt'}}});
+  if(m.method==='account/rateLimits/read') return send({id:m.id,result:{ordinaryUsageAllowed:true}});
+  if(m.method==='model/list') return send({id:m.id,result:{data:[]}});
+  if(m.method==='thread/start') return send({id:m.id,result:{thread:{id:'thread-rec'}}});
+  if(m.method==='turn/start') {
+    send({id:m.id,result:{turn:{id:'turn-1'}}});
+    send({id:'t1',method:'item/tool/call',params:{threadId:'thread-rec',turnId:'turn-1',namespace:'jarvis_dev',tool:'edit_file',arguments:{path:'note.txt',oldText:'missing-snippet',newText:'x'}}});
+    send({id:'t2',method:'item/tool/call',params:{threadId:'thread-rec',turnId:'turn-1',namespace:'jarvis_dev',tool:'edit_file',arguments:{path:'note.txt',oldText:'world',newText:'cambalares'}}});
+    send({id:'t3',method:'item/tool/call',params:{threadId:'thread-rec',turnId:'turn-1',namespace:'jarvis_dev',tool:'run_command',arguments:{command:'exit 1'}}});
+    send({id:'t4',method:'item/tool/call',params:{threadId:'thread-rec',turnId:'turn-1',namespace:'jarvis_dev',tool:'run_command',arguments:{command:'echo verified'}}});
+    send({method:'item/completed',params:{threadId:'thread-rec',item:{type:'agentMessage',text:'{"answer":"ok"}'}}});
+    send({method:'turn/completed',params:{threadId:'thread-rec',turn:{id:'turn-1',status:'completed'}}});
+  }
+});`, { mode: 0o700 });
+  const prevPath = process.env.PATH;
+  process.env.PATH = `${cwd}:${prevPath ?? ""}`;
+  try {
+    const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
+    const result = await backend.run({ role: "executor", taskId: "fixture-rec", prompt: "fix", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.error).toBeUndefined();
+    expect(result.output).toEqual({ answer: "ok" });
+    expect(readFileSync(join(cwd, "note.txt"), "utf8")).toBe("hello cambalares\n");
+  } finally { process.env.PATH = prevPath; rmSync(cwd, { recursive: true, force: true }); }
+}, 30_000);
+
 it.each([["executor", "invalid_output"], ["reviewer", undefined]] as const)("handles a failed probe correctly for a %s", async (role, expectedError) => {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-failed-check-"));
   const binary = join(cwd, "fake-codex");

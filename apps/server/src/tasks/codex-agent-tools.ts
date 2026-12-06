@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import type { AgentRunRequest } from "./agent-backend.js";
 
 const exec = promisify(execFile);
-type ToolOutput = { success: boolean; contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; exitCode?: number };
+type ToolOutput = { success: boolean; contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; exitCode?: number; recoverable?: boolean };
 type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; invoke(args: unknown): Promise<ToolOutput> };
 const reply = (success: boolean, text: string): ToolOutput => ({ success, contentItems: [{ type: "inputText", text: text.slice(0, 60_000) }] });
 
@@ -138,32 +138,43 @@ export function createCodexAgentTools(request: AgentRunRequest): Tool[] {
       } catch { return reply(false, "No se pudo escribir el archivo autorizado."); }
     } });
     tools.push({ name: "edit_file", description: "Reemplazar exactamente una ocurrencia de texto en un archivo del repositorio; rechaza cambios ambiguos o concurrentes", inputSchema: { type: "object", properties: { path: { type: "string" }, oldText: { type: "string" }, newText: { type: "string" } }, required: ["path", "oldText", "newText"], additionalProperties: false }, async invoke(raw) {
+      let authorized = false;
       try {
         const { path, oldText, newText } = object(raw);
         if (typeof oldText !== "string" || !oldText || typeof newText !== "string" || oldText.length > 1_000_000 || newText.length > 1_000_000) throw new Error("invalid edit");
         const target = safePath(path, [cwd], true);
+        authorized = true;
         if (statSync(target).size > 1_000_000) throw new Error("file too large");
         const original = readFileSync(target, "utf8");
         const first = original.indexOf(oldText);
-        if (first < 0 || original.indexOf(oldText, first + oldText.length) >= 0) throw new Error("missing or ambiguous match");
+        if (first < 0 || original.indexOf(oldText, first + oldText.length) >= 0) {
+          return { ...reply(false, "No se pudo editar: el texto no aparece una sola vez en el archivo."), recoverable: true };
+        }
         safePath(path, [cwd], true);
-        if (readFileSync(target, "utf8") !== original) throw new Error("file changed concurrently");
+        if (readFileSync(target, "utf8") !== original) {
+          return { ...reply(false, "No se pudo editar: el archivo cambió mientras se leía."), recoverable: true };
+        }
         atomicWrite(target, `${original.slice(0, first)}${newText}${original.slice(first + oldText.length)}`, statSync(target).mode & 0o777);
         return reply(true, `Archivo editado: ${relative(cwd, target)}`);
-      } catch { return reply(false, "No se pudo editar: el texto no aparece una sola vez o el archivo no está autorizado."); }
+      } catch {
+        return { ...reply(false, "No se pudo editar: el texto no aparece una sola vez o el archivo no está autorizado."), ...(authorized ? { recoverable: true } : {}) };
+      }
     } });
   }
   if (request.role === "executor" || request.role === "reviewer") {
-    tools.push({ name: "run_command", description: "Ejecutar pruebas, instalar dependencias o comandos del repositorio dentro de Bubblewrap, sin acceso a credenciales ni otros trabajos", inputSchema: { type: "object", properties: { command: { type: "string" }, timeoutMs: { type: "integer", minimum: 1000, maximum: 120000 } }, required: ["command"], additionalProperties: false }, async invoke(raw) {
+    tools.push({ name: "run_command", description: "Ejecutar pruebas, instalar dependencias o comandos del repositorio dentro de Bubblewrap, sin acceso a credenciales ni otros trabajos", inputSchema: { type: "object", properties: { command: { type: "string" }, timeoutMs: { type: "integer", minimum: 1000, maximum: 300000 } }, required: ["command"], additionalProperties: false }, async invoke(raw) {
       try {
         const { command, timeoutMs } = object(raw);
         if (typeof command !== "string" || !command.trim() || command.length > 4000) throw new Error("invalid command");
-        const { stdout, stderr } = await exec("bwrap", codexCommandSandboxArgs(request, command), { cwd, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8", CI: "true" }, timeout: typeof timeoutMs === "number" ? timeoutMs : 30_000, maxBuffer: 2_000_000 });
+        const { stdout, stderr } = await exec("bwrap", codexCommandSandboxArgs(request, command), { cwd, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8", CI: "true" }, timeout: typeof timeoutMs === "number" ? timeoutMs : 60_000, maxBuffer: 2_000_000 });
         return { ...reply(true, `${stdout}\n${stderr}`), exitCode: 0 };
       } catch (error) {
-        const detail = error as { stdout?: string; stderr?: string; code?: number };
-        // A nonzero exit is an ordinary test/build result the agent can fix and rerun;
+        const detail = error as { stdout?: string; stderr?: string; code?: number; killed?: boolean; signal?: string };
+        // A nonzero exit or command timeout is an ordinary test/build result the agent can fix and rerun;
         // only a sandbox/startup failure means the tool itself was unavailable.
+        if (detail.killed && detail.signal) {
+          return { ...reply(true, `Comando superó el tiempo máximo (${detail.signal}); podés reintentarlo con un timeoutMs mayor: ${String(detail.stdout ?? "").slice(0, 20_000)}\n${String(detail.stderr ?? "").slice(0, 20_000)}`), exitCode: 124 };
+        }
         return { ...reply(typeof detail.code === "number", `Comando falló${typeof detail.code === "number" ? ` (exit ${detail.code})` : " (sandbox no disponible)"}: ${String(detail.stdout ?? "").slice(0, 20_000)}\n${String(detail.stderr ?? "").slice(0, 20_000)}`), ...(typeof detail.code === "number" ? { exitCode: detail.code } : {}) };
       }
     } });
