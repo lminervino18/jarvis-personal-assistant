@@ -113,7 +113,7 @@ rl.on('line',(line)=>{ const m=JSON.parse(line);
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 });
 
-it("rejects a successful Codex report when its last test command failed", async () => {
+it.each([["executor", "invalid_output"], ["reviewer", undefined]] as const)("handles a failed probe correctly for a %s", async (role, expectedError) => {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-failed-check-"));
   const binary = join(cwd, "fake-codex");
   const bwrap = join(cwd, "bwrap");
@@ -138,9 +138,9 @@ rl.on('line',(line)=>{ const m=JSON.parse(line);
   process.env.PATH = `${cwd}:${path ?? ""}`;
   try {
     const backend = new CodexAgentBackend({ binary, timeoutMs: 10_000 });
-    const result = await backend.run({ role: "executor", taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
-    expect(result.error?.code).toBe("invalid_output");
-    expect(result.output).toBeUndefined();
+    const result = await backend.run({ role, taskId: "fixture", prompt: "work", dirs: { cwd, readable: [], forbiddenRoot: cwd }, outputSchema: z.object({ answer: z.string() }), signal: new AbortController().signal });
+    expect(result.error?.code).toBe(expectedError);
+    expect(result.output).toEqual(expectedError ? undefined : { answer: "listo" });
   } finally { process.env.PATH = path; rmSync(cwd, { recursive: true, force: true }); }
 }, 30_000);
 

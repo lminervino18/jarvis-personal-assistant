@@ -325,7 +325,9 @@ export class BuildSession {
     const reviewRoot = mkdtempSync(join(reviewParent, "review-"));
     try {
       const cwd = join(reviewRoot, "repo");
-      cpSync(this.deps.workspace, cwd, { recursive: true, mode: constants.COPYFILE_FICLONE });
+      // pnpm and project skills use relative symlinks. cpSync resolves them to
+      // absolute paths by default, breaking dependencies in the review copy.
+      cpSync(this.deps.workspace, cwd, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
       return await backend.run({ role: "reviewer", taskId: "build-review", prompt: `${REVIEWER_PROMPT}\n\nCommit base: ${base}. Devolvé JSON con approved y problems.`, dirs: { cwd, readable: [], forbiddenRoot: join(this.deps.layout.root, "build-reviews") }, outputSchema: CodexReviewOutput, signal });
     } finally {
       rmSync(reviewRoot, { recursive: true, force: true });

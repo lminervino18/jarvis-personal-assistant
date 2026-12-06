@@ -230,7 +230,9 @@ export class CodexAgentBackend implements AgentBackend {
             return { ...failure(code, detail, sessionId), models: model ? [model] : [], turns: 1 };
           }
           if (failedMutation) return { ...failure("internal", "JARVIS development tool failed; inspect workspace before continuing", sessionId), models: model ? [model] : [], turns: 1 };
-          if (failedCommand) return { ...failure("invalid_output", "A Codex test or build command failed and was not rerun successfully", sessionId), models: model ? [model] : [], turns: 1 };
+          // Reviewers deliberately run failing probes to find regressions. Their
+          // structured verdict must reach Construir so it can fix the findings.
+          if (failedCommand && request.role !== "reviewer") return { ...failure("invalid_output", "A Codex test or build command failed and was not rerun successfully", sessionId), models: model ? [model] : [], turns: 1 };
           let output: unknown;
           try { output = stripNullOptionals(parseStructuredJson(finalText || text), rawSchema); } catch { return { ...failure("invalid_output", "Codex did not return structured JSON", sessionId), models: model ? [model] : [], turns: 1 }; }
           const parsed = request.outputSchema.safeParse(output);
