@@ -239,8 +239,9 @@ export class CodexAgentBackend implements AgentBackend {
         }
         if (message.method === "connection/closed") throw new Error("codex connection closed");
       }
-    } catch {
-      return failure(request.signal.aborted ? "cancelled" : "unavailable", request.signal.aborted ? "Codex coding turn cancelled" : "Codex coding turn unavailable", sessionId);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return failure(request.signal.aborted ? "cancelled" : "unavailable", request.signal.aborted ? "Codex coding turn cancelled" : `Codex coding turn unavailable: ${detail.slice(0, 160)}`, sessionId);
     } finally {
       clearTimeout(timeout);
       request.signal.removeEventListener("abort", abort);

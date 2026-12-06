@@ -599,6 +599,23 @@ describe("Construir with Codex", () => {
     expect(env.store.state().sessionId).toBe("antigravity:agy-b1");
     expect(env.visible().at(-1)).toBe("assistant: Listo desde Antigravity.");
   });
+
+  it("retries Codex after a transient outage instead of waiting for Antigravity quota", async () => {
+    const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "temporary connection loss" } };
+    } };
+    const agyBackend: AgentBackend = { name: "fake-agy", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota", retryAfterMs: 3 * 60 * 60_000 } };
+    } };
+    const env = setup([], undefined, {
+      backends: { codex: codexBackend, antigravity: agyBackend },
+      providerSettings: () => ({ mode: "automatic", primary: "codex", claudeEnabled: false, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["codex", "antigravity"] }),
+    });
+    env.service.request("Conservá mi pedido");
+    await env.session.tick();
+    expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:10:00.000Z" });
+    expect(env.store.pending().filter((message) => message.role === "owner")).toHaveLength(1);
+  });
 });
 
 describe("Construir's checkout", () => {

@@ -237,7 +237,7 @@ export class BuildSession {
     }
     let currentPrompt = prompt;
     let claudeLimitedUntil: number | undefined;
-    let lastRetryAfterMs: number | undefined;
+    let nextRetryAfterMs: number | undefined;
     for (const [index, id] of plan.entries()) {
       const hasNext = index < plan.length - 1;
       if (id === "claude") {
@@ -288,7 +288,9 @@ export class BuildSession {
         return;
       }
       if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
-      lastRetryAfterMs = outcome.retryAfterMs ?? lastRetryAfterMs;
+      // Subscription windows are independent. A transient Codex outage must
+      // not inherit Antigravity's later quota reset and strand Construir.
+      nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.retryAfterMs ?? 10 * 60_000);
       if (hasNext) {
         currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
       }
@@ -300,7 +302,7 @@ export class BuildSession {
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
     }
-    this.waitForProvider(pendingIds, lastRetryAfterMs);
+    this.waitForProvider(pendingIds, nextRetryAfterMs);
   }
 
   private waitForProvider(ids: number[], retryAfterMs = CRASH_RETRY_MS): void {
