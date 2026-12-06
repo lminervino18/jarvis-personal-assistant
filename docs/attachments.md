@@ -62,7 +62,7 @@ owner uploads the audio file → POST /api/attachments/transcribe (owner only, r
 | Audio | Groq Whisper transcript |
 | Video | 4 frames spread over the video (ffmpeg, 768 px) plus the transcript of its sound |
 | PDF | Text of the first 40 pages (`pdftotext`); chat PDFs up to 5 MB still go to the model as documents |
-| Excel (xlsx) | Up to 5 sheets × 300 rows as text (`read-excel-file`) |
+| Excel (xlsx, xlsm) | Up to 5 sheets × 300 rows as text (`read-excel-file`), plus up to 300 stored cell formulas per sheet |
 | Word (docx) | Paragraph text |
 | CSV, TXT, JSON, MD, XML, HTML | The text |
 | Anything else | A note: it can be forwarded or shared, not read |

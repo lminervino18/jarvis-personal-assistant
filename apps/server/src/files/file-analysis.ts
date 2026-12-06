@@ -7,6 +7,7 @@ import type { RuntimeFile } from "@jarvis/contracts";
 import { unzipSync, strFromU8 } from "fflate";
 import readXlsxFile from "read-excel-file/node";
 import { transcribeAudioFile, type AudioFileTranscriber } from "../voice/audio-file-transcription.js";
+import { spreadsheetFormulas } from "./spreadsheet-formulas.js";
 
 const run = promisify(execFile);
 
@@ -57,7 +58,7 @@ export function fileFamily(file: Pick<FileToAnalyze, "name" | "mediaType">): Fil
   if (type.startsWith("audio/") || ["ogg", "opus", "m4a", "mp3", "wav", "aac"].includes(ext)) return "audio";
   if (type.startsWith("video/") || ["mp4", "mov", "webm", "3gp"].includes(ext)) return "video";
   if (type === "application/pdf" || ext === "pdf") return "pdf";
-  if (ext === "xlsx" || type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") return "spreadsheet";
+  if (["xlsx", "xlsm"].includes(ext) || type === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" || type === "application/vnd.ms-excel.sheet.macroenabled.12") return "spreadsheet";
   if (ext === "docx" || type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") return "word";
   if (type.startsWith("text/") || type === "application/json" || TEXT_EXTENSIONS.has(ext)) return "text";
   return "other";
@@ -81,13 +82,22 @@ async function withTempFile<T>(file: FileToAnalyze, work: (path: string, dir: st
 
 async function spreadsheet(file: FileToAnalyze): Promise<string> {
   const sheets = (await readXlsxFile(file.data)).slice(0, MAX_SHEETS);
-  return sheets
+  const rows = sheets
     .map(({ sheet, data }) => {
       const shown = data.slice(0, MAX_ROWS_PER_SHEET).map((row) => row.map((cell) => (cell instanceof Date ? cell.toISOString().slice(0, 10) : String(cell ?? ""))).join(" | "));
       const more = data.length > MAX_ROWS_PER_SHEET ? `\n[…${data.length - MAX_ROWS_PER_SHEET} filas más]` : "";
       return `Hoja «${sheet}» (${data.length} filas):\n${shown.join("\n")}${more}`;
     })
     .join("\n\n");
+  try {
+    const formulas = spreadsheetFormulas(file.data, sheets.map(({ sheet }) => sheet));
+    const sections = [...formulas]
+      .filter(([, entries]) => entries.length > 0)
+      .map(([sheet, entries]) => `Fórmulas de «${sheet}» (resultados guardados en el archivo):\n${entries.join("\n")}`);
+    return [rows, ...sections].join("\n\n");
+  } catch {
+    return `${rows}\n\nNo pude extraer las fórmulas.`;
+  }
 }
 
 function wordText(data: Buffer): string {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentStore } from "../../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../../db/database.js";
-import { xlsx } from "../../files/xlsx-fixture.js";
+import { xlsx } from "../../../fixtures/synthetic/xlsx-fixture.js";
 import { analyzeFile } from "../../files/file-analysis.js";
 import { toolsByName } from "../../tools/index.js";
 import { runTool } from "../../tools/runner.js";
@@ -152,6 +152,21 @@ describe("Drive tools", () => {
     files.set("XLSroto000001", { id: "XLSroto000001", name: "roto.xlsx", mimeType: sheet, size: "3", data: Buffer.from("no") });
     const broken = (await call("drive_download", { link: "https://drive.google.com/file/d/XLSroto000001/view" })) as { ok: true; items: { attachmentId?: string; note?: string }[] };
     expect(broken.items[0]).toMatchObject({ attachmentId: expect.any(String), note: expect.stringContaining("No pude leer") });
+  });
+
+  it("reads cell values and formulas from a macro-enabled Excel file downloaded from Drive", async () => {
+    const { call, files } = setup();
+    files.set("XLSMtotales01", {
+      id: "XLSMtotales01", name: "totales.xlsm", mimeType: "application/vnd.ms-excel.sheet.macroEnabled.12",
+      size: "2000", data: xlsx([["Concepto", "Monto"], ["Cancha", "12000"]], true),
+    });
+    const result = await call("drive_download", { link: "https://drive.google.com/file/d/XLSMtotales01/view" }) as { ok: true; items: { content?: string }[] };
+    const content = result.items[0]?.content ?? "";
+    expect(content).toContain("Cancha | 12000");
+    expect(content).toContain("Fórmulas de «Ventas»");
+    expect(content).toContain("B3: =IF(B2>10000,B2,0) (valor guardado: 12000)");
+    expect(content).toContain("C3: =SUM(B2:B3)");
+    expect(content.indexOf("Cancha | 12000")).toBeLessThan(content.indexOf("Fórmulas de «Ventas»"));
   });
 
   it("sends a file too big for the chat to Transferencias, in original quality", async () => {

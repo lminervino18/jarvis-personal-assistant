@@ -95,6 +95,9 @@ importers:
       read-excel-file:
         specifier: 9.3.20
         version: 9.3.20
+      saxen:
+        specifier: 11.2.0
+        version: 11.2.0
       sherpa-onnx-node:
         specifier: 2.0.3
         version: 2.0.3

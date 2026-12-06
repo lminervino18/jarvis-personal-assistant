@@ -180,7 +180,7 @@ export const driveShare = defineTool({
 export const driveDownload = defineTool({
   name: "drive_download",
   description:
-    "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Transferencias en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel. De los primeros archivos chicos devuelve también lo que tienen adentro (texto de PDF, Word, Excel y CSV, fotos, transcripción de audios), así que no hace falta otra herramienta para leerlos y analizarlos.",
+    "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Transferencias en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel. De los primeros archivos chicos devuelve también lo que tienen adentro (texto de PDF, Word y CSV, valores y fórmulas guardadas de Excel (.xlsx y .xlsm), fotos, transcripción de audios), así que no hace falta otra herramienta para leerlos y analizarlos.",
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
-import { xlsx } from "./xlsx-fixture.js";
+import { xlsx } from "../../fixtures/synthetic/xlsx-fixture.js";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { TokenCipher } from "../crypto/token-cipher.js";
 import { openMigratedDatabase } from "../db/database.js";
@@ -36,6 +36,8 @@ describe("file analysis", () => {
     expect(fileFamily({ name: "nota.ogg", mediaType: "audio/ogg; codecs=opus" })).toBe("audio");
     expect(fileFamily({ name: "clip.mp4", mediaType: "application/octet-stream" })).toBe("video");
     expect(fileFamily({ name: "ventas.xlsx", mediaType: "application/octet-stream" })).toBe("spreadsheet");
+    expect(fileFamily({ name: "macros.xlsm", mediaType: "application/octet-stream" })).toBe("spreadsheet");
+    expect(fileFamily({ name: "archivo.bin", mediaType: "application/vnd.ms-excel.sheet.macroEnabled.12" })).toBe("spreadsheet");
     expect(fileFamily({ name: "datos.csv", mediaType: "text/csv" })).toBe("text");
     expect(fileFamily({ name: "app.apk", mediaType: "application/vnd.android.package-archive" })).toBe("other");
   });
@@ -50,6 +52,12 @@ describe("file analysis", () => {
     const sheet = await analyzeFile({ name: "ventas.xlsx", mediaType: "application/octet-stream", data: xlsx([["Producto", "Monto"], ["Yerba", "2500"]]) });
     expect(sheet.text).toContain("Hoja «Ventas» (2 filas)");
     expect(sheet.text).toContain("Yerba | 2500");
+
+    const macroSheet = await analyzeFile({ name: "ventas.xlsm", mediaType: "application/vnd.ms-excel.sheet.macroEnabled.12", data: xlsx([["Producto", "Monto"], ["Yerba", "12000"]], true) });
+    expect(macroSheet.text).toContain("Hoja «Ventas» (3 filas)");
+    expect(macroSheet.text).toContain("Fórmulas de «Ventas»");
+    expect(macroSheet.text).toContain("B3: =IF(B2>10000,B2,0) (valor guardado: 12000)");
+    expect(macroSheet.text).toContain("C3: =SUM(B2:B3)");
 
     const word = Buffer.from(zipSync({ "word/document.xml": strToU8('<w:document><w:body><w:p><w:r><w:t>Hola &amp; chau</w:t></w:r></w:p><w:p><w:r><w:t>Segunda</w:t></w:r></w:p></w:body></w:document>') }));
     expect((await analyzeFile({ name: "carta.docx", mediaType: "application/octet-stream", data: word })).text).toBe("Hola & chau\nSegunda");
