@@ -628,6 +628,12 @@ export class BuildSession {
       await this.git(["clone", "--quiet", "--no-hardlinks", source, workspace], dirname(workspace));
       return { base: await this.settle() };
     }
+    const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).trim();
+    if (unresolved) {
+      // git reset --soft and stash both fail while the index contains unmerged
+      // files. Keep all unpublished work intact and let the agent resolve it.
+      return { base: state.baseCommit ?? (await this.git(["rev-parse", "HEAD"], workspace)).trim(), note: `Hay conflictos pendientes en ${unresolved.split("\n").join(", ")}. Resolvelos antes de actualizar o publicar; no borres el trabajo sin publicar.` };
+    }
     const deployed = (await this.git(["rev-parse", "HEAD"], source)).trim();
     if (state.resetNeeded || !state.baseCommit) {
       await this.moveTo(source);

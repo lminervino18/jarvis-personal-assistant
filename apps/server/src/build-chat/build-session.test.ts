@@ -47,6 +47,7 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
     if (args[0] === "clone") mkdirSync(join(workspace, ".git"), { recursive: true });
     if (args[0] === "rev-parse") return "base123\n";
     if (args[0] === "diff" && args.includes("--binary")) return diff;
+    if (args[0] === "diff" && args.includes("--diff-filter=U")) return "";
     if (args[0] === "diff" && args.includes("--name-only")) return "apps/web/a.ts\n";
     if (args[0] === "diff" && args.includes("--stat")) return " 1 file changed\n";
     return "";
@@ -534,6 +535,28 @@ describe("Construir with Codex", () => {
     const pending = env.session.serverOperation({ accion: "estado" }, controller.signal);
     controller.abort();
     await expect(pending).resolves.toBe("La consulta se canceló.");
+  });
+
+  it("keeps an unresolved checkout intact instead of crashing on git reset", async () => {
+    const calls: string[][] = [];
+    let prompt = "";
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      prompt = request.prompt;
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Voy a resolver el conflicto." } };
+    } };
+    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly, git: async (args) => {
+      calls.push(args);
+      if (args.includes("--diff-filter=U")) return "apps/server/src/build-chat/build-session.ts\n";
+      if (args[0] === "rev-parse") return "old-base\n";
+      return "";
+    } });
+    mkdirSync(join(env.workspace, ".git"), { recursive: true });
+    env.store.update({ baseCommit: "old-base" }, env.at());
+    env.service.request("Continuá mi pedido");
+    await env.session.tick();
+    expect(prompt).toContain("Hay conflictos pendientes en apps/server/src/build-chat/build-session.ts");
+    expect(calls.some((args) => args[0] === "reset")).toBe(false);
+    expect(env.visible().at(-1)).toBe("assistant: Voy a resolver el conflicto.");
   });
 
   it.skipIf(process.env.CODEX_REAL_BUILD_TEST !== "1")("answers through the real ChatGPT Codex subscription in Construir", async () => {
