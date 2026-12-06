@@ -116,7 +116,9 @@ rm -rf "$project/repo.old"
 install -d -m 755 -o root -g root "$publish"
 install -d -m 2770 -o 10001 -g deploy "$publish/requests"
 install -d -m 2750 -o deploy -g 10001 "$publish/results"
-install -d -m 700 -o deploy -g deploy "$publish/done" "$publish/repo"
+# runPendingOps creates per-request markers here. The publish root is
+# intentionally root-owned, so deploy cannot create this directory itself.
+install -d -m 700 -o deploy -g deploy "$publish/done" "$publish/repo" "$publish/inflight"
 
 cat > /etc/systemd/system/jarvis-publisher.service <<'UNIT'
 [Unit]

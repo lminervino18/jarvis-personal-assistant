@@ -523,6 +523,19 @@ describe("Construir with Codex", () => {
     expect(env.visible().at(-1)).toBe("assistant: Ya está reiniciado.");
   });
 
+  it("releases a stalled read-only server query when Construir is stopped", async () => {
+    const ops = {
+      available: () => true,
+      submit: () => ({ id: "stalled-op" }),
+      result: () => undefined,
+    } as unknown as OpsSpool;
+    const env = setup([], undefined, { ops, opsPollMs: 1 });
+    const controller = new AbortController();
+    const pending = env.session.serverOperation({ accion: "estado" }, controller.signal);
+    controller.abort();
+    await expect(pending).resolves.toBe("La consulta se canceló.");
+  });
+
   it.skipIf(process.env.CODEX_REAL_BUILD_TEST !== "1")("answers through the real ChatGPT Codex subscription in Construir", async () => {
     const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000 });
     const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });

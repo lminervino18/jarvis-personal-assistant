@@ -353,7 +353,7 @@ export class BuildSession {
         const parsed = ServerInput.safeParse(raw);
         if (!parsed.success) return codexText("Operación de servidor inválida", false);
         if (MUTABLE_SERVER_ACTIONS.has(parsed.data.accion)) unsafeReplay = true;
-        return codexText(await this.serverOperation(parsed.data));
+        return codexText(await this.serverOperation(parsed.data, controller.signal));
       },
     };
     const publish: AgentDynamicTool = {
@@ -525,7 +525,7 @@ export class BuildSession {
 
   /** The `pasos` tool: the steps the owner sees as the progress bar, with the one in progress as the activity line. */
   /** Leaves a server operation for the publisher and waits for its answer; a rollback can take most of an hour. */
-  async serverOperation(input: { accion: (typeof OPS_ACTIONS)[number]; servicio?: string; desde?: string; lineas?: number; base?: "jarvis" | "trabajo"; sql?: string; buscar?: string; limite?: number }): Promise<string> {
+  async serverOperation(input: { accion: (typeof OPS_ACTIONS)[number]; servicio?: string; desde?: string; lineas?: number; base?: "jarvis" | "trabajo"; sql?: string; buscar?: string; limite?: number }, signal?: AbortSignal): Promise<string> {
     const ops = this.deps.ops;
     if (!ops?.available()) return "No tengo acceso al servidor desde acá.";
     const id = this.operationTurnKey && MUTABLE_SERVER_ACTIONS.has(input.accion) ? buildOperationId(this.operationTurnKey, input) : randomUUID();
@@ -546,8 +546,11 @@ export class BuildSession {
       this.now(),
     );
     const poll = this.deps.opsPollMs ?? 1_000;
-    const deadline = Date.now() + (input.accion === "volver-atras" ? 55 : 15) * 60_000;
+    // Read-only operations should not monopolize the agent for fifteen minutes
+    // when the host publisher is down. Mutations retain their longer window.
+    const deadline = Date.now() + (input.accion === "volver-atras" ? 55 * 60_000 : MUTABLE_SERVER_ACTIONS.has(input.accion) ? 15 * 60_000 : 45_000);
     while (Date.now() < deadline) {
+      if (signal?.aborted) return "La consulta se canceló.";
       const result = ops.result(request.id);
       if (result) return result.ok ? result.output || "Hecho." : `No se pudo: ${result.output}`;
       await new Promise((resolve) => setTimeout(resolve, poll));
