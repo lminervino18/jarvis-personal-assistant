@@ -50,6 +50,18 @@ export class FakeGoogle {
   /** Whole messages by id, and the bytes of their files by `<messageId>/<attachmentId>` (base64url). */
   messages = new Map<string, unknown>();
   attachmentData = new Map<string, string>();
+  labels: { id: string; name: string; type: "system" | "user" }[] = [
+    { id: "INBOX", name: "INBOX", type: "system" },
+    { id: "UNREAD", name: "UNREAD", type: "system" },
+    { id: "STARRED", name: "STARRED", type: "system" },
+    { id: "IMPORTANT", name: "IMPORTANT", type: "system" },
+    { id: "SPAM", name: "SPAM", type: "system" },
+    { id: "TRASH", name: "TRASH", type: "system" },
+    { id: "SENT", name: "SENT", type: "system" },
+    { id: "CATEGORY_PROMOTIONS", name: "CATEGORY_PROMOTIONS", type: "system" },
+    { id: "Label_1", name: "Facturas", type: "user" },
+  ];
+  private labelSeq = 2;
   search = loadFixture<SearchFixture>("gmail/search.json");
   gmailStatus?: number;
   staleTokens = new Set<string>();
@@ -61,7 +73,7 @@ export class FakeGoogle {
     this.calls.push({ method, url, body });
     if (url.startsWith("https://oauth2.googleapis.com/token")) return this.token(body);
     if (url.startsWith("https://oauth2.googleapis.com/revoke")) return json({});
-    return this.gmail(url, new Headers(init?.headers).get("authorization") ?? "");
+    return this.gmail(url, method, body, new Headers(init?.headers).get("authorization") ?? "");
   };
 
   private token(body: string): Response {
@@ -80,10 +92,47 @@ export class FakeGoogle {
     });
   }
 
-  private gmail(url: string, authorization: string): Response {
+  private gmail(url: string, method: string, body: string, authorization: string): Response {
     const path = new URL(url).pathname.replace("/gmail/v1/users/me", "");
     if (this.staleTokens.has(authorization.replace("Bearer ", ""))) return json({ error: { code: 401 } }, 401);
     if (this.gmailStatus) return json({ error: { errors: [{ reason: "backendError" }] } }, this.gmailStatus);
+    if (path === "/labels" && method === "GET") return json({ labels: this.labels });
+    if (path === "/labels" && method === "POST") {
+      const payload = JSON.parse(body) as { name: string };
+      if (this.labels.some((item) => item.name.toLowerCase() === payload.name.toLowerCase())) {
+        return json({ error: { code: 409 } }, 409);
+      }
+      const created = { id: `Label_${this.labelSeq++}`, name: payload.name, type: "user" as const };
+      this.labels.push(created);
+      return json(created);
+    }
+    const labelMatch = /^\/labels\/([^/]+)$/.exec(path);
+    if (labelMatch) {
+      const labelId = decodeURIComponent(labelMatch[1]!);
+      const index = this.labels.findIndex((item) => item.id === labelId);
+      if (index === -1) return json({ error: { code: 404 } }, 404);
+      if (method === "DELETE") {
+        this.labels.splice(index, 1);
+        return new Response(null, { status: 204 });
+      }
+      if (method === "PATCH") {
+        const payload = JSON.parse(body) as { name: string };
+        const updated = { ...this.labels[index]!, name: payload.name };
+        this.labels[index] = updated;
+        return json(updated);
+      }
+    }
+    if (path === "/messages/batchModify" && method === "POST") return new Response(null, { status: 204 });
+    const threadAction = /^\/threads\/([^/]+)\/(modify|trash|untrash)$/.exec(path);
+    if (threadAction && method === "POST") {
+      const threadId = decodeURIComponent(threadAction[1]!);
+      return json({ id: threadId });
+    }
+    const messageAction = /^\/messages\/([^/]+)\/(trash|untrash)$/.exec(path);
+    if (messageAction && method === "POST") {
+      const messageId = decodeURIComponent(messageAction[1]!);
+      return json({ id: messageId, threadId: messageId });
+    }
     if (path === "/messages") return json(this.search.list);
     if (path === "/messages/send") return json({ id: "sent-1", threadId: "thread-sent" });
     const file = /^\/messages\/([^/]+)\/attachments\/([^/]+)$/.exec(path);

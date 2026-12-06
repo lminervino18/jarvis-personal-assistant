@@ -7,7 +7,7 @@ import type { IntegrationStatusSource } from "../../tools/types.js";
 import { GoogleAccessTokens } from "../google/access-tokens.js";
 import { GoogleAccountStore } from "../google/account-store.js";
 import { GoogleConnector } from "../google/connector.js";
-import { DRIVE_SCOPE, GoogleOAuthClient } from "../google/oauth-client.js";
+import { DRIVE_SCOPE, GMAIL_MODIFY_SCOPE, GoogleOAuthClient } from "../google/oauth-client.js";
 import { DriveClient } from "../drive/drive-client.js";
 import type { DriveServices } from "../../tools/drive-tools.js";
 import { OAuthStateStore } from "../oauth-states.js";
@@ -30,6 +30,8 @@ export interface GmailAccountSummary {
   status: string;
   /** The account also granted Google Drive access. */
   drive: boolean;
+  /** The account granted `gmail.modify` to label, archive and trash mail. */
+  manage: boolean;
 }
 
 export interface GmailIntegration {
@@ -79,6 +81,10 @@ export function createGmailIntegration(deps: GmailIntegrationDeps): GmailIntegra
     const account = accounts.get(label);
     return account?.status === "connected" && account.scopes.includes(DRIVE_SCOPE);
   };
+  const manageReady = (label: GmailAccountLabel) => {
+    const account = accounts.get(label);
+    return account?.status === "connected" && account.scopes.includes(GMAIL_MODIFY_SCOPE);
+  };
   return {
     service,
     drive: { client: new DriveClient(tokens, deps.fetchFn), ready: driveReady },
@@ -89,7 +95,7 @@ export function createGmailIntegration(deps: GmailIntegrationDeps): GmailIntegra
           : { provider: "drive", status: "disconnected", detail: "Se conecta reconectando la cuenta de Google personal desde Configuración." },
       ],
     },
-    accounts: () => accounts.list().map(({ label, email, status }) => ({ label, email, status, drive: driveReady(label) })),
+    accounts: () => accounts.list().map(({ label, email, status }) => ({ label, email, status, drive: driveReady(label), manage: manageReady(label) })),
     statusSource: service,
     registerRoutes: (app, helpers) => registerGoogleRoutes(app, helpers, { connector, publicOrigin: deps.publicOrigin }),
   };

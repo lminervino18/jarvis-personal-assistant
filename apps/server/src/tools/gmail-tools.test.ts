@@ -10,7 +10,7 @@ import { analyzeFile } from "../files/file-analysis.js";
 import { buildGoogleHarness, loadFixture } from "../integrations/google/test-support.js";
 import { toolsByName } from "./index.js";
 import { createTurnToolServer } from "./mcp-server.js";
-import { runTool } from "./runner.js";
+import { decidePendingAction, runTool } from "./runner.js";
 import type { AnyToolDefinition, ToolContext } from "./types.js";
 
 const PERSONAL = "loren.prueba@example.test";
@@ -208,5 +208,64 @@ describe("reading a whole mail", () => {
     const inline = (await runTool(ctx, tool("gmail_get_attachment"), { account: "personal", messageId: "m-long", index: 1 })) as { ok: true; items: { name: string }[] };
     expect(inline.items[0]?.name).toBe("logo.png");
     expect(await runTool(ctx, tool("gmail_get_attachment"), { account: "personal", messageId: "m-long", index: 7 })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+});
+
+describe("gmail management tools and confirmation policy", () => {
+  const MODIFY_SCOPES = "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify";
+
+  it("emits a Reconnect card when the account lacks gmail.modify permission", async () => {
+    const { ctx, cards } = await setup();
+    const result = await runTool(ctx, tool("gmail_organize"), { threadIds: ["t1"], archive: true });
+    expect(result).toMatchObject({ ok: false, error: { code: "not_connected", message: expect.stringContaining("sin permiso para etiquetar") } });
+    expect(cards).toEqual([
+      expect.objectContaining({
+        kind: "integration",
+        provider: "gmail",
+        account: "personal",
+        status: "needs_action",
+        actionLabel: "Reconectar",
+        actionUrl: "/api/integrations/google/start?label=personal",
+      }),
+    ]);
+  });
+
+  it("manages labels directly on an untainted turn and requires confirmation for organize/trash after reading mail", async () => {
+    const { ctx, cards, connect, fake, db } = await setup(false);
+    await connect("personal", PERSONAL, { scope: MODIFY_SCOPES });
+    fake.calls.length = 0;
+
+    const listed = await runTool(ctx, tool("gmail_labels"), {});
+    expect(listed).toMatchObject({ ok: true, source: { provider: "gmail", account: PERSONAL } });
+    expect(ctx.security.tainted).toBe(false);
+
+    const created = await runTool(ctx, tool("gmail_create_label"), { name: "Viajes" });
+    expect(created).toMatchObject({ ok: true, items: [{ name: "Viajes", created: true }] });
+
+    const searched = await runTool(ctx, tool("gmail_search"), { account: "personal", query: "in:inbox" });
+    expect(searched.ok).toBe(true);
+    expect(ctx.security.tainted).toBe(true);
+
+    const orgA = await runTool(ctx, tool("gmail_organize"), { threadIds: ["t1"], addLabels: ["Viajes"], archive: true });
+    const orgB = await runTool(ctx, tool("gmail_organize"), { threadIds: ["t2"], addLabels: ["Facturas"], archive: true });
+    const trashCall = await runTool(ctx, tool("gmail_trash"), { threadIds: ["t3"] });
+
+    expect(orgA).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
+    expect(orgB).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
+    expect(trashCall).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
+    expect(cards.filter((card) => card.kind === "confirm")).toHaveLength(3);
+    expect(JSON.stringify(cards)).toContain("Reunión del martes");
+    expect(fake.calls.some((call) => call.url.endsWith("/modify") || call.url.endsWith("/trash"))).toBe(false);
+
+    const pendingCount = db.prepare("SELECT count(*) AS n FROM pending_actions WHERE status = 'pending'").get() as { n: number };
+    expect(pendingCount.n).toBe(3);
+
+    const orgAId = (orgA as { error: { actionId: string } }).error.actionId;
+    const trashId = (trashCall as { error: { actionId: string } }).error.actionId;
+    expect((await decidePendingAction(ctx, toolsByName, orgAId, "confirm")).status).toBe("executed");
+    expect((await decidePendingAction(ctx, toolsByName, trashId, "confirm")).status).toBe("executed");
+
+    expect(fake.calls.some((call) => call.url.endsWith("/threads/t1/modify"))).toBe(true);
+    expect(fake.calls.some((call) => call.url.endsWith("/threads/t3/trash"))).toBe(true);
   });
 });

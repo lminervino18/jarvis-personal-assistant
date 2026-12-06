@@ -15,7 +15,7 @@ export interface ConnectionsDeps {
   /** The live WhatsApp bridge's status and, while it waits for a scan, its pairing card. */
   whatsapp?: IntegrationStatusSource & { linkedAccount?(): { number: string; name?: string } | undefined };
   /** Gmail accounts, shown with the other connections; undefined when Gmail is not configured. */
-  gmailAccounts?(): { label: string; email: string; status: string; drive: boolean }[];
+  gmailAccounts?(): { label: string; email: string; status: string; drive: boolean; manage?: boolean }[];
   env: NodeJS.ProcessEnv;
   cipher?: TokenCipher;
   publicOrigin: string;
@@ -79,7 +79,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
           : null,
         gmail: {
           available: Boolean(gmail),
-          accounts: (gmail ?? []).filter((account) => account.status !== "revoked").map(({ label, email, status, drive }) => ({ label, email, status, drive })),
+          accounts: (gmail ?? []).filter((account) => account.status !== "revoked").map(({ label, email, status, drive, manage }) => ({ label, email, status, drive, manage: Boolean(manage) })),
         },
         github: { available: Boolean(github && accounts), account: accounts?.get("github")?.account ?? null },
         vercel: { available: Boolean(accounts), account: accounts?.get("vercel")?.account ?? null, domain: projectsDomain ?? null },

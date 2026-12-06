@@ -90,7 +90,7 @@ export const toolInputs = {
   gmail_search: {
     account: z.enum(["personal", "work", "all"]),
     query: z.string().min(1).max(300),
-    maxResults: z.number().int().min(1).max(20).optional(),
+    maxResults: z.number().int().min(1).max(50).optional(),
     pageToken: z.string().max(200).optional(),
   },
   gmail_get_thread: {
@@ -103,6 +103,37 @@ export const toolInputs = {
     account: GmailAccountLabel,
     messageId: z.string().min(1).max(64),
     index: z.number().int().min(0).max(200).describe("Posición del archivo en la lista de attachments del mensaje"),
+  },
+  gmail_labels: {
+    account: z.enum(["personal", "work", "all"]).optional(),
+  },
+  gmail_create_label: {
+    account: GmailAccountLabel.optional(),
+    name: z.string().trim().min(1).max(100).describe("Nombre de la etiqueta; usá «/» para subetiquetas, por ejemplo «Pagos/Servicios»"),
+  },
+  gmail_update_label: {
+    account: GmailAccountLabel.optional(),
+    label: z.string().trim().min(1).max(100).describe("Nombre o id de la etiqueta del dueño a renombrar o borrar"),
+    newName: z.string().trim().min(1).max(100).optional().describe("Nuevo nombre cuando se renombra la etiqueta"),
+    delete: z.boolean().optional().describe("True para borrar la etiqueta (no borra los correos que la tienen)"),
+  },
+  gmail_organize: {
+    account: GmailAccountLabel.optional(),
+    threadIds: z.array(z.string().trim().min(1).max(64)).min(1).max(100).optional().describe("Hilos a ordenar (de gmail_search); modifica toda la conversación"),
+    messageIds: z.array(z.string().trim().min(1).max(64)).min(1).max(100).optional().describe("Mensajes puntuales a ordenar cuando no se quiere tocar el hilo entero"),
+    addLabels: z.array(z.string().trim().min(1).max(100)).min(1).max(20).optional().describe("Etiquetas a poner (por nombre o id; si una etiqueta de usuario no existe, se crea sola)"),
+    removeLabels: z.array(z.string().trim().min(1).max(100)).min(1).max(20).optional().describe("Etiquetas a sacar (por nombre o id)"),
+    archive: z.boolean().optional().describe("True para archivar (sacar de Recibidos); false para volver a Recibidos"),
+    markRead: z.boolean().optional().describe("True para marcar como leído; false para marcar como no leído"),
+    star: z.boolean().optional().describe("True para destacar con estrella; false para quitar la estrella"),
+    important: z.boolean().optional().describe("True para marcar importante; false para quitar importante"),
+    spam: z.boolean().optional().describe("True para mandar a spam; false para sacar de spam y volver a Recibidos"),
+  },
+  gmail_trash: {
+    account: GmailAccountLabel.optional(),
+    threadIds: z.array(z.string().trim().min(1).max(64)).min(1).max(100).optional().describe("Hilos a mandar a la papelera (o recuperar)"),
+    messageIds: z.array(z.string().trim().min(1).max(64)).min(1).max(100).optional().describe("Mensajes puntuales a mandar a la papelera (o recuperar)"),
+    restore: z.boolean().optional().describe("True para recuperar de la papelera en vez de borrar"),
   },
   whatsapp_search: {
     query: z.string().min(1).max(200),
@@ -554,6 +585,10 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "page_create",
   "page_update",
   "gmail_send",
+  "gmail_create_label",
+  "gmail_update_label",
+  "gmail_organize",
+  "gmail_trash",
   "file_share_link",
   "video_create",
   "video_revise",

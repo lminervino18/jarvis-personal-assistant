@@ -4,9 +4,11 @@ import { z } from "zod";
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 /** Lets the assistant send owner-confirmed mail; it cannot read, change or delete anything with it. */
 export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+/** Lets the assistant label, archive, mark read/unread and move mail to Trash, without permanent deletion. */
+export const GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
 /** Full access to the owner's Drive: organize, upload, share and read files others shared with them. */
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
-const SCOPES = ["openid", "email", GMAIL_READONLY_SCOPE, GMAIL_SEND_SCOPE, DRIVE_SCOPE];
+const SCOPES = ["openid", "email", GMAIL_READONLY_SCOPE, GMAIL_SEND_SCOPE, GMAIL_MODIFY_SCOPE, DRIVE_SCOPE];
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";

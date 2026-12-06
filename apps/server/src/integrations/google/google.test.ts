@@ -15,14 +15,16 @@ async function expectConnectFailure(promise: Promise<unknown>, reason: string) {
 }
 
 describe("google oauth", () => {
-  it("builds a PKCE authorization URL for offline read-only access", () => {
+  it("builds a PKCE authorization URL for offline Gmail and Drive access", () => {
     const { verifier, challenge } = createPkcePair();
     expect(challenge).toBe(createHash("sha256").update(verifier).digest("base64url"));
 
     const { connector } = buildGoogleHarness();
     const url = new URL(connector.authorizationUrl("personal"));
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(url.searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/drive");
+    expect(url.searchParams.get("scope")).toBe(
+      "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive",
+    );
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("prompt")).toBe("consent");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
@@ -83,8 +85,11 @@ describe("google accounts", () => {
 
     await connect("work", WORK);
     expect(accounts.list().map((account) => account.email)).toEqual([PERSONAL, WORK]);
-    await connect("personal", PERSONAL);
-    expect(accounts.get("personal")?.status).toBe("connected");
+    await connect("personal", PERSONAL, { scope: "openid email https://www.googleapis.com/auth/gmail.modify" });
+    expect(accounts.get("personal")).toMatchObject({
+      status: "connected",
+      scopes: ["openid", "email", "https://www.googleapis.com/auth/gmail.modify"],
+    });
   });
 
   it("refuses grants without Gmail scope, refresh token or a trusted identity", async () => {

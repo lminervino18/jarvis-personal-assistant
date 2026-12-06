@@ -71,10 +71,10 @@ function ConnectionRow({ logo, app, account, status, statusText, action }: { log
   );
 }
 
-function ConnectButton({ href }: { href: string }) {
+function ConnectButton({ href, label = "Conectar" }: { href: string; label?: string }) {
   return (
     <a className="connection-button" href={href}>
-      Conectar
+      {label}
     </a>
   );
 }
@@ -88,8 +88,8 @@ function DisconnectButton({ app, step, onClick }: { app: string; step: Step; onC
 }
 
 /** One line per account: whether it is connected, and connect or disconnect right there. */
-export function ConnectionsGroup() {
-  const [state, setState] = useState<ConnectionsState | "loading" | "failed">("loading");
+export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsState } = {}) {
+  const [state, setState] = useState<ConnectionsState | "loading" | "failed">(initialState ?? "loading");
   const [armed, setArmed] = useState<Provider | null>(null);
   const [busy, setBusy] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +97,9 @@ export function ConnectionsGroup() {
   const [asked, setAsked] = useState(false);
 
   const refresh = () => void fetchConnections().then((next) => setState(next ?? "failed"));
-  useEffect(refresh, []);
+  useEffect(() => {
+    if (!initialState) refresh();
+  }, [initialState]);
 
   const whatsappDown = typeof state === "object" && state.whatsapp !== null && !["connected", "disabled"].includes(state.whatsapp.status);
   const link = () => {
@@ -192,14 +194,22 @@ export function ConnectionsGroup() {
         GMAIL_LABELS.map(({ label, name }) => {
           const account = gmail.accounts.find((item) => item.label === label);
           const connected = account?.status === "connected";
+          const needsPermissions = connected && account.manage === false;
           return (
             <ConnectionRow
               key={label}
               logo="gmail"
               app={name}
               account={account?.email}
-              status={connected ? "connected" : account ? "warning" : "off"}
-              action={connected ? <DisconnectButton app={name} step={step(`gmail-${label}`)} onClick={() => void remove(`gmail-${label}`)} /> : <ConnectButton href={gmailConnectUrl(label)} />}
+              status={connected && !needsPermissions ? "connected" : account ? "warning" : "off"}
+              statusText={needsPermissions ? "Reconectar para ordenar y borrar" : account && !connected ? "Hay que reconectar" : undefined}
+              action={
+                connected && !needsPermissions ? (
+                  <DisconnectButton app={name} step={step(`gmail-${label}`)} onClick={() => void remove(`gmail-${label}`)} />
+                ) : (
+                  <ConnectButton href={gmailConnectUrl(label)} label={account ? "Reconectar" : "Conectar"} />
+                )
+              }
             />
           );
         })}

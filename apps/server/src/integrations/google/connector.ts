@@ -2,7 +2,7 @@ import type { GmailAccountLabel } from "@jarvis/contracts";
 import { TokenDecryptionError } from "../../crypto/token-cipher.js";
 import { AccountBindingError, type GoogleAccount, type GoogleAccountStore } from "./account-store.js";
 import type { GoogleAccessTokens } from "./access-tokens.js";
-import { GMAIL_READONLY_SCOPE, GoogleAuthError, parseIdTokenEmail, type GoogleOAuthClient } from "./oauth-client.js";
+import { GMAIL_MODIFY_SCOPE, GMAIL_READONLY_SCOPE, GoogleAuthError, parseIdTokenEmail, type GoogleOAuthClient } from "./oauth-client.js";
 import type { OAuthStateStore } from "../oauth-states.js";
 
 export type ConnectFailure =
@@ -40,7 +40,7 @@ export class GoogleConnector {
       const pending = this.states.consume(state, this.now());
       if (!pending) throw new ConnectError("invalid_state");
       const tokens = await this.oauth.exchangeCode(code, pending.verifier);
-      if (!tokens.scopes.includes(GMAIL_READONLY_SCOPE)) throw new ConnectError("scope_missing");
+      if (!tokens.scopes.includes(GMAIL_READONLY_SCOPE) && !tokens.scopes.includes(GMAIL_MODIFY_SCOPE)) throw new ConnectError("scope_missing");
       if (!tokens.refreshToken) throw new ConnectError("no_refresh_token");
       if (!tokens.idToken) throw new ConnectError("identity_rejected");
       const email = parseIdTokenEmail(tokens.idToken, this.oauth.config.clientId);

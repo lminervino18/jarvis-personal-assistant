@@ -154,4 +154,91 @@ describe("gmail status", () => {
       { provider: "gmail", account: "work", status: "disconnected", detail: "Cuenta de trabajo: no conectada." },
     ]);
   });
+
+  it("reports send-only and full mailbox management capabilities based on granted scopes", async () => {
+    const harness = buildGoogleHarness();
+    await harness.connect("personal", PERSONAL, {
+      scope: "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send",
+    });
+    expect((await harness.gmail.status())[0]?.detail).toContain("reconectala en Configuración para etiquetar y borrar");
+
+    await harness.connect("personal", PERSONAL, {
+      scope: "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify",
+    });
+    expect((await harness.gmail.status())[0]?.detail).toBe("Cuenta personal conectada (lectura, envío, etiquetas y limpieza).");
+  });
+});
+
+describe("gmail labels, organizing and trash", () => {
+  async function setupManage() {
+    const harness = buildGoogleHarness();
+    await harness.connect("personal", PERSONAL, {
+      scope: "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify",
+    });
+    harness.fake.calls.length = 0;
+    return harness;
+  }
+
+  it("lists, creates, renames and deletes user labels while protecting system labels", async () => {
+    const { gmail } = await setupManage();
+    const initial = await gmail.listLabels("all");
+    expect(initial.items[0]).toMatchObject({ account: "personal", accountEmail: PERSONAL, name: "Facturas", type: "user" });
+    expect(initial.unavailable).toHaveLength(1);
+
+    const created = await gmail.createLabel("personal", "Pagos/Servicios");
+    expect(created).toMatchObject({ accountEmail: PERSONAL, name: "Pagos/Servicios", created: true });
+    const repeated = await gmail.createLabel("personal", "pagos/servicios");
+    expect(repeated).toMatchObject({ id: created.id, created: false });
+
+    const renamed = await gmail.updateLabel("personal", "Pagos/Servicios", { newName: "Finanzas/Servicios" });
+    expect(renamed).toMatchObject({ id: created.id, previousName: "Pagos/Servicios", name: "Finanzas/Servicios", deleted: false });
+
+    const deleted = await gmail.updateLabel("personal", "Finanzas/Servicios", { delete: true });
+    expect(deleted).toMatchObject({ id: created.id, name: "Finanzas/Servicios", deleted: true });
+
+    await expect(gmail.createLabel("personal", "INBOX")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(gmail.createLabel("personal", "/Mal")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(gmail.updateLabel("personal", "INBOX", { delete: true })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("organizes threads and messages, auto-creates missing user labels and rejects Trash or contradictory changes", async () => {
+    const { gmail, fake } = await setupManage();
+    const outcome = await gmail.organize("personal", {
+      threadIds: ["t1", "t2", "t1"],
+      messageIds: ["m9"],
+      addLabels: ["Facturas", "Impuestos"],
+      removeLabels: ["CATEGORY_PROMOTIONS", "NoExiste"],
+      archive: true,
+      markRead: true,
+      star: true,
+    });
+
+    expect(outcome).toEqual({
+      accountEmail: PERSONAL,
+      threadsModified: 2,
+      messagesModified: 1,
+      addedLabels: ["STARRED", "Facturas", "Impuestos"],
+      removedLabels: ["INBOX", "UNREAD", "CATEGORY_PROMOTIONS"],
+      createdLabels: ["Impuestos"],
+      ignoredLabels: ["NoExiste"],
+    });
+    expect(fake.calls.filter((call) => call.url.endsWith("/modify"))).toHaveLength(2);
+    expect(fake.calls.filter((call) => call.url.endsWith("/messages/batchModify"))).toHaveLength(1);
+
+    await expect(gmail.organize("personal", { threadIds: ["t1"], addLabels: ["TRASH"] })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(gmail.organize("personal", { threadIds: ["t1"], archive: true, addLabels: ["INBOX"] })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("moves threads and messages to Trash and restores them without permanent deletion", async () => {
+    const { gmail, fake } = await setupManage();
+    const trashed = await gmail.trash("personal", { threadIds: ["t1"], messageIds: ["m2"] });
+    expect(trashed).toEqual({ accountEmail: PERSONAL, threadsCount: 1, messagesCount: 1, restored: false });
+    expect(fake.calls.some((call) => call.url.endsWith("/threads/t1/trash") && call.method === "POST")).toBe(true);
+    expect(fake.calls.some((call) => call.url.endsWith("/messages/m2/trash") && call.method === "POST")).toBe(true);
+
+    const restored = await gmail.trash("personal", { threadIds: ["t1"], restore: true });
+    expect(restored).toEqual({ accountEmail: PERSONAL, threadsCount: 1, messagesCount: 0, restored: true });
+    expect(fake.calls.some((call) => call.url.endsWith("/threads/t1/untrash") && call.method === "POST")).toBe(true);
+    expect(fake.calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
 });

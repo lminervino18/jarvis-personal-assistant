@@ -154,6 +154,30 @@ export function toSummary(raw: RawMessage, timezone: string): GmailMessageSummar
   };
 }
 
+export interface GmailLabel {
+  id: string;
+  name: string;
+  type: "system" | "user";
+}
+
+export const RawLabelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.enum(["system", "user"]).optional(),
+});
+
+export const RawLabelListSchema = z.object({
+  labels: z.array(RawLabelSchema).optional(),
+});
+
+export function toLabel(raw: z.infer<typeof RawLabelSchema>): GmailLabel {
+  return {
+    id: raw.id,
+    name: tidy(raw.name),
+    type: raw.type ?? "user",
+  };
+}
+
 export function toMessage(raw: RawMessage, timezone: string): GmailMessage {
   const attachments = (raw.payload ? rawAttachments(raw.payload) : []).map(({ attachmentId: _id, data: _data, ...file }, index) => ({ index, ...file }));
   const { body, truncated } = extractBody(raw.payload);
