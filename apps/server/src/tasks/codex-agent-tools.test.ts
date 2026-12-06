@@ -86,6 +86,15 @@ describe("Codex coding tools", () => {
     expect(args.slice(-3)).toEqual(["/bin/sh", "-c", "pnpm check"]);
   });
 
+  it("treats oversized run_command input as a recoverable validation error instead of a sandbox failure", async () => {
+    const tools = createCodexAgentTools(request("executor"));
+    const run = tools.find((tool) => tool.name === "run_command")!;
+    const oversized = await run.invoke({ command: "x".repeat(16_001) });
+    expect(oversized.success).toBe(false);
+    expect(oversized.recoverable).toBe(true);
+    expect(oversized.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("demasiado largo") });
+  });
+
   it("keeps planner read-only and lets the independent reviewer run isolated checks", () => {
     expect(createCodexAgentTools(request("planner")).map((tool) => tool.name)).toEqual(["read_file", "view_image", "list_files", "search_text", "git_status"]);
     expect(createCodexAgentTools(request("reviewer")).map((tool) => tool.name)).toEqual(["read_file", "view_image", "list_files", "search_text", "git_status", "run_command"]);

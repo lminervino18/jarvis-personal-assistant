@@ -163,10 +163,23 @@ export function createCodexAgentTools(request: AgentRunRequest): Tool[] {
   }
   if (request.role === "executor" || request.role === "reviewer") {
     tools.push({ name: "run_command", description: "Ejecutar pruebas, instalar dependencias o comandos del repositorio dentro de Bubblewrap, sin acceso a credenciales ni otros trabajos", inputSchema: { type: "object", properties: { command: { type: "string" }, timeoutMs: { type: "integer", minimum: 1000, maximum: 300000 } }, required: ["command"], additionalProperties: false }, async invoke(raw) {
+      let command: string;
+      let timeoutMs: number;
       try {
-        const { command, timeoutMs } = object(raw);
-        if (typeof command !== "string" || !command.trim() || command.length > 4000) throw new Error("invalid command");
-        const { stdout, stderr } = await exec("bwrap", codexCommandSandboxArgs(request, command), { cwd, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8", CI: "true" }, timeout: typeof timeoutMs === "number" ? timeoutMs : 60_000, maxBuffer: 2_000_000 });
+        const parsed = object(raw);
+        if (typeof parsed.command !== "string" || !parsed.command.trim()) {
+          return { ...reply(false, "Comando vacío o inválido."), recoverable: true };
+        }
+        if (parsed.command.length > 16_000) {
+          return { ...reply(false, "Comando demasiado largo (máximo 16000 caracteres): guardalo en un archivo temporal o dividilo."), recoverable: true };
+        }
+        command = parsed.command;
+        timeoutMs = typeof parsed.timeoutMs === "number" ? parsed.timeoutMs : 60_000;
+      } catch {
+        return { ...reply(false, "Parámetros de comando inválidos."), recoverable: true };
+      }
+      try {
+        const { stdout, stderr } = await exec("bwrap", codexCommandSandboxArgs(request, command), { cwd, env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: "/tmp", LANG: "C.UTF-8", CI: "true" }, timeout: timeoutMs, maxBuffer: 2_000_000 });
         return { ...reply(true, `${stdout}\n${stderr}`), exitCode: 0 };
       } catch (error) {
         const detail = error as { stdout?: string; stderr?: string; code?: number; killed?: boolean; signal?: string };
