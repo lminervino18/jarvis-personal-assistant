@@ -118,13 +118,16 @@ interface Capture {
   /** Why the phone ended the capture, when it did. */
   endReason?: "manual" | "silence" | "limit";
   /** Dictation only: the running partial transcript, shown while the owner talks and kept if the final one fails. */
-  live?: { busy: boolean; at: number; bytes: number; text: string };
+  live?: { busy: boolean; at: number; bytes: number; text: string; committedText: string; committedBytes: number };
 }
 
-/** A dictation shows what was heard so far this often, until it passes `LIVE_PARTIAL_MAX_SECONDS` of audio. */
+/** A dictation shows what was heard so far this often. */
 const LIVE_PARTIAL_EVERY_MS = 2_500;
 const LIVE_PARTIAL_MIN_NEW_SECONDS = 1;
-const LIVE_PARTIAL_MAX_SECONDS = 90;
+/** A dictation may run this long; its audio stays under the 25 MB most transcription services accept. */
+const DICTATION_MAX_SECONDS = 720;
+/** Once this much audio follows the committed text, the live transcript commits it and goes on from there. */
+const LIVE_COMMIT_SECONDS = 25;
 
 /** Seconds of each call utterance used to recognize the speaker. */
 const SPEAKER_WINDOW_SECONDS = 3;
@@ -492,10 +495,10 @@ export class ClientConnection implements Subscriber {
       capture,
       controller,
       bytes: 0,
-      maxBytes: message.format.sampleRate * 2 * MAX_CAPTURE_SECONDS,
+      maxBytes: message.format.sampleRate * 2 * (message.purpose === "dictation" ? DICTATION_MAX_SECONDS : MAX_CAPTURE_SECONDS),
       replyMode: message.replyMode,
       dictation: message.purpose === "dictation",
-      ...(message.purpose === "dictation" ? { live: { busy: false, at: performance.now(), bytes: 0, text: "" } } : {}),
+      ...(message.purpose === "dictation" ? { live: { busy: false, at: performance.now(), bytes: 0, text: "", committedText: "", committedBytes: 0 } } : {}),
       provisional: message.duringPlayback === true,
       paused: false,
       generation: 0,
@@ -541,16 +544,23 @@ export class ClientConnection implements Subscriber {
   private sendLivePartial(turnId: string, capture: Capture): void {
     const live = capture.live;
     const perSecond = capture.sampleRate * 2;
-    if (!live || live.busy || !capture.capture.peek || capture.bytes > perSecond * LIVE_PARTIAL_MAX_SECONDS) return;
+    if (!live || live.busy || !capture.capture.peekFrom) return;
     if (performance.now() - live.at < LIVE_PARTIAL_EVERY_MS || capture.bytes - live.bytes < perSecond * LIVE_PARTIAL_MIN_NEW_SECONDS) return;
     live.busy = true;
     live.at = performance.now();
     live.bytes = capture.bytes;
+    const heardBytes = capture.bytes;
     capture.capture
-      .peek()
+      .peekFrom(live.committedBytes)
       .then((result) => {
-        const text = result.text.trim();
-        if (!text || isStockPhrase(text) || this.captures.get(turnId) !== capture) return;
+        if (this.captures.get(turnId) !== capture) return;
+        const tail = isStockPhrase(result.text.trim()) ? "" : result.text.trim();
+        const text = [live.committedText, tail].filter(Boolean).join(" ");
+        if (!text) return;
+        if (heardBytes - live.committedBytes >= perSecond * LIVE_COMMIT_SECONDS) {
+          live.committedText = text;
+          live.committedBytes = heardBytes;
+        }
         live.text = text;
         this.send({ type: "transcript", turnId, text, final: false });
       })

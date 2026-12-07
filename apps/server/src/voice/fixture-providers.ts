@@ -43,6 +43,7 @@ export class FixtureStt implements SpeechToTextService {
         if (partial !== undefined) options.onPartial?.(partial);
       },
       peek: () => transcribe(),
+      peekFrom: () => transcribe(),
       finish: () => transcribe(),
       finishUpTo: (limit) => transcribe(limit),
       cancel: () => {},

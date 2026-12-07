@@ -5,9 +5,9 @@ let switchLabel: HTMLLabelElement | null = null;
  * Safari has no vibration API but ticks when a native switch toggles (iOS 18 and later), so a
  * hidden switch is toggled. Must run inside the tap's own handler.
  */
-export function haptic(): void {
+export function haptic(kind: "tap" | "lock" | "cancel" = "tap"): void {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(12);
+    navigator.vibrate(kind === "lock" ? [10, 35, 24] : kind === "cancel" ? 28 : 12);
     return;
   }
   if (typeof document === "undefined") return;
@@ -23,4 +23,5 @@ export function haptic(): void {
     document.body.appendChild(switchLabel);
   }
   switchLabel.click();
+  if (kind === "lock") setTimeout(() => switchLabel?.click(), 70);
 }

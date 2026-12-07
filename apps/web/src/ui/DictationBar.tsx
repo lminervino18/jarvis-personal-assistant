@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 
 interface Props {
   state: "recording" | "transcribing";
+  /** Recording hands-free: the lock was reached, so it goes on until stopped. */
+  locked?: boolean;
   levels: () => { input: number };
   /** Finishes recording; `send` sends the transcript instead of writing it into the field. */
   onStop(send: boolean): void;
@@ -54,11 +56,54 @@ export function Waveform({ levels }: { levels: () => { input: number } }) {
   );
 }
 
+const LOCK_PATH = "M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2ZM10 7a2 2 0 1 1 4 0v2h-4V7Z";
+
+interface HoldProps {
+  levels: () => { input: number };
+  /** How far the finger went up toward the lock, 0 to 1. */
+  lift: number;
+  /** How far it went left toward cancelling, 0 to 1. */
+  slide: number;
+}
+
+/**
+ * The composer while the mic is held down, like WhatsApp: the clock and waveform, a hint to slide
+ * left to cancel, and the lock above the finger that fills as it goes up.
+ */
+export function HoldBar({ levels, lift, slide }: HoldProps) {
+  const seconds = useRecordingSeconds(true);
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return (
+    <>
+      <div className="field glass dictation holding" role="status" aria-live="polite">
+        <span className="sr-only">Escuchando. Soltá para terminar, deslizá hacia arriba para fijar o hacia la izquierda para cancelar.</span>
+        <span className="rec-dot" aria-hidden="true" />
+        <span className="dictation-clock">{clock}</span>
+        <Waveform levels={levels} />
+        <span className="hold-cancel" style={{ opacity: 1 - slide, transform: `translateX(${-slide * 24}px)` }} aria-hidden="true">
+          ‹ Deslizá para cancelar
+        </span>
+      </div>
+      <div className="hold-lock glass" style={{ transform: `translateY(${-lift * 14}px)`, opacity: 0.55 + lift * 0.45 }} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18">
+          <path fill="currentColor" d={LOCK_PATH} />
+        </svg>
+        <span className="hold-chevrons">︿</span>
+      </div>
+      <div className="round-button hold-mic" style={{ transform: `translate(${-slide * 40}px, ${-lift * 72}px) scale(${1 + lift * 0.1})` }} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26">
+          <path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z" />
+        </svg>
+      </div>
+    </>
+  );
+}
+
 /**
  * The composer while dictating: cancel, the live waveform, then the two ways to finish: write the
  * transcript into the field to keep editing, or send it as soon as it is transcribed.
  */
-export function DictationBar({ state, levels, onStop, onCancel }: Props) {
+export function DictationBar({ state, locked = false, levels, onStop, onCancel }: Props) {
   const seconds = useRecordingSeconds(state === "recording");
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const recording = state === "recording";
@@ -74,6 +119,11 @@ export function DictationBar({ state, levels, onStop, onCancel }: Props) {
         {recording ? (
           <>
             <span className="sr-only">Escuchando</span>
+            {locked && (
+              <svg className="lock-badge" viewBox="0 0 24 24" width="16" height="16" aria-label="Grabación fijada">
+                <path fill="currentColor" d={LOCK_PATH} />
+              </svg>
+            )}
             <Waveform levels={levels} />
             <span className="dictation-clock">{clock}</span>
           </>

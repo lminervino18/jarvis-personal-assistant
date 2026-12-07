@@ -1,10 +1,10 @@
 import { haptic } from "../haptics.js";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { AttachmentCard, ChatUpload } from "../attachments/upload.js";
 import type { SessionSnapshot } from "../conversation/session.js";
 import { appendDictation } from "./dictation.js";
-import { DictationBar } from "./DictationBar.js";
+import { DictationBar, HoldBar } from "./DictationBar.js";
 import { WaveIcon } from "./icons.js";
 
 interface Props {
@@ -16,7 +16,7 @@ interface Props {
   dictationPartial?: string;
   levels: () => { input: number };
   onSend(text: string, attachments: AttachmentCard[]): boolean;
-  onDictate(): void;
+  onDictate(): void | Promise<void>;
   onDictationStop(send: boolean): void;
   onDictationCancel(): void;
   onStop(): void;
@@ -33,6 +33,13 @@ interface Props {
 }
 
 const MAX_FIELD_PX = 140;
+/** Finger travel up to lock the recording and left to cancel it, and the longest press still taken as a tap. */
+const LOCK_PX = 72;
+const CANCEL_PX = 90;
+const TAP_MS = 350;
+
+type Hold = "none" | "holding" | "locked";
+const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const MAX_ATTACHMENTS = 4;
 
 interface Pending {
@@ -58,6 +65,89 @@ export function Composer(props: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const appliedDictation = useRef(dictated?.id ?? 0);
+  const [hold, setHold] = useState<Hold>("none");
+  const [lift, setLift] = useState(0);
+  const [slide, setSlide] = useState(0);
+  const holdState = useRef<Hold>("none");
+  const stopGesture = useRef<(() => void) | null>(null);
+  const handlers = useRef({ onDictate, onDictationStop, onDictationCancel });
+  handlers.current = { onDictate, onDictationStop, onDictationCancel };
+  const dictationNow = useRef(dictation);
+  dictationNow.current = dictation;
+
+  const setHolding = (next: Hold) => {
+    holdState.current = next;
+    setHold(next);
+  };
+
+  useEffect(() => {
+    if (dictation === "transcribing" && holdState.current === "locked") setHolding("none");
+  }, [dictation]);
+
+  useEffect(() => () => stopGesture.current?.(), []);
+
+  /**
+   * Press and hold the mic to talk, like WhatsApp: slide up to lock it and speak as long as you want,
+   * slide left to cancel, or let go to write what was said. A short tap locks it right away.
+   */
+  const startHold = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!online || event.button !== 0 || holdState.current !== "none") return;
+    event.preventDefault();
+    const origin = { x: event.clientX, y: event.clientY, at: performance.now() };
+    haptic();
+    void Promise.resolve(handlers.current.onDictate()).then(() =>
+      setTimeout(() => {
+        if (dictationNow.current !== "idle" || holdState.current === "none") return;
+        stopGesture.current?.();
+        setHolding("none");
+      }, 60),
+    );
+    setHolding("holding");
+    setLift(0);
+    setSlide(0);
+    const move = (moved: PointerEvent) => {
+      if (holdState.current !== "holding") return;
+      const up = origin.y - moved.clientY;
+      const left = origin.x - moved.clientX;
+      setLift(clamp(up / LOCK_PX));
+      setSlide(clamp(left / CANCEL_PX));
+      if (up >= LOCK_PX) {
+        setHolding("locked");
+        haptic("lock");
+      } else if (left >= CANCEL_PX) {
+        setHolding("none");
+        haptic("cancel");
+        handlers.current.onDictationCancel();
+      }
+    };
+    const interrupted = () => {
+      stopGesture.current?.();
+      if (holdState.current !== "holding") return;
+      setHolding("none");
+      haptic("cancel");
+      handlers.current.onDictationCancel();
+    };
+    const release = () => {
+      stopGesture.current?.();
+      if (holdState.current !== "holding") return;
+      if (performance.now() - origin.at < TAP_MS) {
+        setHolding("locked");
+        return;
+      }
+      setHolding("none");
+      haptic();
+      handlers.current.onDictationStop(false);
+    };
+    stopGesture.current = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", interrupted);
+      stopGesture.current = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", interrupted);
+  };
 
   useEffect(() => {
     const element = field.current;
@@ -203,7 +293,7 @@ export function Composer(props: Props) {
 
   const hasText = text.trim().length > 0 || ready.length > 0;
 
-  if (dictation !== "idle") {
+  if (hold !== "holding" && (hold === "locked" || dictation !== "idle")) {
     return (
       <form className="composer" onSubmit={(event) => event.preventDefault()}>
         {dictationPartial && (
@@ -212,20 +302,35 @@ export function Composer(props: Props) {
           </p>
         )}
         <DictationBar
-          state={dictation}
+          state={dictation === "idle" ? "recording" : dictation}
           levels={levels}
+          locked={hold === "locked"}
           onStop={(send) => {
             haptic();
+            setHolding("none");
             onDictationStop(send);
           }}
-          onCancel={onDictationCancel}
+          onCancel={() => {
+            setHolding("none");
+            onDictationCancel();
+          }}
         />
       </form>
     );
   }
 
   return (
-    <form className="composer" onSubmit={submit}>
+    <form className={hold === "holding" ? "composer holding-now" : "composer"} onSubmit={submit}>
+      {hold === "holding" && (
+        <div className="hold-layer">
+          {dictationPartial && (
+            <p className="dictation-live" aria-live="polite">
+              {dictationPartial}
+            </p>
+          )}
+          <HoldBar levels={levels} lift={lift} slide={slide} />
+        </div>
+      )}
       {dropping &&
         createPortal(
           <div className="drop-overlay" aria-hidden="true">
@@ -305,10 +410,14 @@ export function Composer(props: Props) {
         <button
           type="button"
           className="field-button mic"
-          aria-label="Dictar: hablá y lo escribo"
+          aria-label="Dictar: mantené apretado y hablá, o tocá para dejarlo grabando"
           disabled={!online}
-          onClick={() => {
+          onPointerDown={startHold}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={(event) => {
+            if (event.detail !== 0) return;
             haptic();
+            setHolding("locked");
             onDictate();
           }}
         >

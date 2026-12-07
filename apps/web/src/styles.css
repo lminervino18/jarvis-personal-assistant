@@ -335,7 +335,7 @@ button {
   position: absolute;
   inset: 0;
   overflow-y: auto;
-  padding: calc(env(safe-area-inset-top) + var(--topbar-h) + 12px) max(16px, env(safe-area-inset-right)) calc(var(--composer-h) + env(safe-area-inset-bottom) + 20px)
+  padding: calc(env(safe-area-inset-top) + var(--topbar-h) + 12px) max(16px, env(safe-area-inset-right)) 0
     max(16px, env(safe-area-inset-left));
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
@@ -981,7 +981,8 @@ button {
 }
 
 .field textarea::placeholder {
-  color: var(--tertiary);
+  color: var(--secondary);
+  opacity: 1;
 }
 
 .field-button {
@@ -1907,13 +1908,16 @@ button {
 }
 
 .field-button.mic {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   position: relative;
   width: 38px;
   height: 38px;
   margin: 3px 0;
   background: rgba(255, 255, 255, 0.1);
   color: var(--label);
-  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -1954,6 +1958,95 @@ button {
   background: var(--label);
   transform: scaleY(0.12);
   transition: transform 70ms linear;
+}
+
+.composer.holding-now > :not(.hold-layer) {
+  visibility: hidden;
+}
+
+.composer.holding-now .field-button.mic {
+  visibility: visible;
+  opacity: 0;
+}
+
+.hold-layer {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.field.holding {
+  position: relative;
+  overflow: hidden;
+}
+
+.rec-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff453a;
+  animation: rec-pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.hold-cancel {
+  flex: none;
+  color: var(--secondary);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.holding .dictation-clock {
+  text-align: left;
+}
+
+.hold-lock {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 44px;
+  padding: 10px 0 8px;
+  border-radius: 22px;
+  color: var(--label);
+  pointer-events: none;
+  transition: opacity 0.1s linear;
+}
+
+.hold-chevrons {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.hold-mic {
+  position: relative;
+  z-index: 2;
+  width: 56px;
+  height: 56px;
+  margin: -6px;
+  background: #ff453a;
+  box-shadow: 0 6px 24px rgba(255, 69, 58, 0.5);
+  pointer-events: none;
+  transition: transform 0.06s linear;
+}
+
+.lock-badge {
+  flex: none;
+  color: var(--secondary);
 }
 
 .dictation-live {
@@ -2000,6 +2093,11 @@ button {
   display: block;
   visibility: hidden;
   pointer-events: none;
+}
+
+.thread-end {
+  flex: none;
+  height: calc(var(--composer-h) + env(safe-area-inset-bottom) + 20px);
 }
 
 .thread-content {
@@ -2161,7 +2259,11 @@ button {
 }
 
 .app-wide .thread {
-  padding: 84px var(--column) calc(var(--composer-h) + 24px);
+  padding: 84px var(--column) 0;
+}
+
+.app-wide .thread-end {
+  height: calc(var(--composer-h) + 24px);
 }
 
 

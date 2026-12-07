@@ -14,7 +14,7 @@ interface Props {
   dictated: SessionSnapshot["dictated"];
   dictationPartial?: string;
   levels: () => { input: number };
-  onDictate(): void;
+  onDictate(): void | Promise<void>;
   onDictationStop(send: boolean): void;
   onDictationCancel(): void;
   onRefresh(): void;
@@ -134,6 +134,25 @@ export function BuildScreen(props: Props) {
     list.current?.lastElementChild?.scrollIntoView({ block: "end" });
   }, [messages.length, lastLength]);
 
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    let atEnd = true;
+    const track = () => {
+      atEnd = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+    };
+    const follow = new ResizeObserver(() => {
+      if (atEnd) element.scrollTop = element.scrollHeight;
+    });
+    element.addEventListener("scroll", track, { passive: true });
+    follow.observe(element);
+    return () => {
+      element.removeEventListener("scroll", track);
+      follow.disconnect();
+    };
+  }, [hasMessages]);
+
   return (
     <section ref={dialog} className={`build${embedded ? " build-embedded" : ""}`} {...(embedded ? {} : { role: "dialog", "aria-modal": true, tabIndex: -1 })} aria-labelledby="build-title">
       <header className="build-header">
@@ -198,7 +217,7 @@ export function BuildScreen(props: Props) {
           onDictationStop={onDictationStop}
           onDictationCancel={onDictationCancel}
           onStop={() => {}}
-          placeholder={chat?.state.status === "working" ? "Escribí cuando quieras: lo tomo sobre la marcha" : question ? "O contestá con tus palabras" : "¿Qué construimos?"}
+          placeholder={chat?.state.status === "working" ? "Escribí cuando quieras" : question ? "O contestá con tus palabras" : "¿Qué construimos?"}
         />
       </div>
     </section>

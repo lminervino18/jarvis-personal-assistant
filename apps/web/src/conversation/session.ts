@@ -109,6 +109,7 @@ interface TurnTiming {
 
 const MAX_VIEWPORT_REPORTS = 6;
 const MAX_DICTATION_RETRIES = 2;
+const DICTATION_LIMIT_MS = (12 * 60 - 3) * 1000;
 const DICTATION_RETRY_MS = 1500;
 const MAX_CAPTURE_REPORTS = 3;
 const INITIAL_LISTEN_MS = 12_000;
@@ -163,6 +164,8 @@ export class Session {
   private dictationResendOnReady = false;
   private dictationRetries = 0;
   private dictationPartial = "";
+  private wakeLock: WakeLockSentinel | null = null;
+  private dictationLimitTimer: ReturnType<typeof setTimeout> | undefined;
   private dictationRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private sample: Int16Array[] | null = null;
   private sampling = false;
@@ -350,6 +353,7 @@ export class Session {
     this.dictationTurn = turnId;
     this.dictationTurns.add(turnId);
     this.dictation = "recording";
+    this.keepScreenOn();
     this.emit();
   }
 
@@ -361,13 +365,46 @@ export class Session {
     this.dictationWanted = false;
     if (this.dictation !== "recording" || !this.dictationTurn) return;
     this.dictationSend = send;
+    this.releaseScreen();
     this.closeRecorderMicrophone();
     this.dictation = "transcribing";
     if (this.dictationUnsent || !this.client.send({ type: "audio.end", turnId: this.dictationTurn })) this.resendDictation();
     this.emit();
   }
 
+  private readonly reacquireScreen = (): void => {
+    if (document.visibilityState === "visible" && this.dictation === "recording") {
+      this.wakeLock = null;
+      this.keepScreenOn();
+    }
+  };
+
+  private keepScreenOn(): void {
+    this.dictationLimitTimer ??= setTimeout(() => {
+      this.setNotice("info", "Llegaste al máximo de 12 minutos: transcribo lo que grabaste.");
+      this.stopDictation(this.dictationSend);
+    }, DICTATION_LIMIT_MS);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.reacquireScreen);
+    if (this.wakeLock || typeof navigator === "undefined" || !navigator.wakeLock) return;
+    navigator.wakeLock
+      .request("screen")
+      .then((lock) => {
+        if (this.dictation === "recording") this.wakeLock = lock;
+        else void lock.release();
+      })
+      .catch(() => undefined);
+  }
+
+  private releaseScreen(): void {
+    clearTimeout(this.dictationLimitTimer);
+    this.dictationLimitTimer = undefined;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.reacquireScreen);
+    void this.wakeLock?.release().catch(() => undefined);
+    this.wakeLock = null;
+  }
+
   private resetDictationAudio(): void {
+    this.releaseScreen();
     clearTimeout(this.dictationRetryTimer);
     this.dictationPcm = [];
     this.dictationUnsent = false;

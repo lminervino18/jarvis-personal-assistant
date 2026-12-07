@@ -124,6 +124,7 @@ export function Thread({ thread, actions, activity, since, earlier, onReveal, on
             </p>
           )}
           {placeholder}
+          <div className="thread-end" aria-hidden="true" />
         </div>
       </div>
       {stick.away && (

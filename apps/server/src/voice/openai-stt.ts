@@ -23,7 +23,7 @@ function repeatsPrompt(transcript: string, prompt: string): boolean {
 const MIN_AUDIO_MS = 150;
 const MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 600;
-const MAX_TIMEOUT_MS = 60_000;
+const MAX_TIMEOUT_MS = 120_000;
 
 class TranscriptionError extends Error {
   constructor(
@@ -89,6 +89,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     return {
       push: (pcm) => chunks.push(pcm.slice()),
       peek: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
+      peekFrom: (startByte) => this.transcribe(concatBytes(chunks).subarray(startByte - (startByte % 2)), options.format, options.signal),
       finish: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
       finishUpTo: (bytes) => this.transcribe(concatBytes(chunks).subarray(0, bytes - (bytes % 2)), options.format, options.signal),
       cancel: () => {

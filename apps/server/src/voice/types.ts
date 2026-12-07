@@ -14,6 +14,8 @@ export interface SpeechCapture {
   push(pcm: Uint8Array): void;
   /** Transcribes what arrived so far without ending the capture (used at pauses to decide the end of turn). */
   peek?(): Promise<TranscriptResult>;
+  /** Transcribes what arrived from byte `startByte` on, to follow a long recording without re-reading all of it. */
+  peekFrom?(startByte: number): Promise<TranscriptResult>;
   /** Transcribes only the first `bytes` of audio, to leave out what came after the owner stopped. */
   finishUpTo?(bytes: number): Promise<TranscriptResult>;
   finish(): Promise<TranscriptResult>;

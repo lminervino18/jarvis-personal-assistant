@@ -61,6 +61,18 @@ describe("OpenAiCompatibleStt", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("transcribes a recording only from the given byte on", async () => {
+    const { calls, stt } = setup(() => Response.json({ text: "cola" }));
+    const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
+    const audio = tone(16000, 2);
+    capture.push(audio);
+    const result = await capture.peekFrom?.(32001);
+    expect(result?.text).toBe("cola");
+    const form = (calls[0] as { init: RequestInit }).init.body as FormData;
+    const wav = decodeWav(new Uint8Array(await (form.get("file") as Blob).arrayBuffer()));
+    expect(wav.pcm).toEqual(audio.subarray(32000));
+  });
+
   it("does not retry a request the provider rejected", async () => {
     const { calls, stt } = setup(() => new Response("", { status: 400 }));
     const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });

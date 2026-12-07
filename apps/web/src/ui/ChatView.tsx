@@ -112,7 +112,7 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
           dictationPartial={snapshot.dictationPartial}
           levels={session.getLevels}
           onSend={(text, attachments) => session.sendText(text, attachments)}
-          onDictate={() => void session.startDictation()}
+          onDictate={() => session.startDictation()}
           onDictationStop={(send) => session.stopDictation(send)}
           onDictationCancel={() => session.cancelDictation()}
           onStop={() => session.stopAll()}
