@@ -94,6 +94,7 @@ const AskInput = z.object({
 const ASK_DESCRIPTION =
   "Le pregunta algo a Lorenzo con 2 a 4 respuestas que él toca con un dedo (también puede escribir otra). Usala solo cuando algo es ambiguo de verdad y la respuesta cambia lo que vas a construir. Después de llamarla terminá el turno: su respuesta te llega como el próximo mensaje.";
 const ASKED = "Lorenzo ya ve la pregunta con las opciones. Terminá el turno ya, sin repetirla ni agregar nada (si tenés que devolver una respuesta final, dejala vacía): lo que conteste te llega como el próximo mensaje.";
+const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
 
 /** The same owner request and operation arguments always address one host-side operation. */
@@ -182,6 +183,7 @@ export class BuildSession {
   private turnMessages: BuildMessage[] = [];
   private draft: Draft | undefined;
   private streamed: number[] = [];
+  private spoke = false;
   private codexAbort: AbortController | undefined;
   private timer: NodeJS.Timeout | undefined;
   private crashes = 0;
@@ -391,6 +393,7 @@ export class BuildSession {
     this.live = input;
     this.draft = undefined;
     this.streamed = [];
+    this.spoke = false;
     let limitedUntil: number | undefined;
     try {
       const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, this.deps.store.state().sessionId) });
@@ -573,6 +576,7 @@ export class BuildSession {
         const streamed = this.streamed.shift();
         if (streamed === undefined) store.post("assistant", block.text.trim(), this.now());
         else store.edit(streamed, block.text.trim());
+        this.spoke = true;
       }
       if (block.type !== "tool_use") continue;
       const input = (block.input ?? {}) as Record<string, unknown>;
@@ -612,6 +616,7 @@ export class BuildSession {
     if (draft.id === undefined) {
       draft.id = this.deps.store.post("assistant", shown, this.now());
       this.streamed.push(draft.id);
+      this.spoke = true;
     } else {
       this.deps.store.edit(draft.id, shown);
     }
@@ -718,12 +723,16 @@ export class BuildSession {
     return "El servidor no contestó a tiempo; puede estar publicando. Probá de nuevo en unos minutos.";
   }
 
-  /** The `pasos` tool: the steps the owner sees as the progress bar, with the one in progress as the activity line. */
+  /**
+   * The `pasos` tool: the steps the owner sees as the progress bar, with the one in progress as the
+   * activity line. In a Claude turn where the agent has not written to the owner yet, the answer tells
+   * it to do that first, so Construir never works in silence.
+   */
   setSteps(steps: { text: string; status: BuildTodo["status"] }[]): string {
     const todos = steps.map((step) => ({ content: step.text, status: step.status }));
     const current = todos.find((todo) => todo.status === "in_progress");
     this.deps.store.update({ todos, activity: current?.content ?? null }, this.now());
-    return "Listo, la barra está al día.";
+    return `Listo, la barra está al día.${this.live && !this.spoke ? UNANSWERED : ""}`;
   }
 
   /** The `preguntar` tool: the question with the answers the owner can tap. */

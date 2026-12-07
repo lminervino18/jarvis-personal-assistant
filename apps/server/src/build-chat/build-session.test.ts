@@ -315,6 +315,26 @@ describe("Construir as a conversation", () => {
     expect(env.service.view().state).toMatchObject({ activity: "Agregar el botón Vincular", steps: [{ status: "completed" }, { text: "Agregar el botón Vincular", status: "in_progress" }, { status: "pending" }] });
   });
 
+  it("tells Claude to answer the owner first when it reports steps without having written anything", async () => {
+    const steps = [{ text: "Agregar el botón", status: "in_progress" as const }];
+    const answers: string[] = [];
+    const env = setup([
+      async function* () {
+        yield init();
+        answers.push(env.session.setSteps(steps));
+        yield say({ type: "text", text: "Entendí: un botón azul en la pantalla principal." });
+        answers.push(env.session.setSteps(steps));
+        yield done();
+      },
+    ]);
+    env.service.request("Agregá un botón");
+    await env.session.tick();
+
+    expect(answers[0]).toContain("Todavía no le escribiste nada a Lorenzo");
+    expect(answers[1]).toBe("Listo, la barra está al día.");
+    expect(env.session.setSteps(steps)).toBe("Listo, la barra está al día.");
+  });
+
   it("describes what it does in plain words", () => {
     expect(describeTool("Bash", { command: "pnpm --filter @jarvis/server test" })).toBe("Corriendo los chequeos…");
     expect(describeTool("Agent", { subagent_type: "revisor" })).toBe("El revisor está mirando el cambio…");
