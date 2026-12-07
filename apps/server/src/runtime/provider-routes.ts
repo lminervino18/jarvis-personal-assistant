@@ -15,6 +15,20 @@ import {
   type RouterState,
 } from "./provider-router.js";
 import type { PendingTurnStore } from "../conversation/pending-turn-store.js";
+import { readProviderCircuits } from "../tasks/provider-health.js";
+import { ALL_PROVIDERS } from "./model-profiles.js";
+
+/** What the agent runner (Construir, Apps and tasks) currently skips, and why; empty when all work there. */
+export function agentProviderView(path: string | undefined, now = Date.now()): Partial<Record<ProviderId, { retryAt: string; lastError: string }>> {
+  if (!path) return {};
+  const circuits = readProviderCircuits(path);
+  return Object.fromEntries(
+    ALL_PROVIDERS.flatMap((id) => {
+      const circuit = circuits[id];
+      return circuit.retryAt > now && circuit.lastError ? [[id, { retryAt: new Date(circuit.retryAt).toISOString(), lastError: circuit.lastError }]] : [];
+    }),
+  );
+}
 
 export class ProviderSettingsStore {
   private current: NormalizedProviderSettings;
@@ -139,6 +153,7 @@ export function registerProviderRoutes(
   codex: CodexAccountMonitor,
   pending?: PendingTurnStore,
   antigravity?: AntigravityAccountMonitor,
+  agentCircuitsPath?: string,
 ): void {
   const readAntigravity = (force = false) =>
     antigravity?.read(force).catch(() => ({ installed: false, connected: false, checkedAt: null }))
@@ -150,7 +165,7 @@ export function registerProviderRoutes(
       codex.read().catch(() => ({ connected: false, checkedAt: null })),
       readAntigravity(),
     ]);
-    return { ...router.snapshot(), codex: codexData, antigravity: antigravityData, pending: pending?.counts() };
+    return { ...router.snapshot(), codex: codexData, antigravity: antigravityData, pending: pending?.counts(), agents: agentProviderView(agentCircuitsPath) };
   });
   app.put("/api/ai/settings", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });

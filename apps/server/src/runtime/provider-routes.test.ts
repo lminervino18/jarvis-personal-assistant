@@ -2,7 +2,8 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { CodexAccountMonitor, codexUsageSnapshot } from "./provider-routes.js";
+import { AgentProviderHealth } from "../tasks/provider-health.js";
+import { agentProviderView, CodexAccountMonitor, codexUsageSnapshot } from "./provider-routes.js";
 
 it("shows only official Codex windows, plan and credit balance when supplied", () => {
   const snapshot = codexUsageSnapshot({ type: "chatgpt", email: "owner@example.test" }, {
@@ -62,4 +63,18 @@ if(msg.method==='account/login/start') process.stdout.write(JSON.stringify({id:m
     const pid = Number(readFileSync(join(cwd, "pid"), "utf8"));
     expect(() => process.kill(pid, 0)).toThrow();
   } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
+it("shows the providers the agent runner skips, and nothing once their cooldown is over", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jarvis-agent-view-"));
+  try {
+    const path = join(dir, "state.json");
+    expect(agentProviderView(path, 0)).toEqual({});
+    new AgentProviderHealth(path, () => 0).failed("claude", "auth");
+    expect(agentProviderView(path, 1_000)).toEqual({ claude: { retryAt: new Date(300_000).toISOString(), lastError: "auth" } });
+    expect(agentProviderView(path, 300_000)).toEqual({});
+    expect(agentProviderView(undefined)).toEqual({});
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

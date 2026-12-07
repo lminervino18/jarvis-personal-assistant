@@ -76,6 +76,8 @@ export interface AISnapshot {
     checkedAt?: string | null;
   };
   antigravity?: AntigravityStatus;
+  /** Providers the agent runner (Construir, Apps, tasks) skips for now, and why. */
+  agents?: Partial<Record<ProviderId, { retryAt: string; lastError: string }>>;
 }
 
 interface ClaudeWindow {
@@ -131,59 +133,36 @@ export interface ProviderVisualState {
   resetAt?: string;
 }
 
+interface AccountView {
+  unusable?: string;
+  exhausted: boolean;
+  resetAt?: string;
+}
+
+const ACCOUNT: Record<ProviderId, (snapshot: AISnapshot, claude: ClaudeUsageData | null) => AccountView> = {
+  claude: (_snapshot, claude) => ({ exhausted: claude?.allowed === false, resetAt: claude?.week?.resetsAt ?? claude?.session?.resetsAt }),
+  codex: ({ codex }) => {
+    if (!codex?.connected) return { unusable: "Sin vincular", exhausted: false };
+    return { exhausted: codex.ordinaryUsageAllowed === false && !codex.credits?.hasCredits, resetAt: codex.windows?.find((w) => w.usedPercent >= 100)?.resetsAt };
+  },
+  antigravity: ({ antigravity: agy, settings }) => {
+    if (!agy?.installed) return { unusable: "No instalado", exhausted: false };
+    if (!agy.connected) return { unusable: "Sin vincular", exhausted: false };
+    const family = settings.antigravityFamily ?? "auto";
+    const pools = family === "gemini" ? (["gemini"] as const) : family === "claude" ? (["claude"] as const) : (["gemini", "claude"] as const);
+    return { exhausted: pools.every((pool) => agy.pools?.[pool]?.available === false), resetAt: agy.windows?.find((w) => w.usedPercent >= 100)?.resetsAt };
+  },
+};
+
 /** Computes honest, real-data-only status and whether the provider can be manually selected. */
 export function providerVisualState(id: ProviderId, snapshot: AISnapshot | null, claude: ClaudeUsageData | null): ProviderVisualState {
   if (!snapshot) return { tone: "off", text: "Cargando…", exhausted: false, selectable: false };
   const status = snapshot.providers.find((item) => item.id === id);
   if (!status?.installed) return { tone: "off", text: "No instalado", exhausted: false, selectable: false };
-
-  const inQuotaCooldown = status.lastError === "quota_exceeded" && isFuture(status.retryAt);
-
-  if (id === "claude") {
-    const exhausted = inQuotaCooldown || claude?.allowed === false;
-    const resetAt = status.retryAt ?? claude?.week?.resetsAt ?? claude?.session?.resetsAt;
-    if (exhausted) {
-      return {
-        tone: "exhausted",
-        text: resetAt && isFuture(resetAt) ? `Cuota agotada · vuelve ${resetLabel(resetAt)}` : "Cuota agotada",
-        exhausted: true,
-        selectable: false,
-        resetAt,
-      };
-    }
-    if (!status.enabled) return { tone: "off", text: "Desactivado", exhausted: false, selectable: true };
-    if (!status.available) return { tone: "warning", text: "Con demora", exhausted: false, selectable: true };
-    return { tone: "connected", text: "Disponible", exhausted: false, selectable: true };
-  }
-
-  if (id === "codex") {
-    const codex = snapshot.codex;
-    if (!codex?.connected) return { tone: "off", text: "Sin vincular", exhausted: false, selectable: false };
-    const noQuota = codex.ordinaryUsageAllowed === false && !codex.credits?.hasCredits;
-    const exhausted = inQuotaCooldown || noQuota;
-    const resetAt = status.retryAt ?? codex.windows?.find((w) => w.usedPercent >= 100)?.resetsAt;
-    if (exhausted) {
-      return {
-        tone: "exhausted",
-        text: resetAt && isFuture(resetAt) ? `Cuota agotada · vuelve ${resetLabel(resetAt)}` : "Cuota agotada",
-        exhausted: true,
-        selectable: false,
-        resetAt,
-      };
-    }
-    if (!status.enabled) return { tone: "off", text: "Desactivado", exhausted: false, selectable: true };
-    if (!status.available) return { tone: "warning", text: "Con demora", exhausted: false, selectable: true };
-    return { tone: "connected", text: "Disponible", exhausted: false, selectable: true };
-  }
-
-  const agy = snapshot.antigravity;
-  if (!agy?.installed) return { tone: "off", text: "No instalado", exhausted: false, selectable: false };
-  if (!agy.connected) return { tone: "off", text: "Sin vincular", exhausted: false, selectable: false };
-  const family = snapshot.settings.antigravityFamily ?? "auto";
-  const pools = family === "gemini" ? (["gemini"] as const) : family === "claude" ? (["claude"] as const) : (["gemini", "claude"] as const);
-  const allPoolsExhausted = pools.length > 0 && pools.every((pool) => agy.pools?.[pool]?.available === false);
-  const exhausted = inQuotaCooldown || allPoolsExhausted;
-  const resetAt = status.retryAt ?? agy.windows?.find((w) => w.usedPercent >= 100)?.resetsAt;
+  const account = ACCOUNT[id](snapshot, claude);
+  if (account.unusable) return { tone: "off", text: account.unusable, exhausted: false, selectable: false };
+  const exhausted = (status.lastError === "quota_exceeded" && isFuture(status.retryAt)) || account.exhausted;
+  const resetAt = status.retryAt ?? account.resetAt;
   if (exhausted) {
     return {
       tone: "exhausted",
@@ -196,6 +175,15 @@ export function providerVisualState(id: ProviderId, snapshot: AISnapshot | null,
   if (!status.enabled) return { tone: "off", text: "Desactivado", exhausted: false, selectable: true };
   if (!status.available) return { tone: "warning", text: "Con demora", exhausted: false, selectable: true };
   return { tone: "connected", text: "Disponible", exhausted: false, selectable: true };
+}
+
+const AGENT_REASON: Record<string, string> = { auth: "sin sesión", usage_limit: "sin cuota" };
+
+/** Why Construir, Apps and tasks are skipping this provider right now, if they are. */
+export function agentNote(id: ProviderId, snapshot: AISnapshot | null): string | undefined {
+  const circuit = snapshot?.agents?.[id];
+  if (!circuit || !isFuture(circuit.retryAt)) return undefined;
+  return `En Construir: ${AGENT_REASON[circuit.lastError] ?? "no responde"} · reintenta ${resetLabel(circuit.retryAt)}`;
 }
 
 function ProviderLogo({ id, size = 30, on = true }: { id: ProviderId | "automatic"; size?: number; on?: boolean }) {
@@ -442,6 +430,11 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                     <small className="connection-status" data-status={state.tone}>
                       {state.text}
                     </small>
+                    {agentNote(id, snapshot) && (
+                      <small className="connection-status" data-status="warning">
+                        {agentNote(id, snapshot)}
+                      </small>
+                    )}
                   </span>
                   <Chevron open={isOpen} />
                 </button>

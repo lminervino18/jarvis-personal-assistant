@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AIGroup, providerVisualState, type AISnapshot, type ClaudeUsageData } from "./AIGroup.js";
+import { agentNote, AIGroup, providerVisualState, type AISnapshot, type ClaudeUsageData } from "./AIGroup.js";
 
 const futureIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
@@ -78,5 +78,13 @@ describe("AIGroup", () => {
     expect(agyState.exhausted).toBe(false);
     expect(agyState.selectable).toBe(true);
     expect(agyState.tone).toBe("connected");
+  });
+
+  it("says when Construir skips a provider the chat still uses, and why", () => {
+    const snapshot: AISnapshot = { ...fixtureSnapshot, agents: { claude: { retryAt: futureIso, lastError: "auth" }, codex: { retryAt: new Date(Date.now() - 1_000).toISOString(), lastError: "auth" } } };
+    expect(agentNote("claude", snapshot)).toMatch(/^En Construir: sin sesión · reintenta /);
+    expect(agentNote("codex", snapshot)).toBeUndefined();
+    expect(agentNote("antigravity", snapshot)).toBeUndefined();
+    expect(renderToStaticMarkup(<AIGroup initialSnapshot={snapshot} initialClaude={null} />)).toContain("En Construir: sin sesión");
   });
 });
