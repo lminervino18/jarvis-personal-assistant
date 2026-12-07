@@ -11,7 +11,7 @@ import type { ExecutionReport } from "../tasks/schemas.js";
 import type { TaskStore } from "../tasks/task-store.js";
 import type { AgentBackend, AgentDynamicTool, AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
-import { claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
+import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import {
   isProviderEnabled,
@@ -31,6 +31,7 @@ const exec = promisify(execFile);
 const TICK_MS = 2_000;
 const USAGE_WAIT_MS = 30 * 60_000;
 const CRASH_RETRY_MS = 60_000;
+const LOGIN_RETRY_MS = 5 * 60_000;
 const MAX_CRASHES = 3;
 const MAX_FAILED_SHIPS = 3;
 const SETUP_TIMEOUT_MS = 15 * 60_000;
@@ -102,6 +103,9 @@ export function buildOperationId(turnKey: string, input: object): string {
   const hex = bytes.toString("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+const UNAVAILABLE_NOTICE = "Los motores de IA no están disponibles. Conservé tu pedido y voy a retomarlo automáticamente.";
+const LOGIN_NOTICE = "Claude no tiene una sesión válida acá en Construir (su acceso venció o no está). Conservé tu pedido y lo retomo solo en cuanto vuelva a estar conectado.";
 
 const ALWAYS_BACKGROUND = new Set(["Monitor", "ScheduleWakeup", "CronCreate", "Workflow", "RemoteTrigger"]);
 const FOREGROUND_ONLY =
@@ -257,6 +261,10 @@ export class BuildSession {
               continue;
             }
             if (quota) break;
+            if (error instanceof ClaudeLoginError) {
+              this.waitForProvider(pendingIds, LOGIN_RETRY_MS, LOGIN_NOTICE);
+              return;
+            }
           }
           this.crashed(error, pendingIds);
           return;
@@ -305,12 +313,11 @@ export class BuildSession {
     this.waitForProvider(pendingIds, nextRetryAfterMs);
   }
 
-  private waitForProvider(ids: number[], retryAfterMs = CRASH_RETRY_MS): void {
+  private waitForProvider(ids: number[], retryAfterMs = CRASH_RETRY_MS, notice = UNAVAILABLE_NOTICE): void {
     const { store } = this.deps;
     store.requeue(ids);
     const at = new Date(this.now().getTime() + Math.max(60_000, retryAfterMs));
     store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
-    const notice = "Los motores de IA no están disponibles. Conservé tu pedido y voy a retomarlo automáticamente.";
     if (store.messages(1)[0]?.text !== notice) store.post("assistant", notice, this.now());
   }
 
@@ -429,6 +436,8 @@ export class BuildSession {
   /** Reads one message of the stream; answers the epoch ms until which the plan refuses, when it does. */
   private absorb(message: SDKMessage): number | undefined {
     const { store } = this.deps;
+    const refusal = claudeLoginRefusal(message);
+    if (refusal) throw refusal;
     if (message.type === "system" && message.subtype === "init") {
       store.update({ sessionId: message.session_id }, this.now());
       return undefined;

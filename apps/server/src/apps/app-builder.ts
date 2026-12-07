@@ -12,7 +12,7 @@ import {
   type ProviderSettings,
 } from "../runtime/provider-router.js";
 import type { AgentBackend, AgentRunResult } from "../tasks/agent-backend.js";
-import { claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
+import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { APP_REVIEWER_PROMPT, appBuilderPrompt } from "./app-prompt.js";
 import type { App, AppStep, AppStore } from "./app-store.js";
 
@@ -20,6 +20,7 @@ const TICK_MS = 3_000;
 const USAGE_WAIT_MS = 30 * 60_000;
 const CRASH_RETRY_MS = 60_000;
 const NON_QUOTA_RETRY_MS = 10 * 60_000;
+const LOGIN_RETRY_MS = 5 * 60_000;
 const MAX_CRASHES = 3;
 const MAX_APP_BYTES = 1024 * 1024 * 1024;
 const MAX_WALK_ENTRIES = 200_000;
@@ -175,6 +176,10 @@ export class AppBuilder {
             log.warn({ app: app.id, err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude app session interrupted");
             if (hasNext || index > 0) continue;
             if (quota) break;
+            if (error instanceof ClaudeLoginError) {
+              this.defer(app.id, LOGIN_RETRY_MS);
+              return;
+            }
           }
           this.crashed(app, error);
           return;
@@ -311,6 +316,8 @@ export class AppBuilder {
 
   private absorb(app: App, message: SDKMessage): { limitedUntil?: number; text?: string } {
     const { store } = this.deps;
+    const refusal = claudeLoginRefusal(message);
+    if (refusal) throw refusal;
     if (message.type === "system" && message.subtype === "init") {
       store.update(app.id, { sessionId: message.session_id }, this.now());
       return {};

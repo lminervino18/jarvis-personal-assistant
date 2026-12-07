@@ -23,6 +23,7 @@ type Script = (interrupted: () => boolean) => AsyncGenerator<SDKMessage>;
 const init = (session = "s1") => ({ type: "system", subtype: "init", session_id: session, model: "claude-sonnet-5-5" }) as unknown as SDKMessage;
 const say = (...content: object[]) => ({ type: "assistant", parent_tool_use_id: null, message: { content } }) as unknown as SDKMessage;
 const done = () => ({ type: "result", subtype: "success", session_id: "s1" }) as unknown as SDKMessage;
+const loginRefusal = { type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [{ type: "text", text: "Invalid API key · Please run /login" }] } } as unknown as SDKMessage;
 
 function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<BuildSessionDeps> = {}) {
   const root = mkdtempSync(join(tmpdir(), "jarvis-construir-"));
@@ -388,6 +389,31 @@ describe("Construir with Codex", () => {
     await toolError.session.tick();
     expect(codexCalls).toBe(1);
     expect(toolError.store.state().status).toBe("waiting");
+  });
+
+  it("fails over when Claude refuses its login, and never shows the refusal as an answer", async () => {
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "login-thread", output: { answer: "Lo sigo yo." } };
+    } };
+    const env = setup([async function* () { yield init(); yield loginRefusal; yield done(); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    env.service.request("Hacé algo");
+    await env.session.tick();
+    expect(env.visible()).toEqual(["owner: Hacé algo", "assistant: Lo sigo yo."]);
+    expect(env.store.pending()).toEqual([]);
+  });
+
+  it("keeps the request and says why when Claude alone has no valid login", async () => {
+    const env = setup([async function* () { yield init(); yield loginRefusal; yield done(); }, async function* () { yield init(); yield say({ type: "text", text: "Ya está." }); yield done(); }]);
+    env.service.request("Hacé algo");
+    await env.session.tick();
+    expect(env.visible().join("\n")).not.toContain("Invalid API key");
+    expect(env.visible().at(-1)).toContain("Claude no tiene una sesión válida");
+    expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:05:00.000Z" });
+    expect(env.store.pending().filter((message) => message.role === "owner")).toHaveLength(1);
+    env.advance(5 * 60_000 + 1_000);
+    await env.session.tick();
+    expect(env.visible().at(-1)).toBe("assistant: Ya está.");
+    expect(env.store.pending()).toEqual([]);
   });
 
   it("keeps a Solo Codex request durable when usage is exhausted and resumes it later", async () => {

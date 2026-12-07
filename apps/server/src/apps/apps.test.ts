@@ -324,6 +324,17 @@ describe("app builder", () => {
     expect(store.require(app.id)).toMatchObject({ status: "failed", error: "No pude entender qué hacer con el archivo." });
   });
 
+  it("keeps an app queued while Claude has no valid login, instead of failing it with the refusal", async () => {
+    const { store, builder } = makeBuilder(async function* () {
+      yield init;
+      yield { type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [{ type: "text", text: "Invalid API key · Please run /login" }] } } as unknown as SDKMessage;
+    });
+    const app = store.create({ slug: "c", title: "C", secret: newSecret(), request: "una lista" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "queued", activity: "Esperando disponibilidad de IA", pending: "una lista" });
+    expect(store.require(app.id).error).toBeUndefined();
+  });
+
   it("checks the production contract", () => {
     const dir = temp();
     expect(contractProblems(dir)).toEqual(["falta app/server.mjs"]);
