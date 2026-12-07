@@ -23,7 +23,18 @@ export interface RuntimeFile {
   data: string;
 }
 
-export type ModelProviderId = "claude" | "codex" | "antigravity";
+/**
+ * Every AI provider JARVIS can route to, in the default fallback order. A new provider starts
+ * here: the compiler then points at each table and adapter that must handle it.
+ */
+export const MODEL_PROVIDERS = ["claude", "codex", "antigravity"] as const;
+
+export type ModelProviderId = (typeof MODEL_PROVIDERS)[number];
+
+/** The settings key that turns a provider on or off, e.g. `codexEnabled`. */
+export type ProviderEnabledKey = `${ModelProviderId}Enabled`;
+
+export const providerEnabledKey = (id: ModelProviderId): ProviderEnabledKey => `${id}Enabled`;
 
 export type ModelRole = "chat" | "fast" | "completion" | "planner" | "executor" | "reviewer" | "subagent";
 

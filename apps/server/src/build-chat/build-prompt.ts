@@ -1,9 +1,11 @@
 import type { ProviderId } from "../runtime/provider-router.js";
 
+const TOOL_PREFIX: Record<ProviderId, string> = { claude: "mcp__jarvis__", codex: "jarvis_dev.", antigravity: "mcp_jarvis_dev_" };
+
 /** What the Construir agent is told on top of Claude Code's own prompt; `base` is the commit in production. */
 export function buildPrompt(base: string | undefined, provider: ProviderId = "claude"): string {
   const scoped = provider !== "claude";
-  const prefix = provider === "codex" ? "jarvis_dev." : provider === "antigravity" ? "mcp_jarvis_dev_" : "mcp__jarvis__";
+  const prefix = TOOL_PREFIX[provider];
   return `
 # Construir
 

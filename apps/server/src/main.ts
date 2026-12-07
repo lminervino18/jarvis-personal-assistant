@@ -10,7 +10,7 @@ import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
 import { PlanUsageMonitor, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
 import { AntigravityAccountMonitor, AntigravityRuntime, safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
-import { ProviderRouter } from "./runtime/provider-router.js";
+import { ProviderRouter, type ProviderId } from "./runtime/provider-router.js";
 import { providerCheckpoint } from "./runtime/provider-checkpoint.js";
 import { CodexAccountMonitor, ProviderSettingsStore, ProviderStateStore, registerProviderRoutes } from "./runtime/provider-routes.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
@@ -405,6 +405,24 @@ if (media && runtime.complete) {
     }),
   );
 }
+/** Whether each provider's own usage report lets it take ordinary work now. */
+const hasQuota: Record<ProviderId, () => Promise<boolean>> = {
+  claude: async () => {
+    const observed = planUsage.read();
+    return observed?.allowed !== false || observed.stale === true;
+  },
+  codex: async () => {
+    const account = await codexAccount.read().catch(() => undefined);
+    return account?.ordinaryUsageAllowed === true || (account?.credits as { hasCredits?: boolean } | undefined)?.hasCredits === true;
+  },
+  antigravity: async () => {
+    const account = await antigravityAccount.read().catch(() => undefined);
+    if (!account?.connected) return false;
+    const family = providerSettings.get().antigravityFamily;
+    const pools = family === "gemini" ? (["gemini"] as const) : family === "claude" ? (["claude"] as const) : (["gemini", "claude"] as const);
+    return pools.some((pool) => account.pools?.[pool]?.available !== false);
+  },
+};
 /** Set once the orchestrator exists: the owner's @jarvis in WhatsApp runs as a turn of the main chat. */
 const ownerMention: { turn?: (request: MentionRequest) => Promise<string | undefined> } = {};
 const studyFollowUp: { run?: (studies: ChatStudy[]) => Promise<void> } = {};
@@ -413,24 +431,8 @@ const watcher = new WhatsAppWatcher({
   ownerName: config.ownerDisplayName,
   ownerTurn: (request) => ownerMention.turn?.(request) ?? Promise.resolve(undefined),
   outOfQuota: async () => {
-    const state = providerRouter.snapshot();
-    const available = state.providers.filter((provider) => provider.available);
-    if (!available.length) return true;
-    const claudeObserved = planUsage.read();
-    const claudeOk = available.some((provider) => provider.id === "claude") && (claudeObserved?.allowed !== false || claudeObserved.stale === true);
-    if (claudeOk) return false;
-    if (available.some((provider) => provider.id === "codex")) {
-      const account = await codexAccount.read().catch(() => undefined);
-      if (account?.ordinaryUsageAllowed === true || (account?.credits as { hasCredits?: boolean } | undefined)?.hasCredits === true) return false;
-    }
-    if (available.some((provider) => provider.id === "antigravity")) {
-      const account = await antigravityAccount.read().catch(() => undefined);
-      if (account?.connected) {
-        const family = state.settings.antigravityFamily;
-        const pools = family === "gemini" ? ["gemini"] as const : family === "claude" ? ["claude"] as const : ["gemini", "claude"] as const;
-        if (pools.some((pool) => account.pools?.[pool]?.available !== false)) return false;
-      }
-    }
+    const available = providerRouter.snapshot().providers.filter((provider) => provider.available);
+    for (const provider of available) if (await hasQuota[provider.id]()) return false;
     return true;
   },
   replyLimit: { replies: Number(process.env.WHATSAPP_REPLY_LIMIT ?? 5), minutes: Number(process.env.WHATSAPP_REPLY_WINDOW_MINUTES ?? 30) },

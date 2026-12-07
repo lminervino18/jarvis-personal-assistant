@@ -13,7 +13,7 @@ import { confirmQuestion, spokenDecision, type ConfirmCardView, type SpokenDecis
 import type { TurnToolRegistry } from "./turn-tool-registry.js";
 import { ackForTool, type AckKind } from "../voice/acknowledgment.js";
 import { providerCheckpoint } from "../runtime/provider-checkpoint.js";
-import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
+import { isProvider, PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import type { PendingTurnStore } from "./pending-turn-store.js";
 
 export interface Logger {
@@ -905,9 +905,9 @@ export class ConversationOrchestrator {
           break;
         case "retry":
           if (event.reason.includes(" → ")) {
-            const match = event.reason.match(/^(claude|codex|antigravity) → (claude|codex|antigravity)/);
-            const fromLabel = match ? PROVIDER_LABELS[match[1] as keyof typeof PROVIDER_LABELS] : "El proveedor actual";
-            const toLabel = match ? PROVIDER_LABELS[match[2] as keyof typeof PROVIDER_LABELS] : "el respaldo";
+            const [from, to] = event.reason.split(":")[0]!.split(" → ") as [string, string | undefined];
+            const fromLabel = isProvider(from) ? PROVIDER_LABELS[from] : "El proveedor actual";
+            const toLabel = isProvider(to) ? PROVIDER_LABELS[to] : "el respaldo";
             emit({ type: "notice", level: "info", code: "provider_failover", message: `${fromLabel} no está disponible. Continuando con ${toLabel}.` });
           } else if (event.attempt >= 2) emit({ type: "notice", level: "info", code: "claude_retry", message: "El proveedor está demorando; reintentando." });
           break;

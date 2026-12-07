@@ -1,12 +1,11 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import type { AgentBackend, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
+import { providerFailoverErrors, type AgentBackend, type AgentRunRequest, type AgentRunResult } from "./agent-backend.js";
 import {
   DEFAULT_PROVIDER_SETTINGS,
-  isProviderEnabled,
-  normalizeProviderSettings,
+  enabledProviders,
+  parseProviderSettings,
   prefixSessionId,
-  providerOrder,
   sessionOwner,
   stripSessionPrefix,
   type NormalizedProviderSettings,
@@ -16,19 +15,13 @@ import { ALL_PROVIDERS } from "../runtime/model-profiles.js";
 
 type Health = Record<ProviderId, { retryAt: number; lastError?: string }>;
 
+/** The settings the server mirrors into the work folder; defaults when missing or invalid. */
 export function readAgentProviderSettings(path: string): NormalizedProviderSettings {
   try {
-    const value = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    const validMode = value.mode === "automatic" || ALL_PROVIDERS.includes(value.mode as ProviderId);
-    const validPrimary = ALL_PROVIDERS.includes(value.primary as ProviderId);
-    const validAntigravity = value.antigravityEnabled === undefined || typeof value.antigravityEnabled === "boolean";
-    const validFamily = value.antigravityFamily === undefined || ["auto", "gemini", "claude"].includes(String(value.antigravityFamily));
-    const validOrder = value.fallbackOrder === undefined || (Array.isArray(value.fallbackOrder) && value.fallbackOrder.every((id) => ALL_PROVIDERS.includes(id as ProviderId)));
-    if (validMode && validPrimary && typeof value.claudeEnabled === "boolean" && typeof value.codexEnabled === "boolean" && validAntigravity && validFamily && validOrder) {
-      return normalizeProviderSettings(value as Partial<NormalizedProviderSettings>);
-    }
-  } catch { /* use defaults */ }
-  return { ...DEFAULT_PROVIDER_SETTINGS };
+    return parseProviderSettings(JSON.parse(readFileSync(path, "utf8"))) ?? { ...DEFAULT_PROVIDER_SETTINGS };
+  } catch {
+    return { ...DEFAULT_PROVIDER_SETTINGS };
+  }
 }
 
 function handoff(request: AgentRunRequest, from: ProviderId): string {
@@ -49,7 +42,7 @@ function handoff(request: AgentRunRequest, from: ProviderId): string {
 export class AgentProviderRouter implements AgentBackend {
   readonly name = "agent-provider-router";
   readonly runsCommands: boolean;
-  private health: Health = { claude: { retryAt: 0 }, codex: { retryAt: 0 }, antigravity: { retryAt: 0 } };
+  private health = Object.fromEntries(ALL_PROVIDERS.map((id) => [id, { retryAt: 0 }])) as Health;
 
   constructor(private readonly backends: Partial<Record<ProviderId, AgentBackend>>, private readonly settingsPath: string, private readonly statePath: string, private readonly now: () => number = Date.now) {
     this.runsCommands = Object.values(backends).some((backend) => backend?.runsCommands === true);
@@ -69,7 +62,7 @@ export class AgentProviderRouter implements AgentBackend {
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
     const settings = readAgentProviderSettings(this.settingsPath);
-    const candidates = providerOrder(settings).filter((id) => !!this.backends[id] && isProviderEnabled(settings, id) && this.health[id].retryAt <= this.now());
+    const candidates = enabledProviders(settings, (id) => !!this.backends[id] && this.health[id].retryAt <= this.now());
     if (!candidates.length) return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "No subscription provider available", retryAfterMs: 60_000 } };
     let previous: ProviderId | undefined;
     let last: AgentRunResult | undefined;
@@ -87,7 +80,7 @@ export class AgentProviderRouter implements AgentBackend {
         return wrapped;
       }
       last = wrapped;
-      if (!(["usage_limit", "auth", "unavailable", "timeout"] as string[]).includes(result.error.code) || request.signal.aborted) return wrapped;
+      if (!providerFailoverErrors.has(result.error.code) || request.signal.aborted) return wrapped;
       this.health[id] = { retryAt: this.now() + (result.error.retryAfterMs ?? (result.error.code === "usage_limit" ? 30 * 60_000 : 60_000)), lastError: result.error.code };
       this.save();
       previous = id;

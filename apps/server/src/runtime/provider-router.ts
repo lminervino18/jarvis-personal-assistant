@@ -1,26 +1,23 @@
-import type { CompletionRequest, ModelProviderId, ModelRuntime, RuntimeEvent, RuntimeTurnInput, ToolName } from "@jarvis/contracts";
-import { stateChangingTools } from "@jarvis/contracts";
+import type { CompletionRequest, ModelProviderId, ModelRuntime, ProviderEnabledKey, RuntimeEvent, RuntimeTurnInput, ToolName } from "@jarvis/contracts";
+import { MODEL_PROVIDERS, providerEnabledKey, stateChangingTools } from "@jarvis/contracts";
+import { z } from "zod";
 import { ALL_PROVIDERS, isForeignModel, type AntigravityModelFamily } from "./model-profiles.js";
 
 export type ProviderId = ModelProviderId;
 export type ProviderMode = "automatic" | ProviderId;
 
-export interface ProviderSettings {
+type EnabledFlags = Record<ProviderEnabledKey, boolean>;
+
+export interface ProviderSettings extends Partial<EnabledFlags> {
   mode: ProviderMode;
   primary: ProviderId;
-  claudeEnabled: boolean;
-  codexEnabled: boolean;
-  antigravityEnabled?: boolean;
   antigravityFamily?: AntigravityModelFamily;
   fallbackOrder?: ProviderId[];
 }
 
-export interface NormalizedProviderSettings {
+export interface NormalizedProviderSettings extends EnabledFlags {
   mode: ProviderMode;
   primary: ProviderId;
-  claudeEnabled: boolean;
-  codexEnabled: boolean;
-  antigravityEnabled: boolean;
   antigravityFamily: AntigravityModelFamily;
   fallbackOrder: ProviderId[];
 }
@@ -71,22 +68,25 @@ export const DEFAULT_PROVIDER_SETTINGS: NormalizedProviderSettings = {
   fallbackOrder: [...ALL_PROVIDERS],
 };
 
+const ProviderEnum = z.enum(MODEL_PROVIDERS);
+
+/** The owner's provider settings as stored and sent by the web; missing switches take their defaults. */
+export const ProviderSettingsSchema = z.object({
+  mode: z.union([z.literal("automatic"), ProviderEnum]),
+  primary: ProviderEnum,
+  ...(Object.fromEntries(MODEL_PROVIDERS.map((id) => [providerEnabledKey(id), z.boolean().optional()])) as Record<ProviderEnabledKey, z.ZodOptional<z.ZodBoolean>>),
+  antigravityFamily: z.enum(["auto", "gemini", "claude"]).optional(),
+  fallbackOrder: z.array(ProviderEnum).optional(),
+});
+
+/** Parses stored or posted settings; anything invalid is `undefined`, never a partial guess. */
+export function parseProviderSettings(value: unknown): NormalizedProviderSettings | undefined {
+  const parsed = ProviderSettingsSchema.safeParse(value);
+  return parsed.success ? normalizeProviderSettings(parsed.data) : undefined;
+}
+
 export function normalizeProviderOrder(primary: ProviderId, fallbackOrder?: readonly ProviderId[]): ProviderId[] {
-  const seen = new Set<ProviderId>([primary]);
-  const ordered: ProviderId[] = [primary];
-  for (const id of fallbackOrder ?? []) {
-    if (ALL_PROVIDERS.includes(id) && !seen.has(id)) {
-      seen.add(id);
-      ordered.push(id);
-    }
-  }
-  for (const id of ALL_PROVIDERS) {
-    if (!seen.has(id)) {
-      seen.add(id);
-      ordered.push(id);
-    }
-  }
-  return ordered;
+  return [...new Set([primary, ...(fallbackOrder ?? []).filter((id) => ALL_PROVIDERS.includes(id)), ...ALL_PROVIDERS])];
 }
 
 export function normalizeProviderSettings(settings?: Partial<ProviderSettings>): NormalizedProviderSettings {
@@ -99,21 +99,13 @@ export function normalizeProviderSettings(settings?: Partial<ProviderSettings>):
   const family = settings?.antigravityFamily === "gemini" || settings?.antigravityFamily === "claude" || settings?.antigravityFamily === "auto"
     ? settings.antigravityFamily
     : DEFAULT_PROVIDER_SETTINGS.antigravityFamily;
-  return {
-    mode,
-    primary,
-    claudeEnabled: settings?.claudeEnabled ?? DEFAULT_PROVIDER_SETTINGS.claudeEnabled,
-    codexEnabled: settings?.codexEnabled ?? DEFAULT_PROVIDER_SETTINGS.codexEnabled,
-    antigravityEnabled: settings?.antigravityEnabled ?? DEFAULT_PROVIDER_SETTINGS.antigravityEnabled,
-    antigravityFamily: family,
-    fallbackOrder: normalizeProviderOrder(primary, settings?.fallbackOrder),
-  };
+  const enabled = Object.fromEntries(ALL_PROVIDERS.map((id) => [providerEnabledKey(id), isProviderEnabled(settings ?? {}, id)])) as EnabledFlags;
+  return { mode, primary, ...enabled, antigravityFamily: family, fallbackOrder: normalizeProviderOrder(primary, settings?.fallbackOrder) };
 }
 
-export function isProviderEnabled(settings: ProviderSettings, id: ProviderId): boolean {
-  if (id === "claude") return settings.claudeEnabled;
-  if (id === "codex") return settings.codexEnabled;
-  return settings.antigravityEnabled === true;
+export function isProviderEnabled(settings: Partial<EnabledFlags>, id: ProviderId): boolean {
+  const key = providerEnabledKey(id);
+  return settings[key] ?? DEFAULT_PROVIDER_SETTINGS[key];
 }
 
 export function providerOrder(settings: ProviderSettings): ProviderId[] {
@@ -121,20 +113,26 @@ export function providerOrder(settings: ProviderSettings): ProviderId[] {
   return normalizeProviderOrder(settings.primary, settings.fallbackOrder);
 }
 
+/** The providers to try, in the owner's order: switched on and, when asked, accepted by `usable`. */
+export function enabledProviders(settings: ProviderSettings, usable: (id: ProviderId) => boolean = () => true): ProviderId[] {
+  return providerOrder(settings).filter((id) => isProviderEnabled(settings, id) && usable(id));
+}
+
+/** Claude's native session ids predate the other providers and stay unprefixed. */
+const UNPREFIXED: ProviderId = "claude";
+
 export function sessionOwner(sessionId: string | undefined): ProviderId | undefined {
   if (!sessionId) return undefined;
-  if (sessionId.startsWith("codex:")) return "codex";
-  if (sessionId.startsWith("antigravity:")) return "antigravity";
-  return "claude";
+  return ALL_PROVIDERS.find((id) => id !== UNPREFIXED && sessionId.startsWith(`${id}:`)) ?? UNPREFIXED;
 }
 
 export function stripSessionPrefix(sessionId: string | undefined): string | undefined {
-  if (!sessionId) return undefined;
-  return sessionId.replace(/^(?:codex|antigravity):/, "");
+  const owner = sessionOwner(sessionId);
+  return owner && owner !== UNPREFIXED ? sessionId!.slice(owner.length + 1) : sessionId;
 }
 
 export function prefixSessionId(provider: ProviderId, sessionId: string): string {
-  return provider === "claude" ? sessionId : `${provider}:${sessionId}`;
+  return provider === UNPREFIXED ? sessionId : `${provider}:${sessionId}`;
 }
 
 const FAILOVER_ERRORS = new Set(["quota_exceeded", "auth_failed", "unavailable"]);
@@ -204,11 +202,7 @@ export class ProviderRouter implements ModelRuntime {
       ...(this.lastSwitch ? { lastSwitch: this.lastSwitch } : {}),
       ...(this.active ? { active: this.active } : {}),
       ...(this.activeModel ? { activeModel: this.activeModel } : {}),
-      health: {
-        claude: { ...this.health.get("claude")! },
-        codex: { ...this.health.get("codex")! },
-        antigravity: { ...this.health.get("antigravity")! },
-      },
+      health: Object.fromEntries(ALL_PROVIDERS.map((id) => [id, { ...this.health.get(id)! }])),
       history: this.history.slice(-100),
     };
   }
@@ -224,13 +218,13 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   configure(settings: ProviderSettings): void {
-    if (settings.mode !== "automatic" && !ALL_PROVIDERS.includes(settings.mode)) throw new Error("invalid provider mode");
-    if (!ALL_PROVIDERS.includes(settings.primary)) throw new Error("invalid primary provider");
-    this.settings = normalizeProviderSettings(settings);
+    const parsed = parseProviderSettings(settings);
+    if (!parsed) throw new Error("invalid provider settings");
+    this.settings = parsed;
   }
 
   async summarize(prompt: string, signal: AbortSignal): Promise<string> {
-    const ids = this.order().filter((id) => this.enabled(id) && this.health.get(id)!.retryAt <= this.now());
+    const ids = enabledProviders(this.settings, (id) => this.health.get(id)!.retryAt <= this.now());
     let lastError: unknown;
     for (const id of ids) {
       const provider = this.providers[id];
@@ -251,7 +245,7 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
-    const ids = this.order().filter((candidate) => this.enabled(candidate) && this.providers[candidate]?.complete && this.health.get(candidate)!.retryAt <= this.now() && (!request.files?.length || CAPABILITIES[candidate].attachments));
+    const ids = enabledProviders(this.settings, (candidate) => !!this.providers[candidate]?.complete && this.health.get(candidate)!.retryAt <= this.now() && (!request.files?.length || CAPABILITIES[candidate].attachments));
     if (!ids.length) throw new Error("completion runtime unavailable");
     let lastError: unknown;
     for (const id of ids) {
@@ -325,7 +319,7 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   async *runTurn(input: RuntimeTurnInput): AsyncIterable<RuntimeEvent> {
-    const eligible = this.order().filter((id) => this.enabled(id) && this.providers[id] && (!input.files?.length || CAPABILITIES[id].attachments));
+    const eligible = enabledProviders(this.settings, (id) => !!this.providers[id] && (!input.files?.length || CAPABILITIES[id].attachments));
     const candidates = eligible.filter((id) => this.health.get(id)!.retryAt <= this.now());
     if (!candidates.length) {
       if (eligible.length > 0 && eligible.every((id) => this.health.get(id)!.lastError === "quota_exceeded" && this.health.get(id)!.retryAt > this.now())) {

@@ -83,7 +83,6 @@ const build = new BuildSession({
   log: logger,
   timezone: config.timezone,
   ops: new OpsSpool(join(config.workDir, "ops")),
-  codexBackend,
   backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   providerSettings: () => readAgentProviderSettings(settingsPath),
 });
@@ -95,7 +94,6 @@ const apps = new AppBuilder({
   reviewerModel: config.agent.models.reviewer,
   env: { ...agentEnvironment(config.agent), CI: "true" },
   log: logger,
-  codexBackend,
   backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   providerSettings: () => readAgentProviderSettings(settingsPath),
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ModelRuntime, RuntimeEvent, RuntimeTurnInput } from "@jarvis/contracts";
-import { ProviderRouter } from "./provider-router.js";
+import { MODEL_PROVIDERS } from "@jarvis/contracts";
+import { enabledProviders, parseProviderSettings, prefixSessionId, ProviderRouter, sessionOwner, stripSessionPrefix } from "./provider-router.js";
 import { CodexRuntime } from "./codex-runtime.js";
 import { AntigravityAccountMonitor, AntigravityRuntime } from "./antigravity-runtime.js";
 import { providerCheckpoint } from "./provider-checkpoint.js";
@@ -383,3 +384,36 @@ it.skipIf(process.env.CODEX_REAL_FAILOVER_TEST !== "1")("continues a real Codex 
     expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
   } finally { db.close(); rmSync(cwd, { recursive: true, force: true }); }
 }, 120_000);
+
+describe("provider registry", () => {
+  it("reads settings saved before a provider existed, with every new switch off except Claude", () => {
+    expect(parseProviderSettings({ mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: true })).toMatchObject({
+      claudeEnabled: true,
+      codexEnabled: true,
+      antigravityEnabled: false,
+      antigravityFamily: "auto",
+      fallbackOrder: ["codex", "claude", "antigravity"],
+    });
+  });
+
+  it("refuses settings that name a provider JARVIS does not know", () => {
+    expect(parseProviderSettings({ mode: "grok", primary: "claude" })).toBeUndefined();
+    expect(parseProviderSettings({ mode: "automatic", primary: "claude", fallbackOrder: ["grok"] })).toBeUndefined();
+  });
+
+  it("tries only switched-on providers, in the owner's order", () => {
+    const settings = { mode: "automatic" as const, primary: "antigravity" as const, claudeEnabled: true, codexEnabled: false, antigravityEnabled: true };
+    expect(enabledProviders(settings)).toEqual(["antigravity", "claude"]);
+    expect(enabledProviders(settings, (id) => id !== "antigravity")).toEqual(["claude"]);
+    expect(enabledProviders({ ...settings, mode: "codex" })).toEqual([]);
+  });
+
+  it("keeps each provider's native session apart, with Claude's unprefixed", () => {
+    for (const id of MODEL_PROVIDERS) {
+      const stored = prefixSessionId(id, "abc:1");
+      expect(sessionOwner(stored)).toBe(id);
+      expect(stripSessionPrefix(stored)).toBe("abc:1");
+    }
+    expect(prefixSessionId("claude", "s1")).toBe("s1");
+  });
+});

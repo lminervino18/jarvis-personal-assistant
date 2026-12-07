@@ -1,6 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
-import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { CodexConnection } from "./codex-runtime.js";
 import type { AntigravityAccountMonitor } from "./antigravity-runtime.js";
@@ -8,6 +7,7 @@ import {
   DEFAULT_PROVIDER_SETTINGS,
   isProviderEnabled,
   normalizeProviderSettings,
+  parseProviderSettings,
   type NormalizedProviderSettings,
   type ProviderId,
   type ProviderRouter,
@@ -16,25 +16,12 @@ import {
 } from "./provider-router.js";
 import type { PendingTurnStore } from "../conversation/pending-turn-store.js";
 
-const ProviderEnum = z.enum(["claude", "codex", "antigravity"]);
-const Settings = z.object({
-  mode: z.enum(["automatic", "claude", "codex", "antigravity"]),
-  primary: ProviderEnum,
-  claudeEnabled: z.boolean(),
-  codexEnabled: z.boolean(),
-  antigravityEnabled: z.boolean().default(false),
-  antigravityFamily: z.enum(["auto", "gemini", "claude"]).default("auto"),
-  fallbackOrder: z.array(ProviderEnum).optional(),
-});
-
 export class ProviderSettingsStore {
   private current: NormalizedProviderSettings;
   constructor(private readonly path: string, private readonly mirrorPath?: string) {
-    try {
-      this.current = normalizeProviderSettings(Settings.parse(JSON.parse(readFileSync(path, "utf8"))));
-    } catch {
-      this.current = { ...DEFAULT_PROVIDER_SETTINGS };
-    }
+    let stored: NormalizedProviderSettings | undefined;
+    try { stored = parseProviderSettings(JSON.parse(readFileSync(path, "utf8"))); } catch { /* first start */ }
+    this.current = stored ?? { ...DEFAULT_PROVIDER_SETTINGS };
     if (mirrorPath) this.writeMirror(this.current);
   }
   get(): NormalizedProviderSettings { return { ...this.current, fallbackOrder: [...this.current.fallbackOrder] }; }
@@ -167,9 +154,8 @@ export function registerProviderRoutes(
   });
   app.put("/api/ai/settings", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    const parsed = Settings.safeParse(request.body);
-    if (!parsed.success) return reply.code(400).send({ error: "invalid_settings" });
-    const normalized = normalizeProviderSettings(parsed.data);
+    const normalized = parseProviderSettings(request.body);
+    if (!normalized) return reply.code(400).send({ error: "invalid_settings" });
     const installed = new Set<ProviderId>(router.snapshot().providers.filter((provider) => provider.installed).map((provider) => provider.id));
     if (normalized.mode !== "automatic" && !installed.has(normalized.mode)) {
       return reply.code(409).send({ error: `${normalized.mode}_runtime_not_installed` });

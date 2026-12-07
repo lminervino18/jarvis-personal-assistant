@@ -331,7 +331,7 @@ describe("Construir with Codex", () => {
       calls.push(request);
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-1", output: { answer: "Te ayudo con eso." } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("¿Qué hace JARVIS?");
     await env.session.tick();
     expect(env.prompts).toHaveLength(0);
@@ -346,7 +346,7 @@ describe("Construir with Codex", () => {
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-2", output: { answer: "Continué y terminé." } };
     } };
-    const env = setup([async function* () { yield init(); yield quota; }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    const env = setup([async function* () { yield init(); yield quota; }], undefined, { backends: { codex: backend }, providerSettings: () => automatic });
     env.service.request("Hacé algo largo");
     await env.session.tick();
     expect(env.prompts).toHaveLength(1);
@@ -360,7 +360,7 @@ describe("Construir with Codex", () => {
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
       return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota" } };
     } };
-    const env = setup([async function* () { yield init(); yield quota; }, async function* () { yield init(); yield say({ type: "text", text: "Terminé tras renovar el plan." }); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    const env = setup([async function* () { yield init(); yield quota; }, async function* () { yield init(); yield say({ type: "text", text: "Terminé tras renovar el plan." }); }], undefined, { backends: { codex: backend }, providerSettings: () => automatic });
     env.service.request("No pierdas esta construcción");
     await env.session.tick();
     expect(env.store.state().status).toBe("waiting");
@@ -378,13 +378,13 @@ describe("Construir with Codex", () => {
       codexCalls++;
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "auth-thread", output: { answer: "Sigo acá." } };
     } };
-    const auth = setup([async function* () { yield init(); throw new Error("Claude authentication_failed"); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    const auth = setup([async function* () { yield init(); throw new Error("Claude authentication_failed"); }], undefined, { backends: { codex: backend }, providerSettings: () => automatic });
     auth.service.request("Hacé algo");
     await auth.session.tick();
     expect(codexCalls).toBe(1);
     expect(auth.visible().at(-1)).toBe("assistant: Sigo acá.");
 
-    const toolError = setup([async function* () { yield init(); throw new Error("tool connection closed"); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    const toolError = setup([async function* () { yield init(); throw new Error("tool connection closed"); }], undefined, { backends: { codex: backend }, providerSettings: () => automatic });
     toolError.service.request("Otro pedido");
     await toolError.session.tick();
     expect(codexCalls).toBe(1);
@@ -395,7 +395,7 @@ describe("Construir with Codex", () => {
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "login-thread", output: { answer: "Lo sigo yo." } };
     } };
-    const env = setup([async function* () { yield init(); yield loginRefusal; yield done(); }], undefined, { codexBackend: backend, providerSettings: () => automatic });
+    const env = setup([async function* () { yield init(); yield loginRefusal; yield done(); }], undefined, { backends: { codex: backend }, providerSettings: () => automatic });
     env.service.request("Hacé algo");
     await env.session.tick();
     expect(env.visible()).toEqual(["owner: Hacé algo", "assistant: Lo sigo yo."]);
@@ -422,7 +422,7 @@ describe("Construir with Codex", () => {
       return available ? { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-3", output: { answer: "Retomé." } }
         : { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota", retryAfterMs: 120_000 } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("No pierdas este pedido");
     await env.session.tick();
     expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:02:00.000Z" });
@@ -440,7 +440,7 @@ describe("Construir with Codex", () => {
       seen.push(request.prompt);
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "recovered-thread", output: { answer: "Retomé después del reinicio." } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("Arreglá lo que falta");
     env.store.update({ status: "working" }, env.at());
     env.session.start();
@@ -465,7 +465,7 @@ describe("Construir with Codex", () => {
       expect((await publish?.invoke({ commitTitle: "feat(build): add feature", summary: "Una mejora terminada." }))?.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("publicador") });
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-publish", output: { answer: "Lo estoy publicando." } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("Construí una mejora");
     await env.session.tick();
     expect(reviewCwd).not.toBe(env.workspace);
@@ -480,7 +480,7 @@ describe("Construir with Codex", () => {
       expect((await publish?.invoke({ commitTitle: "not a conventional commit", summary: "No se publica." }))?.contentItems[0]).toMatchObject({ type: "inputText", text: expect.stringContaining("inválido") });
       return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-no-publish", output: { answer: "No publiqué ningún cambio." } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("Decime si hay cambios para publicar");
     await env.session.tick();
     expect(env.store.state().status).toBe("idle");
@@ -496,7 +496,7 @@ describe("Construir with Codex", () => {
       await expect(publish?.invoke({ commitTitle: "feat(build): fix issue", summary: "Corrección" })).rejects.toThrow("publication interrupted");
       return { costUsd: 0, turns: 1, models: [], error: { code: "usage_limit", message: "quota" } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => settings, git: async (args) => {
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => settings, git: async (args) => {
       if (args[0] === "clone") mkdirSync(join(env.workspace, ".git"), { recursive: true });
       if (args[0] === "rev-parse") return "base123\n";
       if (args[0] === "add") throw new Error("publication interrupted");
@@ -521,7 +521,7 @@ describe("Construir with Codex", () => {
       expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]).toEqual({ type: "inputText", text: "Reiniciado" });
       return { costUsd: 0, turns: 1, models: ["codex"], error: { code: "usage_limit", message: "quota" } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => settings, ops });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => settings, ops });
     env.service.request("Reiniciá el servidor");
     await env.session.tick();
     expect(operations).toBe(1);
@@ -542,7 +542,7 @@ describe("Construir with Codex", () => {
       for (let attempt = 0; attempt < 2; attempt++) expect((await server?.invoke({ accion: "reiniciar", servicio: "server" }))?.contentItems[0]).toEqual({ type: "inputText", text: "Reiniciado" });
       return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Ya está reiniciado." } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly, ops });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly, ops });
     env.service.request("Reiniciá el servidor");
     await env.session.tick();
     expect(submitted).toHaveLength(1);
@@ -570,7 +570,7 @@ describe("Construir with Codex", () => {
       prompt = request.prompt;
       return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Voy a resolver el conflicto." } };
     } };
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly, git: async (args) => {
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly, git: async (args) => {
       calls.push(args);
       if (args.includes("--diff-filter=U")) return "apps/server/src/build-chat/build-session.ts\n";
       if (args[0] === "rev-parse") return "old-base\n";
@@ -587,7 +587,7 @@ describe("Construir with Codex", () => {
 
   it.skipIf(process.env.CODEX_REAL_BUILD_TEST !== "1")("answers through the real ChatGPT Codex subscription in Construir", async () => {
     const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000 });
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("Respondé brevemente en castellano: ¿qué significa el nombre JARVIS? No cambies archivos ni publiques.");
     await env.session.tick();
     expect(env.prompts).toHaveLength(0);
@@ -599,7 +599,7 @@ describe("Construir with Codex", () => {
   it.skipIf(process.env.CODEX_REAL_BUILD_EDIT_TEST !== "1")("edits a fixture through the real Codex Construir tool bridge", async () => {
     const items: string[] = [];
     const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000, onItem: (kind) => items.push(kind) });
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     mkdirSync(join(env.workspace, ".git"), { recursive: true });
     writeFileSync(join(env.workspace, "fixture.txt"), "El total es 41.\n");
     env.store.update({ baseCommit: "base123" }, env.at());
@@ -615,7 +615,7 @@ describe("Construir with Codex", () => {
 
   it.skipIf(process.env.CODEX_REAL_BUILD_RESUME_TEST !== "1")("resumes a real ChatGPT Codex Construir thread on a second owner turn", async () => {
     const backend = new CodexAgentBackend({ binary: process.env.CODEX_BINARY ?? "codex", timeoutMs: 120_000 });
-    const env = setup([], undefined, { codexBackend: backend, providerSettings: () => codexOnly });
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
     env.service.request("Guardá para esta conversación la clave de prueba MEJI3V. Respondé brevemente, sin herramientas ni archivos.");
     await env.session.tick();
     const firstSession = env.store.state().sessionId;

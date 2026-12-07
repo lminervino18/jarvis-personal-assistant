@@ -1,4 +1,4 @@
-import type { ModelProviderId, ModelRole, RuntimeErrorCode } from "@jarvis/contracts";
+import { MODEL_PROVIDERS, type ModelProviderId, type ModelRole, type RuntimeErrorCode } from "@jarvis/contracts";
 
 export type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export type AntigravityModelFamily = "auto" | "gemini" | "claude";
@@ -17,7 +17,9 @@ export interface CodexCatalogEntry {
   supportedEfforts?: string[];
 }
 
-export const ALL_PROVIDERS: readonly ModelProviderId[] = ["claude", "codex", "antigravity"];
+export const ALL_PROVIDERS: readonly ModelProviderId[] = MODEL_PROVIDERS;
+
+export const isProvider = (value: unknown): value is ModelProviderId => ALL_PROVIDERS.includes(value as ModelProviderId);
 
 export const PROVIDER_LABELS: Record<ModelProviderId, string> = {
   claude: "Claude",
@@ -76,12 +78,15 @@ const ANTIGRAVITY_CLAUDE_PREFERENCES: Record<ModelRole, readonly string[]> = {
   subagent: ["claude-sonnet-5-5-low", "claude-sonnet-5-5-medium"],
 };
 
+const FOREIGN_MODEL: Record<ModelProviderId, (model: string) => boolean> = {
+  claude: (model) => /^(?:gpt-|gemini-|o1|o3|o4)/.test(model),
+  codex: (model) => /^(?:claude-|gemini-)/.test(model) || ["sonnet", "haiku", "opus"].includes(model),
+  antigravity: (model) => /^(?:gpt-|o1|o3|o4)/.test(model) || ["claude-haiku-5-5", "claude-sonnet-5-5", "sonnet", "haiku"].includes(model),
+};
+
+/** Whether `model` names another provider's model, which `provider` must not be asked for. */
 export function isForeignModel(provider: ModelProviderId, model: string | undefined): boolean {
-  if (!model) return false;
-  const lower = model.toLowerCase();
-  if (provider === "claude") return lower.startsWith("gpt-") || lower.startsWith("gemini-") || lower.startsWith("o1") || lower.startsWith("o3") || lower.startsWith("o4");
-  if (provider === "codex") return lower.startsWith("claude-") || lower.startsWith("gemini-") || lower === "sonnet" || lower === "haiku" || lower === "opus";
-  return lower.startsWith("gpt-") || lower.startsWith("o1") || lower.startsWith("o3") || lower.startsWith("o4") || lower === "claude-haiku-5-5" || lower === "claude-sonnet-5-5" || lower === "sonnet" || lower === "haiku";
+  return !!model && FOREIGN_MODEL[provider](model.toLowerCase());
 }
 
 export function resolveClaudeModel(

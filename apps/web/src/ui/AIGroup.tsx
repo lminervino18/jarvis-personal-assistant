@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
+import { MODEL_PROVIDERS, providerEnabledKey, type ModelProviderId, type ProviderEnabledKey } from "@jarvis/contracts";
 import { resetLabel } from "./UsageGroup.js";
 
-export type ProviderId = "claude" | "codex" | "antigravity";
+export type ProviderId = ModelProviderId;
 type AntigravityFamily = "auto" | "gemini" | "claude";
-const ALL_PROVIDERS: readonly ProviderId[] = ["claude", "codex", "antigravity"];
+const ALL_PROVIDERS: readonly ProviderId[] = MODEL_PROVIDERS;
 
-interface Settings {
+interface Settings extends Record<ProviderEnabledKey, boolean> {
   mode: "automatic" | ProviderId;
   primary: ProviderId;
-  claudeEnabled: boolean;
-  codexEnabled: boolean;
-  antigravityEnabled: boolean;
   antigravityFamily: AntigravityFamily;
   fallbackOrder: ProviderId[];
 }
@@ -311,13 +309,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
       void save({ mode: "automatic" });
       return;
     }
-    const enablePatch: Partial<Settings> =
-      mode === "claude"
-        ? { claudeEnabled: true }
-        : mode === "codex"
-          ? { codexEnabled: true }
-          : { antigravityEnabled: true };
-    void save({ mode, primary: mode, ...enablePatch });
+    void save({ mode, primary: mode, [providerEnabledKey(mode)]: true });
   };
 
   const refreshProvider = async (id: ProviderId) => {
@@ -352,9 +344,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
 
   const mode = snapshot?.settings.mode ?? "automatic";
   const activeId = snapshot?.active;
-  const enabledCount = ALL_PROVIDERS.filter((id) =>
-    id === "claude" ? snapshot?.settings.claudeEnabled : id === "codex" ? snapshot?.settings.codexEnabled : snapshot?.settings.antigravityEnabled,
-  ).length;
+  const enabledCount = ALL_PROVIDERS.filter((id) => snapshot?.settings[providerEnabledKey(id)]).length;
 
   const codexFiveHour = snapshot?.codex.windows?.find((w) => (w.durationMinutes !== undefined && w.durationMinutes <= 360) || w.name === "primary");
   const codexWeekly = snapshot?.codex.windows?.find((w) => (w.durationMinutes !== undefined && w.durationMinutes >= 1440) || w.name === "secondary");
@@ -428,16 +418,10 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
         {ALL_PROVIDERS.map((id) => {
           const state = visual[id];
           const status = snapshot?.providers.find((item) => item.id === id);
-          const enabled =
-            id === "claude"
-              ? snapshot?.settings.claudeEnabled ?? false
-              : id === "codex"
-                ? snapshot?.settings.codexEnabled ?? false
-                : snapshot?.settings.antigravityEnabled ?? false;
+          const enabled = snapshot?.settings[providerEnabledKey(id)] ?? false;
           const isOpen = expanded === id;
           const isActive = activeId === id;
-          const togglePatch = (checked: boolean): Partial<Settings> =>
-            id === "claude" ? { claudeEnabled: checked } : id === "codex" ? { codexEnabled: checked } : { antigravityEnabled: checked };
+          const togglePatch = (checked: boolean): Partial<Settings> => ({ [providerEnabledKey(id)]: checked });
 
           return (
             <div key={id} className="ai-provider-item">

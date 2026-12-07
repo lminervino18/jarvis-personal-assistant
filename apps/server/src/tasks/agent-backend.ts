@@ -67,3 +67,6 @@ export interface AgentBackend {
 }
 
 export const retryableAgentErrors: ReadonlySet<AgentErrorCode> = new Set<AgentErrorCode>(["unavailable", "timeout", "internal", "resume_failed"]);
+
+/** Failures of the provider itself, not of the work: the next provider may take over. */
+export const providerFailoverErrors: ReadonlySet<AgentErrorCode> = new Set<AgentErrorCode>(["usage_limit", "auth", "unavailable", "timeout"]);

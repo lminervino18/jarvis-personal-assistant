@@ -3,14 +3,7 @@ import { join } from "node:path";
 import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { allowEverything, describeTool } from "../build-chat/build-session.js";
-import {
-  isProviderEnabled,
-  normalizeProviderSettings,
-  providerOrder,
-  sessionOwner,
-  type ProviderId,
-  type ProviderSettings,
-} from "../runtime/provider-router.js";
+import { enabledProviders, sessionOwner, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
 import type { AgentBackend, AgentRunResult } from "../tasks/agent-backend.js";
 import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { APP_REVIEWER_PROMPT, appBuilderPrompt } from "./app-prompt.js";
@@ -35,7 +28,6 @@ export interface AppBuilderDeps {
   log: { info(data: object, message?: string): void; warn(data: object, message?: string): void };
   now?: () => Date;
   queryFn?: typeof query;
-  codexBackend?: AgentBackend;
   backends?: Partial<Record<Exclude<ProviderId, "claude">, AgentBackend>>;
   providerSettings?: () => ProviderSettings;
 }
@@ -131,13 +123,12 @@ export class AppBuilder {
   }
 
   private externalBackend(id: Exclude<ProviderId, "claude">): AgentBackend | undefined {
-    return this.deps.backends?.[id] ?? (id === "codex" ? this.deps.codexBackend : undefined);
+    return this.deps.backends?.[id];
   }
 
   private providerPlan(): ProviderId[] {
     if (!this.deps.providerSettings) return ["claude"];
-    const settings = normalizeProviderSettings(this.deps.providerSettings());
-    return providerOrder(settings).filter((id) => isProviderEnabled(settings, id) && (id === "claude" || !!this.externalBackend(id)));
+    return enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id));
   }
 
   private async build(app: App): Promise<void> {

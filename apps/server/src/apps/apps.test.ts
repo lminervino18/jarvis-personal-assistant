@@ -360,7 +360,7 @@ describe("app builder", () => {
     const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(now.getTime() / 1000) + 3600 } } as unknown as SDKMessage;
     const queryFn = (() => Object.assign((async function* () { yield init; yield quota; })(), { interrupt: async () => {} })) as never;
     const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
-    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => now });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => now });
     const app = store.create({ slug: "continuar", title: "Continuar", secret: newSecret(), request: "una app" }, now);
     await builder.tick();
     expect(calls.map((call) => call.role)).toEqual(["executor", "reviewer"]);
@@ -383,7 +383,7 @@ describe("app builder", () => {
       store.enqueue(id, "Agregá un panel", now);
       return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "quota" } };
     } };
-    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => now });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => now });
     const app = store.create({ slug: "instrucciones", title: "Instrucciones", secret: newSecret(), request: "una app" }, now);
     await builder.tick();
     expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una app\n\nAgregá un panel" });
@@ -404,7 +404,7 @@ describe("app builder", () => {
     } };
     let authFailure = true;
     const queryFn = (() => { throw new Error(authFailure ? "Claude authentication_failed" : "tool connection closed"); }) as never;
-    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => now });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => now });
     const first = store.create({ slug: "auth", title: "Auth", secret: newSecret(), request: "una app" }, now);
     await builder.tick();
     expect(store.require(first.id).status).toBe("built");
@@ -432,7 +432,7 @@ describe("app builder", () => {
       return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: true, problems: [] } };
     } };
     let clock = now;
-    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, codexBackend, providerSettings: () => settings, now: () => clock });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => clock });
     const app = store.create({ slug: "codex", title: "Codex", secret: newSecret(), request: "una app" }, now);
     await builder.tick();
     expect(claudeCalls).toBe(0);
@@ -493,7 +493,7 @@ describe("app builder", () => {
       reviews++;
       return { costUsd: 0, turns: 1, models: ["codex"], output: { approved: reviews > 1, problems: reviews > 1 ? [] : ["Falta comprobar la ruta principal"] } };
     } };
-    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, codexBackend, providerSettings: () => settings, now: () => now });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => now });
     const app = store.create({ slug: "revisada", title: "Revisada", secret: newSecret(), request: "una app" }, now);
     await builder.tick();
     expect(store.require(app.id).status).toBe("built");
@@ -511,7 +511,7 @@ describe("app builder", () => {
       store.update(Number(request.taskId.split("-")[1]), { status: "stopped" }, now);
       return { costUsd: 0, turns: 1, models: ["codex"], output: { resumen: "No publicar" } };
     } };
-    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, codexBackend, providerSettings: () => settings, now: () => now });
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, backends: { codex: codexBackend }, providerSettings: () => settings, now: () => now });
     const app = store.create({ slug: "cancelada", title: "Cancelada", secret: newSecret(), request: "una app" }, now);
     await builder.tick();
     expect(store.require(app.id).status).toBe("stopped");

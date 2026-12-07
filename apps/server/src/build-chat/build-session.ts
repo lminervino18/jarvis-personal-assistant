@@ -9,20 +9,11 @@ import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
 import type { ExecutionReport } from "../tasks/schemas.js";
 import type { TaskStore } from "../tasks/task-store.js";
-import type { AgentBackend, AgentDynamicTool, AgentRunResult } from "../tasks/agent-backend.js";
+import { providerFailoverErrors, type AgentBackend, type AgentDynamicTool, type AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
 import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
-import {
-  isProviderEnabled,
-  normalizeProviderSettings,
-  prefixSessionId,
-  providerOrder,
-  sessionOwner,
-  stripSessionPrefix,
-  type ProviderId,
-  type ProviderSettings,
-} from "../runtime/provider-router.js";
+import { enabledProviders, prefixSessionId, sessionOwner, stripSessionPrefix, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import type { BuildChatStore, BuildMessage, BuildTodo } from "./build-chat-store.js";
 import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
@@ -58,7 +49,6 @@ export interface BuildSessionDeps {
   ops?: OpsSpool;
   /** How often to look for an operation's answer; a second by default. */
   opsPollMs?: number;
-  codexBackend?: AgentBackend;
   backends?: Partial<Record<Exclude<ProviderId, "claude">, AgentBackend>>;
   providerSettings?: () => ProviderSettings;
 }
@@ -208,13 +198,12 @@ export class BuildSession {
   }
 
   private externalBackend(id: Exclude<ProviderId, "claude">): AgentBackend | undefined {
-    return this.deps.backends?.[id] ?? (id === "codex" ? this.deps.codexBackend : undefined);
+    return this.deps.backends?.[id];
   }
 
   private providerPlan(): ProviderId[] {
     if (!this.deps.providerSettings) return ["claude"];
-    const settings = normalizeProviderSettings(this.deps.providerSettings());
-    return providerOrder(settings).filter((id) => isProviderEnabled(settings, id) && (id === "claude" || !!this.externalBackend(id)));
+    return enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id));
   }
 
   private async turn(): Promise<void> {
@@ -398,7 +387,7 @@ export class BuildSession {
       }
       if (result.error) {
         this.deps.log.warn({ provider, code: result.error.code, message: result.error.message.slice(0, 240) }, "External build turn did not finish");
-        return { done: false, retryAfterMs: result.error.retryAfterMs, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !["usage_limit", "auth", "unavailable", "timeout"].includes(result.error.code) };
+        return { done: false, retryAfterMs: result.error.retryAfterMs, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !providerFailoverErrors.has(result.error.code) };
       }
       if (publicationMayHaveStarted) return { done: false, unsafeReplay: true };
       const output = CodexBuildOutput.safeParse(result.output);

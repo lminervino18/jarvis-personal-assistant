@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import type { ModelRuntime } from "@jarvis/contracts";
+import type { ModelProviderId, ModelRuntime } from "@jarvis/contracts";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { openMigratedDatabase } from "./db/database.js";
 import { EDIT_LEASE_MS, EditPipeline } from "./edits/edit-pipeline.js";
@@ -95,7 +95,7 @@ const antigravity = antigravityAvailable
       systemPrompt: () => "",
     })
   : undefined;
-const editorProviders: Partial<Record<"claude" | "codex" | "antigravity", ModelRuntime>> = {
+const editorProviders: Partial<Record<ModelProviderId, ModelRuntime>> = {
   ...(claude ? { claude } : {}),
   ...(codex ? { codex } : {}),
   ...(antigravity ? { antigravity } : {}),
