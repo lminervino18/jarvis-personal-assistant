@@ -4,6 +4,7 @@ import { nextOccurrence } from "../agenda/recurrence.js";
 import { toReminder, type Reminder, type ReminderRow } from "../agenda/reminders-store.js";
 import { missedRemindersNotification, reminderNotification } from "../push/notification.js";
 import { missedRemindersMessage, reminderMessage } from "./chat-messages.js";
+import { WhatsAppOutbox } from "../integrations/whatsapp/outbox.js";
 import { Outbox } from "./outbox.js";
 
 export const DEFAULT_GRACE_MINUTES = 360;
@@ -31,12 +32,14 @@ export interface SchedulerOptions {
  */
 export class ReminderScheduler {
   private readonly outbox: Outbox;
+  private readonly whatsapp: WhatsAppOutbox;
 
   constructor(
     private readonly db: Db,
     private readonly options: SchedulerOptions,
   ) {
     this.outbox = new Outbox(db);
+    this.whatsapp = new WhatsAppOutbox(db);
   }
 
   tick(now: Date): TickResult {
@@ -90,6 +93,10 @@ export class ReminderScheduler {
     const key = `reminder:${reminder.id}:${reminder.dueUtc}`;
     this.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: reminderNotification(reminder) }, now);
     this.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: reminderMessage(reminder, late) }, now);
+    if (reminder.whatsappChatJid) {
+      const id = createHash("sha256").update(key).digest("hex").slice(0, 32);
+      this.whatsapp.enqueue({ id: `reminder-${id}`, chatJid: reminder.whatsappChatJid, text: reminder.text }, now);
+    }
   }
 
   private enqueueDigest(missed: Reminder[], now: Date): void {

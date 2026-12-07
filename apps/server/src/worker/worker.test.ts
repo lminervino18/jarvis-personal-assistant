@@ -112,6 +112,20 @@ describe("reminder scheduler", () => {
     ]);
   });
 
+  it("queues the reminder text for WhatsApp once when the reminder targets a chat", () => {
+    const db = openMigratedDatabase(":memory:");
+    const reminder = new ReminderStore(db).create(
+      { text: "Hoy es el cumple del jefe de Carme", dueUtc: minutesFrom(NOW, -1).toISOString(), timezone: BA, whatsappChatJid: "120363000000000001@g.us" },
+      minutesFrom(NOW, -60 * 24),
+    ).reminder;
+    scheduler(db).tick(NOW);
+    db.prepare("UPDATE reminders SET status = 'scheduled', due_utc = ? WHERE id = ?").run(reminder.dueUtc, reminder.id);
+    scheduler(db).tick(minutesFrom(NOW, 1));
+    expect(db.prepare("SELECT chat_jid, text, status FROM wa_outbox").all()).toEqual([
+      { chat_jid: "120363000000000001@g.us", text: "Hoy es el cumple del jefe de Carme", status: "pending" },
+    ]);
+  });
+
   it("never duplicates outbox entries for the same occurrence", () => {
     const db = openMigratedDatabase(":memory:");
     const reminder = addReminder(db, { text: "Pagar", due: minutesFrom(NOW, -1) });

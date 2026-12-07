@@ -225,6 +225,14 @@ describe("reminders", () => {
     ]);
   });
 
+  it("targets a WhatsApp chat by name and refuses one that does not exist", async () => {
+    const { run, db } = setup();
+    db.prepare("INSERT INTO wa_chats (jid, name, is_group, updated_at) VALUES ('120363000000000001@g.us', 'La mesa chica', 1, ?)").run("2026-10-24T15:00:00Z");
+    const [created] = items(await run("reminders_create", { text: "Hoy es el cumple del jefe de Carme", dueAt: "2026-10-25T08:00:00-03:00", whatsappChatId: "La mesa chica" }));
+    expect(created).toMatchObject({ whatsappChatId: "120363000000000001@g.us" });
+    expect(await run("reminders_create", { text: "x", dueAt: "2026-10-25T08:00:00-03:00", whatsappChatId: "Nadie" })).toMatchObject({ ok: false });
+  });
+
   it("returns the existing reminder for the same text due within a minute and creates distinct ones otherwise", async () => {
     const { run, db } = setup();
     const [first] = items(await run("reminders_create", { text: "Tomar la pastilla", dueAt: "2026-10-25T09:00:00-03:00" }, "turn-1"));

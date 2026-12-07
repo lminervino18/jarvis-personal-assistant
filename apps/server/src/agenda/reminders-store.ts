@@ -13,6 +13,7 @@ export interface Reminder {
   timezone: string;
   rrule: string | null;
   sensitive: boolean;
+  whatsappChatJid: string | null;
   status: ReminderStatus;
   lastFiredUtc: string | null;
   createdAt: string;
@@ -25,6 +26,7 @@ export interface NewReminder {
   timezone: string;
   rrule?: string;
   sensitive?: boolean;
+  whatsappChatJid?: string;
   turnId?: string;
 }
 
@@ -48,6 +50,7 @@ export interface ReminderRow {
   timezone: string;
   rrule: string | null;
   sensitive: number;
+  whatsapp_chat_jid: string | null;
   status: ReminderStatus;
   last_fired_utc: string | null;
   created_at: string;
@@ -62,6 +65,7 @@ export function toReminder(row: ReminderRow): Reminder {
     timezone: row.timezone,
     rrule: row.rrule,
     sensitive: row.sensitive === 1,
+    whatsappChatJid: row.whatsapp_chat_jid,
     status: row.status,
     lastFiredUtc: row.last_fired_utc,
     createdAt: row.created_at,
@@ -83,28 +87,28 @@ export class ReminderStore {
   }
 
   /** An active reminder with the same normalized text due within a minute of `dueUtc`. */
-  findDuplicate(text: string, dueUtc: string): Reminder | undefined {
+  findDuplicate(text: string, dueUtc: string, whatsappChatJid?: string): Reminder | undefined {
     const target = normalizeText(text);
     const rows = this.db
       .prepare("SELECT * FROM reminders WHERE status = 'scheduled' AND due_utc BETWEEN ? AND ? ORDER BY created_at")
       .all(shift(dueUtc, -DEDUPE_WINDOW_MS), shift(dueUtc, DEDUPE_WINDOW_MS)) as ReminderRow[];
-    const row = rows.find((candidate) => normalizeText(candidate.text) === target);
+    const row = rows.find((candidate) => normalizeText(candidate.text) === target && candidate.whatsapp_chat_jid === (whatsappChatJid ?? null));
     return row ? toReminder(row) : undefined;
   }
 
   /** Creates the reminder unless a near-identical active one exists, which is returned instead. */
   create(input: NewReminder, now = new Date()): { reminder: Reminder; duplicate: boolean } {
     return this.db.transaction(() => {
-      const existing = this.findDuplicate(input.text, input.dueUtc);
+      const existing = this.findDuplicate(input.text, input.dueUtc, input.whatsappChatJid);
       if (existing) return { reminder: existing, duplicate: true };
       const id = randomUUID();
       const at = now.toISOString();
       this.db
         .prepare(
-          `INSERT INTO reminders (id, text, due_utc, timezone, rrule, sensitive, status, created_turn_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
+          `INSERT INTO reminders (id, text, due_utc, timezone, rrule, sensitive, whatsapp_chat_jid, status, created_turn_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
         )
-        .run(id, input.text, input.dueUtc, input.timezone, input.rrule ?? null, input.sensitive ? 1 : 0, input.turnId ?? null, at, at);
+        .run(id, input.text, input.dueUtc, input.timezone, input.rrule ?? null, input.sensitive ? 1 : 0, input.whatsappChatJid ?? null, input.turnId ?? null, at, at);
       return { reminder: this.get(id) as Reminder, duplicate: false };
     }).immediate();
   }

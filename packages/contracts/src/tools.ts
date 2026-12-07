@@ -206,6 +206,7 @@ export const toolInputs = {
     dueAt: IsoWithOffset,
     recurrence: z.string().max(200).optional(),
     sensitive: z.boolean().optional(),
+    whatsappChatId: z.string().min(1).max(128).optional().describe("chat de WhatsApp (grupo o persona, id o nombre) al que se manda el texto del recordatorio a la hora indicada"),
   },
   reminders_list: {
     status: z.enum(["scheduled", "fired", "cancelled", "missed"]).optional(),

@@ -5,6 +5,7 @@ import { ReminderStore, type Reminder } from "../agenda/reminders-store.js";
 import { toUtcIso, toZonedIso } from "../util/time.js";
 import { fail, ok } from "./envelope.js";
 import { defineTool } from "./types.js";
+import { liveChat, queryFailure } from "./whatsapp-tools.js";
 
 const SOURCE = { provider: "reminders" };
 const PAST_TOLERANCE_MS = 60_000;
@@ -18,6 +19,7 @@ function present(reminder: Reminder) {
     timezone: reminder.timezone,
     recurrence: reminder.rrule,
     sensitive: reminder.sensitive,
+    whatsappChatId: reminder.whatsappChatJid,
     status: reminder.status,
     lastFiredAt: reminder.lastFiredUtc ? toZonedIso(reminder.lastFiredUtc, reminder.timezone) : null,
   };
@@ -55,12 +57,21 @@ function whenDetails(dueAt: string | undefined, recurrence: string | null | unde
 export const remindersCreate = defineTool({
   name: "reminders_create",
   description:
-    "Crea un recordatorio que suena aunque Claude no esté disponible. Usá fecha con zona horaria. 'recurrence' acepta una RRULE simple (FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, INTERVAL, COUNT, UNTIL, BYDAY sin ordinales). Marcá 'sensitive' si el texto no debe verse en la notificación.",
+    "Crea un recordatorio que suena aunque Claude no esté disponible. Usá fecha con zona horaria. Con whatsappChatId (grupo o persona) a esa hora también manda por WhatsApp el texto del recordatorio a ese chat, desde la cuenta del dueño: así se programan mensajes y avisos a un grupo (\"mañana a las 8 avisá en el grupo que...\"); en ese caso 'text' es el mensaje tal cual se manda, redactado para quien lo lee y con el estilo de «Cómo escribo por WhatsApp» del perfil del dueño. 'recurrence' acepta una RRULE simple (FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, INTERVAL, COUNT, UNTIL, BYDAY sin ordinales). Marcá 'sensitive' si el texto no debe verse en la notificación.",
+  prepare(ctx, input) {
+    if (!input.whatsappChatId) return { input };
+    try {
+      return { input: { ...input, whatsappChatId: liveChat(ctx, input.whatsappChatId).jid } };
+    } catch (error) {
+      return { refused: queryFailure(error) };
+    }
+  },
   describe(ctx, input) {
     return {
       title: "Crear recordatorio",
       summary: input.text,
       details: [
+        ...(input.whatsappChatId ? [{ label: "Se manda por WhatsApp a", value: liveChat(ctx, input.whatsappChatId).name }] : []),
         ...whenDetails(input.dueAt, input.recurrence, ctx.services.timezone),
         ...(input.sensitive ? [{ label: "Privado", value: "Sí" }] : []),
       ],
@@ -77,6 +88,7 @@ export const remindersCreate = defineTool({
         timezone,
         rrule: planned.rrule ?? undefined,
         sensitive: input.sensitive,
+        whatsappChatJid: input.whatsappChatId,
         turnId: ctx.turnId,
       },
       ctx.now(),
@@ -115,6 +127,7 @@ export const remindersUpdate = defineTool({
       title: "Modificar recordatorio",
       summary: reminder?.text ?? "Recordatorio inexistente",
       details: [
+        ...(reminder?.whatsappChatJid ? [{ label: "Se manda por WhatsApp a", value: reminder.whatsappChatJid }] : []),
         ...(input.text ? [{ label: "Nuevo texto", value: input.text }] : []),
         ...whenDetails(input.dueAt, input.recurrence, ctx.services.timezone),
       ],

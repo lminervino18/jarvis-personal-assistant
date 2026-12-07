@@ -43,6 +43,7 @@ The worker also turns notifiable task events from `work.db` into chat messages a
 ## Reminders worker
 
 - Each tick claims due reminders inside `BEGIN IMMEDIATE`, writes outbox rows with unique dedupe keys (`reminder:<id>:<due_utc>:push|chat`) and advances recurring series in their own zone.
+- A reminder can target a WhatsApp chat (`reminders.whatsapp_chat_jid`): when it fires, the scheduler also queues its text in `wa_outbox` with an id derived from the occurrence, so each occurrence is sent once from the owner's account.
 - Downtime policy, applied on every tick: a reminder overdue by at most `REMINDER_GRACE_MINUTES` (default 360) fires once, marked late; older ones are not fired, one-offs become `missed`, recurring ones skip to the next occurrence, and a single digest (push with a count, chat with the list) is sent.
 - The dispatcher leases one outbox row at a time, retries with exponential backoff up to 6 attempts, then marks it `dead`. 404/410 prune the subscription. Chat messages are written in the same transaction that closes the row, so they land exactly once; push is at-least-once and the notification tag deduplicates on the device.
 - Push payload: `{ title, body, tag, url }`. The body is the reminder text, or "Tenés un recordatorio." when the reminder is sensitive. The server's live feed polls new system messages and emits single-item `history` events.
