@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import { TaskStore } from "../tasks/task-store.js";
@@ -20,10 +20,42 @@ const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 type Script = (interrupted: () => boolean) => AsyncGenerator<SDKMessage>;
+type Prompt = string | AsyncIterable<SDKUserMessage>;
+
+/**
+ * A fake `query`: it reads the turn's first message before running the script, then keeps reading
+ * what the session folds into the turn, into `received`.
+ */
+function fakeQuery(scripts: (Script | AsyncGenerator<SDKMessage>)[], prompts: string[], received: string[][], interrupted: { value: boolean }) {
+  return ((input: { prompt: Prompt }) => {
+    const index = received.length;
+    const inbox: string[] = [];
+    received.push(inbox);
+    const script = scripts[index] ?? (async function* () {})();
+    async function* run() {
+      if (typeof input.prompt === "string") inbox.push(input.prompt);
+      else {
+        const messages = input.prompt[Symbol.asyncIterator]();
+        const read = async () => {
+          const next = await messages.next();
+          if (!next.done) inbox.push(String(next.value.message.content));
+          return !next.done;
+        };
+        await read();
+        void (async () => { while (await read()); })();
+      }
+      prompts[index] = inbox[0] ?? "";
+      yield* (typeof script === "function" ? script(() => interrupted.value) : script) as AsyncGenerator<SDKMessage>;
+    }
+    return Object.assign(run(), { interrupt: async () => void (interrupted.value = true) }) as unknown as Query;
+  }) as never;
+}
 
 const init = (session = "s1") => ({ type: "system", subtype: "init", session_id: session, model: "claude-sonnet-5-5" }) as unknown as SDKMessage;
 const say = (...content: object[]) => ({ type: "assistant", parent_tool_use_id: null, message: { content } }) as unknown as SDKMessage;
 const done = () => ({ type: "result", subtype: "success", session_id: "s1" }) as unknown as SDKMessage;
+const partial = (event: object, parent: string | null = null) => ({ type: "stream_event", parent_tool_use_id: parent, event }) as unknown as SDKMessage;
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 const loginRefusal = { type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { content: [{ type: "text", text: "Invalid API key · Please run /login" }] } } as unknown as SDKMessage;
 
 function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<BuildSessionDeps> = {}) {
@@ -36,14 +68,9 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
   const workspace = join(root, "work", "build", "repo");
   let now = new Date("2026-11-28T10:00:00Z");
   const prompts: string[] = [];
+  const received: string[][] = [];
   const gitCalls: string[][] = [];
-  let interrupted = false;
-  const queryFn = ((input: { prompt: string }) => {
-    prompts.push(input.prompt);
-    const script = scripts[prompts.length - 1] ?? (async function* () {})();
-    const stream = (typeof script === "function" ? script(() => interrupted) : script) as AsyncGenerator<SDKMessage>;
-    return Object.assign(stream, { interrupt: async () => void (interrupted = true) }) as unknown as Query;
-  }) as never;
+  const queryFn = fakeQuery(scripts, prompts, received, { value: false });
   const git = async (args: string[]) => {
     gitCalls.push(args);
     if (args[0] === "clone") mkdirSync(join(workspace, ".git"), { recursive: true });
@@ -75,7 +102,7 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
   tasks.beat(now, {});
   const service = new BuildChatService(store, tasks, () => now);
   const visible = () => store.messages().map((message) => `${message.role}: ${message.text}`);
-  return { store, tasks, session, service, prompts, gitCalls, visible, workspace, advance: (ms: number) => (now = new Date(now.getTime() + ms)), at: () => now };
+  return { store, tasks, session, service, prompts, received, gitCalls, visible, workspace, advance: (ms: number) => (now = new Date(now.getTime() + ms)), at: () => now };
 }
 
 describe("Construir as a conversation", () => {
@@ -136,12 +163,118 @@ describe("Construir as a conversation", () => {
         yield done();
       },
     ]);
-    env.store.post("owner", "Armá esto con el PDF", env.at(), { dir: "build/inbox/123-abc", names: ["diseño.pdf", "logo.png"] });
+    env.store.post("owner", "Armá esto con el PDF", env.at(), { files: { dir: "build/inbox/123-abc", names: ["diseño.pdf", "logo.png"] } });
     await env.session.tick();
     expect(env.prompts[0]).toContain("Armá esto con el PDF");
     expect(env.prompts[0]).toContain("estos archivos en ");
     expect(env.prompts[0]).toContain("build/inbox/123-abc: diseño.pdf, logo.png");
     expect(env.service.view().messages[0]).toMatchObject({ role: "owner", files: ["diseño.pdf", "logo.png"] });
+  });
+
+  it("shows the answer while it is written, as one message the finished text then replaces", async () => {
+    const seen: string[][] = [];
+    const env = setup([
+      async function* () {
+        yield init();
+        yield partial({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+        yield partial({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Ya " } });
+        seen.push(env.visible());
+        yield partial({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "está" } });
+        yield partial({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }, "t1");
+        yield partial({ type: "content_block_stop", index: 0 });
+        seen.push(env.visible());
+        yield say({ type: "text", text: "Ya está, lo dejé andando." });
+        yield done();
+      },
+    ]);
+    env.service.request("¿Anda?");
+    await env.session.tick();
+
+    expect(seen).toEqual([
+      ["owner: ¿Anda?", "assistant: Ya"],
+      ["owner: ¿Anda?", "assistant: Ya está"],
+    ]);
+    expect(env.visible()).toEqual(["owner: ¿Anda?", "assistant: Ya está, lo dejé andando."]);
+  });
+
+  it("folds what the owner writes while it works into the running turn, like Claude Code", async () => {
+    const env = setup([
+      async function* () {
+        yield init();
+        env.service.request("Y que sea azul");
+        void env.session.tick();
+        await flush();
+        yield say({ type: "text", text: "Hecho, y en azul." });
+        yield done();
+      },
+    ]);
+    env.service.request("Agregá un botón");
+    await env.session.tick();
+
+    expect(env.received).toEqual([["Agregá un botón", "Y que sea azul"]]);
+    expect(env.store.pending()).toEqual([]);
+    expect(env.visible()).toEqual(["owner: Agregá un botón", "owner: Y que sea azul", "assistant: Hecho, y en azul."]);
+  });
+
+  it("keeps the turn open while Claude has queued sends, and leaves later messages for the next turn", async () => {
+    const result = (queued: number) => ({ type: "result", subtype: "success", session_id: "s1", queued_turn_count: queued }) as unknown as SDKMessage;
+    const env = setup([
+      async function* () {
+        yield init();
+        yield result(1);
+        env.service.request("Una cosa más");
+        void env.session.tick();
+        await flush();
+        yield say({ type: "text", text: "Listo lo otro." });
+        yield result(0);
+        env.service.request("Y después esto");
+        void env.session.tick();
+        await flush();
+      },
+      async function* () {
+        yield init();
+        yield say({ type: "text", text: "También." });
+        yield done();
+      },
+    ]);
+    env.service.request("Primero");
+    await env.session.tick();
+    expect(env.received[0]).toEqual(["Primero", "Una cosa más"]);
+    expect(env.store.pending().map((message) => message.text)).toEqual(["Y después esto"]);
+
+    await env.session.tick();
+    expect(env.received[1]).toEqual(["Y después esto"]);
+    expect(env.store.pending()).toEqual([]);
+  });
+
+  it("asks with answers to tap and waits for the owner's reply as the next message", async () => {
+    let options: { includePartialMessages?: boolean } = {};
+    const env = setup([]);
+    (env.session as unknown as { deps: { queryFn: unknown } }).deps.queryFn = (input: { options: typeof options }) => {
+      options = input.options;
+      return Object.assign((async function* () {})(), { interrupt: async () => {} });
+    };
+    env.service.request("Cambiá el color");
+    await env.session.tick();
+    expect(options.includePartialMessages).toBe(true);
+
+    expect(env.session.ask("¿De qué color lo querés?", ["Azul", " Rojo "])).toContain("Terminá el turno");
+    expect(env.service.view().messages.at(-1)).toMatchObject({ role: "assistant", text: "¿De qué color lo querés?", options: ["Azul", "Rojo"] });
+  });
+
+  it("serves only what changed since a revision, including a message rewritten in place", () => {
+    const env = setup([]);
+    env.service.request("Hola");
+    const id = env.store.post("assistant", "Ya", env.at());
+    const seen = env.service.version();
+    expect(env.service.changes(seen.rev).messages).toEqual([]);
+
+    env.store.edit(id, "Ya está");
+    expect(env.service.version().rev).toBeGreaterThan(seen.rev);
+    expect(env.service.changes(seen.rev).messages).toEqual([expect.objectContaining({ id, text: "Ya está" })]);
+
+    env.store.update({ status: "working", activity: "Corriendo los chequeos…" }, env.at());
+    expect(env.service.version().state).not.toBe(seen.state);
   });
 
   it("grants every permission the session asks for and runs commands without a sandbox", async () => {
@@ -726,7 +859,7 @@ describe("Construir's checkout", () => {
       env: {},
       log: { info: () => {}, warn: () => {} },
       timezone: "America/Argentina/Buenos_Aires",
-      queryFn: ((input: { prompt: string }) => (prompts.push(input.prompt), Object.assign((async function* () {})(), { interrupt: async () => {} }))) as never,
+      queryFn: fakeQuery([], prompts, [], { value: false }),
       setup: async () => {},
     });
     return { repo, store, session, prompts, workspace: join(root, "work", "build", "repo") };

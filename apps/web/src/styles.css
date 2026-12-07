@@ -2646,6 +2646,29 @@ button {
   margin: 0 0 8px;
 }
 
+.build-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.build-option {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 18px;
+  background: var(--fill);
+  color: var(--label);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.build-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .build-progress {
   display: flex;
   flex-direction: column;

@@ -50,9 +50,15 @@ export type TaskActionOutcome = { ok: true; card: Card; message: string } | { ok
 /** Construir, as a conversation with the agent that changes JARVIS. */
 export interface BuildHandlers {
   view(): { messages: BuildChatMessage[]; state: BuildChatState };
+  version(): { rev: number; state: string };
+  changes(rev: number): { messages: BuildChatMessage[]; state: BuildChatState };
   request(text: string, attachmentIds?: string[]): void;
   stop(): void;
 }
+
+/** How often Construir is checked while open, and how long a `build.list` keeps it open. */
+const BUILD_WATCH_MS = 300;
+const BUILD_WATCH_TTL_MS = 30_000;
 
 export interface ConnectionDeps {
   kind: ClientKind;
@@ -136,6 +142,7 @@ export class ClientConnection implements Subscriber {
   private readonly captures = new Map<string, Capture>();
   private readonly helloTimer: NodeJS.Timeout;
   private readonly reauthTimer: NodeJS.Timeout;
+  private buildWatch?: { timer: NodeJS.Timeout; until: number; seen: { rev: number; state: string } };
   private windowStart = Date.now();
   private windowCount = 0;
 
@@ -164,6 +171,7 @@ export class ClientConnection implements Subscriber {
   private dispose(): void {
     clearTimeout(this.helloTimer);
     clearInterval(this.reauthTimer);
+    clearInterval(this.buildWatch?.timer);
     this.unsubscribe?.();
     for (const capture of this.captures.values()) {
       clearTimeout(capture.timer);
@@ -354,12 +362,34 @@ export class ClientConnection implements Subscriber {
     speaker.finish().catch((error: unknown) => this.deps.log.warn({ err: error instanceof Error ? error.message : "unknown" }, "announcement failed"));
   }
 
+  /** Sends the whole conversation, then pushes what changes while the owner keeps Construir open. */
   private sendBuildChat(): void {
-    if (!this.deps.build) {
+    const build = this.deps.build;
+    if (!build) {
       this.send({ type: "notice", level: "warning", code: "build_unavailable", message: "El modo construir no está configurado." });
       return;
     }
-    this.send({ type: "build.chat", ...this.deps.build.view() });
+    const seen = build.version();
+    this.send({ type: "build.chat", ...build.view() });
+    clearInterval(this.buildWatch?.timer);
+    const timer = setInterval(() => this.pushBuildChanges(), BUILD_WATCH_MS);
+    timer.unref();
+    this.buildWatch = { timer, until: Date.now() + BUILD_WATCH_TTL_MS, seen };
+  }
+
+  private pushBuildChanges(): void {
+    const watch = this.buildWatch;
+    const build = this.deps.build;
+    if (!watch || !build) return;
+    if (Date.now() > watch.until) {
+      clearInterval(watch.timer);
+      this.buildWatch = undefined;
+      return;
+    }
+    const version = build.version();
+    if (version.rev === watch.seen.rev && version.state === watch.seen.state) return;
+    this.send({ type: "build.update", ...build.changes(watch.seen.rev) });
+    watch.seen = version;
   }
 
   private onHello(message: Extract<ClientMessage, { type: "hello" }>): void {

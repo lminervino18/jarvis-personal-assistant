@@ -41,6 +41,7 @@ import { sql as buildChatSql } from "./work-migrations/006-build-chat.js";
 import { sql as appsSql } from "./work-migrations/007-apps.js";
 import { sql as appExpirySql } from "./work-migrations/008-app-expiry.js";
 import { sql as buildFilesSql } from "./work-migrations/009-build-files.js";
+import { sql as buildLiveSql } from "./work-migrations/010-build-live.js";
 
 export type Db = Database.Database;
 
@@ -99,6 +100,7 @@ export const workMigrations: Migration[] = [
   { version: 7, name: "apps", sql: appsSql },
   { version: 8, name: "app-expiry", sql: appExpirySql },
   { version: 9, name: "build-files", sql: buildFilesSql },
+  { version: 10, name: "build-live", sql: buildLiveSql },
 ];
 
 /**

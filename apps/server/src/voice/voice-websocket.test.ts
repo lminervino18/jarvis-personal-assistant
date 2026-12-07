@@ -1,4 +1,4 @@
-import type { ConnectionDeps } from "../ws/client-connection.js";
+import type { BuildHandlers, ConnectionDeps } from "../ws/client-connection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,7 +13,10 @@ import { ConversationStore } from "../conversation/conversation-store.js";
 import { ConversationHub } from "../conversation/hub.js";
 import { ConversationOrchestrator } from "../conversation/orchestrator.js";
 import { TurnToolRegistry } from "../conversation/turn-tool-registry.js";
-import { openMigratedDatabase } from "../db/database.js";
+import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import { BuildChatService } from "../build-chat/build-chat-service.js";
+import { BuildChatStore } from "../build-chat/build-chat-store.js";
+import { TaskStore } from "../tasks/task-store.js";
 import { ScriptedRuntime } from "../runtime/scripted-runtime.js";
 import { loadAssistantContext } from "../runtime/system-prompt.js";
 import { allTools } from "../tools/index.js";
@@ -37,7 +40,7 @@ afterEach(async () => {
 async function startServer(
   engineOptions: FixtureEngineOptions = {},
   reply = "Son las diez de la noche. Algo más en lo que te ayude?",
-  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; speaker?: ConnectionDeps["speaker"]; acknowledgeAfterMs?: number; acks?: AckLibrary } = {},
+  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; speaker?: ConnectionDeps["speaker"]; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "jarvis-voice-test-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -63,6 +66,7 @@ async function startServer(
         timezone: config.timezone,
       }),
     speaker: overrides.speaker,
+    build: overrides.build,
     stt: overrides.stt ?? new FixtureStt({ transcript: "¿Qué hora es?", partials: ["¿Qué"] }),
     tts: new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: 0.15, ...(overrides.acks ? { acks: overrides.acks } : {}) }),
     orchestrator: new ConversationOrchestrator({
@@ -468,5 +472,35 @@ describe("voice over the WebSocket with fixture providers", () => {
     await client.waitFor("turn.end", (m) => m.turnId === second);
     expect(runtime.calls[1]?.text).toContain("escuchó solo hasta «…Te cuento: el primer»");
     expect(db.prepare("SELECT cancel_reason, heard_ms FROM turns WHERE id = ?").get(first)).toEqual({ cancel_reason: "barge_in", heard_ms: 1500 });
+  });
+});
+
+describe("Construir over the WebSocket", () => {
+  it("pushes only what changed while Construir is open, including text written in place", async () => {
+    const workDb = openMigratedDatabase(":memory:", workMigrations);
+    cleanups.push(() => void workDb.close());
+    const store = new BuildChatStore(workDb);
+    const tasks = new TaskStore(workDb);
+    tasks.beat(new Date(), {});
+    const service = new BuildChatService(store, tasks);
+    const build: BuildHandlers = {
+      view: () => service.view(),
+      version: () => service.version(),
+      changes: (rev) => service.changes(rev),
+      request: (text) => service.request(text),
+      stop: () => service.stop(),
+    };
+    const { port } = await startServer({}, undefined, { build });
+    const client = await VoiceClient.connect(port);
+    await client.hello();
+
+    client.send({ type: "build.request", text: "Agregá un botón" });
+    await client.waitFor("build.chat", (message) => message.messages.length === 1);
+    const id = store.post("assistant", "Ya", new Date());
+    await client.waitFor("build.update", (message) => message.messages.some((item) => item.id === id && item.text === "Ya"));
+
+    store.edit(id, "Ya está");
+    const update = await client.waitFor("build.update", (message) => message.messages.some((item) => item.text === "Ya está"));
+    expect(update.messages).toEqual([expect.objectContaining({ id, text: "Ya está" })]);
   });
 });

@@ -133,7 +133,15 @@ export const BuildRequestMessage = z.object({ type: z.literal("build.request"), 
 export const BuildStopMessage = z.object({ type: z.literal("build.stop") });
 
 /** One line of the Construir conversation. */
-export const BuildChatMessage = z.object({ id: z.number().int(), role: z.enum(["owner", "assistant"]), text: z.string().max(60_000), at: z.string(), files: z.array(z.string().max(200)).max(10).optional() });
+export const BuildChatMessage = z.object({
+  id: z.number().int(),
+  role: z.enum(["owner", "assistant"]),
+  text: z.string().max(60_000),
+  at: z.string(),
+  files: z.array(z.string().max(200)).max(10).optional(),
+  /** Answers the agent offers when it asks something; the owner may also write their own. */
+  options: z.array(z.string().max(120)).max(4).optional(),
+});
 export type BuildChatMessage = z.infer<typeof BuildChatMessage>;
 
 /** Where the Construir agent is: its steps (the progress bar), what it is doing and how a publication goes. */
@@ -329,6 +337,8 @@ export const ServerMessage = z.discriminatedUnion("type", [
     message: z.string(),
   }),
   ServerBase.extend({ type: z.literal("build.chat"), messages: z.array(BuildChatMessage).max(300), state: BuildChatState }),
+  /** What changed in Construir since the last `build.chat` or `build.update`: messages are replaced by id. */
+  ServerBase.extend({ type: z.literal("build.update"), messages: z.array(BuildChatMessage).max(300), state: BuildChatState }),
   ServerBase.extend({ type: z.literal("pong"), t: z.number() }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;

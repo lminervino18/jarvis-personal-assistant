@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { createSdkMcpServer, query, tool, type CanUseTool, type Options, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool, type CanUseTool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
@@ -20,7 +20,8 @@ import type { BuildChatStore, BuildMessage, BuildTodo } from "./build-chat-store
 import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
 
 const exec = promisify(execFile);
-const TICK_MS = 2_000;
+const TICK_MS = 1_000;
+const STREAM_EDIT_MS = 150;
 const USAGE_WAIT_MS = 30 * 60_000;
 const CRASH_RETRY_MS = 60_000;
 const LOGIN_RETRY_MS = 5 * 60_000;
@@ -69,6 +70,7 @@ const ACTIVITY: Record<string, string> = {
   mcp__jarvis__publicar: "Mandándolo a publicar…",
   mcp__jarvis__pasos: "Ordenando los pasos…",
   mcp__jarvis__servidor: "Mirando el servidor…",
+  mcp__jarvis__preguntar: "Preguntándote algo…",
 };
 
 /** What the agent is doing, in the owner's words: never a path, a command or code. */
@@ -85,6 +87,13 @@ const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.
 const BuildStepsInput = z.object({ steps: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "completed"]) })).min(1).max(30) });
 const ServerInput = z.object({ accion: z.enum(OPS_ACTIONS), servicio: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), desde: z.string().regex(/^\d{1,4}[smhd]$/).optional(), lineas: z.number().int().min(1).max(2000).optional(), base: z.enum(["jarvis", "trabajo"]).optional(), sql: z.string().min(1).max(4000).optional(), buscar: z.string().max(200).optional(), limite: z.number().int().min(1).max(500).optional() });
 const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000) });
+const AskInput = z.object({
+  pregunta: z.string().min(1).max(600).describe("La pregunta, corta y en palabras para Lorenzo"),
+  opciones: z.array(z.string().min(1).max(120)).min(2).max(4).describe("De 2 a 4 respuestas posibles, cada una de pocas palabras"),
+});
+const ASK_DESCRIPTION =
+  "Le pregunta algo a Lorenzo con 2 a 4 respuestas que él toca con un dedo (también puede escribir otra). Usala solo cuando algo es ambiguo de verdad y la respuesta cambia lo que vas a construir. Después de llamarla terminá el turno: su respuesta te llega como el próximo mensaje.";
+const ASKED = "Lorenzo ya ve la pregunta con las opciones. Terminá el turno ya, sin repetirla ni agregar nada (si tenés que devolver una respuesta final, dejala vacía): lo que conteste te llega como el próximo mensaje.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
 
 /** The same owner request and operation arguments always address one host-side operation. */
@@ -120,6 +129,46 @@ export function runsInBackground(tool: string, input: Record<string, unknown>): 
  */
 export const allowEverything: CanUseTool = async (tool, input) => (runsInBackground(tool, input) ? { behavior: "deny", message: FOREGROUND_ONLY } : { behavior: "allow", updatedInput: input });
 
+/** The input of a running Claude turn: it stays open while the turn runs, so what the owner writes meanwhile folds into it. */
+class LiveInput implements AsyncIterable<SDKUserMessage> {
+  private readonly queue: SDKUserMessage[] = [];
+  private wake: (() => void) | undefined;
+  closed = false;
+
+  push(text: string): void {
+    this.queue.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    this.wake?.();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    for (;;) {
+      const next = this.queue.shift();
+      if (next) {
+        yield next;
+        continue;
+      }
+      if (this.closed) return;
+      await new Promise<void>((resolve) => (this.wake = resolve));
+      this.wake = undefined;
+    }
+  }
+}
+
+type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
+
+/** The answer being written: its message once it has text, what was last saved and when. */
+interface Draft {
+  id?: number;
+  text: string;
+  written: string;
+  editedAt: number;
+}
+
 /**
  * Construir as a conversation over JARVIS's own checkout. Claude keeps its existing native
  * session; Codex uses scoped tools, an isolated reviewer and the same signed publisher. JARVIS
@@ -129,6 +178,10 @@ export const allowEverything: CanUseTool = async (tool, input) => (runsInBackgro
 export class BuildSession {
   private running: Promise<void> | undefined;
   private stream: Query | undefined;
+  private live: LiveInput | undefined;
+  private turnMessages: BuildMessage[] = [];
+  private draft: Draft | undefined;
+  private streamed: number[] = [];
   private codexAbort: AbortController | undefined;
   private timer: NodeJS.Timeout | undefined;
   private crashes = 0;
@@ -157,10 +210,11 @@ export class BuildSession {
     clearInterval(this.timer);
     this.codexAbort?.abort();
     await this.stream?.interrupt().catch(() => undefined);
+    this.live?.close();
     await this.running;
   }
 
-  /** One look at the conversation: stops on request, reports publications and answers what is pending. */
+  /** One look at the conversation: stops on request, passes new messages to a running turn, reports publications and answers what is pending. */
   tick(): Promise<void> | undefined {
     const { store } = this.deps;
     const state = store.state();
@@ -168,6 +222,8 @@ export class BuildSession {
       if (state.stopRequested) {
         this.codexAbort?.abort();
         void this.stream?.interrupt().catch(() => undefined);
+      } else {
+        this.forward();
       }
       return this.running;
     }
@@ -186,6 +242,18 @@ export class BuildSession {
 
   private now(): Date {
     return (this.deps.now ?? (() => new Date()))();
+  }
+
+  /** Folds what the owner wrote meanwhile into the running Claude turn, as Claude Code does between tool calls. */
+  private forward(): void {
+    const live = this.live;
+    if (!live || live.closed) return;
+    const known = new Set(this.turnMessages.map((message) => message.id));
+    for (const message of this.deps.store.pending()) {
+      if (known.has(message.id)) continue;
+      this.turnMessages.push(message);
+      live.push(this.described(message));
+    }
   }
 
   private git(args: string[], cwd: string): Promise<string> {
@@ -221,27 +289,28 @@ export class BuildSession {
 
   private async turn(): Promise<void> {
     const { store } = this.deps;
-    const pending = store.pending();
-    const pendingIds = pending.map((message) => message.id);
-    const ownerIds = pending.filter((message) => message.role === "owner").map((message) => message.id);
-    this.operationTurnKey = ownerIds.length ? `owner:${ownerIds[0]}` : `system:${pendingIds[0]}`;
+    this.turnMessages = store.pending();
+    const pendingIds = () => this.turnMessages.map((message) => message.id);
+    const asked = () => this.turnMessages.map((message) => this.described(message)).join("\n\n");
+    const ownerIds = this.turnMessages.filter((message) => message.role === "owner").map((message) => message.id);
+    this.operationTurnKey = ownerIds.length ? `owner:${ownerIds[0]}` : `system:${pendingIds()[0]}`;
     const todos = store.state().todos;
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
-    const asked = pending.map((message) => this.described(message)).join("\n\n");
     const { plan, retryAt } = this.providerPlan();
-    if (!plan.length) { this.waitForProvider(pendingIds, retryAt ? retryAt - this.now().getTime() : CRASH_RETRY_MS); return; }
+    if (!plan.length) { this.waitForProvider(pendingIds(), retryAt ? retryAt - this.now().getTime() : CRASH_RETRY_MS); return; }
     let base: string;
-    let prompt: string;
+    let note = "";
     try {
       const prepared = await this.prepareWorkspace();
       base = prepared.base;
-      prompt = prepared.note ? `[Aviso del sistema] ${prepared.note}\n\n${asked}` : asked;
+      if (prepared.note) note = `[Aviso del sistema] ${prepared.note}\n\n`;
     } catch (error) {
-      this.crashed(error, pendingIds);
+      this.crashed(error, pendingIds());
       return;
     }
-    let currentPrompt = prompt;
+    const prompt = () => `${note}${asked()}`;
+    let currentPrompt = prompt();
     let claudeLimitedUntil: number | undefined;
     let nextRetryAfterMs: number | undefined;
     for (const [index, id] of plan.entries()) {
@@ -249,9 +318,7 @@ export class BuildSession {
       if (id === "claude") {
         let limitedUntil: number | undefined;
         try {
-          const stream = (this.deps.queryFn ?? query)({ prompt: currentPrompt, options: this.options(base, store.state().sessionId) });
-          this.stream = stream;
-          for await (const message of stream) limitedUntil = this.absorb(message) ?? limitedUntil;
+          limitedUntil = await this.runClaude(currentPrompt, base);
           this.crashes = 0;
         } catch (error) {
           if (claudeProviderInterruption(error)) {
@@ -260,32 +327,30 @@ export class BuildSession {
             this.record("claude", { code: quota ? "usage_limit" : error instanceof ClaudeLoginError ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
             this.deps.log.warn({ err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude build session interrupted");
             if (hasNext || index > 0) {
-              currentPrompt = `[Transferencia de JARVIS: Claude ${quota ? "agotó su cuota" : "se interrumpió"}. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked}`;
+              currentPrompt = `[Transferencia de JARVIS: Claude ${quota ? "agotó su cuota" : "se interrumpió"}. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked()}`;
               continue;
             }
             if (quota) break;
             if (error instanceof ClaudeLoginError) {
-              this.waitForProvider(pendingIds, LOGIN_RETRY_MS, LOGIN_NOTICE);
+              this.waitForProvider(pendingIds(), LOGIN_RETRY_MS, LOGIN_NOTICE);
               return;
             }
           }
-          this.crashed(error, pendingIds);
+          this.crashed(error, pendingIds());
           return;
-        } finally {
-          this.stream = undefined;
         }
         if (limitedUntil) {
           claudeLimitedUntil = limitedUntil;
           this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
           if (hasNext) {
-            currentPrompt = `[Transferencia de JARVIS: Claude agotó su cuota. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
+            currentPrompt = `[Transferencia de JARVIS: Claude agotó su cuota. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt()}`;
             continue;
           }
           break;
         }
         this.record("claude");
         const stopped = store.state().stopRequested;
-        store.markHandled(pendingIds);
+        store.markHandled(pendingIds());
         store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
         if (stopped) store.post("assistant", "Listo, frené.", this.now());
         return;
@@ -296,17 +361,17 @@ export class BuildSession {
       this.record(id, outcome.done ? undefined : outcome.failure);
       if (outcome.done || store.state().stopRequested) {
         const stopped = store.state().stopRequested;
-        store.markHandled(pendingIds);
+        store.markHandled(pendingIds());
         store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
         if (stopped) store.post("assistant", "Listo, frené.", this.now());
         return;
       }
-      if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
+      if (outcome.unsafeReplay) { store.markHandled(pendingIds()); this.uncertainOperation(); return; }
       // Subscription windows are independent. A transient Codex outage must
       // not inherit Antigravity's later quota reset and strand Construir.
       nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.failure?.retryAfterMs ?? 10 * 60_000);
       if (hasNext) {
-        currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
+        currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt()}`;
       }
     }
     if (claudeLimitedUntil && plan.length === 1) {
@@ -316,7 +381,30 @@ export class BuildSession {
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
     }
-    this.waitForProvider(pendingIds, nextRetryAfterMs);
+    this.waitForProvider(pendingIds(), nextRetryAfterMs);
+  }
+
+  /** One Claude turn over a live input, so new messages fold into it; answers until when the plan refuses, if it does. */
+  private async runClaude(prompt: string, base: string): Promise<number | undefined> {
+    const input = new LiveInput();
+    input.push(prompt);
+    this.live = input;
+    this.draft = undefined;
+    this.streamed = [];
+    let limitedUntil: number | undefined;
+    try {
+      const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, this.deps.store.state().sessionId) });
+      this.stream = stream;
+      for await (const message of stream) {
+        limitedUntil = this.absorb(message) ?? limitedUntil;
+        if (message.type === "result" && !message.queued_turn_count) input.close();
+      }
+      return limitedUntil;
+    } finally {
+      input.close();
+      this.live = undefined;
+      this.stream = undefined;
+    }
   }
 
   /** Keeps the request for later; without a `notice`, a waiting notice already shown is left as it is. */
@@ -373,6 +461,13 @@ export class BuildSession {
         return codexText(await this.serverOperation(parsed.data, controller.signal));
       },
     };
+    const ask: AgentDynamicTool = {
+      name: "preguntar", description: ASK_DESCRIPTION, inputSchema: jsonSchemaOf(AskInput),
+      invoke: async (raw) => {
+        const parsed = AskInput.safeParse(raw);
+        return parsed.success ? codexText(this.ask(parsed.data.pregunta, parsed.data.opciones)) : codexText("Pregunta inválida: hacen falta de 2 a 4 opciones cortas.", false);
+      },
+    };
     const publish: AgentDynamicTool = {
       name: "publicar", description: "Revisa en una copia aislada y publica el cambio con un Conventional Commit; no publica si el revisor falla", inputSchema: jsonSchemaOf(PublishInput),
       invoke: async (raw) => {
@@ -398,7 +493,7 @@ export class BuildSession {
     const history = this.deps.store.messages(24).map((item) => `${item.role}: ${item.text.slice(0, 800)}`).join("\n").slice(-6_000);
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
-      const result = await backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resumeSessionId ? { resumeSessionId } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, server, publish] : [steps, publish] });
+      const result = await backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resumeSessionId ? { resumeSessionId } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
       if (published) {
         this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
         this.deps.store.post("assistant", "Lo estoy publicando.", this.now());
@@ -450,6 +545,10 @@ export class BuildSession {
       store.update({ sessionId: message.session_id }, this.now());
       return undefined;
     }
+    if (message.type === "stream_event") {
+      if (!message.parent_tool_use_id) this.streamText(message.event);
+      return undefined;
+    }
     if (message.type === "rate_limit_event") {
       const info = message.rate_limit_info;
       if (info.status === "rejected") return info.resetsAt ? info.resetsAt * 1000 : this.now().getTime() + USAGE_WAIT_MS;
@@ -464,7 +563,9 @@ export class BuildSession {
     for (const block of message.message.content) {
       if (block.type === "text" && block.text.trim()) {
         if (isClaudeQuotaError(block.text)) return this.now().getTime() + USAGE_WAIT_MS;
-        store.post("assistant", block.text.trim(), this.now());
+        const streamed = this.streamed.shift();
+        if (streamed === undefined) store.post("assistant", block.text.trim(), this.now());
+        else store.edit(streamed, block.text.trim());
       }
       if (block.type !== "tool_use") continue;
       const input = (block.input ?? {}) as Record<string, unknown>;
@@ -477,6 +578,38 @@ export class BuildSession {
       }
     }
     return undefined;
+  }
+
+  /** Shows the agent's answer while it writes it, in one message that grows; the finished message then replaces its text. */
+  private streamText(event: StreamEvent): void {
+    if (event.type === "content_block_start") {
+      this.draft = event.content_block.type === "text" ? { text: "", written: "", editedAt: 0 } : undefined;
+      return;
+    }
+    const draft = this.draft;
+    if (!draft) return;
+    if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      draft.text += event.delta.text;
+      if (Date.now() - draft.editedAt >= STREAM_EDIT_MS) this.writeDraft(draft);
+      return;
+    }
+    if (event.type === "content_block_stop") {
+      this.writeDraft(draft);
+      this.draft = undefined;
+    }
+  }
+
+  private writeDraft(draft: Draft): void {
+    const shown = draft.text.trim();
+    if (!shown || shown === draft.written) return;
+    if (draft.id === undefined) {
+      draft.id = this.deps.store.post("assistant", shown, this.now());
+      this.streamed.push(draft.id);
+    } else {
+      this.deps.store.edit(draft.id, shown);
+    }
+    draft.written = shown;
+    draft.editedAt = Date.now();
   }
 
   private options(base: string, sessionId: string | undefined): Options {
@@ -517,10 +650,12 @@ export class BuildSession {
       async (input) => text(await this.serverOperation(input)),
       { alwaysLoad: true },
     );
+    const ask = tool("preguntar", ASK_DESCRIPTION, AskInput.shape, async (input) => text(this.ask(input.pregunta, input.opciones)), { alwaysLoad: true });
     return {
       cwd: this.deps.workspace,
       env: this.deps.env,
       model: this.deps.model,
+      includePartialMessages: true,
       ...(sessionId && sessionOwner(sessionId) === "claude" ? { resume: sessionId } : {}),
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
@@ -529,7 +664,7 @@ export class BuildSession {
       systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base) },
       settingSources: ["project"],
       settings: { disableClaudeAiConnectors: true },
-      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.deps.ops ? [publish, steps, server] : [publish, steps], alwaysLoad: true }) },
+      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.deps.ops ? [publish, steps, ask, server] : [publish, steps, ask], alwaysLoad: true }) },
       agents: {
         revisor: {
           description: "Revisor independiente: revisa el cambio completo antes de publicar y devuelve los problemas o «aprobado».",
@@ -542,7 +677,6 @@ export class BuildSession {
     };
   }
 
-  /** The `pasos` tool: the steps the owner sees as the progress bar, with the one in progress as the activity line. */
   /** Leaves a server operation for the publisher and waits for its answer; a rollback can take most of an hour. */
   async serverOperation(input: { accion: (typeof OPS_ACTIONS)[number]; servicio?: string; desde?: string; lineas?: number; base?: "jarvis" | "trabajo"; sql?: string; buscar?: string; limite?: number }, signal?: AbortSignal): Promise<string> {
     const ops = this.deps.ops;
@@ -577,11 +711,18 @@ export class BuildSession {
     return "El servidor no contestó a tiempo; puede estar publicando. Probá de nuevo en unos minutos.";
   }
 
+  /** The `pasos` tool: the steps the owner sees as the progress bar, with the one in progress as the activity line. */
   setSteps(steps: { text: string; status: BuildTodo["status"] }[]): string {
     const todos = steps.map((step) => ({ content: step.text, status: step.status }));
     const current = todos.find((todo) => todo.status === "in_progress");
     this.deps.store.update({ todos, activity: current?.content ?? null }, this.now());
     return "Listo, la barra está al día.";
+  }
+
+  /** The `preguntar` tool: the question with the answers the owner can tap. */
+  ask(question: string, options: string[]): string {
+    this.deps.store.post("assistant", question.trim(), this.now(), { options: options.map((option) => option.trim()) });
+    return ASKED;
   }
 
   /** The `publicar` tool: turns the checkout's change into a reviewed-and-ready task the server publishes. */

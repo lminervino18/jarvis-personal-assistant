@@ -46,6 +46,18 @@ describe("BuildScreen dictation", () => {
 });
 
 describe("BuildScreen as a conversation", () => {
+  it("offers a question's answers as buttons until the owner answers", () => {
+    const question = { id: 2, role: "assistant" as const, text: "¿De qué color?", at: "2026-12-07T10:00:00Z", options: ["Azul", "Rojo"] };
+    const owner = { id: 1, role: "owner" as const, text: "Cambiá el botón", at: "2026-12-07T09:59:00Z" };
+    const asked = render({ chat: { messages: [owner, question], state: idle } });
+    expect(asked).toContain('class="build-option"');
+    expect(asked).toContain(">Azul</button>");
+    expect(asked).toContain("O contestá con tus palabras");
+
+    const answered = render({ chat: { messages: [owner, question, { id: 3, role: "owner", text: "Azul", at: "2026-12-07T10:01:00Z" }], state: idle } });
+    expect(answered).not.toContain('class="build-option"');
+  });
+
   it("shows the owner's messages and the agent's answers", () => {
     const html = render({
       chat: {

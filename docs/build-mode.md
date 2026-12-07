@@ -1,6 +1,12 @@
 # Build mode (Construir)
 
-Construir is a conversation with a Claude Code session that changes JARVIS itself. The owner writes or dictates as in a chat. The session answers questions about the project, and builds, reviews and publishes what he asks without asking him anything. By the owner's decision (2026-11-28) there are no approvals, no spending caps and no plan reserve. When the plan runs out, the session waits for the reset and goes on by itself.
+Construir is a conversation with a Claude Code session that changes JARVIS itself. The owner writes or dictates as in a chat. The session answers questions about the project, and builds, reviews and publishes what he asks. It works like Claude Code in a terminal (owner's decision, 2026-12-07):
+- the answer appears while it is written;
+- the owner can write while it works, and the message folds into the running turn;
+- it asks, with answers to tap, only when something is truly ambiguous;
+- it publishes on its own once the reviewer approves.
+
+By the owner's decision (2026-11-28) there are no approvals, no spending caps and no plan reserve. Construir works only on JARVIS. New projects and other repositories are asked for in the JARVIS chat, which creates a task (`task_create` with `repo` or `newProject`). When the plan runs out, the session waits for the reset and goes on by itself.
 
 Status: *implemented* and *tested with fixtures*. The first real conversation is still pending.
 
@@ -10,7 +16,8 @@ Status: *implemented* and *tested with fixtures*. The first real conversation is
 Construir (web) ──build.request──► server: message in build_messages (work.db), never through the chat model
                                      │
 agent runner (host): BuildSession reads it and resumes its Claude Code session over its own checkout
-   steps (tool `pasos`) ─► progress bar · tool use ─► activity line · text ─► answers in the chat
+   steps (tool `pasos`) ─► progress bar · tool use ─► activity line · text ─► streamed into the chat
+   question (tool `preguntar`) ─► answers as buttons, turn ends · owner's new messages ─► folded into the running turn
    pnpm check ─► subagent «revisor» ─► fixes ─► tool `publicar`
                                      │ a task on project "jarvis", source "build-chat", status ready, with the patch
 server: autoPublish signs it ─► publisher (host, user deploy): verify → prepare → apply → checks → commit → push → deploy
@@ -22,9 +29,9 @@ BuildSession: a system note to the session ─► it explains the change to the 
 
 | Piece | Code | Notes |
 | --- | --- | --- |
-| Screen | `apps/web/src/ui/BuildScreen.tsx` | Chat bubbles, a progress panel with the bar (finished steps out of all), the current activity, the steps and «Frenar». Refreshes every 2.5 s while open. |
-| Protocol | `build.list`, `build.request`, `build.stop` → `build.chat` | `build.chat` carries the conversation and the state; nothing of Construir ever reaches the main chat. |
-| Storage | `build_messages`, `build_state` (work migration 006), `apps/server/src/build-chat/build-chat-store.ts` | `system` messages are notes for the session (a publication result, a reset) and are never shown. |
+| Screen | `apps/web/src/ui/BuildScreen.tsx` | Chat bubbles, a progress panel with the bar (finished steps out of all), the current activity, the steps and «Frenar». A question's answers show as buttons under it until the owner answers. The composer stays open while it works. |
+| Protocol | `build.list`, `build.request`, `build.stop` → `build.chat`, then `build.update` | `build.chat` carries the conversation and the state. While Construir is open (a `build.list` every 15 s keeps it open for 30 s), the server checks every 300 ms and pushes `build.update` with only the messages written or rewritten since the last one, plus the state. Nothing of Construir ever reaches the main chat. |
+| Storage | `build_messages`, `build_state` (work migrations 006, 009 and 010), `apps/server/src/build-chat/build-chat-store.ts` | `system` messages are notes for the session (a publication result, a reset) and are never shown. Every write to a message takes the next `rev`, which is what `build.update` asks for. `options_json` holds a question's answers. |
 | Server | `apps/server/src/build-chat/build-chat-service.ts` | Stores the owner's messages, shows the state, marks the runner offline when its heartbeat is older than 2 minutes. |
 | Session | `apps/server/src/build-chat/build-session.ts`, prompt in `build-prompt.ts` | Runs in the agent runner. |
 | Publisher | `apps/server/src/publisher/publisher.ts` | Unchanged flow; since 2026-11-28 it accepts changes anywhere except itself and `infra/scripts/deploy.sh`. |
@@ -38,15 +45,18 @@ BuildSession: a system note to the session ─► it explains the change to the 
 - **Progress.** The always-loaded MCP tool `pasos` takes the whole list of steps, each pending, in progress or done; the prompt asks the session to call it at the start and at every step. Claude Code's own to-do tool loads on demand and the session did not use it.
 - **Review.** The subagent «revisor» (read-only tools plus Bash) checks the whole change and runs `pnpm check` before publishing.
 - **Publishing.** The `publicar` tool takes a Conventional Commit title and a summary, writes the patch against the base commit and leaves a ready task on the `jarvis` project. The server publishes it like any reviewed task. One publication at a time; the result comes back as a note to the session. A failure goes back to the session to fix, up to three in a row; then it tells the owner and waits.
+- **Live turn.** A Claude turn reads a live input instead of a fixed prompt. Every second the runner passes the owner's new messages into it, and Claude Code folds them into the turn between tool calls, as in a terminal. The input closes when a result arrives with nothing left queued (`queued_turn_count`). A message written after that waits for the next turn. Codex and Antigravity cannot take input mid-turn: there, new messages wait for the next turn.
+- **Streaming.** With `includePartialMessages`, the text is written into one message that grows (an edit at most every 150 ms), and the finished text then replaces it. Subagent text is never shown.
+- **Questions.** The always-loaded tool `preguntar` (for Codex and Antigravity too) posts the question with 2 to 4 answers and tells the session to end its turn. The owner's tap or own words arrive as the next message of the same session. The prompt allows one question at a time, only when the answer changes what gets built, and never to ask permission to publish.
 - **Explanations.** The prompt tells it to explain changes in plain words: no code, paths or commands.
 - **Usage limit.** When Claude refuses, the state turns «waiting» until the reported reset (30 minutes if unknown), then the session continues on its own.
-- **Stop.** «Frenar» interrupts the current turn. Messages written while it works are read when the turn ends.
+- **Stop.** «Frenar» interrupts the current turn (`interrupt()` needs the live input; with the old fixed prompt it was unreliable).
 - **Main chat.** Publications made by Construir add no notice to the main chat; the session reports them in Construir.
 
 ## Files and background work
 
 - **Files.** Since 2026-12-03 the owner can attach files to a request (the clip in the Construir composer, like the chat). The server copies them to `<work dir>/build/inbox/<time>-<id>/` (at most 10 files and 200 MB per request, folders older than 14 days are deleted) and the message tells the agent where they are (`build_messages.files_json`, work migration 009). The owner sees the names under their message. They are private: the agent uses them for that request and does not commit them or send them to outside services.
-- **No background work.** The session's permission channel with the SDK closes when the turn ends (single-user-turn mode), so a task that finishes later, such as a background command, an `Agent` without `run_in_background: false`, `Monitor` or `ScheduleWakeup`, would hand its notice to a session whose every tool fails with «Stream closed». `allowEverything` refuses those calls and says what to do: run in the foreground, long commands with `timeout` up to 600000 ms, and the reviewer with `run_in_background: false`.
+- **No background work.** The session's permission channel with the SDK closes when the turn ends (the live input closes with the turn's last result), so a task that finishes later, such as a background command, an `Agent` without `run_in_background: false`, `Monitor` or `ScheduleWakeup`, would hand its notice to a session whose every tool fails with «Stream closed». `allowEverything` refuses those calls and says what to do: run in the foreground, long commands with `timeout` up to 600000 ms, and the reviewer with `run_in_background: false`.
 
 ## Publisher steps
 

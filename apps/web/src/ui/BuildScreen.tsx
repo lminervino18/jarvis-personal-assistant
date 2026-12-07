@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { BuildChatState } from "@jarvis/contracts";
+import type { BuildChatMessage, BuildChatState } from "@jarvis/contracts";
 import { Markdown } from "../conversation/markdown.js";
 import type { BuildChat, Notice, SessionSnapshot } from "../conversation/session.js";
 import { useDialogFocus } from "../hooks.js";
@@ -26,7 +26,7 @@ interface Props {
   embedded?: boolean;
 }
 
-const REFRESH_MS = 2500;
+const REFRESH_MS = 15_000;
 
 const publishSteps: Record<string, string> = {
   verify: "verificando",
@@ -61,6 +61,12 @@ export function buildStatusLine(state: BuildChatState, now = new Date()): string
   }
   if (state.status === "working") return state.activity ?? "Trabajando…";
   return null;
+}
+
+/** The agent's last message when it is a question the owner has not answered yet. */
+export function pendingQuestion(chat: BuildChat | null): BuildChatMessage | undefined {
+  const last = chat?.messages.at(-1);
+  return last?.role === "assistant" && last.options?.length ? last : undefined;
 }
 
 function Progress({ state, onStop }: { state: BuildChatState; onStop(): void }) {
@@ -106,12 +112,15 @@ export function BuildScreen(props: Props) {
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
   const messages = chat?.messages ?? [];
+  const question = pendingQuestion(chat);
+  const lastLength = messages.at(-1)?.text.length ?? 0;
 
   useEffect(() => {
+    if (!online) return;
     onRefresh();
     const timer = setInterval(onRefresh, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [onRefresh]);
+  }, [onRefresh, online]);
 
   useEffect(() => {
     if (embedded) return;
@@ -122,7 +131,7 @@ export function BuildScreen(props: Props) {
 
   useEffect(() => {
     list.current?.lastElementChild?.scrollIntoView({ block: "end" });
-  }, [messages.length]);
+  }, [messages.length, lastLength]);
 
   return (
     <section ref={dialog} className={`build${embedded ? " build-embedded" : ""}`} {...(embedded ? {} : { role: "dialog", "aria-modal": true, tabIndex: -1 })} aria-labelledby="build-title">
@@ -141,7 +150,7 @@ export function BuildScreen(props: Props) {
       <div className="build-list">
         {chat === null && <p className="build-empty">{online ? "Cargando…" : "Sin conexión con el servidor. Reintento solo en cuanto vuelva."}</p>}
         {chat !== null && messages.length === 0 && (
-          <p className="build-empty">Contame qué querés que cambie en mí o preguntame cómo funciona algo. Lo construyo, lo reviso con otro agente y lo publico sin pedirte nada.</p>
+          <p className="build-empty">Contame qué querés que cambie en mí o preguntame cómo funciona algo. Si algo no me queda claro te pregunto; cuando otro agente lo revisa, lo publico solo.</p>
         )}
         <ol className="build-thread" ref={list}>
           {messages.map((message) =>
@@ -153,6 +162,15 @@ export function BuildScreen(props: Props) {
             ) : (
               <li key={message.id} className="build-turn build-reply">
                 <Markdown text={message.text} />
+                {message === question && (
+                  <div className="build-options" role="group" aria-label="Respuestas">
+                    {question.options?.map((option) => (
+                      <button key={option} type="button" className="build-option" disabled={!online} onClick={() => onRequest(option, [])}>
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </li>
             ),
           )}
@@ -178,7 +196,7 @@ export function BuildScreen(props: Props) {
           onDictationStop={onDictationStop}
           onDictationCancel={onDictationCancel}
           onStop={() => {}}
-          placeholder={chat?.state.status === "working" ? "Escribí: lo leo cuando termine este paso" : "¿Qué construimos?"}
+          placeholder={chat?.state.status === "working" ? "Escribí cuando quieras: lo tomo sobre la marcha" : question ? "O contestá con tus palabras" : "¿Qué construimos?"}
         />
       </div>
     </section>

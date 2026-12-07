@@ -605,6 +605,8 @@ const app = await buildApp({
   build: buildChat
     ? {
         view: () => buildChat.view(),
+        version: () => buildChat.version(),
+        changes: (rev) => buildChat.changes(rev),
         request: (text, attachmentIds) => {
           const files = attachmentIds?.length && config.tasks ? saveBuildFiles(attachments, config.tasks.workDir, attachmentIds) : undefined;
           const lost = attachmentIds?.length && !files ? "\n\n(El dueño intentó mandar archivos pero no llegaron al servidor del constructor: decile que los mande de nuevo.)" : "";

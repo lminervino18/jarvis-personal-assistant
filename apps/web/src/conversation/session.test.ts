@@ -442,6 +442,28 @@ describe("Session voice turns", () => {
     expect(socket().last("build.stop")).toEqual({ type: "build.stop" });
   });
 
+  it("applies Construir's pushed changes: a message written in place is replaced, a new one appended", () => {
+    const { session, socket, connect } = setup();
+    connect(true);
+    socket().server({ type: "build.update", messages: [{ id: 9, role: "assistant", text: "suelto", at: "2026-12-07T10:00:00.000Z" }], state: { status: "working", steps: [] } });
+    expect(session.getSnapshot().buildChat).toBeNull();
+
+    const owner = { id: 1, role: "owner" as const, text: "hola", at: "2026-12-07T10:00:00.000Z" };
+    socket().server({ type: "build.chat", messages: [owner, { id: 2, role: "assistant", text: "Ya", at: "2026-12-07T10:00:01.000Z" }], state: { status: "working", steps: [] } });
+    socket().server({
+      type: "build.update",
+      messages: [
+        { id: 2, role: "assistant", text: "Ya está", at: "2026-12-07T10:00:01.000Z" },
+        { id: 3, role: "assistant", text: "¿Azul o rojo?", at: "2026-12-07T10:00:02.000Z", options: ["Azul", "Rojo"] },
+      ],
+      state: { status: "idle", steps: [] },
+    });
+    expect(session.getSnapshot().buildChat).toEqual({
+      messages: [owner, { id: 2, role: "assistant", text: "Ya está", at: "2026-12-07T10:00:01.000Z" }, { id: 3, role: "assistant", text: "¿Azul o rojo?", at: "2026-12-07T10:00:02.000Z", options: ["Azul", "Rojo"] }],
+      state: { status: "idle", steps: [] },
+    });
+  });
+
   it("closes the microphone when the conversation ends", async () => {
     const { session, socket, connect } = setup();
     connect(true);

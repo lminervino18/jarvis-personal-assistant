@@ -9,6 +9,10 @@ export interface BuildMessage {
   createdAt: string;
   /** Files the owner sent with it: their folder under the work directory and their names. */
   files?: { dir: string; names: string[] };
+  /** The answers the agent offers when it asks the owner something. */
+  options?: string[];
+  /** Grows on every write to any message, so readers can ask only for what changed. */
+  rev: number;
 }
 
 interface MessageRow {
@@ -17,9 +21,22 @@ interface MessageRow {
   text: string;
   created_at: string;
   files_json: string | null;
+  options_json: string | null;
+  rev: number;
 }
 
-const toMessage = (row: MessageRow): BuildMessage => ({ id: row.id, role: row.role, text: row.text, createdAt: row.created_at, ...(row.files_json ? { files: JSON.parse(row.files_json) as BuildMessage["files"] } : {}) });
+const COLUMNS_READ = "id, role, text, created_at, files_json, options_json, rev";
+const NEXT_REV = "(SELECT COALESCE(MAX(rev), 0) + 1 FROM build_messages)";
+
+const toMessage = (row: MessageRow): BuildMessage => ({
+  id: row.id,
+  role: row.role,
+  text: row.text,
+  createdAt: row.created_at,
+  rev: row.rev,
+  ...(row.files_json ? { files: JSON.parse(row.files_json) as BuildMessage["files"] } : {}),
+  ...(row.options_json ? { options: JSON.parse(row.options_json) as string[] } : {}),
+});
 
 export interface BuildTodo {
   content: string;
@@ -89,17 +106,22 @@ function toValue(key: keyof BuildStatePatch, value: unknown): string | number | 
 export class BuildChatStore {
   constructor(private readonly db: Db) {}
 
-  post(role: BuildRole, text: string, now: Date, files?: BuildMessage["files"]): number {
+  post(role: BuildRole, text: string, now: Date, extra: { files?: BuildMessage["files"]; options?: string[] } = {}): number {
     return Number(
       this.db
-        .prepare("INSERT INTO build_messages (role, text, handled, created_at, files_json) VALUES (?, ?, ?, ?, ?)")
-        .run(role, text, role === "assistant" ? 1 : 0, now.toISOString(), files ? JSON.stringify(files) : null).lastInsertRowid,
+        .prepare(`INSERT INTO build_messages (role, text, handled, created_at, files_json, options_json, rev) VALUES (?, ?, ?, ?, ?, ?, ${NEXT_REV})`)
+        .run(role, text, role === "assistant" ? 1 : 0, now.toISOString(), extra.files ? JSON.stringify(extra.files) : null, extra.options ? JSON.stringify(extra.options) : null).lastInsertRowid,
     );
+  }
+
+  /** Rewrites a message the agent is still writing. */
+  edit(id: number, text: string): void {
+    this.db.prepare(`UPDATE build_messages SET text = ?, rev = ${NEXT_REV} WHERE id = ?`).run(text, id);
   }
 
   /** Messages the agent has not read yet, oldest first. */
   pending(): BuildMessage[] {
-    return (this.db.prepare("SELECT id, role, text, created_at, files_json FROM build_messages WHERE handled = 0 ORDER BY id").all() as MessageRow[]).map(toMessage);
+    return (this.db.prepare(`SELECT ${COLUMNS_READ} FROM build_messages WHERE handled = 0 ORDER BY id`).all() as MessageRow[]).map(toMessage);
   }
 
   markHandled(ids: number[]): void {
@@ -115,8 +137,18 @@ export class BuildChatStore {
 
   /** The conversation the owner sees: their messages and the answers, the last `limit`. */
   messages(limit = 200): BuildMessage[] {
-    const rows = this.db.prepare("SELECT id, role, text, created_at, files_json FROM build_messages WHERE role != 'system' ORDER BY id DESC LIMIT ?").all(limit) as MessageRow[];
+    const rows = this.db.prepare(`SELECT ${COLUMNS_READ} FROM build_messages WHERE role != 'system' ORDER BY id DESC LIMIT ?`).all(limit) as MessageRow[];
     return rows.reverse().map(toMessage);
+  }
+
+  /** The visible messages written or rewritten after `rev`, oldest first. */
+  changedSince(rev: number, limit = 200): BuildMessage[] {
+    return (this.db.prepare(`SELECT ${COLUMNS_READ} FROM build_messages WHERE role != 'system' AND rev > ? ORDER BY id LIMIT ?`).all(rev, limit) as MessageRow[]).map(toMessage);
+  }
+
+  /** The latest write to any message. */
+  revision(): number {
+    return (this.db.prepare("SELECT COALESCE(MAX(rev), 0) AS rev FROM build_messages").get() as { rev: number }).rev;
   }
 
   state(): BuildState {

@@ -65,6 +65,14 @@ export interface BuildChat {
   state: BuildChatState;
 }
 
+/** The conversation with what changed applied: a known message is replaced, a new one goes in order. */
+export function mergeBuildMessages(current: BuildChatMessage[], changed: BuildChatMessage[]): BuildChatMessage[] {
+  if (changed.length === 0) return current;
+  const byId = new Map(current.map((message) => [message.id, message]));
+  for (const message of changed) byId.set(message.id, message);
+  return [...byId.values()].sort((left, right) => left.id - right.id);
+}
+
 export interface Levels {
   input: number;
   output: number;
@@ -708,6 +716,9 @@ export class Session {
         break;
       case "build.chat":
         this.buildChat = { messages: message.messages, state: message.state };
+        break;
+      case "build.update":
+        if (this.buildChat) this.buildChat = { messages: mergeBuildMessages(this.buildChat.messages, message.messages), state: message.state };
         break;
       case "error":
         if (!message.turnId) this.setNotice("error", message.message);
