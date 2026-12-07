@@ -15,6 +15,7 @@ function fakeAgentAgy(options: {
   attemptForbiddenTool?: boolean;
   updateSteps?: boolean;
   failGeminiQuota?: boolean;
+  resultError?: string;
 } = {}): { binary: string; workspace: string } {
   const root = mkdtempSync(join(tmpdir(), "jarvis-agy-agent-test-"));
   dirs.push(root);
@@ -82,6 +83,11 @@ if (${JSON.stringify(options.updateSteps === true)}) {
   if (${JSON.stringify(options.failWriteOutside === true)}) {
     await callTool('write_file', { path: '../escape.txt', content: 'blocked' });
   }
+  const resultError = ${JSON.stringify(options.resultError ?? null)};
+  if (resultError) {
+    emit({ event: 'result', result: { conversation_id: 'agy-agent-1', status: 'ERROR', error: resultError } });
+    process.exit(1);
+  }
   emit({
     event: 'result',
     result: {
@@ -99,9 +105,10 @@ if (${JSON.stringify(options.updateSteps === true)}) {
   return { binary, workspace: root };
 }
 
-function makeRequest(cwd: string, role: AgentRunRequest["role"] = "executor"): AgentRunRequest {
+function makeRequest(cwd: string, role: AgentRunRequest["role"] = "executor", resumeSessionId?: string): AgentRunRequest {
   return {
     role,
+    ...(resumeSessionId ? { resumeSessionId } : {}),
     taskId: "t-agy-1",
     prompt: "Create hello.txt",
     dirs: { cwd, readable: [], forbiddenRoot: cwd },
@@ -140,6 +147,23 @@ describe("AntigravityAgentBackend", () => {
     const fake = fakeAgentAgy({ attemptForbiddenTool: true });
     const backend = new AntigravityAgentBackend({ binary: fake.binary, timeoutMs: 30_000 });
     const result = await backend.run(makeRequest(fake.workspace, "executor"));
+    expect(result.error?.code).toBe("internal");
+  });
+
+  it("reports resume_failed only when a resumed conversation failed before changing anything", async () => {
+    const untouched = fakeAgentAgy({ resultError: "conversation agy-old not found" });
+    const backend = new AntigravityAgentBackend({ binary: untouched.binary, timeoutMs: 30_000 });
+    expect((await backend.run(makeRequest(untouched.workspace, "executor", "agy-old"))).error?.code).toBe("resume_failed");
+
+    const changed = fakeAgentAgy({ writeFixture: true, resultError: "stream ended unexpectedly" });
+    const afterWrite = await new AntigravityAgentBackend({ binary: changed.binary, timeoutMs: 30_000 }).run(makeRequest(changed.workspace, "executor", "agy-old"));
+    expect(readFileSync(join(changed.workspace, "hello.txt"), "utf8")).toBe("from-antigravity");
+    expect(afterWrite.error?.code).toBe("internal");
+  });
+
+  it("never reports resume_failed for a fresh conversation, even when the error mentions resuming", async () => {
+    const fake = fakeAgentAgy({ resultError: "could not resume the model stream" });
+    const result = await new AntigravityAgentBackend({ binary: fake.binary, timeoutMs: 30_000 }).run(makeRequest(fake.workspace, "executor"));
     expect(result.error?.code).toBe("internal");
   });
 

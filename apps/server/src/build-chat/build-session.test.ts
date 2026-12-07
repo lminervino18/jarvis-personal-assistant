@@ -475,6 +475,24 @@ describe("Construir with Codex", () => {
     expect(env.visible().at(-1)).toBe("assistant: Te ayudo con eso.");
   });
 
+  it("starts a fresh provider session when the stored one is gone, instead of stalling the request", async () => {
+    const calls: AgentRunRequest[] = [];
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      calls.push(request);
+      if (request.resumeSessionId) return { costUsd: 0, turns: 0, models: [], error: { code: "resume_failed", message: "Codex coding session unavailable" } };
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-2", output: { answer: "Listo, seguí desde cero." } };
+    } };
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
+    env.store.update({ sessionId: "codex:thread-lost" }, env.at());
+    env.service.request("Seguí con lo de ayer");
+    await env.session.tick();
+
+    expect(calls.map((call) => call.resumeSessionId)).toEqual(["thread-lost", undefined]);
+    expect(env.store.state()).toMatchObject({ sessionId: "codex:thread-2", status: "idle" });
+    expect(env.visible().at(-1)).toBe("assistant: Listo, seguí desde cero.");
+    expect(env.store.pending()).toEqual([]);
+  });
+
   it("continues a Claude quota-limited request with Codex without asking again", async () => {
     const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Date.parse("2026-11-28T14:00:00Z") / 1000 } } as unknown as SDKMessage;
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {

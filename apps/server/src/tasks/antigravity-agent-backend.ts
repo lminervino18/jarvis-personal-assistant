@@ -31,6 +31,15 @@ function toAgentError(detail: unknown): AgentErrorCode {
   return code;
 }
 
+/**
+ * An unexplained failure is `resume_failed` only when the run resumed a conversation and changed
+ * nothing, so starting over is safe; otherwise it is `internal`.
+ */
+function unexplainedFailure(code: AgentErrorCode, resumed: boolean, mutated: boolean): AgentErrorCode {
+  if (code !== "internal" && code !== "resume_failed") return code;
+  return resumed && !mutated ? "resume_failed" : "internal";
+}
+
 function isAllowedAgentTool(toolName: string, webSearch: boolean): boolean {
   if (toolName.startsWith("mcp_jarvis_dev_")) return true;
   if (toolName === "call_mcp_tool") return true;
@@ -231,13 +240,13 @@ export class AntigravityAgentBackend implements AgentBackend {
       if (request.signal.aborted) return { result: failure("cancelled", "Antigravity coding turn cancelled", sessionId, undefined, models), mutated };
       if (timedOut) return { result: failure("timeout", "Antigravity coding turn timed out", sessionId, undefined, models), mutated };
       if (!finalResult) {
-        const code = toAgentError(stderr || "Antigravity ended without result");
+        const code = unexplainedFailure(toAgentError(stderr || "Antigravity ended without result"), !!resumeSessionId, mutated);
         return { result: failure(code === "internal" ? "unavailable" : code, (stderr.trim() || "Antigravity coding turn unavailable").slice(0, 300), sessionId, undefined, models), mutated };
       }
       if (finalResult.status !== "SUCCESS") {
         const detail = String(finalResult.error ?? stderr ?? finalResult.status);
-        const code = toAgentError(detail);
-        return { result: failure(resumeSessionId && code === "internal" ? "resume_failed" : code, detail.slice(0, 300) || "Antigravity coding turn failed", sessionId, undefined, models), mutated };
+        const code = unexplainedFailure(toAgentError(detail), !!resumeSessionId, mutated);
+        return { result: failure(code, detail.slice(0, 300) || "Antigravity coding turn failed", sessionId, undefined, models), mutated };
       }
       if (failedMutation) {
         return { result: failure("internal", "JARVIS development tool failed; inspect workspace before continuing", sessionId, undefined, models), mutated };

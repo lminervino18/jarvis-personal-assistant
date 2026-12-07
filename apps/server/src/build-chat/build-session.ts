@@ -491,9 +491,16 @@ export class BuildSession {
     const previous = this.deps.store.state().sessionId;
     const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
     const history = this.deps.store.messages(24).map((item) => `${item.role}: ${item.text.slice(0, 800)}`).join("\n").slice(-6_000);
+    const run = (resume: string | undefined) =>
+      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
-      const result = await backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resumeSessionId ? { resumeSessionId } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
+      let result = await run(resumeSessionId);
+      if (result.error?.code === "resume_failed" && resumeSessionId) {
+        this.deps.log.warn({ provider }, "External build session could not be resumed; starting a new one");
+        this.deps.store.update({ sessionId: null }, this.now());
+        result = await run(undefined);
+      }
       if (published) {
         this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
         this.deps.store.post("assistant", "Lo estoy publicando.", this.now());

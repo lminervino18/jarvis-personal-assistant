@@ -13,6 +13,7 @@ export type AgentErrorCode =
   | "timeout"
   | "invalid_output"
   | "model_policy"
+  /** The stored session could not be continued and the run changed nothing, so a fresh session is safe. */
   | "resume_failed"
   | "internal";
 
