@@ -47,6 +47,8 @@ export interface SessionSnapshot {
   callActive: boolean;
   callMuted: boolean;
   dictation: "idle" | "recording" | "transcribing";
+  /** What the server has understood so far of the dictation in progress. */
+  dictationPartial: string;
   /** The latest dictated text; `id` changes with every new transcript, `send` asks the composer to send it right away. */
   dictated: { id: number; text: string; send: boolean } | null;
   audioBlocked: boolean;
@@ -106,6 +108,8 @@ interface TurnTiming {
 }
 
 const MAX_VIEWPORT_REPORTS = 6;
+const MAX_DICTATION_RETRIES = 2;
+const DICTATION_RETRY_MS = 1500;
 const MAX_CAPTURE_REPORTS = 3;
 const INITIAL_LISTEN_MS = 12_000;
 const CALL_LISTEN_MS = 5 * 60_000;
@@ -153,6 +157,13 @@ export class Session {
   private readonly dictationTurns = new Set<string>();
   private dictated: SessionSnapshot["dictated"] = null;
   private dictationSend = false;
+  /** The whole recording, kept until its transcript arrives so a failure or a dropped connection never loses it. */
+  private dictationPcm: Uint8Array[] = [];
+  private dictationUnsent = false;
+  private dictationResendOnReady = false;
+  private dictationRetries = 0;
+  private dictationPartial = "";
+  private dictationRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private sample: Int16Array[] | null = null;
   private sampling = false;
   private audioWanted = false;
@@ -330,8 +341,12 @@ export class Session {
   async startDictation(): Promise<void> {
     if (!this.canRecord()) return;
     this.dictationWanted = true;
+    this.resetDictationAudio();
     const turnId = await this.openRecorder(() => this.dictationWanted);
-    if (!turnId) return;
+    if (!turnId) {
+      this.resetDictationAudio();
+      return;
+    }
     this.dictationTurn = turnId;
     this.dictationTurns.add(turnId);
     this.dictation = "recording";
@@ -347,9 +362,62 @@ export class Session {
     if (this.dictation !== "recording" || !this.dictationTurn) return;
     this.dictationSend = send;
     this.closeRecorderMicrophone();
-    this.client.send({ type: "audio.end", turnId: this.dictationTurn });
     this.dictation = "transcribing";
+    if (this.dictationUnsent || !this.client.send({ type: "audio.end", turnId: this.dictationTurn })) this.resendDictation();
     this.emit();
+  }
+
+  private resetDictationAudio(): void {
+    clearTimeout(this.dictationRetryTimer);
+    this.dictationPcm = [];
+    this.dictationUnsent = false;
+    this.dictationResendOnReady = false;
+    this.dictationRetries = 0;
+    this.dictationPartial = "";
+  }
+
+  private giveUpDictation(): void {
+    const partial = this.dictationPartial;
+    this.resetDictationAudio();
+    this.dictation = "idle";
+    this.dictationTurn = null;
+    if (partial) {
+      this.dictated = { id: (this.dictated?.id ?? 0) + 1, text: partial, send: false };
+      this.setNotice("warning", "Quedó incompleto: transcribí solo hasta donde llegué. Revisalo.");
+    } else {
+      this.setNotice("warning", "No pude transcribir el audio. Probá de nuevo o escribime.");
+    }
+    this.emit();
+  }
+
+  private recordDictationFrame(pcm: Int16Array): void {
+    this.inputLevel = levelFromDbfs(rmsDbfs(pcm));
+    const bytes = pcm16ToBytes(pcm);
+    this.dictationPcm.push(bytes);
+    if (!this.dictationTurn || this.dictationUnsent) return;
+    if (!this.client.sendAudio(this.dictationTurn, bytes)) this.dictationUnsent = true;
+  }
+
+  private resendDictation(): void {
+    clearTimeout(this.dictationRetryTimer);
+    const conversationId = this.client.conversationId;
+    if (this.dictationRetries >= MAX_DICTATION_RETRIES) return this.giveUpDictation();
+    const turnId = this.newId();
+    const begin = { type: "audio.begin", conversationId: conversationId ?? "", turnId, format: STT_INPUT_FORMAT, replyMode: this.replyMode(), purpose: "dictation" } as const;
+    if (this.status !== "ready" || !conversationId || !this.client.send(begin)) {
+      this.dictationResendOnReady = true;
+      this.setNotice("info", "Sin conexión: transcribo tu audio apenas vuelva.");
+      return;
+    }
+    this.dictationResendOnReady = false;
+    this.dictationUnsent = false;
+    this.dictationRetries += 1;
+    this.dictationPartial = "";
+    this.dictationTurn = turnId;
+    this.dictationTurns.add(turnId);
+    for (const chunk of this.dictationPcm) this.client.sendAudio(turnId, chunk);
+    this.client.send({ type: "audio.end", turnId });
+    this.dictation = "transcribing";
   }
 
   /** Records a voice sample for training: 16 kHz PCM kept on the device until `stopSample`. */
@@ -411,10 +479,7 @@ export class Session {
     try {
       const engine = this.ensureEngine();
       await engine.resume();
-      await engine.startMicrophone((pcm) => {
-        this.inputLevel = levelFromDbfs(rmsDbfs(pcm));
-        this.sendFrame(pcm);
-      });
+      await engine.startMicrophone((pcm) => this.recordDictationFrame(pcm.slice()));
       this.reportCapture();
       if (!wanted()) {
         engine.stopMicrophone();
@@ -428,6 +493,8 @@ export class Session {
         return null;
       }
       this.captureTurn = turnId;
+      this.dictationTurn = turnId;
+      for (const chunk of this.dictationPcm) this.client.sendAudio(turnId, chunk);
       return turnId;
     } catch (error) {
       this.setNotice("warning", micMessage(error));
@@ -445,6 +512,7 @@ export class Session {
       this.client.send({ type: "turn.cancel", turnId: this.dictationTurn, reason: "user_stop" });
       this.closeRecorderMicrophone();
     }
+    this.resetDictationAudio();
     this.dictation = "idle";
     this.dictationTurn = null;
     this.emit();
@@ -457,9 +525,21 @@ export class Session {
   }
 
   private onDictationMessage(message: ServerMessage & { turnId: string }): void {
-    if (message.type === "transcript" && !message.final) return;
+    if (message.type === "transcript" && !message.final) {
+      if (message.turnId === this.dictationTurn && message.text) {
+        this.dictationPartial = message.text;
+        this.emit();
+      }
+      return;
+    }
     this.dictationTurns.delete(message.turnId);
     if (message.turnId !== this.dictationTurn) return;
+    if (message.type === "error" && message.code === "stt_failed" && this.dictation === "transcribing" && this.dictationPcm.length > 0) {
+      if (this.dictationRetries >= MAX_DICTATION_RETRIES) return this.giveUpDictation();
+      this.dictationRetryTimer = setTimeout(() => this.resendDictation(), DICTATION_RETRY_MS);
+      return;
+    }
+    this.resetDictationAudio();
     if (this.dictation === "recording") this.closeRecorderMicrophone();
     this.dictation = "idle";
     this.dictationTurn = null;
@@ -629,9 +709,14 @@ export class Session {
     this.status = status;
     if (status !== "ready") {
       this.activity.connectionLost();
-      if (this.dictation === "recording") this.engine?.stopMicrophone();
-      this.dictation = "idle";
-      this.dictationTurn = null;
+      if (this.dictation !== "idle" && this.dictationPcm.length > 0) {
+        this.dictationUnsent = true;
+        if (this.dictation === "transcribing") this.dictationResendOnReady = true;
+      } else {
+        if (this.dictation === "recording") this.engine?.stopMicrophone();
+        this.dictation = "idle";
+        this.dictationTurn = null;
+      }
       this.voice.cancel();
       this.captureTurn = null;
       this.engine?.player.stop();
@@ -666,6 +751,7 @@ export class Session {
         this.thread = reduceThread(this.thread, message, this.isoNow());
         if (this.callActive) this.client.send({ type: "call.state", active: true });
         this.rearm();
+        if (this.dictationResendOnReady) this.resendDictation();
         break;
       case "state":
         if (message.state === "transcribing" && message.turnId) this.onUtteranceClosed(message.turnId);
@@ -973,6 +1059,7 @@ export class Session {
       callActive: this.callActive,
       callMuted: this.callMuted,
       dictation: this.dictation,
+      dictationPartial: this.dictationPartial,
       dictated: this.dictated,
       audioBlocked: this.audioWanted && this.engine !== null && !this.engine.running,
       notice: this.notice,

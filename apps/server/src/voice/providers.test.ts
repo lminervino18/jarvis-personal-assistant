@@ -52,6 +52,23 @@ describe("OpenAiCompatibleStt", () => {
     expect(wav.pcm).toEqual(audio);
   });
 
+  it("tries again after a server error instead of losing the audio", async () => {
+    const answers = [new Response("", { status: 503 }), Response.json({ text: "hola" })];
+    const { calls, stt } = setup(() => answers.shift() as Response);
+    const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
+    capture.push(tone(16000, 1));
+    expect((await capture.finish()).text).toBe("hola");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("does not retry a request the provider rejected", async () => {
+    const { calls, stt } = setup(() => new Response("", { status: 400 }));
+    const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
+    capture.push(tone(16000, 1));
+    await expect(capture.finish()).rejects.toThrow(/400/);
+    expect(calls).toHaveLength(1);
+  });
+
   it("sends the vocabulary prompt and drops a transcript that only echoes it", async () => {
     const calls: RequestInit[] = [];
     const fetcher = (async (_url: string, init: RequestInit) => {

@@ -21,6 +21,18 @@ function repeatsPrompt(transcript: string, prompt: string): boolean {
   return head.length > 0 && words(transcript).join(" ").includes(head);
 }
 const MIN_AUDIO_MS = 150;
+const MAX_ATTEMPTS = 2;
+const RETRY_DELAY_MS = 600;
+const MAX_TIMEOUT_MS = 60_000;
+
+class TranscriptionError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 const DEFAULT_TIMEOUT_MS = 20_000;
 const FILE_TIMEOUT_MS = 60_000;
 const SEGMENTS_TIMEOUT_MS = 5 * 60_000;
@@ -89,17 +101,32 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     const audioMs = pcmDurationMs(pcm.byteLength, format.sampleRate);
     if (audioMs < MIN_AUDIO_MS) return { text: "", provider: this.provider, latencyMs: 0, audioMs };
     const startedAt = performance.now();
-    const response = await (this.options.fetch ?? fetch)(`${this.options.baseUrl}/audio/transcriptions`, {
-      method: "POST",
-      headers: this.options.apiKey ? { authorization: `Bearer ${this.options.apiKey}` } : {},
-      body: this.buildForm(pcm, format),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS)]),
+    const timeoutMs = this.options.timeoutMs ?? Math.min(DEFAULT_TIMEOUT_MS + audioMs / 2, MAX_TIMEOUT_MS);
+    const body = await this.withRetries(signal, async () => {
+      const response = await (this.options.fetch ?? fetch)(`${this.options.baseUrl}/audio/transcriptions`, {
+        method: "POST",
+        headers: this.options.apiKey ? { authorization: `Bearer ${this.options.apiKey}` } : {},
+        body: this.buildForm(pcm, format),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
+      });
+      if (!response.ok) throw new TranscriptionError(`${this.provider} transcription failed with status ${response.status}`, response.status);
+      return (await response.json()) as { text?: unknown };
     });
-    if (!response.ok) throw new Error(`${this.provider} transcription failed with status ${response.status}`);
-    const body = (await response.json()) as { text?: unknown };
     if (typeof body.text !== "string") throw new Error(`${this.provider} returned no transcript`);
     const text = this.prompt && repeatsPrompt(body.text, this.prompt) ? "" : body.text.trim();
     return { text, provider: this.provider, latencyMs: performance.now() - startedAt, audioMs };
+  }
+
+  private async withRetries<T>(signal: AbortSignal, attempt: () => Promise<T>): Promise<T> {
+    for (let tried = 1; ; tried++) {
+      try {
+        return await attempt();
+      } catch (error) {
+        const transient = !(error instanceof TranscriptionError) || error.status === 429 || error.status >= 500;
+        if (signal.aborted || !transient || tried >= MAX_ATTEMPTS) throw error;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS * tried));
+      }
+    }
   }
 
   async transcribeFile(file: { data: Uint8Array; mediaType: string; fileName: string }, signal?: AbortSignal): Promise<string> {

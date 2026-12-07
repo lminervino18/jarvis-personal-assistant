@@ -304,6 +304,16 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect(db.prepare("SELECT count(*) AS n FROM turns WHERE id = ?").get(turnId)).toEqual({ n: 0 });
   });
 
+  it("shows partial text while a long dictation is still going", async () => {
+    const { port } = await startServer();
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId, 1, "dictation");
+    const partial = await client.waitFor("transcript", (m) => !m.final && m.turnId === turnId);
+    expect(partial.text).toBeTruthy();
+  });
+
   it("stops speaking right away when the owner interrupts", async () => {
     const { port } = await startServer({ msPerChar: 80, chunkDelayMs: 20 }, "Esta es una respuesta larga que se va a interrumpir. Y esta otra parte no debería sonar nunca.");
     const client = await VoiceClient.connect(port);

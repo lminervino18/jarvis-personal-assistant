@@ -117,7 +117,14 @@ interface Capture {
   endpoint?: { reason: string; ms: number };
   /** Why the phone ended the capture, when it did. */
   endReason?: "manual" | "silence" | "limit";
+  /** Dictation only: the running partial transcript, shown while the owner talks and kept if the final one fails. */
+  live?: { busy: boolean; at: number; bytes: number; text: string };
 }
+
+/** A dictation shows what was heard so far this often, until it passes `LIVE_PARTIAL_MAX_SECONDS` of audio. */
+const LIVE_PARTIAL_EVERY_MS = 2_500;
+const LIVE_PARTIAL_MIN_NEW_SECONDS = 1;
+const LIVE_PARTIAL_MAX_SECONDS = 90;
 
 /** Seconds of each call utterance used to recognize the speaker. */
 const SPEAKER_WINDOW_SECONDS = 3;
@@ -488,6 +495,7 @@ export class ClientConnection implements Subscriber {
       maxBytes: message.format.sampleRate * 2 * MAX_CAPTURE_SECONDS,
       replyMode: message.replyMode,
       dictation: message.purpose === "dictation",
+      ...(message.purpose === "dictation" ? { live: { busy: false, at: performance.now(), bytes: 0, text: "" } } : {}),
       provisional: message.duringPlayback === true,
       paused: false,
       generation: 0,
@@ -522,11 +530,34 @@ export class ClientConnection implements Subscriber {
       return;
     }
     capture.capture.push(frame.payload);
+    if (capture.live) this.sendLivePartial(frame.turnId, capture);
     if (this.inCall && this.deps.speaker && !capture.dictation && capture.voiceBytes < capture.sampleRate * 2 * SPEAKER_WINDOW_SECONDS) {
       capture.voice.push(Buffer.from(frame.payload));
       capture.voiceBytes += frame.payload.byteLength;
     }
     if (this.inCall && !capture.dictation) this.watchContinuousSpeech(frame.turnId, capture, frame.payload);
+  }
+
+  private sendLivePartial(turnId: string, capture: Capture): void {
+    const live = capture.live;
+    const perSecond = capture.sampleRate * 2;
+    if (!live || live.busy || !capture.capture.peek || capture.bytes > perSecond * LIVE_PARTIAL_MAX_SECONDS) return;
+    if (performance.now() - live.at < LIVE_PARTIAL_EVERY_MS || capture.bytes - live.bytes < perSecond * LIVE_PARTIAL_MIN_NEW_SECONDS) return;
+    live.busy = true;
+    live.at = performance.now();
+    live.bytes = capture.bytes;
+    capture.capture
+      .peek()
+      .then((result) => {
+        const text = result.text.trim();
+        if (!text || isStockPhrase(text) || this.captures.get(turnId) !== capture) return;
+        live.text = text;
+        this.send({ type: "transcript", turnId, text, final: false });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        live.busy = false;
+      });
   }
 
   /**

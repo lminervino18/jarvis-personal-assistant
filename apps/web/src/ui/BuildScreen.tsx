@@ -12,6 +12,7 @@ interface Props {
   notice: Notice | null;
   dictation: SessionSnapshot["dictation"];
   dictated: SessionSnapshot["dictated"];
+  dictationPartial?: string;
   levels: () => { input: number };
   onDictate(): void;
   onDictationStop(send: boolean): void;
@@ -107,7 +108,7 @@ function Progress({ state, onStop }: { state: BuildChatState; onStop(): void }) 
  * the owner asks, has it reviewed and publishes it on its own; the bar shows its steps.
  */
 export function BuildScreen(props: Props) {
-  const { chat, online, notice, dictation, dictated, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onStop, onClose, embedded } = props;
+  const { chat, online, notice, dictation, dictated, dictationPartial, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onStop, onClose, embedded } = props;
   const list = useRef<HTMLOListElement>(null);
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
@@ -189,6 +190,7 @@ export function BuildScreen(props: Props) {
           busy={false}
           dictation={dictation}
           dictated={dictated}
+          {...(dictationPartial ? { dictationPartial } : {})}
           levels={levels}
           onSend={(value, attachments) => onRequest(value, attachments)}
           {...(onAttach ? { onAttach } : {})}

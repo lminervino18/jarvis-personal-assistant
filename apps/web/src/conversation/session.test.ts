@@ -530,6 +530,53 @@ describe("speaker, voice notes and calls", () => {
     expect(socket().last("user.text")).toBeUndefined();
   });
 
+  it("shows what was heard while dictating and keeps the recording to send it again when the transcript fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, socket, engine, connect } = setup();
+      connect(true);
+      await session.startDictation();
+      const first = socket().last("audio.begin")?.turnId as string;
+      engine().feed(0.1, 5);
+      socket().server({ type: "transcript", turnId: first, text: "comprar", final: false });
+      expect(session.getSnapshot().dictationPartial).toBe("comprar");
+      session.stopDictation();
+      socket().server({ type: "error", code: "stt_failed", message: "No pude transcribir el audio.", turnId: first, retryable: true });
+      expect(session.getSnapshot()).toMatchObject({ dictation: "transcribing", notice: null });
+      await vi.advanceTimersByTimeAsync(2000);
+      const retry = socket().last("audio.begin");
+      expect(retry?.turnId).not.toBe(first);
+      expect(socket().binaryFrames().filter((frame) => frame.turnId === retry?.turnId)).toHaveLength(5);
+      expect(socket().last("audio.end")).toEqual({ type: "audio.end", turnId: retry?.turnId });
+      socket().server({ type: "transcript", turnId: retry?.turnId as string, text: "comprar pan", final: true });
+      expect(session.getSnapshot()).toMatchObject({ dictation: "idle", dictationPartial: "", dictated: { text: "comprar pan" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hands over what was understood when every retry fails, and resends after a dropped connection", async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, socket, engine, connect } = setup();
+      connect(true);
+      await session.startDictation();
+      let turn = socket().last("audio.begin")?.turnId as string;
+      engine().feed(0.1, 3);
+      socket().server({ type: "transcript", turnId: turn, text: "comprar pan", final: false });
+      session.stopDictation();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        socket().server({ type: "error", code: "stt_failed", message: "x", turnId: turn, retryable: true });
+        await vi.advanceTimersByTimeAsync(2000);
+        turn = socket().last("audio.begin")?.turnId as string;
+        if (attempt < 2) socket().server({ type: "transcript", turnId: turn, text: "comprar pan", final: false });
+      }
+      expect(session.getSnapshot()).toMatchObject({ dictation: "idle", dictated: { text: "comprar pan" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops a cancelled dictation, even when its transcript arrives later", async () => {
     const { session, socket, connect } = setup();
     connect(true);

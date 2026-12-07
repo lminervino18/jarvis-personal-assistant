@@ -127,6 +127,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       notice={notice}
       dictation={snapshot.dictation}
       dictated={snapshot.dictated}
+      dictationPartial={snapshot.dictationPartial}
       levels={session.getLevels}
       onDictate={() => void session.startDictation()}
       onDictationStop={(send) => session.stopDictation(send)}

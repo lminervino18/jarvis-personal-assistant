@@ -12,6 +12,8 @@ interface Props {
   busy: boolean;
   dictation: SessionSnapshot["dictation"];
   dictated: SessionSnapshot["dictated"];
+  /** What was understood so far of the dictation in progress. */
+  dictationPartial?: string;
   levels: () => { input: number };
   onSend(text: string, attachments: AttachmentCard[]): boolean;
   onDictate(): void;
@@ -45,7 +47,7 @@ function revoke(items: readonly Pending[]): void {
 }
 
 export function Composer(props: Props) {
-  const { online, busy, dictation, dictated, levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onFocus, onTransfer, placeholder = "Mensaje", active = true } = props;
+  const { online, busy, dictation, dictated, dictationPartial = "", levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onFocus, onTransfer, placeholder = "Mensaje", active = true } = props;
   const [menu, setMenu] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   const transferPicker = useRef<HTMLInputElement>(null);
@@ -204,6 +206,11 @@ export function Composer(props: Props) {
   if (dictation !== "idle") {
     return (
       <form className="composer" onSubmit={(event) => event.preventDefault()}>
+        {dictationPartial && (
+          <p className="dictation-live" aria-live="polite">
+            {dictationPartial}
+          </p>
+        )}
         <DictationBar
           state={dictation}
           levels={levels}
