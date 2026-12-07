@@ -73,8 +73,55 @@ Cada elección en Codex y Antigravity se valida dinámicamente contra el catálo
 
 1. **Claude Code:** mantener la suscripción oficial configurada (`CLAUDE_CODE_OAUTH_TOKEN` / login local).
 2. **Codex:** desplegar con el sidecar (`codex-sidecar`) y vincular desde Configuración → Inteligencia artificial → Codex → **Conectar ChatGPT** (flujo device-code oficial).
-3. **Antigravity:** instalar `agy` en el host (`ANTIGRAVITY_BINARY`, por defecto `agy` en `PATH`) y autenticar una vez con el flujo oficial de Google (`agy` local o flujo OAuth por SSH). Si `agy` no está instalado en un entorno (por ejemplo, una imagen Docker sin el binario), JARVIS lo informa como «No instalado» y sigue operando con Claude y Codex sin errores.
+3. **Antigravity:** instalar `agy` en el host (el login queda en `/srv/jarvis/antigravity-home`, compartido por chat y runner) (`ANTIGRAVITY_BINARY`, por defecto `agy` en `PATH`) y autenticar una vez con el flujo oficial de Google (`agy` local o flujo OAuth por SSH). Si `agy` no está instalado en un entorno (por ejemplo, una imagen Docker sin el binario), JARVIS lo informa como «No instalado» y sigue operando con Claude y Codex sin errores.
 4. En Configuración → Inteligencia artificial: habilitar los proveedores deseados, elegir **Automático** (con **Principal** y **Primer respaldo**) o un motor exclusivo (**Solo Claude**, **Solo Codex**, **Solo Antigravity**), y opcionalmente elegir la familia de modelos de Antigravity (**Automático Gemini → Claude**, **Solo Gemini**, **Solo Claude**).
+
+## Un solo login por cuenta (2026-12-07)
+
+Hasta el 2026-12-07 cada cuenta de Codex y Antigravity tenía dos copias del login: una en los volúmenes Docker del chat (`codex-home`, `antigravity-home`) y otra en el runner (`/srv/jarvis/codex-home`, `/srv/jarvis/antigravity-home`). El instalador del runner las copiaba una sola vez y después cada una vivía por su lado:
+
+- «Conectar ChatGPT» actualizaba solo la del chat.
+- Codex rota el refresh token, así que la copia que no lo refrescaba quedaba inválida.
+
+Resultado: el chat andaba y Construir decía que no había sesión.
+
+Ahora `infra/agents/compose.host-runner.yml` monta las carpetas del host en el sidecar de Codex, el servidor y el video. Chat, video, Construir, Apps y tareas leen y escriben **el mismo** login. `JARVIS_CODEX_VOLUME` y `JARVIS_ANTIGRAVITY_VOLUME` en `/opt/jarvis/.env` permiten apuntar a otra carpeta.
+
+Claude sigue con dos tokens de la misma cuenta, por decisión del 2026-11-21, para poder revocarlos por separado: el del chat (`CLAUDE_CODE_OAUTH_TOKEN` en `jarvis.env`) y el de los agentes (`AGENT_CLAUDE_CODE_OAUTH_TOKEN` en `/etc/jarvis/agents.env`).
+
+**Qué ve el dueño.** El runner guarda un circuito por proveedor en `<work>/ai-agent-provider-state.json` (`tasks/provider-health.ts`), compartido por tareas, Construir y Apps. Un motor que falló por login, cuota o caída se saltea hasta su reintento: 5 minutos por login, el reinicio informado por cuota y 1 minuto por caída. Configuración → Inteligencia artificial muestra debajo de cada motor «En Construir: sin sesión · reintenta …» cuando el runner lo está salteando, aunque el chat lo use bien.
+
+**Migración (hecha el 2026-12-07, antes del despliegue).** La carpeta del runner quedó como la única. No se copió la del chat encima, porque cada carpeta guarda además sus hilos (`sessions/` y las bases SQLite de Codex, las conversaciones de `agy`), y esas bases no se fusionan:
+- Construir se traba si no encuentra su hilo de Codex o Antigravity.
+- El chat, en cambio, ante `resume_failed` arranca una sesión nueva solo (`orchestrator.ts`).
+
+Lo que se hizo:
+- **Codex:** el `auth.json` era idéntico en los dos lados, así que no se copió nada. El sidecar pasó a usar `/srv/jarvis/codex-home`.
+- **Antigravity:** solo se copió el token más nuevo, el del chat (`.gemini/antigravity-cli/antigravity-oauth-token`), a `/srv/jarvis/antigravity-home`. Antes se guardó la carpeta anterior en el volumen `jarvis_logins-backup-20261207`, accesible solo como root.
+- **Rollback:** los volúmenes `jarvis_codex-home` y `jarvis_antigravity-home` quedaron intactos. Basta con poner `JARVIS_CODEX_VOLUME=codex-home` y `JARVIS_ANTIGRAVITY_VOLUME=antigravity-home` en `/opt/jarvis/.env` y volver a desplegar.
+
+Para repetirlo en otro servidor, como el usuario `deploy` (está en el grupo `docker`; los contenedores corren con el UID 10001, dueño de las carpetas):
+
+```bash
+img=jarvis:<tag>
+docker run --rm --user 10001:10001 -v jarvis_codex-home:/a:ro -v /srv/jarvis/codex-home:/b:ro --entrypoint sh $img -c 'cmp -s /a/auth.json /b/auth.json && echo igual || echo distinto'
+docker volume create jarvis_logins-backup-$(date +%Y%m%d)
+docker run --rm -v /srv/jarvis/antigravity-home:/from:ro -v jarvis_logins-backup-$(date +%Y%m%d):/to --entrypoint sh $img -c 'cp -a /from /to/antigravity-home && chmod 700 /to'
+docker run --rm --user 10001:10001 -v jarvis_antigravity-home:/from:ro -v /srv/jarvis/antigravity-home:/to --entrypoint sh $img -c 'cp -p /from/.gemini/antigravity-cli/antigravity-oauth-token /to/.gemini/antigravity-cli/'
+# si Codex dio «distinto», copiá igual el auth.json con fecha más nueva; después: deploy.sh <tag>
+```
+
+## Agregar un proveedor (por ejemplo Grok)
+
+Requisito: un CLI o SDK **oficial** que use la suscripción del dueño. Una API key paga por token rompe la decisión del 2026-11-21 («nada de API»).
+
+1. Sumá el id a `MODEL_PROVIDERS` en `packages/contracts/src/runtime.ts`. El typecheck marca cada tabla que lo necesita: `PROVIDER_LABELS`, `CAPABILITIES`, `FOREIGN_MODEL`, `TOOL_PREFIX` (Construir), `hasQuota` (WhatsApp), `ACCOUNT` y `PROVIDER_NAME` (web), y `DEFAULT_PROVIDER_SETTINGS` (`<id>Enabled: false`). El switch, el orden de respaldo, los prefijos de sesión y la validación de la configuración salen solos del registro.
+2. Escribí sus adaptadores:
+   - un `ModelRuntime` para chat, voz y completaciones, que clasifique sus fallos como `quota_exceeded`, `auth_failed` o `unavailable`;
+   - un `AgentBackend` para tareas, Construir y Apps, con los códigos `usage_limit`, `auth` y `unavailable`;
+   - un monitor de cuenta para Configuración.
+3. Registralos donde se arman los demás: `main.ts`, `agent-runner.ts` y `video-worker.ts`. Su login va en una carpeta del host montada en el chat y en el runner, como `codex-home`. Nunca dos copias.
+4. Tests: failover hacia y desde el nuevo proveedor en `provider-router.test.ts` y `build-session.test.ts`.
 
 ## Validación al 2026-12-04
 

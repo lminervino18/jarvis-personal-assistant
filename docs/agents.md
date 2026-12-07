@@ -241,6 +241,7 @@ Measured on the VPS (Debian 13.7, 2026-11-21), in the same order:
 - user `jarvis-agents`, UID 10001 like the containers' user, with no access to the personal volume, `jarvis.env` or the Docker socket;
 - the app and the Node binary are copied from the `jarvis-agent-runner:<tag>` image, so the host runs exactly what was built and tested;
 - `/srv/jarvis/work` replaces the `work-data` volume; server, worker, bridge and backup bind-mount it through `infra/agents/compose.host-runner.yml`;
+- `/srv/jarvis/codex-home` and `/srv/jarvis/antigravity-home` hold the only Codex and Antigravity logins: the same override mounts them into the Codex sidecar, the server and the video worker, so linking an account in settings reaches the runner too (2026-12-07, see `ai-providers.md`);
 - a hardened systemd unit: read-only system, write access only to the work area, private `/tmp` and devices, memory, CPU and task limits, and a lower CPU and I/O priority (`Nice=10`, `CPUWeight=20`) so agent work never starves the voice server.
 
 Hardening details that matter:

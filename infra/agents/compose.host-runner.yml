@@ -3,11 +3,15 @@ services:
     volumes:
       - ${JARVIS_WORK_HOST_DIR:-/srv/jarvis/work}:/work
       - ${JARVIS_PUBLISH_HOST_DIR:-/srv/jarvis-publish}:/publish
+      - ${JARVIS_ANTIGRAVITY_VOLUME:-/srv/jarvis/antigravity-home}:/antigravity-home
     environment:
       PUBLISH_DIR: /publish
   codex-sidecar:
     volumes:
-      - ${JARVIS_CODEX_VOLUME:-codex-home}:/codex-home
+      - ${JARVIS_CODEX_VOLUME:-/srv/jarvis/codex-home}:/codex-home
+  video:
+    volumes:
+      - ${JARVIS_ANTIGRAVITY_VOLUME:-/srv/jarvis/antigravity-home}:/antigravity-home
   worker:
     volumes:
       - ${JARVIS_WORK_HOST_DIR:-/srv/jarvis/work}:/work
