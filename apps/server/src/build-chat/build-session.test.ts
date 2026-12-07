@@ -10,6 +10,7 @@ import { WorkLayout } from "../tasks/workspace.js";
 import type { OpsSpool } from "../ops/server-ops.js";
 import type { AgentBackend, AgentRunRequest } from "../tasks/agent-backend.js";
 import { CodexAgentBackend } from "../tasks/codex-agent-backend.js";
+import { AgentProviderHealth } from "../tasks/provider-health.js";
 import type { ProviderSettings } from "../runtime/provider-router.js";
 import { BuildChatService } from "./build-chat-service.js";
 import { BuildChatStore } from "./build-chat-store.js";
@@ -414,6 +415,24 @@ describe("Construir with Codex", () => {
     await env.session.tick();
     expect(env.visible().at(-1)).toBe("assistant: Ya está.");
     expect(env.store.pending()).toEqual([]);
+  });
+
+  it("goes straight to Codex while the shared circuit says Claude has no valid login", async () => {
+    const root = mkdtempSync(join(tmpdir(), "jarvis-construir-health-"));
+    dirs.push(root);
+    const health = new AgentProviderHealth(join(root, "state.json"), () => Date.parse("2026-11-28T10:00:00Z"));
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-h", output: { answer: "Hecho con Codex." } };
+    } };
+    const env = setup([async function* () { yield init(); yield loginRefusal; yield done(); }], undefined, { backends: { codex: backend }, providerSettings: () => automatic, health });
+    env.service.request("Primero");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(1);
+    expect(health.usable("claude")).toBe(false);
+    env.service.request("Segundo");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(1);
+    expect(env.visible().at(-1)).toBe("assistant: Hecho con Codex.");
   });
 
   it("keeps a Solo Codex request durable when usage is exhausted and resumes it later", async () => {

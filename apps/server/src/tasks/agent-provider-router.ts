@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { providerFailoverErrors, type AgentBackend, type AgentRunRequest, type AgentRunResult } from "./agent-backend.js";
 import {
@@ -11,9 +11,7 @@ import {
   type NormalizedProviderSettings,
   type ProviderId,
 } from "../runtime/provider-router.js";
-import { ALL_PROVIDERS } from "../runtime/model-profiles.js";
-
-type Health = Record<ProviderId, { retryAt: number; lastError?: string }>;
+import { AgentProviderHealth } from "./provider-health.js";
 
 /** The settings the server mirrors into the work folder; defaults when missing or invalid. */
 export function readAgentProviderSettings(path: string): NormalizedProviderSettings {
@@ -42,28 +40,21 @@ function handoff(request: AgentRunRequest, from: ProviderId): string {
 export class AgentProviderRouter implements AgentBackend {
   readonly name = "agent-provider-router";
   readonly runsCommands: boolean;
-  private health = Object.fromEntries(ALL_PROVIDERS.map((id) => [id, { retryAt: 0 }])) as Health;
+  /** The runner's circuits, shared with Construir and Apps so all of them skip a provider that just failed. */
+  readonly health: AgentProviderHealth;
 
-  constructor(private readonly backends: Partial<Record<ProviderId, AgentBackend>>, private readonly settingsPath: string, private readonly statePath: string, private readonly now: () => number = Date.now) {
+  constructor(private readonly backends: Partial<Record<ProviderId, AgentBackend>>, private readonly settingsPath: string, statePath: string, private readonly now: () => number = Date.now) {
     this.runsCommands = Object.values(backends).some((backend) => backend?.runsCommands === true);
-    try {
-      const state = JSON.parse(readFileSync(statePath, "utf8")) as Partial<Health>;
-      for (const id of ALL_PROVIDERS) {
-        if (state[id] && typeof state[id]!.retryAt === "number") this.health[id] = state[id]!;
-      }
-    } catch { /* fresh state */ }
-  }
-
-  private save(): void {
-    const tmp = `${this.statePath}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.health), { mode: 0o600 });
-    renameSync(tmp, this.statePath);
+    this.health = new AgentProviderHealth(statePath, now);
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
-    const settings = readAgentProviderSettings(this.settingsPath);
-    const candidates = enabledProviders(settings, (id) => !!this.backends[id] && this.health[id].retryAt <= this.now());
-    if (!candidates.length) return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "No subscription provider available", retryAfterMs: 60_000 } };
+    const enabled = enabledProviders(readAgentProviderSettings(this.settingsPath), (id) => !!this.backends[id]);
+    const candidates = enabled.filter((id) => this.health.usable(id));
+    if (!candidates.length) {
+      const retryAt = this.health.nextRetryAt(enabled);
+      return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "No subscription provider available", retryAfterMs: retryAt ? Math.max(60_000, retryAt - this.now()) : 60_000 } };
+    }
     let previous: ProviderId | undefined;
     let last: AgentRunResult | undefined;
     for (const id of candidates) {
@@ -76,13 +67,12 @@ export class AgentProviderRouter implements AgentBackend {
       const result = await backend.run({ ...request, prompt: transferFrom ? handoff(request, transferFrom) : request.prompt, resumeSessionId: nativeId });
       const wrapped = { ...result, ...(result.sessionId ? { sessionId: prefixSessionId(id, result.sessionId) } : {}) };
       if (!result.error) {
-        if (this.health[id].lastError) { this.health[id] = { retryAt: 0 }; this.save(); }
+        this.health.succeeded(id);
         return wrapped;
       }
       last = wrapped;
       if (!providerFailoverErrors.has(result.error.code) || request.signal.aborted) return wrapped;
-      this.health[id] = { retryAt: this.now() + (result.error.retryAfterMs ?? (result.error.code === "usage_limit" ? 30 * 60_000 : 60_000)), lastError: result.error.code };
-      this.save();
+      this.health.failed(id, result.error.code, result.error.retryAfterMs);
       previous = id;
     }
     return last ?? { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "No coding backend available" } };

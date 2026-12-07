@@ -9,11 +9,12 @@ import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
 import type { ExecutionReport } from "../tasks/schemas.js";
 import type { TaskStore } from "../tasks/task-store.js";
-import { providerFailoverErrors, type AgentBackend, type AgentDynamicTool, type AgentRunResult } from "../tasks/agent-backend.js";
+import { providerFailoverErrors, type AgentBackend, type AgentDynamicTool, type AgentErrorCode, type AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
 import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import { enabledProviders, prefixSessionId, sessionOwner, stripSessionPrefix, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
+import type { AgentProviderHealth } from "../tasks/provider-health.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import type { BuildChatStore, BuildMessage, BuildTodo } from "./build-chat-store.js";
 import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
@@ -51,6 +52,8 @@ export interface BuildSessionDeps {
   opsPollMs?: number;
   backends?: Partial<Record<Exclude<ProviderId, "claude">, AgentBackend>>;
   providerSettings?: () => ProviderSettings;
+  /** The runner's provider circuits, shared with tasks and Apps. */
+  health?: AgentProviderHealth;
 }
 
 const ACTIVITY: Record<string, string> = {
@@ -96,6 +99,7 @@ export function buildOperationId(turnKey: string, input: object): string {
 
 const UNAVAILABLE_NOTICE = "Los motores de IA no están disponibles. Conservé tu pedido y voy a retomarlo automáticamente.";
 const LOGIN_NOTICE = "Claude no tiene una sesión válida acá en Construir (su acceso venció o no está). Conservé tu pedido y lo retomo solo en cuanto vuelva a estar conectado.";
+const WAIT_NOTICES = new Set([UNAVAILABLE_NOTICE, LOGIN_NOTICE]);
 
 const ALWAYS_BACKGROUND = new Set(["Monitor", "ScheduleWakeup", "CronCreate", "Workflow", "RemoteTrigger"]);
 const FOREGROUND_ONLY =
@@ -201,9 +205,18 @@ export class BuildSession {
     return this.deps.backends?.[id];
   }
 
-  private providerPlan(): ProviderId[] {
-    if (!this.deps.providerSettings) return ["claude"];
-    return enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id));
+  /** The enabled providers that can run here; `retryAt` is when the first skipped one may be tried again. */
+  private providerPlan(): { plan: ProviderId[]; retryAt?: number } {
+    const enabled: ProviderId[] = this.deps.providerSettings ? enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id)) : ["claude"];
+    const health = this.deps.health;
+    if (!health) return { plan: enabled };
+    const plan = enabled.filter((id) => health.usable(id));
+    return plan.length ? { plan } : { plan, retryAt: health.nextRetryAt(enabled) };
+  }
+
+  private record(id: ProviderId, failure?: { code: AgentErrorCode; retryAfterMs?: number }): void {
+    if (!failure) this.deps.health?.succeeded(id);
+    else if (providerFailoverErrors.has(failure.code)) this.deps.health?.failed(id, failure.code, failure.retryAfterMs);
   }
 
   private async turn(): Promise<void> {
@@ -216,8 +229,8 @@ export class BuildSession {
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
     const asked = pending.map((message) => this.described(message)).join("\n\n");
-    const plan = this.providerPlan();
-    if (!plan.length) { this.waitForProvider(pendingIds); return; }
+    const { plan, retryAt } = this.providerPlan();
+    if (!plan.length) { this.waitForProvider(pendingIds, retryAt ? retryAt - this.now().getTime() : CRASH_RETRY_MS); return; }
     let base: string;
     let prompt: string;
     try {
@@ -244,6 +257,7 @@ export class BuildSession {
           if (claudeProviderInterruption(error)) {
             const quota = isClaudeQuotaError(error);
             if (quota) claudeLimitedUntil = claudeLimitedUntil ?? this.now().getTime() + USAGE_WAIT_MS;
+            this.record("claude", { code: quota ? "usage_limit" : error instanceof ClaudeLoginError ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
             this.deps.log.warn({ err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude build session interrupted");
             if (hasNext || index > 0) {
               currentPrompt = `[Transferencia de JARVIS: Claude ${quota ? "agotó su cuota" : "se interrumpió"}. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked}`;
@@ -262,12 +276,14 @@ export class BuildSession {
         }
         if (limitedUntil) {
           claudeLimitedUntil = limitedUntil;
+          this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
           if (hasNext) {
             currentPrompt = `[Transferencia de JARVIS: Claude agotó su cuota. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
             continue;
           }
           break;
         }
+        this.record("claude");
         const stopped = store.state().stopRequested;
         store.markHandled(pendingIds);
         store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
@@ -277,6 +293,7 @@ export class BuildSession {
       const backend = this.externalBackend(id);
       if (!backend) continue;
       const outcome = await this.tryExternalBackend(id, backend, base, currentPrompt);
+      this.record(id, outcome.done ? undefined : outcome.failure);
       if (outcome.done || store.state().stopRequested) {
         const stopped = store.state().stopRequested;
         store.markHandled(pendingIds);
@@ -287,7 +304,7 @@ export class BuildSession {
       if (outcome.unsafeReplay) { store.markHandled(pendingIds); this.uncertainOperation(); return; }
       // Subscription windows are independent. A transient Codex outage must
       // not inherit Antigravity's later quota reset and strand Construir.
-      nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.retryAfterMs ?? 10 * 60_000);
+      nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.failure?.retryAfterMs ?? 10 * 60_000);
       if (hasNext) {
         currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt}`;
       }
@@ -302,12 +319,14 @@ export class BuildSession {
     this.waitForProvider(pendingIds, nextRetryAfterMs);
   }
 
-  private waitForProvider(ids: number[], retryAfterMs = CRASH_RETRY_MS, notice = UNAVAILABLE_NOTICE): void {
+  /** Keeps the request for later; without a `notice`, a waiting notice already shown is left as it is. */
+  private waitForProvider(ids: number[], retryAfterMs = CRASH_RETRY_MS, notice?: string): void {
     const { store } = this.deps;
     store.requeue(ids);
     const at = new Date(this.now().getTime() + Math.max(60_000, retryAfterMs));
     store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
-    if (store.messages(1)[0]?.text !== notice) store.post("assistant", notice, this.now());
+    const last = store.messages(1)[0]?.text ?? "";
+    if (notice ? last !== notice : !WAIT_NOTICES.has(last)) store.post("assistant", notice ?? UNAVAILABLE_NOTICE, this.now());
   }
 
   private uncertainOperation(): void {
@@ -330,7 +349,7 @@ export class BuildSession {
     }
   }
 
-  private async tryExternalBackend(provider: Exclude<ProviderId, "claude">, backend: AgentBackend, base: string, prompt: string): Promise<{ done: boolean; retryAfterMs?: number; unsafeReplay?: boolean }> {
+  private async tryExternalBackend(provider: Exclude<ProviderId, "claude">, backend: AgentBackend, base: string, prompt: string): Promise<{ done: boolean; failure?: { code: AgentErrorCode; retryAfterMs?: number }; unsafeReplay?: boolean }> {
     const controller = new AbortController();
     this.codexAbort = controller;
     let published = false;
@@ -387,7 +406,7 @@ export class BuildSession {
       }
       if (result.error) {
         this.deps.log.warn({ provider, code: result.error.code, message: result.error.message.slice(0, 240) }, "External build turn did not finish");
-        return { done: false, retryAfterMs: result.error.retryAfterMs, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !providerFailoverErrors.has(result.error.code) };
+        return { done: false, failure: { code: result.error.code, ...(result.error.retryAfterMs ? { retryAfterMs: result.error.retryAfterMs } : {}) }, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !providerFailoverErrors.has(result.error.code) };
       }
       if (publicationMayHaveStarted) return { done: false, unsafeReplay: true };
       const output = CodexBuildOutput.safeParse(result.output);

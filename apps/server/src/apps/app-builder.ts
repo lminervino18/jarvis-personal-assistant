@@ -4,7 +4,8 @@ import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMess
 import { z } from "zod";
 import { allowEverything, describeTool } from "../build-chat/build-session.js";
 import { enabledProviders, sessionOwner, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
-import type { AgentBackend, AgentRunResult } from "../tasks/agent-backend.js";
+import { providerFailoverErrors, type AgentBackend, type AgentErrorCode, type AgentRunResult } from "../tasks/agent-backend.js";
+import type { AgentProviderHealth } from "../tasks/provider-health.js";
 import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
 import { APP_REVIEWER_PROMPT, appBuilderPrompt } from "./app-prompt.js";
 import type { App, AppStep, AppStore } from "./app-store.js";
@@ -30,6 +31,8 @@ export interface AppBuilderDeps {
   queryFn?: typeof query;
   backends?: Partial<Record<Exclude<ProviderId, "claude">, AgentBackend>>;
   providerSettings?: () => ProviderSettings;
+  /** The runner's provider circuits, shared with tasks and Construir. */
+  health?: AgentProviderHealth;
 }
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
@@ -126,9 +129,18 @@ export class AppBuilder {
     return this.deps.backends?.[id];
   }
 
-  private providerPlan(): ProviderId[] {
-    if (!this.deps.providerSettings) return ["claude"];
-    return enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id));
+  /** The enabled providers that can run here; `retryAt` is when the first skipped one may be tried again. */
+  private providerPlan(): { plan: ProviderId[]; retryAt?: number } {
+    const enabled: ProviderId[] = this.deps.providerSettings ? enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id)) : ["claude"];
+    const health = this.deps.health;
+    if (!health) return { plan: enabled };
+    const plan = enabled.filter((id) => health.usable(id));
+    return plan.length ? { plan } : { plan, retryAt: health.nextRetryAt(enabled) };
+  }
+
+  private record(id: ProviderId, failure?: { code: AgentErrorCode; retryAfterMs?: number }): void {
+    if (!failure) this.deps.health?.succeeded(id);
+    else if (providerFailoverErrors.has(failure.code)) this.deps.health?.failed(id, failure.code, failure.retryAfterMs);
   }
 
   private async build(app: App): Promise<void> {
@@ -139,9 +151,9 @@ export class AppBuilder {
     const prompt = first
       ? `Lorenzo pide esta app:\n\n${app.working ?? app.request}\n\nInspeccioná app/ antes de escribir: podría haber trabajo parcial de una sesión anterior.`
       : `Lorenzo pide estos cambios a la app que ya publicaste:\n\n${app.working}\n\nRetomá desde el código que está en app/ y volvé a publicar.`;
-    const plan = this.providerPlan();
+    const { plan, retryAt } = this.providerPlan();
     if (!plan.length) {
-      this.defer(app.id, CRASH_RETRY_MS);
+      this.defer(app.id, retryAt ? retryAt - this.now().getTime() : CRASH_RETRY_MS);
       return;
     }
     let claudeLimitedUntil: number | undefined;
@@ -164,6 +176,7 @@ export class AppBuilder {
           if (claudeProviderInterruption(error)) {
             const quota = isClaudeQuotaError(error);
             if (quota) claudeLimitedUntil = claudeLimitedUntil ?? this.now().getTime() + USAGE_WAIT_MS;
+            this.record("claude", { code: quota ? "usage_limit" : error instanceof ClaudeLoginError ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
             log.warn({ app: app.id, err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude app session interrupted");
             if (hasNext || index > 0) continue;
             if (quota) break;
@@ -178,9 +191,11 @@ export class AppBuilder {
           this.stream = undefined;
         }
         const after = store.require(app.id);
+        if (!limitedUntil) this.record("claude");
         if (after.status !== "building") return;
         if (limitedUntil) {
           claudeLimitedUntil = limitedUntil;
+          this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
           if (hasNext) continue;
           break;
         }
@@ -191,13 +206,14 @@ export class AppBuilder {
       const backend = this.externalBackend(id);
       if (!backend) continue;
       const outcome = await this.tryExternalBackend(id, backend, app, prompt);
+      this.record(id, outcome.failure);
       if (outcome.published || store.require(app.id).status !== "building") return;
       // Providers have independent quota windows. Retry when the first one can
       // recover, not when the last provider in the fallback order recovers.
       // A provider that failed for a non-quota reason can be retried before
       // another provider's distant quota reset. Never let the latter park a
       // repairable app for days.
-      nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.retryAfterMs ?? NON_QUOTA_RETRY_MS);
+      nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.failure?.retryAfterMs ?? NON_QUOTA_RETRY_MS);
     }
     if (claudeLimitedUntil && plan.length === 1) {
       const current = store.require(app.id);
@@ -217,7 +233,7 @@ export class AppBuilder {
   }
 
   /** One scoped executor and an independent reviewer in a disposable copy of the app workspace. */
-  private async tryExternalBackend(provider: Exclude<ProviderId, "claude">, backend: AgentBackend, app: App, prompt: string): Promise<{ published: boolean; retryAfterMs?: number }> {
+  private async tryExternalBackend(provider: Exclude<ProviderId, "claude">, backend: AgentBackend, app: App, prompt: string): Promise<{ published: boolean; failure?: { code: AgentErrorCode; retryAfterMs?: number } }> {
     const controller = new AbortController();
     this.codexAbort = controller;
     const folder = this.folder(app);
@@ -242,7 +258,7 @@ export class AppBuilder {
         const run = await backend.run({ role: "executor", taskId: `app-${app.id}`, prompt: `${appBuilderPrompt(app, provider)}\n\n${prompt}\n\n${feedback}Usá las herramientas autorizadas para inspeccionar, modificar y probar app/.`, dirs, outputSchema: CodexAppOutput, ...(sessionId ? { resumeSessionId: sessionId } : {}), signal: controller.signal });
         if (run.error) {
           this.deps.log.warn({ app: app.id, provider, code: run.error.code, message: run.error.message.slice(0, 240) }, "External app build did not finish");
-          return { published: false, retryAfterMs: run.error.retryAfterMs };
+          return { published: false, failure: { code: run.error.code, ...(run.error.retryAfterMs ? { retryAfterMs: run.error.retryAfterMs } : {}) } };
         }
         if (controller.signal.aborted || this.deps.store.require(app.id).status !== "building") return { published: false };
         sessionId = run.sessionId;
@@ -262,7 +278,7 @@ export class AppBuilder {
         }
         if (reviewed.error) {
           this.deps.log.warn({ app: app.id, provider, code: reviewed.error.code, message: reviewed.error.message.slice(0, 240) }, "External app review did not finish");
-          return { published: false, retryAfterMs: reviewed.error.retryAfterMs };
+          return { published: false, failure: { code: reviewed.error.code, ...(reviewed.error.retryAfterMs ? { retryAfterMs: reviewed.error.retryAfterMs } : {}) } };
         }
         if (controller.signal.aborted || this.deps.store.require(app.id).status !== "building") return { published: false };
         const review = CodexReviewOutput.parse(reviewed.output);

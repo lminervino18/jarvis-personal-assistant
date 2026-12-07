@@ -85,6 +85,7 @@ const build = new BuildSession({
   ops: new OpsSpool(join(config.workDir, "ops")),
   backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   providerSettings: () => readAgentProviderSettings(settingsPath),
+  health: backend.health,
 });
 
 const apps = new AppBuilder({
@@ -96,6 +97,7 @@ const apps = new AppBuilder({
   log: logger,
   backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   providerSettings: () => readAgentProviderSettings(settingsPath),
+  health: backend.health,
 });
 
 const heartbeatFile = process.env.AGENT_HEARTBEAT_FILE ?? "/tmp/agent-runner-heartbeat";
