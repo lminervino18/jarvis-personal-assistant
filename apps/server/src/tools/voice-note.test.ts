@@ -5,7 +5,6 @@ import type { Card } from "@jarvis/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
-import { TransferStore } from "../transfers/transfer-store.js";
 import type { Narration } from "../videos/narrator.js";
 import { VOICE_NOTE_TYPE, VoiceNoteMaker } from "../voice/voice-note.js";
 import { toolsByName } from "./index.js";
@@ -63,16 +62,6 @@ describe("whatsapp voice notes", () => {
     expect(spoken).toEqual([text]);
     const row = db.prepare("SELECT o.chat_jid, o.text, a.name, a.media_type FROM wa_outbox o JOIN attachments a ON a.id = o.attachment_id").get();
     expect(row).toEqual({ chat_jid: "5490000000002@s.whatsapp.net", text: "", name: "nota-de-voz.ogg", media_type: VOICE_NOTE_TYPE });
-  });
-
-  it("also leaves the recording in Archivos", async () => {
-    const { ctx, call, db } = setup();
-    const dir = mkdtempSync(join(tmpdir(), "jarvis-voice-note-files-"));
-    dirs.push(dir);
-    const store = new TransferStore(db);
-    ctx.services.transfers = { store, dir } as never;
-    await call({ chatId: "Carme", text: "Hola Carme, soy Jarvis, el asistente de Loren. Llega a las nueve." });
-    expect(store.list(NOW)).toEqual([expect.objectContaining({ sender: "Nota de voz de Jarvis", name: "nota-de-voz.ogg" })]);
   });
 
   it("after reading third-party content, records nothing until the owner confirms", async () => {

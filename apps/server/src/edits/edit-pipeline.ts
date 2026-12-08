@@ -351,11 +351,7 @@ export class EditPipeline {
     const thumbnail = save(cover, `${slug}.jpg`, "image/jpeg");
     const srt = plan.subtitles.enabled ? save(join(work, "subtitles.srt"), `${slug}.srt`, "application/x-subrip") : undefined;
     rmSync(preview, { force: true });
-    const extras = [
-      { path: cover, name: `${slug}.jpg`, mediaType: "image/jpeg" },
-      ...(srt ? [{ path: join(work, "subtitles.srt"), name: `${slug}.srt`, mediaType: "application/x-subrip" }] : []),
-    ];
-    for (const extra of extras) saveToTransfers(this.deps.transfers, { sender: "Editor de video", name: extra.name, mediaType: extra.mediaType, sourcePath: extra.path }, now);
+    saveToTransfers(this.deps.transfers, { sender: "Editor de video", name: `${slug}.jpg`, mediaType: "image/jpeg", sourcePath: cover }, now);
     const warnings = [...new Set([...resolved.warnings, ...material.assets.flatMap((asset) => asset.flags.filter((flag) => flag.startsWith("no se pudo")).map((flag) => `${asset.name}: ${flag}`))])];
     return {
       durationMs: Math.round(resolved.duration * 1000),

@@ -1,4 +1,3 @@
-import { saveToTransfers } from "../transfers/transfer-output.js";
 import { randomUUID } from "node:crypto";
 import type { Card } from "@jarvis/contracts";
 import { MAX_TEXT_CHARS, WhatsAppQueryError, WhatsAppReader, type WaMessageView } from "../integrations/whatsapp/message-reader.js";
@@ -259,7 +258,6 @@ export const whatsappVoiceNote = defineTool({
     if (input.replyTo && !quote) return fail("not_found", UNQUOTABLE);
     const saved = attachments.save({ name: VOICE_NOTE_NAME, mediaType: VOICE_NOTE_TYPE, data: note.data }, ctx.now());
     if (!saved) return fail("internal", "No pude guardar la nota de voz.");
-    saveToTransfers(ctx.services.transfers, { sender: "Nota de voz de Jarvis", name: VOICE_NOTE_NAME, mediaType: VOICE_NOTE_TYPE, data: note.data }, ctx.now());
     const id = randomUUID();
     new WhatsAppOutbox(ctx.services.db).enqueue({ id, chatJid: chat.jid, text: "", attachmentId: saved.id, ...(quote ? { quote } : {}) }, ctx.now());
     return ok(SOURCE, [{ outboxId: id, chat: chat.name, seconds: note.seconds, status: "queued" }], {
