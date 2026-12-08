@@ -26,7 +26,7 @@ export function editInTransfers(edits: EditStore, transfers: { store: TransferSt
   } catch {
     copyFileSync(ready.result.file, path);
   }
-  const transfer = transfers.store.add({ origin: "download", sender: "Editor de video", name: fileName(ready.plan?.title ?? edit.title), mediaType: "video/mp4", size: statSync(path).size, uploadId }, now);
+  const transfer = transfers.store.add({ origin: "download", sender: "Editor de video", name: fileName(ready.plan?.title ?? edit.title), mediaType: "video/mp4", size: statSync(path).size, uploadId, creation: true }, now);
   edits.setTransfer(editId, transfer.id, ready.version, now);
   return transfer;
 }

@@ -32,6 +32,7 @@ import { sql as pageExpirySql } from "./migrations/028-page-expiry.js";
 import { sql as studyRangeSql } from "./migrations/029-study-range.js";
 import { sql as pendingAiTurnsSql } from "./migrations/030-pending-ai-turns.js";
 import { sql as reminderWhatsappSql } from "./migrations/031-reminder-whatsapp.js";
+import { sql as transferCreationsSql } from "./migrations/032-transfer-creations.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -84,6 +85,7 @@ export const migrations: Migration[] = [
   { version: 29, name: "study-range", sql: studyRangeSql },
   { version: 30, name: "pending-ai-turns", sql: pendingAiTurnsSql },
   { version: 31, name: "reminder-whatsapp", sql: reminderWhatsappSql },
+  { version: 32, name: "transfer-creations", sql: transferCreationsSql },
 ];
 
 /**

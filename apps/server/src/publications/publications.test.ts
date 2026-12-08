@@ -8,6 +8,7 @@ import { AppStore } from "../apps/app-store.js";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import { FileLinks } from "../files/file-links.js";
+import { TransferStore } from "../transfers/transfer-store.js";
 import { PageStore } from "../pages/page-store.js";
 import { Outbox } from "../worker/outbox.js";
 import { Publications } from "./publications.js";
@@ -115,6 +116,20 @@ describe("publications", () => {
     expect(publications.keep("app", String(app.id), true, START)).toBe(false);
     expect(publications.remove("app", String(app.id), START)).toBe(true);
     expect(store.require(app.id).status).toBe("stopped");
+  });
+
+  it("lists the videos, images and PDFs JARVIS made, for a week, and leaves out what the owner brought", () => {
+    const { db, fileLinks, pages } = setup();
+    const files = new TransferStore(db);
+    files.add({ origin: "download", sender: "Video con IA", name: "video.mp4", mediaType: "video/mp4", size: 5, uploadId: "u1", creation: true }, START);
+    files.add({ origin: "download", sender: "PDF de Jarvis", name: "informe.pdf", mediaType: "application/pdf", size: 5, uploadId: "u2", creation: true }, START);
+    files.add({ origin: "phone", name: "mio.mov", mediaType: "video/quicktime", size: 5, uploadId: "u3" }, START);
+    const publications = new Publications({ baseUrl: "https://p.example.test/", pages, files, fileLinks, outbox: new Outbox(openMigratedDatabase(":memory:")) });
+    const items = publications.list(START);
+    expect(items.map((item) => item.title).sort()).toEqual(["informe.pdf", "video.mp4"]);
+    expect(items.find((item) => item.title === "video.mp4")).toMatchObject({ preview: "video", expiresAt: at(7).toISOString(), removable: true, keepable: false });
+    expect(files.list(START, false).map((item) => item.name)).toEqual(["mio.mov"]);
+    expect(publications.remove("file", items[0]!.id, START)).toBe(false);
   });
 
   it("keeps a page past its week, and gives a new version a full week again", () => {

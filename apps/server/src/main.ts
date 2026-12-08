@@ -351,7 +351,7 @@ const fileLinks = new FileLinks(db);
 services.fileLinks = fileLinks;
 services.filesBaseUrl = config.pages?.baseUrl;
 const publications = config.pages
-  ? new Publications({ baseUrl: config.pages.baseUrl, pages: pageStore, ...(services.apps ? { apps: services.apps } : {}), ...(workDb && config.tasks ? { tasks: new TaskStore(workDb) } : {}), fileLinks, outbox: new Outbox(db) })
+  ? new Publications({ baseUrl: config.pages.baseUrl, pages: pageStore, ...(services.apps ? { apps: services.apps } : {}), ...(workDb && config.tasks ? { tasks: new TaskStore(workDb) } : {}), files: transfers, fileLinks, outbox: new Outbox(db) })
   : undefined;
 if (publications) {
   setInterval(() => {

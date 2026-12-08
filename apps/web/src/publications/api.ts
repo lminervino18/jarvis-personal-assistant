@@ -1,4 +1,4 @@
-export type PublicationKind = "page" | "app" | "link" | "task";
+export type PublicationKind = "page" | "app" | "link" | "task" | "file";
 export type PublicationState = "working" | "live" | "failed";
 
 export interface PublicationLink {
@@ -18,6 +18,9 @@ export interface Publication {
   progress?: { done: number; total: number };
   error?: string;
   removable: boolean;
+  /** A file JARVIS made: how it is previewed, and what it is. */
+  preview?: "image" | "video" | "audio";
+  mediaType?: string;
   createdAt: string;
   /** When it goes away on its own; null while the owner keeps it. */
   expiresAt: string | null;
@@ -56,7 +59,7 @@ export function expiresIn(expiresAt: string, now: Date): string {
   return `${Math.max(1, minutes)} min`;
 }
 
-export const KIND_LABELS: Record<PublicationKind, string> = { page: "Página", app: "App", link: "Descarga", task: "Proyecto" };
+export const KIND_LABELS: Record<PublicationKind, string> = { page: "Página", app: "App", link: "Descarga", task: "Proyecto", file: "Archivo" };
 
 /** What a tile says under the title: when it goes away, and the answers a page collected. */
 export function publicationMeta(item: Publication, now: Date): string {
@@ -75,4 +78,33 @@ export function publicationMeta(item: Publication, now: Date): string {
 export function deleteWarning(item: Publication): string {
   if (item.responses) return `¿Borrar para siempre, con ${item.responses === 1 ? "su respuesta" : `sus ${item.responses} respuestas`}?`;
   return "¿Borrar para siempre?";
+}
+
+export type Category = "all" | "videos" | "images" | "documents" | "pages" | "apps" | "projects" | "links";
+
+export const CATEGORIES: { id: Category; label: string }[] = [
+  { id: "all", label: "Todo" },
+  { id: "videos", label: "Videos" },
+  { id: "images", label: "Imágenes" },
+  { id: "documents", label: "Documentos" },
+  { id: "pages", label: "Páginas" },
+  { id: "apps", label: "Apps" },
+  { id: "projects", label: "Proyectos" },
+  { id: "links", label: "Links" },
+];
+
+/** The tab a creation belongs to. */
+export function categoryOf(item: Publication): Exclude<Category, "all"> {
+  if (item.kind === "page") return "pages";
+  if (item.kind === "app") return "apps";
+  if (item.kind === "task") return "projects";
+  if (item.kind === "link") return "links";
+  if (item.mediaType?.startsWith("video/")) return "videos";
+  if (item.mediaType?.startsWith("image/")) return "images";
+  return "documents";
+}
+
+/** The tabs that have something, with how many; «Todo» is always there. */
+export function tabsFor(items: readonly Publication[]): { id: Category; label: string; count: number }[] {
+  return CATEGORIES.map((tab) => ({ ...tab, count: tab.id === "all" ? items.length : items.filter((item) => categoryOf(item) === tab.id).length })).filter((tab) => tab.id === "all" || tab.count > 0);
 }

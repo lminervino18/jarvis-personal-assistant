@@ -110,7 +110,7 @@ export const videoEditRevise = defineTool({
 export const videoEditFile = defineTool({
   name: "video_edit_file",
   description:
-    "Deja la última versión lista de un video editado en Archivos, en calidad original, y devuelve su transferId para mandarla con transfer_send. Por WhatsApp el dueño la quiere como link de descarga sin pérdida: usá asLink: true.",
+    "Deja la última versión lista de un video editado en Creaciones, en calidad original, y devuelve su transferId para mandarla con transfer_send. Por WhatsApp el dueño la quiere como link de descarga sin pérdida: usá asLink: true.",
   async execute(ctx, input) {
     const edits = store(ctx);
     const transfers = ctx.services.transfers;

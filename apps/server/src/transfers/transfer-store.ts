@@ -3,6 +3,8 @@ import type { Db } from "../db/database.js";
 
 /** Everything uploaded to transfer, and every link, is gone after a day. */
 export const TRANSFER_TTL_MS = 24 * 3_600_000;
+/** What JARVIS made for the owner (videos, images, PDFs) lasts a week, in Creaciones. */
+export const CREATION_TTL_MS = 7 * 24 * 3_600_000;
 /** What one upload link can receive in total, so a leaked link cannot fill the server. */
 export const UPLOAD_LINK_MAX_BYTES = 20 * 1024 ** 3;
 
@@ -18,6 +20,8 @@ export interface Transfer {
   mediaType: string;
   size: number;
   uploadId: string;
+  /** Made by JARVIS: it lives in Creaciones, not in Archivos. */
+  creation: boolean;
   createdAt: string;
   expiresAt: string;
 }
@@ -38,6 +42,7 @@ interface TransferRow {
   media_type: string;
   size: number;
   upload_id: string;
+  creation: number;
   created_at: string;
   expires_at: string;
 }
@@ -63,6 +68,7 @@ function toTransfer(row: TransferRow): Transfer {
     mediaType: row.media_type,
     size: row.size,
     uploadId: row.upload_id,
+    creation: row.creation === 1,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   };
@@ -79,12 +85,12 @@ function toUploadLink(row: LinkRow): UploadLink {
 export class TransferStore {
   constructor(private readonly db: Db) {}
 
-  add(input: { origin: TransferOrigin; sender?: string; linkId?: string; name: string; mediaType: string; size: number; uploadId: string }, now: Date): Transfer {
+  add(input: { origin: TransferOrigin; sender?: string; linkId?: string; name: string; mediaType: string; size: number; uploadId: string; creation?: boolean }, now: Date): Transfer {
     const id = randomUUID();
-    const expiresAt = new Date(now.getTime() + TRANSFER_TTL_MS).toISOString();
+    const expiresAt = new Date(now.getTime() + (input.creation ? CREATION_TTL_MS : TRANSFER_TTL_MS)).toISOString();
     this.db
-      .prepare("INSERT INTO transfers (id, origin, link_id, sender, name, media_type, size, upload_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, input.origin, input.linkId ?? null, input.sender ?? null, input.name, input.mediaType, input.size, input.uploadId, now.toISOString(), expiresAt);
+      .prepare("INSERT INTO transfers (id, origin, link_id, sender, name, media_type, size, upload_id, creation, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, input.origin, input.linkId ?? null, input.sender ?? null, input.name, input.mediaType, input.size, input.uploadId, input.creation ? 1 : 0, now.toISOString(), expiresAt);
     return this.get(id, now) as Transfer;
   }
 
@@ -94,9 +100,10 @@ export class TransferStore {
     return row ? toTransfer(row) : undefined;
   }
 
-  /** Available files, newest first. */
-  list(now: Date): Transfer[] {
-    const rows = this.db.prepare("SELECT * FROM transfers WHERE deleted_at IS NULL AND expires_at > ? ORDER BY created_at DESC").all(now.toISOString()) as TransferRow[];
+  /** Available files, newest first; `creation` keeps only what JARVIS made (true) or only what the owner brought (false). */
+  list(now: Date, creation?: boolean): Transfer[] {
+    const only = creation === undefined ? "" : ` AND creation = ${creation ? 1 : 0}`;
+    const rows = this.db.prepare(`SELECT * FROM transfers WHERE deleted_at IS NULL AND expires_at > ?${only} ORDER BY created_at DESC`).all(now.toISOString()) as TransferRow[];
     return rows.map(toTransfer);
   }
 

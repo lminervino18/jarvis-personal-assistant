@@ -248,7 +248,7 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
   app.get("/api/transfers", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
     return {
-      items: store.list(now()).map(view),
+      items: store.list(now(), false).map(view),
       links: store.uploadLinks(now()),
       jobs: deps.media ? deps.media.recent().map(jobView) : null,
     };

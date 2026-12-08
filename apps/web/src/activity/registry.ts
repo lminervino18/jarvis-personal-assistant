@@ -114,7 +114,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   video_edit: t("videos", "Encargando la edición del video…", "Edición encargada"),
   video_edit_status: t("videos", "Consultando la edición…", "Edición consultada"),
   video_edit_revise: t("videos", "Encargando los cambios del video…", "Cambios encargados"),
-  video_edit_file: t("videos", "Dejando el video en Archivos…", "Video en Archivos"),
+  video_edit_file: t("videos", "Dejando el video en Creaciones…", "Video en Creaciones"),
   page_create: t("pages", "Creando la página…", "Página creada"),
   page_update: t("pages", "Actualizando la página…", "Página actualizada"),
   page_list: t("pages", "Listando tus páginas…", "Páginas consultadas"),

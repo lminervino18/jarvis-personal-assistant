@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDialogFocus } from "../hooks.js";
-import { deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, type Publication } from "../publications/api.js";
+import { categoryOf, deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, tabsFor, type Category, type Publication } from "../publications/api.js";
+import { deleteTransfer, previewUrl, shareTransfer } from "../transfers/api.js";
 
 const REFRESH_MS = 30_000;
 const REMOVING_REFRESH_MS = 3_000;
 const ARMED_MS = 4000;
 const COPIED_MS = 2000;
+const SHARED = "shared";
 
 const GLYPHS = {
   trash: "M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12l-1 12H7L6 9Zm4 2v8h2v-8h-2Zm4 0v8h2v-8h-2Z",
@@ -41,7 +43,10 @@ function Preview({ item }: { item: Publication }) {
   const [broken, setBroken] = useState(false);
   if (item.state !== "live") return <Progress item={item} />;
   if (item.kind === "task") return <Glyph d={GLYPHS.download} size={28} />;
-  if (item.kind !== "link") {
+  if (item.kind === "file" && item.preview && item.preview !== "audio" && !broken) {
+    return <img src={previewUrl(item.id, "thumb")} alt="" loading="lazy" onError={() => setBroken(true)} />;
+  }
+  if (item.kind === "page" || item.kind === "app") {
     return <iframe className="publication-frame" src={item.url} title={`Vista previa de ${item.title}`} loading="lazy" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true" />;
   }
   if (item.thumbnail && !broken) return <img src={item.thumbnail} alt="" loading="lazy" onError={() => setBroken(true)} />;
@@ -96,7 +101,12 @@ function Tile({ item, now, onChange }: TileProps) {
   const remove = () => {
     if (!armed) return setArmed(true);
     setArmed(false);
-    void act(() => deletePublication(item));
+    void act(() => (item.kind === "file" ? deleteTransfer(item.id) : deletePublication(item)));
+  };
+
+  const copyShare = async () => {
+    const shared = await shareTransfer(item.id);
+    if (shared) void navigator.clipboard?.writeText(shared.url).then(() => setCopied(SHARED), () => undefined);
   };
 
   const copy = (url: string) => void navigator.clipboard?.writeText(url).then(() => setCopied(url), () => undefined);
@@ -111,6 +121,19 @@ function Tile({ item, now, onChange }: TileProps) {
         <span className="transfer-name">{item.title}</span>
         <span className="transfer-meta">{publicationMeta(item, now)}</span>
       </TileLink>
+      {item.kind === "file" && !item.removing && (
+        <ul className="publication-links" aria-label={`Opciones de ${item.title}`}>
+          <li>
+            <a href={item.url} download={item.title}>
+              Descargar
+            </a>
+            <button type="button" className="publication-copy" data-on={copied === SHARED} aria-label={`Copiar un link para compartir ${item.title}`} onClick={() => void copyShare()}>
+              <Glyph d={copied === SHARED ? GLYPHS.check : GLYPHS.link} size={16} />
+              {copied === SHARED ? "Copiado" : "Copiar link"}
+            </button>
+          </li>
+        </ul>
+      )}
       {item.links.length > 0 && (
         <ul className="publication-links" aria-label={`Links de ${item.title}`}>
           {item.links.map((link) => (
@@ -190,6 +213,10 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [embedded, onClose]);
 
+  const [category, setCategory] = useState<Category>("all");
+  const tabs = Array.isArray(items) ? tabsFor(items) : [];
+  const active = tabs.some((tab) => tab.id === category) ? category : "all";
+  const shown = Array.isArray(items) ? items.filter((item) => active === "all" || categoryOf(item) === active) : [];
   const now = new Date();
   return (
     <section
@@ -201,7 +228,7 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
       <header className="build-header">
         <div>
           <h2 id="publications-title">Creaciones</h2>
-          <p>Lo que JARVIS está armando y lo que ya está online, con todos sus links. Páginas y apps se borran solas a los 7 días del último cambio, salvo las que fijes con el pin.</p>
+          <p>Todo lo que JARVIS creó para vos: videos, imágenes, PDFs, páginas, apps y proyectos, con sus links. Se borra solo a los 7 días; las páginas y apps se pueden fijar con el pin.</p>
         </div>
         {!embedded && (
           <button type="button" className="build-done" onClick={onClose}>
@@ -209,13 +236,23 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
           </button>
         )}
       </header>
+      {tabs.length > 2 && (
+        <div className="publication-tabs" role="tablist" aria-label="Filtrar creaciones">
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" role="tab" aria-selected={active === tab.id} className="publication-tab" onClick={() => setCategory(tab.id)}>
+              {tab.label}
+              <span>{tab.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="build-list">
         {items === "loading" && <p className="transfer-message">Cargando…</p>}
         {items === "failed" && <p className="transfer-message">No pude traer las creaciones. Probá de nuevo en un rato.</p>}
         {Array.isArray(items) && items.length === 0 && <p className="transfer-message">Todavía no hay creaciones.</p>}
         {Array.isArray(items) && items.length > 0 && (
           <ul className="transfer-grid" aria-label="Creaciones">
-            {items.map((item) => (
+            {shown.map((item) => (
               <Tile key={`${item.kind}:${item.id}`} item={item} now={now} onChange={refresh} />
             ))}
           </ul>

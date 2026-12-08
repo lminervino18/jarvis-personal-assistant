@@ -16,7 +16,7 @@ export interface GeneratedTransferInput {
   sourcePath?: string;
 }
 
-/** Leaves a generated or edited file in Archivos in its original quality for 24 hours. */
+/** Leaves a generated or edited file in Creaciones in its original quality for a week. */
 export function saveToTransfers(sink: TransferSink | undefined, input: GeneratedTransferInput, now: Date): Transfer | undefined {
   if (!sink?.dir) return undefined;
   if (!input.data && (!input.sourcePath || !existsSync(input.sourcePath))) return undefined;
@@ -34,7 +34,7 @@ export function saveToTransfers(sink: TransferSink | undefined, input: Generated
       }
     }
     const size = input.data ? input.data.length : statSync(target).size;
-    return sink.store.add({ origin: "download", sender: input.sender, name: input.name, mediaType: input.mediaType, size, uploadId }, now);
+    return sink.store.add({ origin: "download", sender: input.sender, name: input.name, mediaType: input.mediaType, size, uploadId, creation: true }, now);
   } catch {
     return undefined;
   }

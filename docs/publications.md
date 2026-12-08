@@ -4,6 +4,15 @@ Everything JARVIS has online on the public domain (`p.lminervino18.com`), in one
 
 Status: *implemented*, *tested with fixtures* (server: listing, keep, delete, expiry warnings, app deletion through the host; web: texts).
 
+## Archivos or Creaciones
+
+- **Archivos** is the owner's own material in transit: what is uploaded, searched, downloaded, received through a link or brought from Drive. It lasts 24 hours.
+- **Creaciones** is what JARVIS made: edited videos, AI videos, images, PDFs (files kept for 7 days, `transfers.creation = 1`), pages, apps, projects and download links.
+
+Tabs filter Creaciones: Todo, Videos, Imágenes, Documentos, Páginas, Apps, Proyectos, Links. Only tabs with something show, and none when there is a single kind. On a phone they scroll sideways.
+
+A file creation has a thumbnail, **Descargar**, **Copiar link** (a share link made when tapped) and the trash (two taps, through the Archivos delete).
+
 ## What it lists
 
 | Kind | Link | Lasts |

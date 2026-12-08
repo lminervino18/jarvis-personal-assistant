@@ -6,7 +6,7 @@ Status: *implemented* and *tested with fixtures*. A real end-to-end run in Chrom
 
 ## How files get in
 
-- **Jarvis, for what it creates:** images, PDFs, videos, AI videos, edited videos (with their cover) and what it downloads or brings from Drive are left here too, for 24 hours.
+- **Jarvis, for what it fetches:** what it downloads or brings from Drive is left here for 24 hours. What it *creates* (images, PDFs, videos, AI videos, edited videos with their cover) goes to Creaciones for a week (`docs/publications.md`).
 - **The owner, from the chat:** «+» › «Transferir en calidad original». It uploads the bytes as they are, unlike «Foto o archivo para Jarvis», which compresses images for the model.
 - **The owner, from Archivos:**
   - phone: the sections drawer (swipe right anywhere, or the menu button at the top left), or the notification;

@@ -1,13 +1,15 @@
 import type { AppService } from "../apps/app-service.js";
 import type { App } from "../apps/app-store.js";
 import type { FileLinks } from "../files/file-links.js";
+import { previewKind, type PreviewKind } from "../transfers/transfer-previews.js";
+import type { TransferStore } from "../transfers/transfer-store.js";
 import type { PageStore } from "../pages/page-store.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
 import type { TaskStore, Task } from "../tasks/task-store.js";
 import type { Outbox } from "../worker/outbox.js";
 import { publicationExpiry } from "./expiry.js";
 
-export type PublicationKind = "page" | "app" | "link" | "task";
+export type PublicationKind = "page" | "app" | "link" | "task" | "file";
 export type PublicationState = "working" | "live" | "failed";
 
 export interface PublicationLink {
@@ -30,6 +32,9 @@ export interface Publication {
   activity?: string;
   progress?: { done: number; total: number };
   error?: string;
+  /** What a file creation looks like: a photo, a video or a song; nothing for a document. */
+  preview?: PreviewKind;
+  mediaType?: string;
   /** Tasks are cancelled from the chat or Construir, not deleted from here. */
   removable: boolean;
   createdAt: string;
@@ -51,6 +56,8 @@ export interface PublicationsDeps {
   pages?: PageStore;
   apps?: AppService;
   tasks?: TaskStore;
+  /** Where the videos, images and PDFs JARVIS made are kept. */
+  files?: TransferStore;
   fileLinks: FileLinks;
   outbox: Outbox;
 }
@@ -124,7 +131,7 @@ export class Publications {
       ...(link.mediaType.startsWith("image/") ? { thumbnail: `/api/attachments/${link.attachmentId}` } : {}),
     }));
     const rank = (item: Publication) => (item.state === "live" ? 1 : 0);
-    return [...pages, ...apps, ...this.taskItems(), ...links].sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt));
+    return [...pages, ...apps, ...this.taskItems(), ...this.fileItems(now), ...links].sort((a, b) => rank(a) - rank(b) || b.createdAt.localeCompare(a.createdAt));
   }
 
   private appItem(app: App): Publication {
@@ -152,6 +159,27 @@ export class Publications {
       keepable: live,
       ...(app.status === "stopping" ? { removing: true } : {}),
     };
+  }
+
+  /** The videos, images and PDFs JARVIS made for the owner. They go away on their own after a week. */
+  private fileItems(now: Date): Publication[] {
+    return (this.deps.files?.list(now, true) ?? []).map((file) => {
+      const preview = previewKind(file);
+      return {
+        kind: "file",
+        id: file.id,
+        title: file.name,
+        url: `/api/transfers/${file.id}/content`,
+        links: [],
+        state: "live",
+        removable: true,
+        ...(preview ? { preview } : {}),
+        mediaType: file.mediaType,
+        createdAt: file.createdAt,
+        expiresAt: file.expiresAt,
+        keepable: false,
+      };
+    });
   }
 
   /** Projects in the works, and the ones already shipped with their links; failed and cancelled ones are not shown. */
@@ -186,7 +214,7 @@ export class Publications {
 
   /** Keeps a page or an app until the owner deletes it, or gives it a week again. */
   keep(kind: PublicationKind, id: string, keep: boolean, now: Date): boolean {
-    if (kind === "task" || kind === "link") return false;
+    if (kind === "task" || kind === "link" || kind === "file") return false;
     if (kind === "page") return this.deps.pages?.setExpiry(id, keep ? null : publicationExpiry(now)) ?? false;
     const app = kind === "app" ? this.app(id) : undefined;
     if (!app || !published(app)) return false;
@@ -196,7 +224,7 @@ export class Publications {
 
   /** Deletes for good: the link stops working and nothing of it is kept. */
   remove(kind: PublicationKind, id: string, now: Date): boolean {
-    if (kind === "task") return false;
+    if (kind === "task" || kind === "file") return false;
     if (kind === "page") return this.deps.pages?.delete(id) ?? false;
     if (kind === "link") return this.deps.fileLinks.revoke(id);
     const app = this.app(id);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deleteWarning, expiresIn, publicationMeta, type Publication } from "./api.js";
+import { categoryOf, deleteWarning, expiresIn, publicationMeta, tabsFor, type Publication } from "./api.js";
 
 const now = new Date("2026-12-01T12:00:00Z");
 const hours = (n: number) => new Date(now.getTime() + n * 3_600_000).toISOString();
@@ -23,6 +23,15 @@ describe("publication texts", () => {
     const building: Publication = { ...page, kind: "app", url: "", links: [], state: "working", stage: "Construyendo", progress: { done: 2, total: 5 }, expiresAt: null, keepable: false };
     expect(publicationMeta(building, now)).toBe("Construyendo · 2 de 5 pasos");
     expect(publicationMeta({ ...building, state: "failed", expiresAt: hours(0.5) }, now)).toBe("Falló · se borra en 30 min");
+  });
+
+  it("sorts creations into tabs and only offers the tabs that have something", () => {
+    const file = (mediaType: string): Publication => ({ ...page, kind: "file", mediaType });
+    expect(categoryOf(file("video/mp4"))).toBe("videos");
+    expect(categoryOf(file("image/png"))).toBe("images");
+    expect(categoryOf(file("application/pdf"))).toBe("documents");
+    expect(categoryOf({ ...page, kind: "task" })).toBe("projects");
+    expect(tabsFor([page, file("video/mp4"), file("video/quicktime")]).map((tab) => [tab.id, tab.count])).toEqual([["all", 3], ["videos", 2], ["pages", 1]]);
   });
 
   it("names the answers that go with a page before deleting it", () => {

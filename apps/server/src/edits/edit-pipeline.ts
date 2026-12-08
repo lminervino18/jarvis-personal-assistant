@@ -369,7 +369,7 @@ export class EditPipeline {
 
   private notifyReady(editId: string, version: number, title: string, result: EditResult): void {
     const card = this.deps.store.card(editId, version);
-    const text = `Listo «${title}» (${clock(result.durationMs / 1000)}). Miralo en la tarjeta; también quedó en Archivos en calidad original.${result.warnings.length ? ` Ojo: ${result.warnings[0]}` : ""}`;
+    const text = `Listo «${title}» (${clock(result.durationMs / 1000)}). Miralo en la tarjeta; también quedó en Creaciones en calidad original.${result.warnings.length ? ` Ojo: ${result.warnings[0]}` : ""}`;
     this.notify(`edit:${editId}:${version}:ready`, text, "Tu video editado está listo.", card ? [card] : []);
   }
 

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
 import { TransferPreviews } from "./transfer-previews.js";
 import { registerTransferRoutes, UPLOAD_LINK_HEADER, UPLOADS_PATH } from "./transfer-routes.js";
-import { TRANSFER_TTL_MS, TransferStore, UPLOAD_LINK_MAX_BYTES } from "./transfer-store.js";
+import { CREATION_TTL_MS, TRANSFER_TTL_MS, TransferStore, UPLOAD_LINK_MAX_BYTES } from "./transfer-store.js";
 
 const OWNER = { cookie: "session=owner" };
 const cleanups: (() => unknown)[] = [];
@@ -240,5 +240,28 @@ describe("after a day", () => {
     expect((await env.list()).items).toEqual([]);
     expect(await env.routes.sweep()).toBe(1);
     expect(existsSync(join(env.dir, uploadId))).toBe(false);
+  });
+});
+
+describe("creations in the transfer store", () => {
+  const now = new Date("2026-11-25T20:00:00Z");
+
+  it("keeps what JARVIS made for a week, apart from what the owner brought", () => {
+    const store = new TransferStore(openMigratedDatabase(":memory:"));
+    const mine = store.add({ origin: "phone", name: "a.mov", mediaType: "video/quicktime", size: 1, uploadId: "u1" }, now);
+    const made = store.add({ origin: "download", sender: "Video con IA", name: "b.mp4", mediaType: "video/mp4", size: 1, uploadId: "u2", creation: true }, now);
+    expect(Date.parse(mine.expiresAt) - now.getTime()).toBe(TRANSFER_TTL_MS);
+    expect(Date.parse(made.expiresAt) - now.getTime()).toBe(CREATION_TTL_MS);
+    expect(store.list(now, false).map((item) => item.name)).toEqual(["a.mov"]);
+    expect(store.list(now, true).map((item) => item.name)).toEqual(["b.mp4"]);
+    expect(store.list(now)).toHaveLength(2);
+    expect(store.createShareLink(made.id, now)?.expiresAt).toBe(made.expiresAt);
+  });
+
+  it("marks the existing files JARVIS made when the column is added, and nothing else", () => {
+    const db = openMigratedDatabase(":memory:");
+    const store = new TransferStore(db);
+    store.add({ origin: "download", sender: "Google Drive", name: "d.pdf", mediaType: "application/pdf", size: 1, uploadId: "u1" }, now);
+    expect(store.list(now, true)).toEqual([]);
   });
 });
