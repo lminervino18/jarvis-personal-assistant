@@ -80,7 +80,7 @@ export class PlanUsageMonitor {
   private asking?: Promise<void>;
 
   /** Asks the account for the real numbers when what is known is old; never throws and never sends a model request. */
-  async refresh(ask: (signal: AbortSignal) => Promise<PlanUsageReport | undefined>, force = false, timeoutMs = ASK_TIMEOUT_MS): Promise<void> {
+  async refresh(ask: (signal: AbortSignal) => Promise<PlanUsageReport | undefined>, force = false, timeoutMs = ASK_TIMEOUT_MS, log?: { info(object: object, message: string): void; warn(object: object, message: string): void }): Promise<void> {
     if (this.asking) return this.asking;
     if (!force && this.now().getTime() - this.askedAt < FRESH_MS) return;
     this.askedAt = this.now().getTime();
@@ -96,7 +96,10 @@ export class PlanUsageMonitor {
       try {
         const report = await Promise.race([ask(controller.signal), timedOut]);
         if (report) this.apply(report);
-      } catch { /* keep what was known */ }
+        else log?.info({}, "plan usage: the account reports no plan limits");
+      } catch (error) {
+        log?.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "plan usage: could not ask the account");
+      }
       finally { clearTimeout(timer); this.asking = undefined; }
     })();
     return this.asking;
@@ -113,13 +116,13 @@ export class PlanUsageMonitor {
 export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, monitor: PlanUsageMonitor, ask?: (signal: AbortSignal) => Promise<PlanUsageReport | undefined>): void {
   app.get("/api/usage", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    if (ask) await monitor.refresh(ask);
+    if (ask) await monitor.refresh(ask, false, undefined, app.log);
     const usage = monitor.read();
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
   app.post("/api/usage/refresh", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    if (ask) await monitor.refresh(ask, true);
+    if (ask) await monitor.refresh(ask, true, undefined, app.log);
     const usage = monitor.read();
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
