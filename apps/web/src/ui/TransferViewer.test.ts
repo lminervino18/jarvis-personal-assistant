@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { zoomWidth } from "./TransferViewer.js";
 
-describe("zooming a photo in Transferencias", () => {
+describe("zooming a photo in Archivos", () => {
   const phone = { width: 366, height: 652 };
 
   it("fits a tall screenshot to the width, to read it scrolling down from the top", () => {

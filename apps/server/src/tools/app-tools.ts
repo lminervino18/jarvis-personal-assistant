@@ -49,7 +49,7 @@ function view(apps: AppService, app: App) {
 export const appCreate = defineTool({
   name: "app_create",
   description:
-    "Le encarga a JARVIS una app web completa hecha a medida: páginas con backend, juegos en vivo con varios celulares, herramientas, galerías, formularios que guardan datos, cualquier cosa que necesite servidor, multimedia o tiempo real. La construye un agente desarrollador con libertad total y queda en un link privado de p.lminervino18.com. Para algo simple (invitación, encuesta) alcanza con page_create. En 'brief' poné todo lo que pidió el dueño. Si tiene que usar fotos, audios, videos o documentos, pasá los ids: adjuntos del chat o de WhatsApp en 'attachmentIds', archivos de Transferencias en 'transferIds'. La app solo ve esos archivos. Las apps son descartables: cuando el dueño ya no la usa, se da de baja con app_stop y queda archivada.",
+    "Le encarga a JARVIS una app web completa hecha a medida: páginas con backend, juegos en vivo con varios celulares, herramientas, galerías, formularios que guardan datos, cualquier cosa que necesite servidor, multimedia o tiempo real. La construye un agente desarrollador con libertad total y queda en un link privado de p.lminervino18.com. Para algo simple (invitación, encuesta) alcanza con page_create. En 'brief' poné todo lo que pidió el dueño. Si tiene que usar fotos, audios, videos o documentos, pasá los ids: adjuntos del chat o de WhatsApp en 'attachmentIds', archivos de Archivos en 'transferIds'. La app solo ve esos archivos. Las apps son descartables: cuando el dueño ya no la usa, se da de baja con app_stop y queda archivada.",
   async execute(ctx, input) {
     const apps = service(ctx);
     if (!apps?.available()) return unavailable();

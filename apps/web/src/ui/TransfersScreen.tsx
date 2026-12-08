@@ -147,7 +147,7 @@ function DownloadFromLink({ jobs, now, onChange }: { jobs: MediaJob[]; now: Date
   );
 }
 
-/** Uploads in progress, shared by Transferencias and the public upload page. */
+/** Uploads in progress, shared by Archivos and the public upload page. */
 export function UploadProgress({ queue }: { queue: UploadQueue }) {
   const items = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   if (items.length === 0) return null;
@@ -366,7 +366,7 @@ interface Props {
 }
 
 /**
- * Transferencias: files kept in their original quality for a day, to pass them between the phone
+ * Archivos: files kept in their original quality for a day, to pass them between the phone
  * and any computer, or from someone with a link. Photos and videos show small; tapping one opens it.
  */
 export function TransfersScreen({ onClose, embedded }: Props) {
@@ -452,7 +452,7 @@ export function TransfersScreen({ onClose, embedded }: Props) {
     else {
       const link = document.createElement("a");
       link.href = zip.url;
-      link.download = "Transferencias.zip";
+      link.download = "Archivos.zip";
       link.click();
     }
     setZipMessage(null);
@@ -476,8 +476,8 @@ export function TransfersScreen({ onClose, embedded }: Props) {
     >
       <header className="build-header">
         <div>
-          <h2 id="transfers-title">Transferencias</h2>
-          <p>En calidad original, entre el celu y cualquier compu. Todo se borra a las 24 horas.</p>
+          <h2 id="transfers-title">Archivos</h2>
+          <p>Lo que subís para JARVIS o Construir, lo que pasás entre el celu y la compu, y lo que sale de ediciones y descargas. En calidad original; todo se borra a las 24 horas.</p>
         </div>
         {!embedded && (
           <button type="button" className="build-done" onClick={onClose}>
@@ -505,7 +505,7 @@ export function TransfersScreen({ onClose, embedded }: Props) {
         {state === "loading" && <p className="build-empty">Cargando…</p>}
         {state === "failed" && (
           <div className="build-empty" role="alert">
-            <p>No pude ver las transferencias. Revisá la conexión.</p>
+            <p>No pude ver los archivos. Revisá la conexión.</p>
             <button type="button" className="button" onClick={refresh}>
               Reintentar
             </button>

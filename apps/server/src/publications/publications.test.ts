@@ -68,6 +68,55 @@ describe("publications", () => {
     );
   });
 
+  it("lists every link of a live app, each with its label", () => {
+    const { publications, liveApp, store } = setup();
+    const app = liveApp("Juego");
+    store.update(app.id, { links: [{ label: "Administrador", path: "admin" }, { label: "Público", path: "" }] }, START);
+    const [item] = publications.list(START);
+    expect(item?.links).toEqual([
+      { label: "Público", url: `https://p.example.test/a/${app.secret}/` },
+      { label: "Administrador", url: `https://p.example.test/a/${app.secret}/admin` },
+    ]);
+  });
+
+  it("shows an app in the works first, with its stage and steps, and cleans it up an hour after it fails", () => {
+    const { publications, liveApp, apps, store } = setup();
+    liveApp("Viejo");
+    const app = apps.create({ title: "Nuevo", brief: "x" }, START);
+    store.update(app.id, { status: "building", activity: "Armando la portada", steps: [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }] }, START);
+    expect(publications.list(START)[0]).toMatchObject({ title: "Nuevo", state: "working", stage: "Construyendo", url: "", links: [], activity: "Armando la portada", progress: { done: 1, total: 2 }, keepable: false });
+    store.update(app.id, { status: "failed", error: "no compiló" }, START);
+    expect(publications.list(START)[0]).toMatchObject({ title: "Nuevo", state: "failed", error: "no compiló" });
+    publications.sweep(new Date(START.getTime() + 61 * 60_000));
+    expect(publications.list(new Date(START.getTime() + 61 * 60_000)).map((item) => item.title)).toEqual(["Viejo"]);
+  });
+
+  it("lists projects in the works with their stage and shipped ones with their link, never failed or cancelled, and cannot delete them", () => {
+    const { fileLinks, pages } = setup();
+    const task = (id: string, status: string, extra: object = {}) => ({ id, title: id, status, phase: "execute", target: { kind: "new", name: "x" }, createdAt: START.toISOString(), ...extra });
+    const all = [task("armando", "running"), task("revisando", "running", { phase: "review" }), task("fallo", "failed"), task("listo", "accepted"), task("sin-publicar", "accepted"), task("archivada", "running", { archivedAt: "x" }), { ...task("sin-destino", "running"), target: undefined }];
+    const shipped: Record<string, object> = { listo: { status: "published", kind: "new", url: "https://x.example.test" } };
+    const tasks = {
+      list: (filter: string) => all.filter((item) => (filter === "active" ? item.status === "running" : item.status === "accepted" || item.status === "failed")),
+      publication: (id: string) => shipped[id],
+    };
+    const publications = new Publications({ baseUrl: "https://p.example.test/", pages, tasks: tasks as never, fileLinks, outbox: new Outbox(openMigratedDatabase(":memory:")) });
+    const items = publications.list(START);
+    expect(items.map((item) => [item.id, item.state, item.stage])).toEqual([["armando", "working", "Construyendo"], ["revisando", "working", "Revisando"], ["listo", "live", undefined]]);
+    expect(items[2]).toMatchObject({ links: [{ label: "Sitio", url: "https://x.example.test" }], removable: false });
+    expect(publications.remove("task", "listo", START)).toBe(false);
+    expect(publications.keep("task", "listo", true, START)).toBe(false);
+  });
+
+  it("does not keep an app that never went online, but deletes it", () => {
+    const { publications, apps, store } = setup();
+    const app = apps.create({ title: "Nuevo", brief: "x" }, START);
+    store.update(app.id, { status: "building" }, START);
+    expect(publications.keep("app", String(app.id), true, START)).toBe(false);
+    expect(publications.remove("app", String(app.id), START)).toBe(true);
+    expect(store.require(app.id).status).toBe("stopped");
+  });
+
   it("keeps a page past its week, and gives a new version a full week again", () => {
     const { publications, livePage, pages } = setup();
     const page = livePage("Cena");
@@ -124,7 +173,7 @@ describe("publications", () => {
     publications.sweep(at(6.5));
     publications.sweep(at(6.6));
     const texts = notices().filter((notice) => notice.kind === "chat_message").map((notice) => (notice as { text?: string }).text);
-    expect(texts).toEqual(["Mañana se borra la página «Cena». Si la querés más tiempo, fijala con el pin en Publicaciones.", "Mañana se borra la app «Juego». Si la querés más tiempo, fijala con el pin en Publicaciones."]);
+    expect(texts).toEqual(["Mañana se borra la página «Cena». Si la querés más tiempo, fijala con el pin en Creaciones.", "Mañana se borra la app «Juego». Si la querés más tiempo, fijala con el pin en Creaciones."]);
     expect(notices().find((notice) => notice.kind === "push")).toMatchObject({ url: "/publicaciones" });
     publications.sweep(at(7));
     expect(pages.byId(page.id)).toBeUndefined();

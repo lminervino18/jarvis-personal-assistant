@@ -26,7 +26,7 @@ export function previewKind(transfer: Pick<Transfer, "mediaType" | "name">): Pre
 }
 
 /**
- * Small JPEG previews of photos and videos, so the owner can browse Transferencias without
+ * Small JPEG previews of photos and videos, so the owner can browse Archivos without
  * downloading the originals. Each is made once with ffmpeg, at most two at a time, and kept until the file leaves.
  */
 export class TransferPreviews {

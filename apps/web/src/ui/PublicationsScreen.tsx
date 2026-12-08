@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDialogFocus } from "../hooks.js";
 import { deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, type Publication } from "../publications/api.js";
 
@@ -23,9 +23,24 @@ function Glyph({ d, size = 18 }: { d: string; size?: number }) {
   );
 }
 
+/** Where a creation in progress is: its stage, how many steps are done and what it is doing now; or why it failed. */
+function Progress({ item }: { item: Publication }) {
+  const failed = item.state === "failed";
+  const ratio = item.progress ? item.progress.done / item.progress.total : 0;
+  return (
+    <span className="publication-progress" data-failed={failed} role="status">
+      <strong>{failed ? "Falló" : (item.stage ?? "Construyendo")}</strong>
+      {!failed && <span className="publication-bar" aria-hidden="true"><span style={{ width: `${Math.round(ratio * 100)}%` }} /></span>}
+      {(failed ? item.error : item.activity) && <span className="publication-activity">{failed ? item.error : item.activity}</span>}
+    </span>
+  );
+}
+
 /** A live, shrunken look at a page or an app, or the photo a download link gives; it never takes taps. */
 function Preview({ item }: { item: Publication }) {
   const [broken, setBroken] = useState(false);
+  if (item.state !== "live") return <Progress item={item} />;
+  if (item.kind === "task") return <Glyph d={GLYPHS.download} size={28} />;
   if (item.kind !== "link") {
     return <iframe className="publication-frame" src={item.url} title={`Vista previa de ${item.title}`} loading="lazy" sandbox="allow-scripts allow-same-origin" referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true" />;
   }
@@ -44,10 +59,19 @@ interface TileProps {
   onChange(): void;
 }
 
+function TileLink({ item, children }: { item: Publication; children: ReactNode }) {
+  if (!item.url) return <div className="transfer-tile">{children}</div>;
+  return (
+    <a className="transfer-tile" href={item.url} target="_blank" rel="noreferrer" aria-label={`Abrir ${item.title}`}>
+      {children}
+    </a>
+  );
+}
+
 function Tile({ item, now, onChange }: TileProps) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const kept = item.expiresAt === null;
 
   useEffect(() => {
@@ -58,7 +82,7 @@ function Tile({ item, now, onChange }: TileProps) {
 
   useEffect(() => {
     if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    const timer = setTimeout(() => setCopied(null), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
 
@@ -75,19 +99,34 @@ function Tile({ item, now, onChange }: TileProps) {
     void act(() => deletePublication(item));
   };
 
-  const copy = () => void navigator.clipboard?.writeText(item.url).then(() => setCopied(true), () => undefined);
+  const copy = (url: string) => void navigator.clipboard?.writeText(url).then(() => setCopied(url), () => undefined);
 
   return (
     <li className="transfer-item publication-item" data-armed={armed} data-removing={item.removing ?? false}>
-      <a className="transfer-tile" href={item.url} target="_blank" rel="noreferrer" aria-label={`Abrir ${item.title}`}>
+      <TileLink item={item}>
         <span className="transfer-thumb publication-thumb" data-kind={item.kind}>
           {!item.removing && <Preview item={item} />}
           <span className="publication-badge">{KIND_LABELS[item.kind]}</span>
         </span>
         <span className="transfer-name">{item.title}</span>
         <span className="transfer-meta">{publicationMeta(item, now)}</span>
-      </a>
-      {!item.removing && (
+      </TileLink>
+      {item.links.length > 0 && (
+        <ul className="publication-links" aria-label={`Links de ${item.title}`}>
+          {item.links.map((link) => (
+            <li key={link.url}>
+              <a href={link.url} target="_blank" rel="noreferrer">
+                {link.label}
+              </a>
+              <button type="button" className="publication-copy" data-on={copied === link.url} aria-label={`Copiar el link ${link.label} de ${item.title}`} onClick={() => copy(link.url)}>
+                <Glyph d={copied === link.url ? GLYPHS.check : GLYPHS.link} size={16} />
+                {copied === link.url ? "Copiado" : "Copiar"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!item.removing && item.removable && (
         <>
           <button
             type="button"
@@ -113,9 +152,6 @@ function Tile({ item, now, onChange }: TileProps) {
                 <Glyph d={GLYPHS.pin} />
               </button>
             )}
-            <button type="button" className="publication-tile-button glass" data-on={copied} aria-label={`Copiar el link de ${item.title}`} onClick={copy}>
-              <Glyph d={copied ? GLYPHS.check : GLYPHS.link} />
-            </button>
           </div>
         </>
       )}
@@ -129,7 +165,7 @@ interface Props {
 }
 
 /**
- * Publicaciones: what JARVIS has online on the public domain (pages, apps and download links).
+ * Creaciones: what JARVIS has online on the public domain (pages, apps and download links).
  * Pages and apps go away a week after their last change unless the owner keeps them; anything
  * can be deleted for good from here.
  */
@@ -139,7 +175,7 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
   useDialogFocus(dialog, !embedded);
 
   const refresh = useCallback(() => void fetchPublications().then((next) => setItems(next ?? "failed")), []);
-  const removing = Array.isArray(items) && items.some((item) => item.removing);
+  const removing = Array.isArray(items) && items.some((item) => item.removing || item.state === "working");
 
   useEffect(() => {
     refresh();
@@ -164,8 +200,8 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
     >
       <header className="build-header">
         <div>
-          <h2 id="publications-title">Publicaciones</h2>
-          <p>Lo que está online con link. Páginas y apps se borran solas a los 7 días del último cambio, salvo las que fijes con el pin.</p>
+          <h2 id="publications-title">Creaciones</h2>
+          <p>Lo que JARVIS está armando y lo que ya está online, con todos sus links. Páginas y apps se borran solas a los 7 días del último cambio, salvo las que fijes con el pin.</p>
         </div>
         {!embedded && (
           <button type="button" className="build-done" onClick={onClose}>
@@ -175,10 +211,10 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
       </header>
       <div className="build-list">
         {items === "loading" && <p className="transfer-message">Cargando…</p>}
-        {items === "failed" && <p className="transfer-message">No pude traer las publicaciones. Probá de nuevo en un rato.</p>}
-        {Array.isArray(items) && items.length === 0 && <p className="transfer-message">No hay nada publicado.</p>}
+        {items === "failed" && <p className="transfer-message">No pude traer las creaciones. Probá de nuevo en un rato.</p>}
+        {Array.isArray(items) && items.length === 0 && <p className="transfer-message">Todavía no hay creaciones.</p>}
         {Array.isArray(items) && items.length > 0 && (
-          <ul className="transfer-grid" aria-label="Publicaciones">
+          <ul className="transfer-grid" aria-label="Creaciones">
             {items.map((item) => (
               <Tile key={`${item.kind}:${item.id}`} item={item} now={now} onChange={refresh} />
             ))}

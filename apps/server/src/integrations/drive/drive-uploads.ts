@@ -56,7 +56,7 @@ export interface DriveUploadsDeps {
   db: Db;
   client: DriveClient;
   store: TransferStore;
-  /** Where Transferencias keeps its files. */
+  /** Where Archivos keeps its files. */
   transfersDir: string;
   /** Where each upload keeps its own hard link to the file, so it outlives the 24-hour transfer. */
   dir: string;
@@ -108,7 +108,7 @@ function readChunk(path: string, start: number, length: number): Buffer {
 }
 
 /**
- * Uploads files from Transferencias to Drive in the background, one at a time, with Drive's
+ * Uploads files from Archivos to Drive in the background, one at a time, with Drive's
  * resumable protocol: a dropped connection, a deploy or a restart resumes where it stopped.
  * Skips a file already uploaded to the same folder, retries failures with growing waits, and
  * tells the owner with the link when it ends. The chat message never carries the file name,
@@ -139,7 +139,7 @@ export class DriveUploads {
     while (this.running) await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
-  /** Queues one Transferencias file for Drive; undefined when the transfer no longer exists. */
+  /** Queues one Archivos file for Drive; undefined when the transfer no longer exists. */
   enqueue(input: { account: GmailAccountLabel; transferId: string; folderId?: string; folderPath?: string; name?: string }): DriveUpload | undefined {
     const transfer = this.deps.store.get(input.transferId, this.now());
     if (!transfer) return undefined;

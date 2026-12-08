@@ -101,7 +101,7 @@ function setup(drive = fakeDrive()) {
   return { db, drive, uploads, add, chats, call, transfersDir, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
 }
 
-describe("uploads from Transferencias to Drive", () => {
+describe("uploads from Archivos to Drive", () => {
   it("reads how many bytes Drive already has", () => {
     expect(receivedBytes("bytes=0-1023")).toBe(1024);
     expect(receivedBytes(null)).toBe(0);

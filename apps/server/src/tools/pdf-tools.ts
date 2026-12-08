@@ -1,5 +1,6 @@
 import { safeFileName } from "../tasks/workspace.js";
 import { pageCount, renderPdf, type PdfImage } from "../pdfs/pdf-document.js";
+import { saveToTransfers } from "../transfers/transfer-output.js";
 import { fail, ok } from "./envelope.js";
 import { defineTool } from "./types.js";
 
@@ -40,6 +41,7 @@ export const pdfCreate = defineTool({
     });
     const saved = attachments.save({ name: safeFileName(`${input.fileName ?? input.title}.pdf`), mediaType: "application/pdf", data: pdf }, ctx.now());
     if (!saved) return fail("invalid_input", "El PDF quedó demasiado pesado. Sacale fotos o achicá tablas.");
+    saveToTransfers(ctx.services.transfers, { sender: "PDF de Jarvis", name: saved.name, mediaType: "application/pdf", data: pdf }, ctx.now());
     ctx.emitCard(attachments.card(saved));
     return ok(SOURCE, [{ attachmentId: saved.id, name: saved.name, pages: pageCount(pdf), size: saved.size }], {
       note: "El PDF ya está en el chat. Para mandarlo a alguien usá whatsapp_send o gmail_send con este attachmentId.",

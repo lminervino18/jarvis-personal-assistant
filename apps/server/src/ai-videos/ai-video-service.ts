@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Card } from "@jarvis/contracts";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
+import { saveToTransfers, type TransferSink } from "../transfers/transfer-output.js";
 import type { Outbox } from "../worker/outbox.js";
 
 const API = "https://api.cut.pro/api/v1";
@@ -43,6 +44,7 @@ export interface AiVideoRequest {
 export interface AiVideoServiceDeps {
   apiKey: string;
   attachments: AttachmentStore;
+  transfers?: TransferSink;
   outbox: Outbox;
   /** Queues the video for a WhatsApp chat; the bridge sends it at most once. */
   sendWhatsApp(input: { jid: string; text: string; attachmentId: string }): void;
@@ -115,8 +117,10 @@ export class AiVideoService {
     try {
       const { generationId, credits } = await this.submit(id, request);
       const data = await this.result(generationId);
-      const saved = this.deps.attachments.save({ name: `video-ia-${id.slice(0, 8)}.mp4`, mediaType: "video/mp4", data }, this.now());
+      const now = this.now();
+      const saved = this.deps.attachments.save({ name: `video-ia-${id.slice(0, 8)}.mp4`, mediaType: "video/mp4", data }, now);
       if (!saved) throw new AiVideoError("El video salió demasiado grande para guardarlo.");
+      saveToTransfers(this.deps.transfers, { sender: "Video con IA", name: saved.name, mediaType: saved.mediaType, data }, now);
       this.deps.log.info({ level: request.level, photos: request.photoIds.length, seconds: request.seconds, credits, ms: Date.now() - started }, "ai video created");
       const card: Card = { kind: "attachment", attachmentId: saved.id, name: saved.name, mediaType: saved.mediaType, size: saved.size };
       if (request.sendTo) this.deps.sendWhatsApp({ jid: request.sendTo.jid, text: request.sendTo.text ?? "", attachmentId: saved.id });

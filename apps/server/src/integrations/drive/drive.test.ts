@@ -169,11 +169,11 @@ describe("Drive tools", () => {
     expect(content.indexOf("Cancha | 12000")).toBeLessThan(content.indexOf("Fórmulas de «Ventas»"));
   });
 
-  it("sends a file too big for the chat to Transferencias, in original quality", async () => {
+  it("sends a file too big for the chat to Archivos, in original quality", async () => {
     const { call, files, transfers, transfersDir } = setup();
     files.set("VIDEObig0001", { id: "VIDEObig0001", name: "partido.mp4", mimeType: "video/mp4", size: String(80 * 1024 * 1024), data: Buffer.from("match bytes") });
     const result = (await call("drive_download", { link: "https://drive.google.com/file/d/VIDEObig0001/view" })) as { ok: true; items: { transferId?: string; attachmentId?: string; where?: string }[] };
-    expect(result.items).toMatchObject([{ where: "Transferencias", name: "partido.mp4" }]);
+    expect(result.items).toMatchObject([{ where: "Archivos", name: "partido.mp4" }]);
     const kept = transfers.get(result.items[0]!.transferId!, new Date());
     expect(kept).toMatchObject({ sender: "Google Drive", size: 11 });
     expect(readFileSync(join(transfersDir, kept!.uploadId), "utf8")).toBe("match bytes");

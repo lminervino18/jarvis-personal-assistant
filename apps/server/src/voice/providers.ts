@@ -68,7 +68,7 @@ function buildStt(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
 }
 
 /** Context for the recognizer: the owner's accent and the names Whisper tends to misspell. */
-export const STT_VOCABULARY = "Charla con JARVIS en español rioplatense, con voseo, sobre WhatsApp, Gmail, Instagram, Drive, la agenda, recordatorios, Transferencias, Construir, Tricount, videos y tareas.";
+export const STT_VOCABULARY = "Charla con JARVIS en español rioplatense, con voseo, sobre WhatsApp, Gmail, Instagram, Drive, la agenda, recordatorios, Archivos, Construir, Tricount, videos y tareas.";
 
 function openAiStt(env: VoiceEnv, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined) {
   return new OpenAiCompatibleStt({ provider, baseUrl, apiKey, model: env.STT_MODEL ?? defaultModel, language: env.VOICE_LANGUAGE, prompt: STT_VOCABULARY });

@@ -10,7 +10,7 @@ function fileName(title: string): string {
 }
 
 /**
- * The newest finished version in Transferencias, in its original quality, to download or send as a
+ * The newest finished version in Archivos, in its original quality, to download or send as a
  * link. The same version is added once while it lasts there; the edit keeps its own copy.
  */
 export function editInTransfers(edits: EditStore, transfers: { store: TransferStore; dir: string }, editId: string, now: Date): Transfer | undefined {

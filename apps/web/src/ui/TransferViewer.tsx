@@ -101,7 +101,7 @@ export function zoomWidth(image: Size, stage: Size): number {
 }
 
 /**
- * Full-screen look at one file of Transferencias at a time. Photos always fit the screen and zoom
+ * Full-screen look at one file of Archivos at a time. Photos always fit the screen and zoom
  * with a double tap or «Ampliar»; videos stream; arrows, keys or a swipe move between files.
  */
 export function TransferViewer({ items, index, onIndex, onClose, sharing, onShare, onConvert, onDelete }: Props) {
@@ -170,7 +170,7 @@ export function TransferViewer({ items, index, onIndex, onClose, sharing, onShar
   const convert = async (format: Conversion) => {
     setMessage(null);
     const error = await onConvert(item, format);
-    setMessage(error ?? (format === "mp3" ? "Sacándole el audio: aparece en Transferencias cuando esté." : "Haciendo la versión para iPhone: aparece en Transferencias cuando esté."));
+    setMessage(error ?? (format === "mp3" ? "Sacándole el audio: aparece en Archivos cuando esté." : "Haciendo la versión para iPhone: aparece en Archivos cuando esté."));
   };
 
   const copy = async () => {

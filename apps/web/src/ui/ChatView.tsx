@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { uploadChatAttachment } from "../attachments/upload.js";
+import { attachTransfer } from "../transfers/api.js";
 import { stateLabel } from "../conversation/assistant-state.js";
 import { Core } from "../core/Core.js";
 import type { Session, SessionSnapshot } from "../conversation/session.js";
@@ -119,6 +120,7 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
           onCall={snapshot.callActive ? undefined : onCall}
           active={active}
           onAttach={demo ? undefined : uploadChatAttachment}
+          onPickTransfer={demo ? undefined : attachTransfer}
           onFocus={() => session.warm()}
           onTransfer={onTransfer}
         />

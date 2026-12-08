@@ -1,14 +1,14 @@
-# Downloads and conversions into Transferencias
+# Downloads and conversions into Archivos
 
 The owner can ask for a video or a song in two ways:
-- **In Transferencias:** paste a YouTube, X or Instagram link, or type words to search on YouTube.
+- **In Archivos:** paste a YouTube, X or Instagram link, or type words to search on YouTube.
 - **To Jarvis:** `transfer_from_link` with `url`, or with `search` for the first YouTube result.
 
-The server downloads it and leaves it in Transferencias for 24 hours. A push and a chat line arrive when it is done or fails.
+The server downloads it and leaves it in Archivos for 24 hours. A push and a chat line arrive when it is done or fails.
 
 When the request is not clear, `transfer_suggest` searches YouTube through the Data API, with no embeddable filter and with durations from `videos.list`. It shows the three likeliest videos on a `media_choice` card. The owner's tap (`POST /api/transfers/choices/:id`) starts the download with the format and recipient fixed when the proposal was made. A second tap never starts a second download, and a proposal lasts a day.
 
-Files already in Transferencias can be converted (`transfer_convert`, or «Convertir a» in the viewer) and sent by WhatsApp or mail (`transfer_send`). Downloads and conversions take a `sendTo`, so one request covers the whole chain. For example, «bajá Crimen de Cerati en MP3 y mandáselo a Marti» is a single tool call: the owner confirms one card when the turn read third-party content, and the job sends the file once it is ready.
+Files already in Archivos can be converted (`transfer_convert`, or «Convertir a» in the viewer) and sent by WhatsApp or mail (`transfer_send`). Downloads and conversions take a `sendTo`, so one request covers the whole chain. For example, «bajá Crimen de Cerati en MP3 y mandáselo a Marti» is a single tool call: the owner confirms one card when the turn read third-party content, and the job sends the file once it is ready.
 
 Status: *validated with real service* for X and Instagram from the server's own address without an account, and for YouTube through Cloudflare WARP (4K AV1 from the server on 2026-11-26).
 
@@ -57,7 +57,7 @@ ffmpeg runs at nice 10, so a long conversion never slows the chat.
 
 ## Cuts
 
-`transfer_edit` keeps only some parts of a video and leaves the cut in Transferencias. The video comes from a link, a YouTube search or Transferencias. The job (`MediaQueue`) goes through three stages the owner sees:
+`transfer_edit` keeps only some parts of a video and leaves the cut in Archivos. The video comes from a link, a YouTube search or Archivos. The job (`MediaQueue`) goes through three stages the owner sees:
 1. **Bajando:** the video, in the `iphone` format, which is enough to analyze and to deliver.
 2. **Buscando el momento**, when the owner described what to keep (`find`). `MomentFinder` (`apps/server/src/downloads/moment-finder.ts`) works it out:
    - It transcribes the audio with timestamps (`OpenAiCompatibleStt.transcribeSegments`, Groq `verbose_json`). The model then marks the parts in the transcript: in a match, the commentary names the play.
@@ -66,7 +66,7 @@ ffmpeg runs at nice 10, so a long conversion never slows the chat.
 3. **Recortando:** `MediaConverter.cut` reads each part with its own fast seek and joins them with ffmpeg's `concat`. The result is H.264 up to 1080p, optionally cropped to 9:16 (`vertical`), or only the audio as MP3.
 
 Afterwards:
-- By default only the cut stays. A downloaded video is never kept unless `keepSource`; a file already in Transferencias is kept unless the owner asked to delete it.
+- By default only the cut stays. A downloaded video is never kept unless `keepSource`; a file already in Archivos is kept unless the owner asked to delete it.
 - The chat notice lists only the times kept and the size.
 - The locating calls use `CLAUDE_MODEL` through `runtime.complete`, on the subscription. A cut costs about two calls, the second with images.
 

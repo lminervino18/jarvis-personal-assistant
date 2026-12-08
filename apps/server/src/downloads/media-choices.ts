@@ -30,7 +30,7 @@ interface Row {
   expires_at: string;
 }
 
-/** A proposal can be answered for a day, as long as Transferencias keeps a file. */
+/** A proposal can be answered for a day, as long as Archivos keeps a file. */
 const CHOICE_TTL_MS = 24 * 3_600_000;
 
 function toChoice(row: Row): MediaChoice {

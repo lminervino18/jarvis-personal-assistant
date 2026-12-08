@@ -9,6 +9,7 @@ import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { analyzeAsset, trackFaces, trackMotion, type WordTranscriber } from "./analyze.js";
 import { dbToGain, duckingGains, fadeEdges, MIX_RATE, mixInto, rmsDb, speechLevelDb, synthesizeSfx, toWav, type Span } from "./audio.js";
+import { editInTransfers } from "./edit-files.js";
 import { FORMATS, type EditPlan } from "./edit-plan.js";
 import type { EditResult, EditSource, EditStore, EditVersion, VideoEdit } from "./edit-store.js";
 import type { Asset, Material } from "./material.js";
@@ -114,7 +115,10 @@ export class EditPipeline {
       const failed = checks.filter((check) => !check.ok);
       if (failed.length) throw new EditError(`No pasó el control de calidad (${failed.map((check) => `${check.name}: ${check.detail}`).join("; ")}).`);
       const result = await this.keep(version, plan, resolved, material, work, final, checks, started);
-      if (store.finish(edit.id, version.version, result, this.now())) this.notifyReady(edit.id, version.version, plan.title, result);
+      if (store.finish(edit.id, version.version, result, this.now())) {
+        if (this.deps.transfers) editInTransfers(store, this.deps.transfers, edit.id, this.now());
+        this.notifyReady(edit.id, version.version, plan.title, result);
+      }
       log.info({ editId: edit.id, version: version.version, seconds: result.renderSeconds, bytes: result.size }, "edit ready");
     } catch (error) {
       const message = error instanceof PlanError ? `No pude armar un plan que funcione: ${error.problems.slice(0, 4).join(" ")}` : error instanceof Error ? error.message : "error desconocido";
@@ -153,7 +157,7 @@ export class EditPipeline {
     return { assets: cache.assets.filter((asset) => used.has(asset.id)) };
   }
 
-  /** A read-only working copy of a file; the original in the chat or in Transferencias is never touched. */
+  /** A read-only working copy of a file; the original in the chat or in Archivos is never touched. */
   private async ingest(source: EditSource, dir: string): Promise<{ file: string; sha256: string }> {
     const safe = `${source.kind}-${source.id}${extname(source.name).toLowerCase().replace(/[^.a-z0-9]/g, "")}`;
     const file = join(dir, safe);
@@ -164,7 +168,7 @@ export class EditPipeline {
       return { file, sha256: createHash("sha256").update(stored.data).digest("hex") };
     }
     const original = this.transferPath(source.id);
-    if (!original) throw new EditError(`«${source.name}» ya no está en Transferencias (se borra a las 24 horas): pedile al dueño que lo suba de nuevo.`);
+    if (!original) throw new EditError(`«${source.name}» ya no está en Archivos (se borra a las 24 horas): pedile al dueño que lo suba de nuevo.`);
     rmSync(file, { force: true });
     try {
       linkSync(original, file);
@@ -363,7 +367,7 @@ export class EditPipeline {
 
   private notifyReady(editId: string, version: number, title: string, result: EditResult): void {
     const card = this.deps.store.card(editId, version);
-    const text = `Listo «${title}» (${clock(result.durationMs / 1000)}). Miralo en la tarjeta; «Descargar» lo deja en Transferencias en calidad original.${result.warnings.length ? ` Ojo: ${result.warnings[0]}` : ""}`;
+    const text = `Listo «${title}» (${clock(result.durationMs / 1000)}). Miralo en la tarjeta; también quedó en Archivos en calidad original.${result.warnings.length ? ` Ojo: ${result.warnings[0]}` : ""}`;
     this.notify(`edit:${editId}:${version}:ready`, text, "Tu video editado está listo.", card ? [card] : []);
   }
 

@@ -76,7 +76,7 @@ describe("the owner's own transfers", () => {
     expect(env.outbox()).toEqual([]);
   });
 
-  it("notify the phone when a computer uploads, pointing to Transferencias", async () => {
+  it("notify the phone when a computer uploads, pointing to Archivos", async () => {
     const env = await setup();
     await env.upload({ ...OWNER, "upload-device": "computer" }, "planilla.pdf", video);
     const push = env.outbox().find((entry) => entry.kind === "push");

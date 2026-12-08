@@ -3356,6 +3356,89 @@ button {
   gap: 6px;
 }
 
+.publication-progress {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  color: var(--label);
+  font-size: 13px;
+  text-align: center;
+}
+
+.publication-progress[data-failed="true"] strong {
+  color: var(--danger, #ff6b6b);
+}
+
+.publication-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.publication-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 12%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+.publication-activity {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: 12px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.publication-links {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.publication-links li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.publication-links a {
+  overflow: hidden;
+  color: var(--label);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.publication-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--label);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.publication-copy[data-on="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
 .publication-tile-button {
   display: grid;
   place-items: center;
@@ -3610,6 +3693,37 @@ button {
 }
 
 .attach-menu small {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.attach-menu-transfers {
+  display: grid;
+  gap: 2px;
+}
+
+.attach-menu-back {
+  min-height: 40px !important;
+  font-size: 13px !important;
+  font-weight: 600;
+  color: var(--secondary) !important;
+}
+
+.attach-menu-list {
+  display: grid;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.attach-menu-list strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-menu-empty {
+  margin: 0;
+  padding: 10px 12px 14px;
   color: var(--secondary);
   font-size: 13px;
 }

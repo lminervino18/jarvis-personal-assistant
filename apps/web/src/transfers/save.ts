@@ -25,7 +25,7 @@ export function isLarge(item: Pick<TransferFile, "size">): boolean {
   return item.size > LARGE_FILE_BYTES;
 }
 
-/** Downloads a Transferencias file into the page, untouched, reporting how much arrived. */
+/** Downloads a Archivos file into the page, untouched, reporting how much arrived. */
 export async function fetchFile(item: Pick<TransferFile, "id" | "name" | "mediaType">, onProgress: (fraction: number) => void): Promise<File> {
   const response = await fetch(contentUrl(item.id), { credentials: "same-origin" });
   if (!response.ok || !response.body) throw new Error("download failed");
@@ -47,7 +47,7 @@ export async function fetchFile(item: Pick<TransferFile, "id" | "name" | "mediaT
 export type SaveState = { phase: "idle" } | { phase: "preparing"; progress: number } | { phase: "ready" } | { phase: "saved" } | { phase: "failed" };
 
 /**
- * Saving a Transferencias file on a phone: the first tap brings the original into the page and opens
+ * Saving a Archivos file on a phone: the first tap brings the original into the page and opens
  * the share sheet; when the download took too long for the browser to allow it, the next tap opens it right away.
  */
 export function useSaveToDevice(item: Pick<TransferFile, "id" | "name" | "mediaType">) {

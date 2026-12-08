@@ -15,6 +15,7 @@ import { Settings, SettingsSheet } from "./SettingsSheet.js";
 import { PublicationsScreen } from "./PublicationsScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
+import { attachTransfer } from "../transfers/api.js";
 import { ownerUploads, TRANSFER_ARRIVED } from "../transfers/uploads.js";
 
 interface Props {
@@ -25,7 +26,13 @@ interface Props {
 
 type Panel = "jarvis" | "build" | "settings" | "voice" | "transfers" | "publications";
 
-const PANEL_PATHS: Record<string, Panel> = { "/voz": "voice", "/transferencias": "transfers", "/publicaciones": "publications" };
+const PANEL_PATHS: Record<string, Panel> = {
+  "/voz": "voice",
+  "/archivos": "transfers",
+  "/transferencias": "transfers",
+  "/creaciones": "publications",
+  "/publicaciones": "publications",
+};
 
 const WIDE_QUERY = "(min-width: 900px)";
 const COMPOSER_FALLBACK_PX = 68;
@@ -119,6 +126,11 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const size: CSSProperties = viewport && keyboardOpen ? { height: viewport.height, transform: `translateY(${viewport.offsetTop}px)` } : {};
   const frame = { "--composer-h": `${composerHeight}px`, ...size } as CSSProperties;
 
+  const uploadToTransfers = (files: File[]) => {
+    ownerUploads.add(files, () => window.dispatchEvent(new Event(TRANSFER_ARRIVED)));
+    setPanel("transfers");
+  };
+
   const build = (embedded: boolean) => (
     <BuildScreen
       embedded={embedded}
@@ -134,7 +146,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       onDictationCancel={() => session.cancelDictation()}
       onRefresh={refreshBuild}
       onRequest={(text, attachments) => session.requestBuild(text, attachments)}
-      {...(demo ? {} : { onAttach: uploadChatAttachment })}
+      {...(demo ? {} : { onAttach: uploadChatAttachment, onPickTransfer: attachTransfer, onTransfer: uploadToTransfers })}
       onStop={() => session.stopBuild()}
       onClose={closePanel}
     />
@@ -167,10 +179,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       active={panel === "jarvis"}
       demo={demo}
       onCall={call}
-      onTransfer={(files) => {
-        ownerUploads.add(files, () => window.dispatchEvent(new Event(TRANSFER_ARRIVED)));
-        setPanel("transfers");
-      }}
+      onTransfer={uploadToTransfers}
     />
   );
 

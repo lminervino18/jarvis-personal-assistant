@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Card } from "@jarvis/contracts";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
+import { saveToTransfers, type TransferSink } from "../transfers/transfer-output.js";
 import type { Outbox } from "../worker/outbox.js";
 
 const API = "https://api.openai.com/v1/images";
@@ -25,6 +26,7 @@ export interface ImageRequest {
 export interface ImageServiceDeps {
   apiKey: string;
   attachments: AttachmentStore;
+  transfers?: TransferSink;
   outbox: Outbox;
   /** Queues the image for a WhatsApp chat; the bridge sends it at most once. */
   sendWhatsApp(input: { jid: string; text: string; attachmentId: string }): void;
@@ -68,8 +70,10 @@ export class ImageService {
     const started = Date.now();
     try {
       const data = await this.call(request);
-      const saved = this.deps.attachments.save({ name: `imagen-${id.slice(0, 8)}.png`, mediaType: "image/png", data }, this.now());
+      const now = this.now();
+      const saved = this.deps.attachments.save({ name: `imagen-${id.slice(0, 8)}.png`, mediaType: "image/png", data }, now);
       if (!saved) throw new ImageError("No pude guardar la imagen.");
+      saveToTransfers(this.deps.transfers, { sender: "Imagen de Jarvis", name: saved.name, mediaType: saved.mediaType, data }, now);
       this.deps.log.info({ quality: request.quality, references: request.referenceIds.length, ms: Date.now() - started }, "image created");
       const card: Card = { kind: "attachment", attachmentId: saved.id, name: saved.name, mediaType: saved.mediaType, size: saved.size };
       if (request.sendTo) this.deps.sendWhatsApp({ jid: request.sendTo.jid, text: request.sendTo.text ?? "", attachmentId: saved.id });

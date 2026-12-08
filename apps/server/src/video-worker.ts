@@ -52,6 +52,7 @@ const pipeline = narrator
       db,
       store,
       attachments: new AttachmentStore(db, join(dataDir, "attachments")),
+      transfers: { store: new TransferStore(db), dir: join(dataDir, "transfers") },
       narrator,
       ...(stt instanceof OpenAiCompatibleStt ? { stt } : {}),
       exec: defaultExec,

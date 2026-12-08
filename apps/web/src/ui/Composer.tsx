@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Key
 import { createPortal } from "react-dom";
 import type { AttachmentCard, ChatUpload } from "../attachments/upload.js";
 import type { SessionSnapshot } from "../conversation/session.js";
+import { fetchTransfers, formatSize, previewUrl, type TransferFile } from "../transfers/api.js";
 import { appendDictation } from "./dictation.js";
 import { DictationBar, HoldBar } from "./DictationBar.js";
 import { WaveIcon } from "./icons.js";
@@ -23,12 +24,14 @@ interface Props {
   /** Starts a call; shown next to the microphone while the field is empty, like ChatGPT's voice mode. */
   onCall?(): void;
   onAttach?(file: File): Promise<ChatUpload>;
+  /** Picks a file already in Archivos as a chat or Construir attachment. */
+  onPickTransfer?(id: string): Promise<ChatUpload>;
   placeholder?: string;
   /** False while another screen covers this composer, so a dictation started there is not written here too. */
   active?: boolean;
   /** The owner started writing. */
   onFocus?(): void;
-  /** Files chosen to pass between devices in their original quality, never compressed. */
+  /** Files chosen to save in Archivos in their original quality, never compressed. */
   onTransfer?(files: File[]): void;
 }
 
@@ -50,12 +53,14 @@ interface Pending {
 }
 
 function revoke(items: readonly Pending[]): void {
-  for (const item of items) if (item.preview) URL.revokeObjectURL(item.preview);
+  for (const item of items) if (item.preview?.startsWith("blob:")) URL.revokeObjectURL(item.preview);
 }
 
 export function Composer(props: Props) {
-  const { online, busy, dictation, dictated, dictationPartial = "", levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onFocus, onTransfer, placeholder = "Mensaje", active = true } = props;
+  const { online, busy, dictation, dictated, dictationPartial = "", levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onPickTransfer, onFocus, onTransfer, placeholder = "Mensaje", active = true } = props;
   const [menu, setMenu] = useState(false);
+  const [menuTransfers, setMenuTransfers] = useState<TransferFile[] | "loading" | "failed" | null>(null);
+  const hasMenu = Boolean(onTransfer || onPickTransfer);
   const menuBox = useRef<HTMLDivElement>(null);
   const transferPicker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -282,7 +287,28 @@ export function Composer(props: Props) {
 
   const choose = (action: () => void) => {
     setMenu(false);
+    setMenuTransfers(null);
     action();
+  };
+
+  const openTransfers = () => {
+    setMenuTransfers("loading");
+    void fetchTransfers().then((state) => setMenuTransfers(state ? state.items : "failed"));
+  };
+
+  const pickTransfer = async (file: TransferFile) => {
+    if (!onPickTransfer || attachments.length >= MAX_ATTACHMENTS) return;
+    setMenu(false);
+    setMenuTransfers(null);
+    const key = crypto.randomUUID();
+    setAttachments((current) => [...current, { key, name: file.name, ...(file.preview === "image" ? { preview: previewUrl(file.id, "thumb") } : {}) }]);
+    const outcome = await onPickTransfer(file.id);
+    if (outcome.ok) {
+      setAttachments((current) => current.map((item) => (item.key === key ? { ...item, card: outcome.card } : item)));
+      return;
+    }
+    setHint(outcome.message);
+    setAttachments((current) => current.filter((item) => item.key !== key));
   };
 
   const onTransferFiles = (event: ChangeEvent<HTMLInputElement>) => {
@@ -360,33 +386,68 @@ export function Composer(props: Props) {
       )}
       {onAttach && <input ref={picker} type="file" multiple hidden onChange={(event) => void onFiles(event)} />}
       {onTransfer && <input ref={transferPicker} type="file" multiple hidden onChange={onTransferFiles} />}
-      {(onAttach || onTransfer) && (
+      {(onAttach || onTransfer || onPickTransfer) && (
         <div className="attach" ref={menuBox}>
           <button
             type="button"
             className="glass-button glass"
-            aria-label={onTransfer ? "Adjuntar o transferir" : "Adjuntar foto o archivo"}
-            aria-haspopup={onTransfer ? "menu" : undefined}
-            aria-expanded={onTransfer ? menu : undefined}
-            disabled={!online || (!onTransfer && attachments.length >= MAX_ATTACHMENTS)}
-            onClick={() => (onTransfer ? setMenu((open) => !open) : picker.current?.click())}
+            aria-label={hasMenu ? "Adjuntar o usar Archivos" : "Adjuntar foto o archivo"}
+            aria-haspopup={hasMenu ? "menu" : undefined}
+            aria-expanded={hasMenu ? menu : undefined}
+            disabled={!online || (!hasMenu && attachments.length >= MAX_ATTACHMENTS)}
+            onClick={() => {
+              if (!hasMenu) return picker.current?.click();
+              setMenuTransfers(null);
+              setMenu((open) => !open);
+            }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true" width="22" height="22">
               <path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6V5Z" />
             </svg>
           </button>
           {menu && (
-            <div className="attach-menu glass" role="menu" aria-label="Adjuntar o transferir">
-              {onAttach && (
-                <button type="button" role="menuitem" disabled={attachments.length >= MAX_ATTACHMENTS} onClick={() => choose(() => picker.current?.click())}>
-                  <strong>Foto o archivo para Jarvis</strong>
-                  <small>Para que lo mire o lo mande; se comprime</small>
-                </button>
+            <div className="attach-menu glass" role="menu" aria-label="Adjuntar o usar Archivos">
+              {menuTransfers === null ? (
+                <>
+                  {onAttach && (
+                    <button type="button" role="menuitem" disabled={attachments.length >= MAX_ATTACHMENTS} onClick={() => choose(() => picker.current?.click())}>
+                      <strong>Foto o archivo</strong>
+                      <small>Desde este dispositivo</small>
+                    </button>
+                  )}
+                  {onPickTransfer && (
+                    <button type="button" role="menuitem" disabled={attachments.length >= MAX_ATTACHMENTS} onClick={openTransfers}>
+                      <strong>Elegir de Archivos</strong>
+                      <small>Lo que subiste o generó Jarvis</small>
+                    </button>
+                  )}
+                  {onTransfer && (
+                    <button type="button" role="menuitem" onClick={() => choose(() => transferPicker.current?.click())}>
+                      <strong>Subir a Archivos</strong>
+                      <small>Sin comprimir, queda 24 h para usar o bajar</small>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div className="attach-menu-transfers">
+                  <button type="button" className="attach-menu-back" onClick={() => setMenuTransfers(null)}>
+                    ← En Archivos
+                  </button>
+                  {menuTransfers === "loading" && <p className="attach-menu-empty">Cargando…</p>}
+                  {menuTransfers === "failed" && <p className="attach-menu-empty">No pude traer Archivos.</p>}
+                  {Array.isArray(menuTransfers) && menuTransfers.length === 0 && <p className="attach-menu-empty">Todavía no hay archivos ahí.</p>}
+                  {Array.isArray(menuTransfers) && menuTransfers.length > 0 && (
+                    <div className="attach-menu-list">
+                      {menuTransfers.map((file) => (
+                        <button key={file.id} type="button" role="menuitem" onClick={() => void pickTransfer(file)}>
+                          <strong>{file.name}</strong>
+                          <small>{formatSize(file.size)}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
-              <button type="button" role="menuitem" onClick={() => choose(() => transferPicker.current?.click())}>
-                <strong>Transferir en calidad original</strong>
-                <small>Sin comprimir, para bajarlo en otro lado</small>
-              </button>
             </div>
           )}
         </div>

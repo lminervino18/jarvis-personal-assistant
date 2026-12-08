@@ -80,7 +80,7 @@ function setup(options: { gmail?: { sent: unknown[] }; compress?: (input: string
 
 const error = (result: ToolResult<unknown>) => (result.ok ? undefined : result.error);
 
-describe("sending Transferencias files", () => {
+describe("sending Archivos files", () => {
   it("sends a song by WhatsApp as the file itself", async () => {
     const env = setup();
     const song = env.file("Crimen.mp3", "audio/mpeg", 800);

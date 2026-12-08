@@ -7,7 +7,7 @@ import type { EditStore } from "./edit-store.js";
 
 const IdParams = z.object({ id: z.uuid() });
 
-/** Owner-only access to edited videos: the live card, and the download that goes through Transferencias. */
+/** Owner-only access to edited videos: the live card, and the download that goes through Archivos. */
 export function registerEditRoutes(app: FastifyInstance, helpers: RouteHelpers, edits: EditStore, transfers: { store: TransferStore; dir: string } | undefined): void {
   app.get("/api/edits/:id", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });

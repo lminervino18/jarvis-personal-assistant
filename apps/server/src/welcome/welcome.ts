@@ -60,7 +60,7 @@ export class Welcome {
     return this.save({ ...this.settings(), ...patch });
   }
 
-  /** Keeps a copy of a song for the welcome, so it outlives the Transferencias file it came from. */
+  /** Keeps a copy of a song for the welcome, so it outlives the Archivos file it came from. */
   setMusic(source: string, name: string): WelcomeSettings {
     this.removeMusic();
     copyFileSync(source, join(this.options.dir, `${MUSIC_FILE}${extname(name).toLowerCase() || ".audio"}`));

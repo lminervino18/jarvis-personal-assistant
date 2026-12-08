@@ -31,7 +31,7 @@ function sources(ctx: ToolContext, files: readonly ({ attachmentId: string } | {
       found.push({ kind: "attachment", id: attachment.id, name: attachment.name });
     } else {
       const transfer = ctx.services.transfers?.store.get(file.transferId, ctx.now());
-      if (!transfer) return fail("not_found", "Uno de los archivos ya no está en Transferencias (se borran a las 24 horas).");
+      if (!transfer) return fail("not_found", "Uno de los archivos ya no está en Archivos (se borran a las 24 horas).");
       if (!MEDIA.test(transfer.mediaType) && !MEDIA_NAME.test(transfer.name)) return fail("invalid_input", `«${transfer.name}» no es un video, un audio ni una foto.`);
       found.push({ kind: "transfer", id: transfer.id, name: transfer.name });
     }
@@ -42,7 +42,7 @@ function sources(ctx: ToolContext, files: readonly ({ attachmentId: string } | {
 export const videoEdit = defineTool({
   name: "video_edit",
   description:
-    "Edita un video con el material crudo del dueño (videos, fotos, audios, música, logos), como un editor profesional: analiza qué se dice y cómo suena la música, arma el corte, el encuadre, los subtítulos, los gráficos con los datos, la música y los efectos, y lo renderiza con control de calidad. Sirve para gente hablando a cámara, resúmenes de deportes, juntadas, viajes y eventos, y piezas para clientes o redes. El material viene de adjuntos del chat, de WhatsApp (bajalo antes con whatsapp_get_file) o de Transferencias. Pasá en instructions el pedido completo con las palabras del dueño (para qué es, estilo, duración, formato, textos, datos). Música solo la que el dueño pasa o nombra: si nombra un tema, bajalo primero de YouTube a Transferencias y sumalo a files. No es video_create (ese es el video narrado por Jarvis).",
+    "Edita un video con el material crudo del dueño (videos, fotos, audios, música, logos), como un editor profesional: analiza qué se dice y cómo suena la música, arma el corte, el encuadre, los subtítulos, los gráficos con los datos, la música y los efectos, y lo renderiza con control de calidad. Sirve para gente hablando a cámara, resúmenes de deportes, juntadas, viajes y eventos, y piezas para clientes o redes. El material viene de adjuntos del chat, de WhatsApp (bajalo antes con whatsapp_get_file) o de Archivos. Pasá en instructions el pedido completo con las palabras del dueño (para qué es, estilo, duración, formato, textos, datos). Música solo la que el dueño pasa o nombra: si nombra un tema, bajalo primero de YouTube a Archivos y sumalo a files. No es video_create (ese es el video narrado por Jarvis).",
   async execute(ctx, input) {
     const edits = store(ctx);
     if (!edits) return fail("disabled", DISABLED);
@@ -110,7 +110,7 @@ export const videoEditRevise = defineTool({
 export const videoEditFile = defineTool({
   name: "video_edit_file",
   description:
-    "Deja la última versión lista de un video editado en Transferencias, en calidad original, y devuelve su transferId para mandarla con transfer_send. Por WhatsApp el dueño la quiere como link de descarga sin pérdida: usá asLink: true.",
+    "Deja la última versión lista de un video editado en Archivos, en calidad original, y devuelve su transferId para mandarla con transfer_send. Por WhatsApp el dueño la quiere como link de descarga sin pérdida: usá asLink: true.",
   async execute(ctx, input) {
     const edits = store(ctx);
     const transfers = ctx.services.transfers;

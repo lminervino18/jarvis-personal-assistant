@@ -160,7 +160,7 @@ export class AppService {
   }
 
   /**
-   * Deletes an app for good, from Publicaciones or when its week is over: the host removes its
+   * Deletes an app for good, from Creaciones or when its week is over: the host removes its
    * container, code, data and archives, and its folder here goes too. Nothing is kept.
    */
   remove(app: App, now: Date): App {
@@ -226,7 +226,7 @@ export class AppService {
     if (!result || result.status === "stopped") return;
     if (result.status === "failed") {
       const failed = store.update(app.id, { status: "failed", error: result.message ?? "el servidor no pudo arrancarla", activity: undefined }, now);
-      this.notify(app, `failed:${app.deployRequestId}`, `«${app.title}» no arrancó en el servidor: ${result.message ?? "sin detalle"}. Pedime que la arregle con app_update.`, [this.card(failed)]);
+      this.notify(app, `failed:${app.deployRequestId}`, `«${app.title}» no arrancó en el servidor: ${result.message ?? "sin detalle"}. Si querés que la arregle, pedímelo con app_update en la próxima hora; después se limpia sola.`, [this.card(failed)]);
       return;
     }
     const version = app.version + 1;
@@ -275,7 +275,7 @@ export class AppService {
     for (const id of files.transferIds ?? []) {
       const transfer = transfers?.store.get(id, now);
       const path = transfer && transfers?.dir ? join(transfers.dir, transfer.uploadId) : undefined;
-      if (!transfer || !path || !existsSync(path)) throw new AppError("not_found", `Ese archivo ya no está en Transferencias (${id}).`);
+      if (!transfer || !path || !existsSync(path)) throw new AppError("not_found", `Ese archivo ya no está en Archivos (${id}).`);
       total += transfer.size;
       sources.push({ name: transfer.name, path });
     }

@@ -7,7 +7,7 @@ When the app opens, or when the owner comes back after a while (the same moment 
   - ffmpeg mixes it over the song from its riff: the riff fades in over 0.9 s at half volume, ducks hard under the voice (which enters at 0.35 s), and lingers about two seconds after the voice, fading out over 1.8 s, about four and a half seconds in all.
 - **Setup:**
   - It lives in `/data/welcome/` on the server, outside the repository.
-  - It is set once through owner-only routes: `PUT /api/welcome` (`phrase`, `musicStart`, `enabled`), and `PUT /api/welcome/music` with a Transferencias `transferId`, whose file is copied so it outlives the 24 hours.
+  - It is set once through owner-only routes: `PUT /api/welcome` (`phrase`, `musicStart`, `enabled`), and `PUT /api/welcome/music` with a Archivos `transferId`, whose file is copied so it outlives the 24 hours.
   - `GET /api/welcome/audio` serves the mix.
 - **Playback:** the app opens on the chat, on phones too. The welcome plays through the session's own audio output (`Session.playWelcome`, `AudioEngine.playClip`), so the core moves as JARVIS speaks. Browsers, and iOS always, hold sound until the first touch: then it plays on the first touch anywhere, with no banner.
 - Opening the app from a notification does not play it.

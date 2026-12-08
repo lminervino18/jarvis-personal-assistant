@@ -5,6 +5,7 @@ import { buildTimeline, introNarration, toSrt, toVtt, type NarratedSegment, type
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
+import { saveToTransfers, type TransferSink } from "../transfers/transfer-output.js";
 import { transcribeAudioFile, type AudioFileTranscriber } from "../voice/audio-file-transcription.js";
 import { Outbox } from "../worker/outbox.js";
 import type { Narrator } from "./narrator.js";
@@ -20,6 +21,7 @@ export interface PipelineDeps {
   db: Db;
   store: VideoStore;
   attachments: AttachmentStore;
+  transfers?: TransferSink;
   narrator: Narrator;
   stt?: AudioFileTranscriber;
   exec: Exec;
@@ -194,6 +196,7 @@ export class VideoPipeline {
       return saved;
     };
     const full = save(paths.final, `${slug}.mp4`, "video/mp4");
+    saveToTransfers(this.deps.transfers, { sender: "Video de Jarvis", name: `${slug}.mp4`, mediaType: "video/mp4", sourcePath: paths.final }, now);
     const light = save(paths.light, `${slug}-liviano.mp4`, "video/mp4");
     const files: VideoFiles = {
       full: { attachmentId: full.id, size: full.size },

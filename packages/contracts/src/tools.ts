@@ -326,7 +326,7 @@ export const toolInputs = {
   },
   video_edit: {
     instructions: z.string().trim().min(1).max(4000).describe("El pedido del dueño completo y con sus palabras: qué video, para quién, estilo, duración, formato, música, textos, datos"),
-    files: z.array(EditFile).min(1).max(30).describe("El material crudo: adjuntos del chat, archivos de WhatsApp (whatsapp_get_file) o de Transferencias; la música va acá también"),
+    files: z.array(EditFile).min(1).max(30).describe("El material crudo: adjuntos del chat, archivos de WhatsApp (whatsapp_get_file) o de Archivos; la música va acá también"),
     title: z.string().trim().min(1).max(80).optional(),
   },
   video_edit_status: {
@@ -365,7 +365,7 @@ export const toolInputs = {
   },
   drive_upload: {
     attachmentIds: z.array(z.uuid()).max(20).optional().describe("Archivos del chat: fotos, adjuntos, imágenes generadas, archivos de WhatsApp"),
-    transferIds: z.array(z.uuid()).max(20).optional().describe("Archivos de Transferencias (transfer_list), de cualquier tamaño: suben en segundo plano"),
+    transferIds: z.array(z.uuid()).max(20).optional().describe("Elementos de Archivos (transfer_list), de cualquier tamaño: suben en segundo plano"),
     folderId: z.string().trim().max(500).optional().describe("Carpeta de destino (id o link); la carpeta Jarvis si no se indica"),
     folderPath: z.string().trim().max(300).optional().describe("Subcarpetas dentro del destino separadas por /, por ejemplo «Solares/Fecha 3»; las que faltan se crean"),
     name: z.string().trim().min(1).max(200).optional().describe("Nombre en Drive, cuando se sube un solo archivo"),
@@ -438,7 +438,7 @@ export const toolInputs = {
     url: z.string().trim().url().max(500).optional(),
     /** Words to search on YouTube; the first result is cut. */
     search: z.string().trim().min(2).max(200).optional(),
-    /** A video or song already in Transferencias. */
+    /** A video or song already in Archivos. */
     transferId: z.uuid().optional(),
     /** What to keep, in the owner's words; Jarvis finds it by listening and looking («el gol de Paredes de penal», «todos los goles»). */
     find: z.string().trim().min(3).max(300).optional(),
@@ -454,7 +454,7 @@ export const toolInputs = {
     vertical: z.boolean().optional(),
     /** «iphone» (default) keeps the video; «mp3» only the audio of the parts. */
     format: z.enum(["iphone", "mp3"]).optional(),
-    /** Also keep the whole video in Transferencias. By default only the cut stays (a file already in Transferencias is kept). */
+    /** Also keep the whole video in Archivos. By default only the cut stays (a file already in Archivos is kept). */
     keepSource: z.boolean().optional(),
     sendTo: SendFileTo.optional(),
   },
@@ -513,7 +513,7 @@ export const toolInputs = {
     title: z.string().trim().min(1).max(60).describe("Nombre corto de la app, por ejemplo «Cumple de Juli»"),
     brief: z.string().trim().min(1).max(8000).describe("Todo lo que el dueño pidió, con sus palabras: qué es, para quién, qué tiene que hacer, estilo y detalles"),
     attachmentIds: z.array(z.uuid()).max(50).optional().describe("Adjuntos del chat o archivos bajados de WhatsApp (whatsapp_get_file) que la app tiene que usar"),
-    transferIds: z.array(z.uuid()).max(50).optional().describe("Archivos de Transferencias (transfer_list) que la app tiene que usar, en calidad original"),
+    transferIds: z.array(z.uuid()).max(50).optional().describe("Elementos de Archivos (transfer_list) que la app tiene que usar, en calidad original"),
   },
   app_update: {
     app: z.string().trim().min(1).max(60).describe("El slug o el número de la app (app_list)"),

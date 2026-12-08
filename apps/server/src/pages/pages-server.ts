@@ -20,7 +20,7 @@ const contentSecurityPolicy = (frameAncestor: string) => [
   `frame-ancestors ${frameAncestor}`,
 ].join("; ");
 
-/** Only the owner's JARVIS app may show a page inside itself, as the preview in Publicaciones. */
+/** Only the owner's JARVIS app may show a page inside itself, as the preview in Creaciones. */
 const securityHeaders = (ownerOrigin?: string) => ({
   "content-security-policy": contentSecurityPolicy(ownerOrigin ?? "'none'"),
   "x-content-type-options": "nosniff",

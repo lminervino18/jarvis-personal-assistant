@@ -56,7 +56,7 @@ What can be recovered on a normal day is small (old task workspaces, failed or r
 | Docker build cache | 8 GB | Deploys reuse layers; `deploy.sh` caps it at 10 GB right after building |
 | Publish spool `done/` and `results/` | 30 days | The record of every publication is in `work.db` |
 | Transfers | 24 hours, by the transfers service itself | Already expires on its own |
-| Pages, apps and download links on the public domain | 7 days after their last change, unless kept, by the server (`docs/publications.md`) | The owner sees and keeps them in Publicaciones and gets a warning the day before |
+| Pages, apps and download links on the public domain | 7 days after their last change, unless kept, by the server (`docs/publications.md`) | The owner sees and keeps them in Creaciones and gets a warning the day before |
 | Backups | untouched | restic keeps 30 days; the cleanup never makes or removes backups |
 
 Every value is an environment variable of the worker (`MAINTENANCE_TASK_DONE_DAYS`, `MAINTENANCE_TASK_FAILED_DAYS`, `MAINTENANCE_EDIT_VERSION_DAYS`, `MAINTENANCE_EDIT_IDLE_DAYS`, `MAINTENANCE_TTS_CACHE_MB`, `MAINTENANCE_OPS_RESULT_DAYS`, `MAINTENANCE_BUILD_CACHE_GB`, `MAINTENANCE_SPOOL_DAYS`, `MAINTENANCE_HOUR`). `MAINTENANCE_ENABLED=false` stops the daily run; requested runs still work.

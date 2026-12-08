@@ -1,10 +1,23 @@
-export type PublicationKind = "page" | "app" | "link";
+export type PublicationKind = "page" | "app" | "link" | "task";
+export type PublicationState = "working" | "live" | "failed";
+
+export interface PublicationLink {
+  label: string;
+  url: string;
+}
 
 export interface Publication {
   kind: PublicationKind;
   id: string;
   title: string;
   url: string;
+  links: PublicationLink[];
+  state: PublicationState;
+  stage?: string;
+  activity?: string;
+  progress?: { done: number; total: number };
+  error?: string;
+  removable: boolean;
   createdAt: string;
   /** When it goes away on its own; null while the owner keeps it. */
   expiresAt: string | null;
@@ -43,14 +56,18 @@ export function expiresIn(expiresAt: string, now: Date): string {
   return `${Math.max(1, minutes)} min`;
 }
 
-export const KIND_LABELS: Record<PublicationKind, string> = { page: "Página", app: "App", link: "Descarga" };
+export const KIND_LABELS: Record<PublicationKind, string> = { page: "Página", app: "App", link: "Descarga", task: "Proyecto" };
 
 /** What a tile says under the title: when it goes away, and the answers a page collected. */
 export function publicationMeta(item: Publication, now: Date): string {
   const parts: string[] = [];
   if (item.removing) parts.push("Borrándose…");
+  else if (item.state === "working") parts.push(item.stage ?? "Construyendo");
+  else if (item.state === "failed") parts.push(item.expiresAt ? `Falló · se borra en ${expiresIn(item.expiresAt, now)}` : "Falló");
+  else if (!item.keepable) parts.push(item.expiresAt ? `Se borra en ${expiresIn(item.expiresAt, now)}` : "Listo");
   else parts.push(item.expiresAt ? `Se borra en ${expiresIn(item.expiresAt, now)}` : "Fijada, no vence");
   if (item.responses) parts.push(item.responses === 1 ? "1 respuesta" : `${item.responses} respuestas`);
+  if (item.state === "working" && item.progress) parts.push(`${item.progress.done} de ${item.progress.total} pasos`);
   return parts.join(" · ");
 }
 

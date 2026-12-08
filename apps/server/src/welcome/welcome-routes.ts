@@ -14,7 +14,7 @@ const SettingsBody = z.object({
 });
 const MusicBody = z.object({ transferId: z.uuid() });
 
-/** The owner's welcome: its settings, the song chosen from Transferencias, and the mixed audio the app plays. */
+/** The owner's welcome: its settings, the song chosen from Archivos, and the mixed audio the app plays. */
 export function registerWelcomeRoutes(app: FastifyInstance, helpers: RouteHelpers, deps: { welcome: Welcome; transfers: TransferStore; transfersDir: string }): void {
   const { welcome } = deps;
   const view = () => ({ ...welcome.settings(), available: welcome.available, version: welcome.version() });

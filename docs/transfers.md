@@ -1,4 +1,4 @@
-# Transferencias
+# Archivos
 
 Files kept in their original quality for 24 hours, to pass them between the owner's phone and any computer, or to receive them from someone with a link.
 
@@ -7,11 +7,11 @@ Status: *implemented* and *tested with fixtures*. A real end-to-end run in Chrom
 ## How files get in
 
 - **The owner, from the chat:** «+» › «Transferir en calidad original». It uploads the bytes as they are, unlike «Foto o archivo para Jarvis», which compresses images for the model.
-- **The owner, from Transferencias:**
+- **The owner, from Archivos:**
   - phone: the sections drawer (swipe right anywhere, or the menu button at the top left), or the notification;
   - computer: the sidebar.
   - Files can be dropped on the page.
-- **Someone else:** an upload link (`/subir/<token>`) created from Transferencias or by Jarvis (`transfer_upload_link`). It is a page with no account and lasts 24 hours.
+- **Someone else:** an upload link (`/subir/<token>`) created from Archivos or by Jarvis (`transfer_upload_link`). It is a page with no account and lasts 24 hours.
 
 Uploads are resumable (tus, 4 MB chunks, so a slow mobile connection fits Caddy's 3-minute body timeout):
 - a dropped connection or a minimized app resumes on its own;
@@ -20,7 +20,7 @@ Uploads are resumable (tus, 4 MB chunks, so a slow mobile connection fits Caddy'
 
 ## How files get out
 
-- Transferencias shows photos and videos as thumbnails, made once by ffmpeg (480 px, and 1600 px for the viewer). Music gets an icon and plays in the viewer; GIFs animate. Any other type shows its extension and downloads as is.
+- Archivos shows photos and videos as thumbnails, made once by ffmpeg (480 px, and 1600 px for the viewer). Music gets an icon and plays in the viewer; GIFs animate. Any other type shows its extension and downloads as is.
 - Each thumbnail has its own buttons:
   - download: downloads the original without opening the file. On a phone it is a share button instead: it brings the original and opens the share sheet («Guardar video», «Guardar en Archivos»), because an installed web app on iOS cannot download;
   - delete: the first tap asks «¿Borrar?», the second deletes.

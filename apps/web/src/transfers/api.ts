@@ -1,4 +1,5 @@
 import type { Card } from "@jarvis/contracts";
+import type { ChatUpload } from "../attachments/upload.js";
 
 export interface TransferFile {
   id: string;
@@ -23,7 +24,7 @@ export interface UploadLink {
 /** What a job produces: a video the iPhone keeps in Photos, the best the site has, or only the audio. */
 export type MediaFormat = "iphone" | "max" | "mp3" | "m4a";
 
-/** A download from YouTube, X or Instagram, or the conversion of a file already in Transferencias. */
+/** A download from YouTube, X or Instagram, or the conversion of a file already in Archivos. */
 export interface MediaJob {
   id: string;
   source: "link" | "search" | "transfer";
@@ -72,6 +73,22 @@ export const zipTransfers = (ids: readonly string[]) =>
   json<{ url: string; files: number }>("/api/transfers/zip", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) });
 
 export const shareTransfer = (id: string) => json<{ url: string; download: string; expiresAt: string }>(`/api/transfers/${id}/share`, { method: "POST" });
+
+/** Attaches a file already in Archivos so JARVIS or Construir can read or use it. */
+export async function attachTransfer(id: string): Promise<ChatUpload> {
+  try {
+    const response = await fetch(`/api/transfers/${id}/attach`, { method: "POST", credentials: "same-origin" });
+    if (!response.ok) {
+      if (response.status === 413) return { ok: false, message: "El archivo pesa más de 64 MB para adjuntarlo al chat." };
+      if (response.status === 404) return { ok: false, message: "Ese archivo ya no está en Archivos." };
+      return { ok: false, message: "No pude adjuntar el archivo." };
+    }
+    const body = (await response.json()) as { id: string; name: string; mediaType: string; size: number };
+    return { ok: true, card: { kind: "attachment", attachmentId: body.id, name: body.name, mediaType: body.mediaType, size: body.size } };
+  } catch {
+    return { ok: false, message: "No hay conexión con el servidor." };
+  }
+}
 
 export const createUploadLink = (label: string | undefined) =>
   json<{ url: string; link: UploadLink }>("/api/transfers/links", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(label ? { label } : {}) });

@@ -1,6 +1,6 @@
 # Video editor
 
-JARVIS edits videos from the owner's raw material: people talking to camera, sports highlights, get-togethers, trips and events, and pieces for clients or social media. The owner sends files (chat attachments, WhatsApp files, Transferencias) and says what he wants. JARVIS returns a finished video: cut, framing, subtitles, graphics, music, sound effects and loudness.
+JARVIS edits videos from the owner's raw material: people talking to camera, sports highlights, get-togethers, trips and events, and pieces for clients or social media. The owner sends files (chat attachments, WhatsApp files, Archivos) and says what he wants. JARVIS returns a finished video: cut, framing, subtitles, graphics, music, sound effects and loudness.
 
 Status: *implemented*, *tested with fixtures* (audio analysis, cut snapping, anchors, subtitles, beats, store, planner retries). A full edit of synthetic material was rendered locally with real ffmpeg and Remotion (face tracking included) and passed every check. Real material in production is pending.
 
@@ -9,8 +9,8 @@ Status: *implemented*, *tested with fixtures* (audio analysis, cut snapping, anc
 - Any kind of video, from files he passes or points to («usá lo que mandaron al WhatsApp»).
 - Straight to the final video: no approval frames before rendering.
 - No cover and no several versions at once: one video, then changes.
-- Music only when he passes it or names it (downloaded from YouTube into Transferencias first).
-- Delivery: a preview in the chat. «Descargar» leaves the original-quality file in Transferencias. «Mandalo por WhatsApp» sends a download link, with no quality loss.
+- Music only when he passes it or names it (downloaded from YouTube into Archivos first).
+- Delivery: a preview in the chat. «Descargar» leaves the original-quality file in Archivos. «Mandalo por WhatsApp» sends a download link, with no quality loss.
 
 ## Flow
 

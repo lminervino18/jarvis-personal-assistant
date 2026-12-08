@@ -15,7 +15,7 @@ export interface EditSource {
 
 export interface EditResult {
   durationMs: number;
-  /** The final file, kept in the edit's folder; Transferencias gets a copy when the owner downloads it. */
+  /** The final file, kept in the edit's folder; Archivos gets a copy when the owner downloads it. */
   file: string;
   size: number;
   preview?: string;

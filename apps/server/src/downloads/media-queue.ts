@@ -22,7 +22,7 @@ export interface EditSpec {
   /** Seconds kept before and after each moment found. */
   padding: number;
   vertical: boolean;
-  /** Whether the whole video also stays in Transferencias. */
+  /** Whether the whole video also stays in Archivos. */
   keepSource: boolean;
 }
 export type JobSource = "link" | "search" | "transfer";
@@ -36,15 +36,15 @@ export interface DriveSpec {
 export interface MediaJob {
   id: string;
   source: JobSource;
-  /** The link, the words searched on YouTube, or the id of the Transferencias file to convert. */
+  /** The link, the words searched on YouTube, or the id of the Archivos file to convert. */
   target: string;
-  /** YouTube, X, Instagram, or Transferencias for a conversion. */
+  /** YouTube, X, Instagram, or Archivos for a conversion. */
   site: string;
   format: MediaFormat;
   send?: SendRequest;
   /** Present when the job cuts a video instead of keeping it whole. */
   edit?: EditSpec;
-  /** Present when the result also goes to Google Drive once it is in Transferencias. */
+  /** Present when the result also goes to Google Drive once it is in Archivos. */
   drive?: DriveSpec;
   /** What a long job is doing now («Buscando el momento»). */
   stage?: string;
@@ -93,7 +93,7 @@ export const FAILURES: Record<DownloadFailure, string> = {
   failed: "No pude bajarlo. Probá de nuevo en un rato.",
 };
 
-export const CONVERSION_SITE = "Transferencias";
+export const CONVERSION_SITE = "Archivos";
 const RETRYING = "El sitio bloqueó la salida o el túnel se cayó; ya lo estoy arreglando y lo reintento solo en unos minutos.";
 /** A blocked or unreachable download waits while the tunnel heals and tries again: after 3, 10 and 30 minutes. */
 const RETRY_DELAYS_MS = [3, 10, 30].map((minutes) => minutes * 60_000);
@@ -158,19 +158,19 @@ function cutNote(job: MediaJob, moments: Moment[], transfer: Transfer, keptFull:
     job.source === "transfer"
       ? job.edit?.keepSource
         ? ""
-        : " Borré el original de Transferencias."
+        : " Borré el original de Archivos."
       : keptFull
         ? " También dejé el video entero."
         : " El video entero no lo guardé.";
-  return `Terminé el recorte que pediste (${parts}; ${clock(seconds)} en total, ${megabytes(transfer.size)}): está en Transferencias.${whole}`;
+  return `Terminé el recorte que pediste (${parts}; ${clock(seconds)} en total, ${megabytes(transfer.size)}): está en Archivos.${whole}`;
 }
 
 /** The owner's notice for a whole Beelup match: how long and how heavy. */
 function matchNote(seconds: number | undefined, transfer: Transfer): string {
-  return `Bajé el partido de Beelup entero, crudo${seconds ? ` (${clock(seconds)})` : ""}, ${megabytes(transfer.size)}: está en Transferencias, en su calidad original.`;
+  return `Bajé el partido de Beelup entero, crudo${seconds ? ` (${clock(seconds)})` : ""}, ${megabytes(transfer.size)}: está en Archivos, en su calidad original.`;
 }
 
-/** What one job made, before it lands in Transferencias. */
+/** What one job made, before it lands in Archivos. */
 interface Made {
   path: string;
   name: string;
@@ -184,13 +184,13 @@ interface Made {
   moments?: Moment[];
   /** The whole downloaded video, when the owner wanted to keep it too. */
   full?: { path: string; name: string; ext: string };
-  /** The Transferencias file a cut came from, to drop when the owner did not want to keep it. */
+  /** The Archivos file a cut came from, to drop when the owner did not want to keep it. */
   source?: Transfer;
   /** How long a whole Beelup match runs. */
   seconds?: number;
 }
 
-/** A video fetched from a link, before it becomes a Transferencias file. */
+/** A video fetched from a link, before it becomes a Archivos file. */
 interface Fetched {
   path: string;
   title: string;
@@ -211,9 +211,9 @@ export interface MediaQueueDeps {
   send?(transfer: Transfer, request: SendRequest): Promise<SendOutcome>;
   /** Uploads a finished download to Google Drive, in the background. */
   toDrive?(transfer: Transfer, spec: DriveSpec): void;
-  /** Removes a Transferencias file and its previews. */
+  /** Removes a Archivos file and its previews. */
   discard?(transfer: Transfer): void;
-  /** Transferencias' folder: finished files land here; work in progress goes under `downloads/`. */
+  /** Archivos' folder: finished files land here; work in progress goes under `downloads/`. */
   dir: string;
   /** Free bytes on the disk; a job only starts with room to spare. */
   freeBytes(): number;
@@ -222,7 +222,7 @@ export interface MediaQueueDeps {
 
 /**
  * The owner's media jobs, one at a time: videos or songs downloaded from YouTube, X or Instagram,
- * and conversions of Transferencias files. Each result lands in Transferencias and can go straight to someone.
+ * and conversions of Archivos files. Each result lands in Archivos and can go straight to someone.
  */
 export class MediaQueue {
   private readonly outbox: Outbox;
@@ -259,13 +259,13 @@ export class MediaQueue {
     return this.insert({ source: "link", target: link.url, site: link.site, ...extra });
   }
 
-  /** Queues the conversion of a Transferencias file; undefined when the file is gone. */
+  /** Queues the conversion of a Archivos file; undefined when the file is gone. */
   convert(transferId: string, format: ConvertFormat, send?: SendRequest): MediaJob | undefined {
     if (!this.deps.store.get(transferId, this.now())) return undefined;
     return this.insert({ source: "transfer", target: transferId, site: CONVERSION_SITE, format, send });
   }
 
-  /** Queues a cut of a video from a link, a YouTube search or Transferencias; undefined when the source is not valid. */
+  /** Queues a cut of a video from a link, a YouTube search or Archivos; undefined when the source is not valid. */
   edit(input: { url?: string; search?: string; transferId?: string; format: "iphone" | "mp3"; edit: EditSpec; send?: SendRequest }): MediaJob | undefined {
     const common = { format: input.format, send: input.send, edit: input.edit };
     if (input.transferId) return this.deps.store.get(input.transferId, this.now()) ? this.insert({ source: "transfer", target: input.transferId, site: CONVERSION_SITE, ...common }) : undefined;
@@ -484,8 +484,8 @@ export class MediaQueue {
       : job.site === "Beelup"
         ? matchNote(made.seconds, transfer)
         : job.source === "transfer"
-        ? `Terminé de convertir el archivo ${FORMAT_NAMES[job.format]} (${details}): está en Transferencias.`
-        : `Terminé de bajar ${kind} de ${job.site} que pediste ${FORMAT_NAMES[job.format]} (${details}): está en Transferencias.`;
+        ? `Terminé de convertir el archivo ${FORMAT_NAMES[job.format]} (${details}): está en Archivos.`
+        : `Terminé de bajar ${kind} de ${job.site} que pediste ${FORMAT_NAMES[job.format]} (${details}): está en Archivos.`;
     const push = `Ya está «${made.title}»${job.send && sent?.ok ? ` y se lo mandé a ${job.send.name}` : ""}.`;
     this.notify(job, push, `${done}${deliveryNote(job.send, sent)}`);
   }

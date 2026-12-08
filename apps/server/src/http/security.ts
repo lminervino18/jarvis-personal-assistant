@@ -16,7 +16,7 @@ export function isAllowedOrigin(request: FastifyRequest, origins: ReadonlySet<st
   return typeof origin === "string" && origins.has(origin);
 }
 
-/** `pagesOrigin` is the public domain whose pages and apps Publicaciones previews in frames. */
+/** `pagesOrigin` is the public domain whose pages and apps Creaciones previews in frames. */
 export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string): string {
   const wsOrigin = publicOrigin.replace(/^http/, "ws");
   return [

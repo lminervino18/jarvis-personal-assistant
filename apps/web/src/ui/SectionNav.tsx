@@ -7,8 +7,8 @@ import { GearIcon, GlobeIcon, HammerIcon, TransferIcon } from "./icons.js";
 export type Section = "jarvis" | "transfers" | "publications" | "build" | "settings";
 
 const SECTIONS: { id: Exclude<Section, "jarvis">; label: string; icon: ReactNode }[] = [
-  { id: "transfers", label: "Transferencias", icon: <TransferIcon /> },
-  { id: "publications", label: "Publicaciones", icon: <GlobeIcon /> },
+  { id: "transfers", label: "Archivos", icon: <TransferIcon /> },
+  { id: "publications", label: "Creaciones", icon: <GlobeIcon /> },
   { id: "build", label: "Construir", icon: <HammerIcon /> },
   { id: "settings", label: "Configuración", icon: <GearIcon /> },
 ];

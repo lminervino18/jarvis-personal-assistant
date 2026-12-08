@@ -351,7 +351,7 @@ const fileLinks = new FileLinks(db);
 services.fileLinks = fileLinks;
 services.filesBaseUrl = config.pages?.baseUrl;
 const publications = config.pages
-  ? new Publications({ baseUrl: config.pages.baseUrl, pages: pageStore, ...(services.apps ? { apps: services.apps } : {}), fileLinks, outbox: new Outbox(db) })
+  ? new Publications({ baseUrl: config.pages.baseUrl, pages: pageStore, ...(services.apps ? { apps: services.apps } : {}), ...(workDb && config.tasks ? { tasks: new TaskStore(workDb) } : {}), fileLinks, outbox: new Outbox(db) })
   : undefined;
 if (publications) {
   setInterval(() => {
@@ -372,6 +372,7 @@ if (process.env.OPENAI_API_KEY) {
   services.images = new ImageService({
     apiKey: process.env.OPENAI_API_KEY,
     attachments,
+    transfers: { store: transfers, dir: transfersDir },
     outbox: new Outbox(db),
     sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
     log: logger,
@@ -383,6 +384,7 @@ if (process.env.CUTPRO_API_KEY) {
   services.aiVideos = new AiVideoService({
     apiKey: process.env.CUTPRO_API_KEY,
     attachments,
+    transfers: { store: transfers, dir: transfersDir },
     outbox: new Outbox(db),
     sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
     log: logger,
@@ -560,6 +562,7 @@ const app = await buildApp({
       ownerName: config.ownerDisplayName,
       freeBytes: () => readDiskUsage(config.dataDir).freeBytes,
       previews: transferPreviews,
+      attachments,
       ...(media ? { media } : {}),
       ...(mediaChoices ? { choices: mediaChoices } : {}),
     });

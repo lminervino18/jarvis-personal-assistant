@@ -14,7 +14,7 @@ function clock(seconds: number): string {
   return hours ? `${hours}:${rest.padStart(5, "0")}` : rest;
 }
 
-/** Up to three videos that may be what the owner asked for: tapping one downloads it to Transferencias. */
+/** Up to three videos that may be what the owner asked for: tapping one downloads it to Archivos. */
 export function MediaChoiceCard({ card: initial }: { card: ChoiceCard }) {
   const [card, setCard] = useState(initial);
   const [busy, setBusy] = useState<number | null>(null);

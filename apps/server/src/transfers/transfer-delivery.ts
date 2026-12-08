@@ -29,7 +29,7 @@ export interface TransferSenderDeps {
   db: Db;
   store: TransferStore;
   attachments: AttachmentStore;
-  /** Transferencias' folder. */
+  /** Archivos' folder. */
   dir: string;
   publicOrigin: string;
   gmail?: Pick<GmailService, "send">;
@@ -44,7 +44,7 @@ export function channelLimit(transfer: Pick<Transfer, "mediaType">, channel: Sen
 }
 
 /**
- * Sends a Transferencias file by WhatsApp or mail: the file itself when the channel carries its
+ * Sends a Archivos file by WhatsApp or mail: the file itself when the channel carries its
  * weight; a video too heavy for it, compressed until it fits; and a link to download it in original
  * quality only when the owner asked for one or nothing else fits.
  */
@@ -54,7 +54,7 @@ export class TransferSender {
   async send(transfer: Transfer, request: SendRequest, now: Date): Promise<SendOutcome> {
     const file = request.asLink ? undefined : await this.fitting(transfer, channelLimit(transfer, request.channel));
     const link = file ? undefined : this.link(transfer, now);
-    if (!file && !link) return { ok: false, message: "El archivo ya no está en Transferencias." };
+    if (!file && !link) return { ok: false, message: "El archivo ya no está en Archivos." };
     const text = [request.text, link].filter(Boolean).join("\n\n");
     const via = !file ? "link" : file.compressed ? "compressed" : "file";
 

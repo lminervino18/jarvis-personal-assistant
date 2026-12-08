@@ -27,7 +27,7 @@ function megabytes(bytes: number): string {
   return `${(bytes / 1048576).toLocaleString("es-AR", { maximumFractionDigits: 1 })} MB`;
 }
 
-/** A video JARVIS edits from raw files: live progress, then a light copy to watch and the original-quality file through Transferencias. */
+/** A video JARVIS edits from raw files: live progress, then a light copy to watch and the original-quality file through Archivos. */
 export function EditCard({ card: initial }: { card: EditCardData }) {
   const [card, setCard] = useState(initial);
   const [downloading, setDownloading] = useState(false);

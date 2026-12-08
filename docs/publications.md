@@ -1,6 +1,6 @@
-# Publicaciones
+# Creaciones
 
-Everything JARVIS has online on the public domain (`p.lminervino18.com`), in one section of the app: «Publicaciones», in the side bar on a computer and in the sections drawer on the phone (`/publicaciones`).
+Everything JARVIS has online on the public domain (`p.lminervino18.com`), in one section of the app: «Creaciones», in the side bar on a computer and in the sections drawer on the phone (`/publicaciones`).
 
 Status: *implemented*, *tested with fixtures* (server: listing, keep, delete, expiry warnings, app deletion through the host; web: texts).
 
@@ -12,12 +12,22 @@ Status: *implemented*, *tested with fixtures* (server: listing, keep, delete, ex
 | Apps | `/a/<secret>/` | 7 days after their last published version, unless kept |
 | Download links | `/d/<token>` | 7 days from creation, always |
 
-Transferencias links are not here: they live in Transferencias and last 24 hours.
+Archivos links are not here: they live in Archivos and last 24 hours.
+
+## Creations in the works
+
+Creaciones also shows what is being built, first in the list, and refreshes every 3 seconds while anything is in progress:
+- **Apps** that never got online: *Iniciando*, *Construyendo*, *Revisada, por publicar*, *Publicando*, with the builder's current activity and a bar of steps done. No link until it is live.
+- **Projects** (tasks with a repository or new-project target): *Iniciando*, *Planeando*, *Construyendo*, *Revisando*, *Esperando tu respuesta*, *Listo para publicar*, *Publicando*; once shipped they show their link (pull request, repository or site). Cancelled and failed tasks are not listed. They are cancelled from the chat or Construir, not deleted here.
+- An app that failed before ever being online shows the error for an hour and then `Publications.sweep` deletes it. One the owner stopped before it went online is already gone.
+
+## Links
+
+Every tile lists all its links, each with its label (apps: public, admin and whatever the builder declared; projects: pull request, repository or site) and a **Copiar** button.
 
 ## What the owner can do
 
-Each publication is a square tile like Transferencias: a live, shrunken preview (pages and apps in a frame that takes no taps; download links show the photo, or the file type), a badge with the kind, the title and when it goes away. Tapping the tile opens the link.
-- **Link** button copies the link.
+Each publication is a square tile like Archivos: a live, shrunken preview (pages and apps in a frame that takes no taps; download links show the photo, or the file type), a badge with the kind, the title and when it goes away. Tapping the tile opens the link.
 - **Pin** («Mantener»): the page or app stops expiring. Tapping it again gives it a fresh week.
 - **Trash** («Borrar»): two taps, the second one reads «¿Borrar para siempre?» (and names the answers a page collected). It is final:
   - a page is deleted with its answers; the owner's images stay in the chat;
@@ -32,14 +42,14 @@ Pages and apps are shown in an `iframe` of their real URL, three times the tile'
 
 `Publications.sweep` runs in the server every 15 minutes:
 - it deletes pages and apps past their date, with the same deletion as «Borrar»;
-- it warns the owner by push and in the chat once, about a day before a page or app goes away («Mañana se borra…»), with a tap that opens Publicaciones;
+- it warns the owner by push and in the chat once, about a day before a page or app goes away («Mañana se borra…»), with a tap that opens Creaciones;
 - it removes expired download links.
 
 The week is `PUBLICATION_DAYS` in `publications/expiry.ts`. The date lives in `pages.expires_at` (jarvis.db) and `apps.expires_at` (work.db); `NULL` means kept. Pages and apps that existed when this shipped got a week from the deploy (2026-12-01).
 
 ## Apps taken down from the chat
 
-`app_stop` («ya pasó el cumple, bajala») still archives code and data as a memory, as before. Deleting from Publicaciones or by expiry leaves nothing.
+`app_stop` («ya pasó el cumple, bajala») still archives code and data as a memory, as before. Deleting from Creaciones or by expiry leaves nothing.
 
 ## Code
 

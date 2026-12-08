@@ -3,7 +3,7 @@ import { deleteWarning, expiresIn, publicationMeta, type Publication } from "./a
 
 const now = new Date("2026-12-01T12:00:00Z");
 const hours = (n: number) => new Date(now.getTime() + n * 3_600_000).toISOString();
-const page: Publication = { kind: "page", id: "p1", title: "Cena", url: "https://p.example.test/cena", createdAt: now.toISOString(), expiresAt: hours(24 * 6), keepable: true, responses: 0 };
+const page: Publication = { kind: "page", id: "p1", title: "Cena", url: "https://p.example.test/cena", links: [{ label: "Página", url: "https://p.example.test/cena" }], state: "live", removable: true, createdAt: now.toISOString(), expiresAt: hours(24 * 6), keepable: true, responses: 0 };
 
 describe("publication texts", () => {
   it("says how long is left in days, hours or minutes", () => {
@@ -17,6 +17,12 @@ describe("publication texts", () => {
     expect(publicationMeta(page, now)).toBe("Se borra en 6 días");
     expect(publicationMeta({ ...page, expiresAt: null, responses: 3 }, now)).toBe("Fijada, no vence · 3 respuestas");
     expect(publicationMeta({ ...page, kind: "app", removing: true }, now)).toBe("Borrándose…");
+  });
+
+  it("says where a creation in progress is, and that a failed one is about to be cleaned up", () => {
+    const building: Publication = { ...page, kind: "app", url: "", links: [], state: "working", stage: "Construyendo", progress: { done: 2, total: 5 }, expiresAt: null, keepable: false };
+    expect(publicationMeta(building, now)).toBe("Construyendo · 2 de 5 pasos");
+    expect(publicationMeta({ ...building, state: "failed", expiresAt: hours(0.5) }, now)).toBe("Falló · se borra en 30 min");
   });
 
   it("names the answers that go with a page before deleting it", () => {

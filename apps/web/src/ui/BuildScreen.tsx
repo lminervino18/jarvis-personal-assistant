@@ -21,6 +21,8 @@ interface Props {
   onRequest(text: string, attachments: AttachmentCard[]): boolean;
   /** Uploads a file to send with the request; without it, Construir takes text only (demo). */
   onAttach?(file: File): Promise<ChatUpload>;
+  onPickTransfer?(id: string): Promise<ChatUpload>;
+  onTransfer?(files: File[]): void;
   onStop(): void;
   onClose(): void;
   /** Shown inside the wide layout's main panel instead of covering the screen. */
@@ -108,7 +110,7 @@ function Progress({ state, onStop }: { state: BuildChatState; onStop(): void }) 
  * the owner asks, has it reviewed and publishes it on its own; the bar shows its steps.
  */
 export function BuildScreen(props: Props) {
-  const { chat, online, notice, dictation, dictated, dictationPartial, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onStop, onClose, embedded } = props;
+  const { chat, online, notice, dictation, dictated, dictationPartial, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onPickTransfer, onTransfer, onStop, onClose, embedded } = props;
   const list = useRef<HTMLOListElement>(null);
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
@@ -213,6 +215,8 @@ export function BuildScreen(props: Props) {
           levels={levels}
           onSend={(value, attachments) => onRequest(value, attachments)}
           {...(onAttach ? { onAttach } : {})}
+          {...(onPickTransfer ? { onPickTransfer } : {})}
+          {...(onTransfer ? { onTransfer } : {})}
           onDictate={onDictate}
           onDictationStop={onDictationStop}
           onDictationCancel={onDictationCancel}

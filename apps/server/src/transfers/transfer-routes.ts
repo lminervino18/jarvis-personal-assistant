@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { FileStore } from "@tus/file-store";
@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { MediaFormat } from "@jarvis/contracts";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
+import { MAX_ATTACHMENT_BYTES, type AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
 import { safeFileName } from "../tasks/workspace.js";
@@ -58,6 +59,8 @@ export interface TransferRoutesDeps {
   media?: MediaQueue;
   /** YouTube videos proposed to the owner; a tap downloads one. */
   choices?: MediaChoices;
+  /** Turns an Archivos file into a chat/Construir attachment when the owner picks it from the composer. */
+  attachments?: AttachmentStore;
   now?(): Date;
 }
 
@@ -111,8 +114,8 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     const from = transfer.origin === "link" ? `${transfer.sender ?? "Alguien"} te mandó archivos` : `Llegó «${transfer.name}» desde la compu`;
     const text =
       transfer.origin === "link"
-        ? `${transfer.sender ?? "Alguien"} te mandó archivos con tu link: están en Transferencias, en calidad original. Se borran a las 24 horas.`
-        : `Llegó «${transfer.name}» desde la compu: está en Transferencias, en calidad original. Se borra a las 24 horas.`;
+        ? `${transfer.sender ?? "Alguien"} te mandó archivos con tu link: están en Archivos, en calidad original. Se borran a las 24 horas.`
+        : `Llegó «${transfer.name}» desde la compu: está en Archivos, en calidad original. Se borra a las 24 horas.`;
     outbox.enqueue({ kind: "push", dedupeKey: `transfers:${source}:${window}:push`, payload: { title: NOTIFICATION_TITLE, body: `${from}.`, tag: `transfers:${source}`, url: TRANSFERS_PAGE } }, at);
     outbox.enqueue({ kind: "chat_message", dedupeKey: `transfers:${source}:${window}:chat`, payload: { text, cards: [] } }, at);
   };
@@ -301,7 +304,7 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     const entries = files.map((file, index) => ({ name: names[index] ?? file.name, path: join(deps.dir, file.uploadId), size: statSync(join(deps.dir, file.uploadId)).size }));
     return reply
       .header("Content-Type", "application/zip")
-      .header("Content-Disposition", contentDisposition("Transferencias.zip"))
+      .header("Content-Disposition", contentDisposition("Archivos.zip"))
       .header("Content-Length", zipSize(entries))
       .header("Cache-Control", "private, no-store")
       .send(zipStream(entries, now()));
@@ -312,6 +315,20 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     const params = IdParams.safeParse(request.params);
     const shared = params.success ? store.createShareLink(params.data.id, now()) : undefined;
     return shared ? { url: urls.share(shared.token), download: urls.content(shared.token), expiresAt: shared.expiresAt } : reply.code(404).send({ error: "not_found" });
+  });
+
+  app.post("/api/transfers/:id/attach", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!deps.attachments) return reply.code(503).send({ error: "disabled" });
+    const params = IdParams.safeParse(request.params);
+    const transfer = params.success ? store.get(params.data.id, now()) : undefined;
+    const path = transfer ? join(deps.dir, transfer.uploadId) : undefined;
+    if (!transfer || !path || !existsSync(path)) return reply.code(404).send({ error: "not_found" });
+    const size = statSync(path).size;
+    if (size === 0 || size > MAX_ATTACHMENT_BYTES) return reply.code(413).send({ error: "file_too_large" });
+    const saved = deps.attachments.save({ name: transfer.name, mediaType: transfer.mediaType, data: readFileSync(path) }, now());
+    if (!saved) return reply.code(413).send({ error: "file_too_large" });
+    return { id: saved.id, name: saved.name, mediaType: saved.mediaType, size: saved.size };
   });
 
   app.post("/api/transfers/downloads", async (request, reply) => {

@@ -12,7 +12,7 @@ const MAX_FOLDER_FILES = 100;
 /** Files of one download whose content is read for the model; the rest only get an id. */
 const MAX_ANALYZED_FILES = 3;
 const isVideo = (mediaType: string) => mediaType.startsWith("video/");
-/** A file that goes to Transferencias instead of the chat may be this big. */
+/** A file that goes to Archivos instead of the chat may be this big. */
 const MAX_TRANSFER_BYTES = 8 * 1024 ** 3;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
@@ -21,7 +21,7 @@ export interface DriveServices {
   client: DriveClient;
   /** Whether that Google account granted Drive access. */
   ready(label: GmailAccountLabel): boolean;
-  /** Background uploads from Transferencias. */
+  /** Background uploads from Archivos. */
   uploads?: DriveUploads;
 }
 
@@ -94,7 +94,7 @@ export const driveCreateFolder = defineTool({
 export const driveUpload = defineTool({
   name: "drive_upload",
   description:
-    "Sube a Drive archivos del chat (attachmentIds: fotos o archivos del dueño, imágenes generadas, archivos de WhatsApp) o de Transferencias (transferIds: videos bajados, partidos de Beelup, lo que subió el dueño), de cualquier tamaño. Van a la carpeta Jarvis o a folderId, y dentro a folderPath («Solares/Fecha 3»), creando las carpetas que falten. Lo de Transferencias sube en segundo plano y el dueño recibe el link al terminar; si ya estaba en esa carpeta no se sube de nuevo.",
+    "Sube a Drive archivos del chat (attachmentIds: fotos o archivos del dueño, imágenes generadas, archivos de WhatsApp) o de Archivos (transferIds: videos bajados, partidos de Beelup, lo que subió el dueño), de cualquier tamaño. Van a la carpeta Jarvis o a folderId, y dentro a folderPath («Solares/Fecha 3»), creando las carpetas que falten. Lo de Archivos sube en segundo plano y el dueño recibe el link al terminar; si ya estaba en esa carpeta no se sube de nuevo.",
   describe: (_ctx, input) => {
     const count = (input.attachmentIds?.length ?? 0) + (input.transferIds?.length ?? 0);
     return { title: "Subir a Drive", summary: `${count} archivo(s)${input.folderPath ? ` a ${input.folderPath}` : ""}`, details: input.name ? [{ label: "Nombre", value: input.name }] : [] };
@@ -109,7 +109,7 @@ export const driveUpload = defineTool({
     const attachments = ctx.services.attachments;
     if (attachmentIds.length > 0 && !attachments) return fail("disabled", "Los adjuntos no están configurados en el servidor.");
     const uploads = ctx.services.drive?.uploads;
-    if (transferIds.length > 0 && !uploads) return fail("disabled", "Las subidas desde Transferencias no están configuradas en el servidor.");
+    if (transferIds.length > 0 && !uploads) return fail("disabled", "Las subidas desde Archivos no están configuradas en el servidor.");
     return run(async () => {
       const base = await target(drive, label, input.folderId);
       const parent = input.folderPath ? (await drive.folderAt(label, base, input.folderPath)).id : base;
@@ -121,10 +121,10 @@ export const driveUpload = defineTool({
       }
       for (const id of transferIds) {
         const queued = uploads?.enqueue({ account: label, transferId: id, folderId: base, ...(input.folderPath ? { folderPath: input.folderPath } : {}), ...(single ? { name: single } : {}) });
-        if (!queued) return fail("not_found", "Uno de los archivos ya no está en Transferencias.");
+        if (!queued) return fail("not_found", "Uno de los archivos ya no está en Archivos.");
         items.push({ uploadId: queued.id, name: queued.name, size: queued.size, status: queued.status });
       }
-      const note = transferIds.length > 0 ? "Lo de Transferencias sube en segundo plano: cuando termine, el dueño recibe el link. Con drive_upload_status se ve cómo va." : undefined;
+      const note = transferIds.length > 0 ? "Lo de Archivos sube en segundo plano: cuando termine, el dueño recibe el link. Con drive_upload_status se ve cómo va." : undefined;
       return ok(SOURCE, items, note ? { note } : undefined);
     });
   },
@@ -132,10 +132,10 @@ export const driveUpload = defineTool({
 
 export const driveUploadStatus = defineTool({
   name: "drive_upload_status",
-  description: "Cómo van las subidas a Drive desde Transferencias: estado, porcentaje y link de las últimas, o de una por su uploadId.",
+  description: "Cómo van las subidas a Drive desde Archivos: estado, porcentaje y link de las últimas, o de una por su uploadId.",
   async execute(ctx, input) {
     const uploads = ctx.services.drive?.uploads;
-    if (!uploads) return fail("disabled", "Las subidas desde Transferencias no están configuradas en el servidor.");
+    if (!uploads) return fail("disabled", "Las subidas desde Archivos no están configuradas en el servidor.");
     const items = input.uploadId ? [uploads.get(input.uploadId)].filter((item) => item !== undefined) : uploads.recent();
     if (input.uploadId && items.length === 0) return fail("not_found", "No encontré esa subida.");
     return ok(SOURCE, items);
@@ -180,7 +180,7 @@ export const driveShare = defineTool({
 export const driveDownload = defineTool({
   name: "drive_download",
   description:
-    "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Transferencias en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel. De los primeros archivos chicos devuelve también lo que tienen adentro (texto de PDF, Word y CSV, valores y fórmulas guardadas de Excel (.xlsx y .xlsm), fotos, transcripción de audios), así que no hace falta otra herramienta para leerlos y analizarlos.",
+    "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Archivos en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel. De los primeros archivos chicos devuelve también lo que tienen adentro (texto de PDF, Word y CSV, valores y fórmulas guardadas de Excel (.xlsx y .xlsm), fotos, transcripción de audios), así que no hace falta otra herramienta para leerlos y analizarlos.",
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -212,7 +212,7 @@ export const driveDownload = defineTool({
             throw error;
           }
           const kept = transfers.store.add({ origin: "download", sender: "Google Drive", name: item.name, mediaType: item.mimeType || "application/octet-stream", size: statSync(path).size, uploadId }, ctx.now());
-          saved.push({ transferId: kept.id, name: kept.name, mediaType: kept.mediaType, size: kept.size, where: "Transferencias" });
+          saved.push({ transferId: kept.id, name: kept.name, mediaType: kept.mediaType, size: kept.size, where: "Archivos" });
           continue;
         }
         if (big) {

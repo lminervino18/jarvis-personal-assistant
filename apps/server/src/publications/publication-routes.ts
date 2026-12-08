@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import type { Publications } from "./publications.js";
 
-const Target = z.object({ kind: z.enum(["page", "app", "link"]), id: z.string().min(1).max(100) });
+const Target = z.object({ kind: z.enum(["page", "app", "link", "task"]), id: z.string().min(1).max(100) });
 const KeepBody = z.object({ keep: z.boolean() });
 
 /** Owner-only: what is online on the public domain, keeping it and deleting it for good. */
