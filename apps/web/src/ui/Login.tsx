@@ -19,7 +19,7 @@ export function Login({ onAuthenticated }: { onAuthenticated(): void }) {
 
   return (
     <main className="login">
-      <img className="login-mark" src="/icon-192.png" alt="" width={96} height={96} />
+      <img className="login-mark" src="/logo.png" alt="" width={168} height={168} />
       <h1 className="wordmark">J.A.R.V.IS</h1>
       <form className="login-form" onSubmit={(event) => void submit(event)}>
         <label htmlFor="password">Contraseña</label>
