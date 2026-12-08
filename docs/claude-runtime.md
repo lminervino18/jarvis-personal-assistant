@@ -123,3 +123,7 @@ Same bench with the new default, `claude-latency.ts 5 low claude-sonnet-5-5`, me
 Configuración shows how much of the Claude plan is used: the 5-hour session window and the weekly one, each with its reset time (`GET /api/usage`, `apps/server/src/runtime/plan-usage.ts`).
 - The long-lived token from `claude setup-token` cannot call Anthropic's usage endpoint: it lacks the `user:profile` scope.
 - Every Messages response carries the plan's `anthropic-ratelimit-unified-5h-*` and `-7d-*` headers, so the server asks Haiku for one token and reads them. The answer is cached for two minutes.
+
+## Plan usage in Configuración
+
+Besides the rate-limit events seen in passing (`PlanUsageMonitor.observe`), opening Configuración asks the account itself: `ClaudeAgentRuntime.planUsage` starts a Claude process with no prompt and reads the same data as `/usage` (`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`, no model request, no quota used). At most once every two minutes, with a 15-second timeout; if the account does not answer, the last known value stays. A fresh read also clears an old «no quota» when no window is full any more (`PlanUsageMonitor.apply`). Status: *implemented*, *tested with fixtures*; the real call is not yet validated against the live account.

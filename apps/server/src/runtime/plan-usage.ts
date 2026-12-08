@@ -15,6 +15,17 @@ export interface PlanUsage {
 }
 
 const STALE_MS = 15 * 60_000;
+/** A plan read from the account is trusted this long before the next one is asked for. */
+const FRESH_MS = 2 * 60_000;
+const ASK_TIMEOUT_MS = 15_000;
+
+/** What asking the account gives: each window as a share from 0 to 1. */
+export interface PlanUsageReport {
+  session?: { utilization: number; resetsAt?: string } | undefined;
+  week?: { utilization: number; resetsAt?: string } | undefined;
+  opusWeek?: { utilization: number; resetsAt?: string } | undefined;
+  sonnetWeek?: { utilization: number; resetsAt?: string } | undefined;
+}
 
 /** Observes subscription usage events already emitted by the official Claude Agent SDK. */
 export class PlanUsageMonitor {
@@ -44,6 +55,53 @@ export class PlanUsageMonitor {
     catch { /* usage visibility must not fail a model turn */ }
   }
 
+  /**
+   * Takes the plan as the account reports it now. Unlike an event seen in passing, it clears an old
+   * «no quota» when no window is full any more, so a stale refusal cannot stay forever.
+   */
+  apply(report: PlanUsageReport): void {
+    const checkedAt = this.now().toISOString();
+    const window = (item: PlanUsageReport["session"]) => (item ? { ...item, utilization: Math.max(0, Math.min(1, item.utilization)), checkedAt } : undefined);
+    const session = window(report.session);
+    const week = window(report.week);
+    const opusWeek = window(report.opusWeek);
+    const sonnetWeek = window(report.sonnetWeek);
+    const all = [session, week, opusWeek, sonnetWeek].filter((item): item is PlanWindow => item !== undefined);
+    if (all.length === 0) return;
+    const full = all.some((item) => item.utilization >= 1 && (!item.resetsAt || Date.parse(item.resetsAt) > this.now().getTime()));
+    this.current = { ...(session ? { session } : {}), ...(week ? { week } : {}), ...(opusWeek ? { opusWeek } : {}), ...(sonnetWeek ? { sonnetWeek } : {}), allowed: !full, checkedAt };
+    this.askedAt = this.now().getTime();
+    const tmp = `${this.path}.tmp`;
+    try { writeFileSync(tmp, JSON.stringify(this.current), { mode: 0o600 }); renameSync(tmp, this.path); }
+    catch { /* usage visibility must not fail anything */ }
+  }
+
+  private askedAt = 0;
+  private asking?: Promise<void>;
+
+  /** Asks the account for the real numbers when what is known is old; never throws and never sends a model request. */
+  async refresh(ask: (signal: AbortSignal) => Promise<PlanUsageReport | undefined>, force = false, timeoutMs = ASK_TIMEOUT_MS): Promise<void> {
+    if (this.asking) return this.asking;
+    if (!force && this.now().getTime() - this.askedAt < FRESH_MS) return;
+    this.askedAt = this.now().getTime();
+    this.asking = (async () => {
+      const controller = new AbortController();
+      let timer: NodeJS.Timeout | undefined;
+      const timedOut = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error("timeout"));
+        }, timeoutMs);
+      });
+      try {
+        const report = await Promise.race([ask(controller.signal), timedOut]);
+        if (report) this.apply(report);
+      } catch { /* keep what was known */ }
+      finally { clearTimeout(timer); this.asking = undefined; }
+    })();
+    return this.asking;
+  }
+
   read(): PlanUsage | undefined {
     if (!this.current) return undefined;
     const staleWindow = (window: PlanWindow | undefined) => window ? { ...window, ...(this.now().getTime() - Date.parse(window.checkedAt) > STALE_MS ? { stale: true } : {}) } : undefined;
@@ -52,14 +110,16 @@ export class PlanUsageMonitor {
 }
 
 /** Refresh never sends a model request; it returns the last officially observed event. */
-export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, monitor: PlanUsageMonitor): void {
+export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, monitor: PlanUsageMonitor, ask?: (signal: AbortSignal) => Promise<PlanUsageReport | undefined>): void {
   app.get("/api/usage", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (ask) await monitor.refresh(ask);
     const usage = monitor.read();
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
   app.post("/api/usage/refresh", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (ask) await monitor.refresh(ask, true);
     const usage = monitor.read();
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });

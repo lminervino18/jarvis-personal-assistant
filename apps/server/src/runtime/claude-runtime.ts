@@ -5,6 +5,7 @@ import type { TurnSecurityState } from "../tools/types.js";
 import { temporalContext } from "../util/time.js";
 import { resolveClaudeModel, RuntimeCompletionError } from "./model-profiles.js";
 import { isClaudeQuotaError } from "../tasks/provider-interruption.js";
+import type { PlanUsageReport } from "./plan-usage.js";
 import { buildRuntimeEnv } from "./runtime-env.js";
 import { createMapperState, mapSdkMessage } from "./sdk-events.js";
 import { createToolPolicyHook } from "./tool-policy.js";
@@ -223,6 +224,50 @@ export class ClaudeAgentRuntime implements ModelRuntime {
       throw error;
     } finally {
       signal.removeEventListener("abort", abort);
+      stream.close();
+    }
+  }
+
+  /**
+   * The plan's real usage, asked to the Claude process itself (the same data as /usage). It starts a
+   * process, sends no model request and costs no quota; undefined when the account has no plan limits.
+   */
+  async planUsage(signal: AbortSignal): Promise<PlanUsageReport | undefined> {
+    const abortController = new AbortController();
+    const abort = () => abortController.abort();
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    const idle: AsyncIterable<SDKUserMessage> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          abortController.signal.aborted
+            ? Promise.resolve<IteratorResult<SDKUserMessage>>({ done: true, value: undefined })
+            : new Promise<IteratorResult<SDKUserMessage>>((resolve) => abortController.signal.addEventListener("abort", () => resolve({ done: true, value: undefined }), { once: true })),
+      }),
+    };
+    const options = this.options;
+    const stream = query({
+      prompt: idle,
+      options: {
+        abortController,
+        cwd: options.workspaceDir,
+        env: buildRuntimeEnv(options.baseEnv ?? process.env, { timezone: options.timezone, configDir: options.configDir, oauthToken: options.oauthToken }),
+        settingSources: [],
+        tools: [],
+        persistSession: false,
+        stderr: options.onStderr,
+      },
+    });
+    try {
+      const report = await stream.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
+      const limits = report.rate_limits_available ? report.rate_limits : null;
+      if (!limits) return undefined;
+      const window = (item?: { utilization: number | null; resets_at: string | null } | null) =>
+        item && typeof item.utilization === "number" ? { utilization: item.utilization / 100, ...(item.resets_at ? { resetsAt: item.resets_at } : {}) } : undefined;
+      return { session: window(limits.five_hour), week: window(limits.seven_day), opusWeek: window(limits.seven_day_opus), sonnetWeek: window(limits.seven_day_sonnet) };
+    } finally {
+      signal.removeEventListener("abort", abort);
+      abortController.abort();
       stream.close();
     }
   }
