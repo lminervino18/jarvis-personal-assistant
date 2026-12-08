@@ -19,6 +19,7 @@ import { driveTools } from "./drive-tools.js";
 import { tricountTools } from "./tricount-tools.js";
 import { transferTools } from "./transfer-tools.js";
 import { pdfTools } from "./pdf-tools.js";
+import { pngTools } from "./png-tools.js";
 import { chatStudyTools } from "./chat-study-tools.js";
 import { whatsappTools } from "./whatsapp-tools.js";
 import { youtubeTools } from "./youtube-tools.js";
@@ -49,6 +50,7 @@ export const allTools: readonly AnyToolDefinition[] = [
   ...tricountTools,
   ...transferTools,
   ...pdfTools,
+  ...pngTools,
   ...chatStudyTools,
 ];
 

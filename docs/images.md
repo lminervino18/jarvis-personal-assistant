@@ -48,3 +48,15 @@ OpenAI's answers are turned into a sentence the owner can act on:
 - content policy;
 - an invalid key;
 - rate limits.
+
+## PNG with transparency (`png_edit`)
+
+An own tool, with no third-party background remover, because those cannot tell a background from a same-colored part of the drawing (the white between an arm and the body, inside a letter). Here the automatic step and JARVIS's own eyes work together:
+
+1. JARVIS calls `png_edit` with the image (`attachmentId` from the chat or `transferId` from Archivos or Creaciones) and ordered `ops`. Every call starts from the original.
+2. The tool answers with a **preview the model sees**: the result over checkerboard (or magenta, white or black), with a red grid numbered every 10 %, so it can aim at coordinates. The grid is only in the preview.
+3. JARVIS corrects the steps and calls again until it is right. Only with `final: true` the PNG is saved (attachment, chat card and Creaciones).
+
+Steps: `remove_background` (detects the border color; `edges` keeps the same color enclosed in the drawing, `everywhere` removes it too; tolerance and soft edge), `remove_at` (clears the area touching a point), `restore_at`, `restore_rect` and `erase_rect`, `defringe` (eats the halo), `crop`, `trim` and `resize`.
+
+No new dependency: PNG is read and written in `apps/server/src/images/png-codec.ts` (zlib); other formats go through ffmpeg to RGBA first. Pictures are worked at 2048 px on the long side. Code: `images/png-edit.ts`, `tools/png-tools.ts`. Status: *implemented*, *tested with fixtures*; not yet tried with real photos and ffmpeg conversions on the server.

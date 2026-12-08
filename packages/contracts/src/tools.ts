@@ -69,6 +69,30 @@ export type GmailAccountLabel = z.infer<typeof GmailAccountLabel>;
  */
 const EditFile = z.union([z.object({ attachmentId: z.uuid() }).strict(), z.object({ transferId: z.uuid() }).strict()]);
 
+const Percent = z.number().min(0).max(100);
+const Tolerance = z.number().min(0).max(100).optional().describe("Qué tan parecido al color tiene que ser, de 0 a 100 (12 por defecto; fondos lisos 8 a 15, fondos con degradé o sombras 20 a 35)");
+const Rect = { x: Percent.describe("Izquierda, en % del ancho"), y: Percent.describe("Arriba, en % del alto"), w: Percent.describe("Ancho, en % del ancho"), h: Percent.describe("Alto, en % del alto") };
+
+/** One step of a PNG edit; the steps run in order on the original picture. */
+export const PngOp = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("remove_background"),
+    tolerance: Tolerance,
+    mode: z.enum(["edges", "everywhere"]).optional().describe("«edges» (por defecto) saca solo el fondo conectado al borde de la imagen y deja el mismo color si está adentro del dibujo (entre los brazos, dentro de una letra); «everywhere» saca ese color en toda la imagen, también adentro"),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe("Color del fondo, si no querés que lo detecte solo por el borde"),
+    soft: z.number().int().min(0).max(1).optional().describe("1 (por defecto) suaviza el borde; 0 lo deja filoso"),
+  }),
+  z.object({ op: z.literal("remove_at"), x: Percent, y: Percent, tolerance: Tolerance, soft: z.number().int().min(0).max(1).optional() }).describe("Borra la zona de color parecido que toca ese punto: sirve para el fondo que quedó encerrado adentro del dibujo"),
+  z.object({ op: z.literal("restore_at"), x: Percent, y: Percent, tolerance: Tolerance }).describe("Devuelve, tal cual la original, la zona de color parecido que toca ese punto: sirve cuando se borró parte del dibujo"),
+  z.object({ op: z.literal("erase_rect"), ...Rect }).describe("Borra un rectángulo"),
+  z.object({ op: z.literal("restore_rect"), ...Rect }).describe("Devuelve un rectángulo como estaba en la original"),
+  z.object({ op: z.literal("defringe"), pixels: z.number().int().min(1).max(4).optional() }).describe("Come píxeles del borde para sacar el halo del fondo viejo"),
+  z.object({ op: z.literal("crop"), ...Rect }).describe("Recorta a un rectángulo"),
+  z.object({ op: z.literal("trim"), padding: z.number().int().min(0).max(200).optional() }).describe("Recorta a lo que quedó visible, con un margen opcional en píxeles"),
+  z.object({ op: z.literal("resize"), maxSide: z.number().int().min(16).max(4096) }).describe("Achica para que el lado más largo mida como máximo esto"),
+]);
+export type PngOp = z.infer<typeof PngOp>;
+
 export const toolInputs = {
   memory_search: {
     query: z.string().min(1).max(200),
@@ -467,6 +491,14 @@ export const toolInputs = {
   transfer_send: {
     transferId: z.uuid(),
     ...SendFileTo.shape,
+  },
+  png_edit: {
+    attachmentId: z.uuid().optional().describe("La imagen en el chat (foto que mandó el dueño o imagen generada)"),
+    transferId: z.uuid().optional().describe("O una imagen de Archivos o Creaciones (transfer_list)"),
+    ops: z.array(PngOp).max(30).describe("Los pasos, en orden, sobre la imagen original. Vacío para ver la original con su grilla"),
+    final: z.boolean().optional().describe("false (por defecto): borrador, solo lo ves vos. true: guarda el PNG y se lo muestra al dueño"),
+    name: z.string().trim().min(1).max(80).optional().describe("Nombre del archivo final, sin extensión"),
+    previewBackground: z.enum(["checker", "magenta", "white", "black"]).optional().describe("Fondo para mirar la transparencia; cambialo si el sujeto se confunde con los cuadritos (magenta es el que mejor marca los restos de fondo)"),
   },
   image_create: {
     prompt: z.string().trim().min(3).max(4000),

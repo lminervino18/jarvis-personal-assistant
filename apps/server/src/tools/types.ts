@@ -1,3 +1,4 @@
+import type { Exec } from "../videos/video-qa.js";
 import type { TransferServices } from "./transfer-tools.js";
 import type { DriveServices } from "./drive-tools.js";
 import type { ImageService } from "../images/image-service.js";
@@ -56,6 +57,8 @@ export interface ToolServices {
   /** Web apps an agent builds and the host runs, each under its own secret link. */
   apps?: AppService;
   attachments?: AttachmentStore;
+  /** Runs ffmpeg for tools that convert pictures; the real one when absent. */
+  exec?: Exec;
   whatsappFiles?: WhatsAppFiles;
   fileLinks?: FileLinks;
   /** Origin of public file links (the pages host). */

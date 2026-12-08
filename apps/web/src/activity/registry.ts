@@ -98,6 +98,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   integrations_status: t("system", "Revisando las conexiones…", "Conexiones revisadas"),
   show_chart: t("display", "Armando el gráfico…", "Gráfico listo"),
   show_table: t("display", "Armando la tabla…", "Tabla lista"),
+  png_edit: t("images", "Trabajando la imagen…", "Imagen trabajada"),
   show_document: t("display", "Preparando el texto…", "Texto listo"),
   task_create: t("tasks", "Creando una tarea en segundo plano…", "Tarea creada"),
   task_projects: t("tasks", "Listando proyectos…", "Proyectos consultados"),
