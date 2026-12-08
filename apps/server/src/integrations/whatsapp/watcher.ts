@@ -428,6 +428,14 @@ export function ownerAnswer(assistantMessages: string[]): string | undefined {
   return assistantMessages.at(-1)?.trim() || undefined;
 }
 
+/** What the owner's chat in the app learns about a WhatsApp call: it was not shown there, but JARVIS can tell what happened. */
+export function whatsappCallNote(request: MentionRequest, answer: string | undefined): string {
+  const name = request.chatName.replace(/[[\]«»\s]+/g, " ").trim().slice(0, 60);
+  const where = request.isGroup ? `el grupo «${name}»` : `el chat con ${name}`;
+  const done = answer ? `y le respondiste en WhatsApp: «${answer.replace(/\s+/g, " ").slice(0, 300)}»` : "y no mandaste respuesta";
+  return `[nota del sistema: por WhatsApp, en ${where}, el dueño te llamó con @jarvis: «${request.mention.text.replace(/\s+/g, " ").slice(0, 300)}» ${done}. Eso no apareció en este chat; si pregunta qué pasó, contáselo (más detalle con whatsapp_get_messages).]`;
+}
+
 const REPLY_TIMEOUT_MS = 60_000;
 
 /**

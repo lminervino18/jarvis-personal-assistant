@@ -22,3 +22,16 @@ describe("conversation store seed", () => {
     expect(seed.split("\n").at(-1)).toBe("Loren: si");
   });
 });
+
+describe("side channel conversations", () => {
+  it("keeps WhatsApp calls in a conversation of their own that the owner's chat never picks up", () => {
+    const store = new ConversationStore(openMigratedDatabase(":memory:"));
+    const main = store.create();
+    const whatsapp = store.forChannel("whatsapp", new Date(Date.now() + 60_000));
+    expect(whatsapp.id).not.toBe(main.id);
+    expect(store.forChannel("whatsapp").id).toBe(whatsapp.id);
+    store.setSession(whatsapp.id, "s1", 1);
+    expect(store.latestActive()?.id).toBe(main.id);
+    expect(store.resolveOrCreate().id).toBe(main.id);
+  });
+});

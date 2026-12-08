@@ -35,7 +35,7 @@ import { warpHealer } from "./downloads/warp-control.js";
 import { YtDlpUpdater } from "./downloads/ytdlp-updater.js";
 import { DriveUploads } from "./integrations/drive/drive-uploads.js";
 import { MomentFinder } from "./downloads/moment-finder.js";
-import { ownerAnswer, ownerMentionPrompt, sarcasticReplier, WhatsAppWatcher, type MentionRequest } from "./integrations/whatsapp/watcher.js";
+import { ownerAnswer, ownerMentionPrompt, sarcasticReplier, WhatsAppWatcher, whatsappCallNote, type MentionRequest } from "./integrations/whatsapp/watcher.js";
 import { BridgeMonitor } from "./integrations/whatsapp/bridge-monitor.js";
 import { Welcome } from "./welcome/welcome.js";
 import { registerWelcomeRoutes } from "./welcome/welcome-routes.js";
@@ -516,22 +516,36 @@ studyFollowUp.run = async (studies) => {
   }
 };
 ownerMention.turn = async (request) => {
-  const conversation = store.resolveOrCreate();
+  const conversation = store.forChannel("whatsapp");
   const turnId = randomUUID();
+  const note = (answer: string | undefined) => orchestrator.addNote(store.resolveOrCreate().id, whatsappCallNote(request, answer));
   services.answeringChats?.add(request.chatId);
   try {
     await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true, delivery: { kind: "whatsapp", chatJid: request.chatId } });
+  } catch (error) {
+    note(undefined);
+    throw error;
   } finally {
     services.answeringChats?.delete(request.chatId);
   }
-  if (pendingTurns.status(turnId) === "queued") return "Los motores de JARVIS están sin capacidad. Guardé tu pedido y te responderé automáticamente cuando vuelvan.";
-  if (pendingTurns.status(turnId) === "blocked") return "Guardé tu pedido, pero una acción quedó sin resultado verificable. No la repetiré automáticamente.";
-  return ownerAnswer(
+  if (pendingTurns.status(turnId) === "queued") {
+    const answer = "Los motores de JARVIS están sin capacidad. Guardé tu pedido y te responderé automáticamente cuando vuelvan.";
+    note(answer);
+    return answer;
+  }
+  if (pendingTurns.status(turnId) === "blocked") {
+    const answer = "Guardé tu pedido, pero una acción quedó sin resultado verificable. No la repetiré automáticamente.";
+    note(answer);
+    return answer;
+  }
+  const answer = ownerAnswer(
     store
       .turnMessages(turnId)
       .filter((item) => item.role === "assistant")
       .map((item) => item.text),
   );
+  note(answer);
+  return answer;
 };
 const pendingRecovery = new PendingTurnRecovery({ pending: pendingTurns, store, hub, orchestrator, sendWhatsApp: (id, jid, text) => new WhatsAppOutbox(db).enqueue({ id, chatJid: jid, text }, new Date()), log: logger });
 setInterval(() => void pendingRecovery.runOnce().catch((error: unknown) => logger.warn({ err: String(error).slice(0, 200) }, "pending AI turn scan failed")), 30_000).unref();

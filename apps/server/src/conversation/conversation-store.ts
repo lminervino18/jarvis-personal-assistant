@@ -87,10 +87,21 @@ export class ConversationStore {
     return this.db.prepare("SELECT * FROM conversations WHERE id = ?").get(id) as ConversationRow | undefined;
   }
 
+  /** The conversation the owner talks in: the app, the voice and the device, never a side channel. */
   latestActive(): ConversationRow | undefined {
     return this.db
-      .prepare("SELECT * FROM conversations WHERE status = 'active' ORDER BY updated_at DESC LIMIT 1")
+      .prepare("SELECT * FROM conversations WHERE status = 'active' AND channel IS NULL ORDER BY updated_at DESC LIMIT 1")
       .get() as ConversationRow | undefined;
+  }
+
+  /** A conversation of its own for a side channel (WhatsApp), so what happens there never shows up in the owner's chat. */
+  forChannel(channel: string, now = new Date()): ConversationRow {
+    const existing = this.db.prepare("SELECT * FROM conversations WHERE channel = ? ORDER BY created_at LIMIT 1").get(channel) as ConversationRow | undefined;
+    if (existing) return existing;
+    const id = randomUUID();
+    const at = now.toISOString();
+    this.db.prepare("INSERT INTO conversations (id, channel, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, channel, at, at);
+    return this.get(id) as ConversationRow;
   }
 
   resolveOrCreate(requestedId?: string): ConversationRow {
