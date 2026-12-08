@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChartShape, TableShape } from "./cards.js";
+import { ChartShape, DocumentShape, TableShape } from "./cards.js";
 import { MediaFormat } from "./media.js";
 import { VideoBrief, VideoSendRequest } from "./videos.js";
 
@@ -239,6 +239,7 @@ export const toolInputs = {
   whatsapp_link_qr: {},
   show_chart: ChartShape,
   show_table: TableShape,
+  show_document: DocumentShape,
   task_create: {
     title: z.string().min(3).max(80),
     request: z.string().min(10).max(8000),

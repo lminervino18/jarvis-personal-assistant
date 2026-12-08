@@ -4144,3 +4144,157 @@ button.activity-head:focus-visible {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+.card-document .document-preview {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.document-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.document-open,
+.document-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.document-open:active,
+.document-copy:active {
+  transform: scale(0.97);
+}
+
+.document-copy[data-on="true"],
+.document-panel .document-copy {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.document-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.document-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(2, 4, 9, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  cursor: default;
+}
+
+.document-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(680px, 100%);
+  height: 100%;
+  min-height: 0;
+  border-left: 0.5px solid var(--glass-edge);
+  background: #0b0f18;
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.45);
+  color: var(--label);
+  outline: none;
+  animation: document-in 0.22s ease both;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@keyframes document-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+.document-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(env(safe-area-inset-top) + 14px) max(16px, env(safe-area-inset-right)) 14px 20px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.document-panel-header h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-panel-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.document-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--label);
+  cursor: pointer;
+}
+
+.document-panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px max(20px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 28px) 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+@media (max-width: 700px) {
+  .document-panel {
+    width: 100%;
+    border-left: 0;
+    animation-name: document-up;
+  }
+
+  @keyframes document-up {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+}

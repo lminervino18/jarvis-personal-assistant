@@ -52,6 +52,13 @@ describe("display tools", () => {
     expect(cards).toHaveLength(0);
   });
 
+  it("shows a text in its own panel for the owner to copy", async () => {
+    const { ctx, cards } = setup();
+    const result = await runTool(ctx, tool("show_document"), { title: "Mail para Juan", text: "Hola Juan,\n\nTe escribo por…" });
+    expect(result.ok).toBe(true);
+    expect(cards[0]).toMatchObject({ kind: "document", title: "Mail para Juan", text: "Hola Juan,\n\nTe escribo por…" });
+  });
+
   it("shows a table and refuses rows wider than the columns", async () => {
     const { ctx, cards } = setup();
     const table = await runTool(ctx, tool("show_table"), { title: "Tareas", columns: ["#", "Estado"], rows: [["1", "Lista"]] });

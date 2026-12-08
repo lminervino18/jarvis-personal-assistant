@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  Card,
   BinaryFrameKind,
   ClientMessage,
   MAX_TEXT_CHARS,
@@ -90,5 +91,13 @@ describe("tool contracts", () => {
 
   it("never classifies an untrusted reader as a state changer", () => {
     for (const name of untrustedContentTools) expect(stateChangingTools.has(name)).toBe(false);
+  });
+});
+
+describe("document card", () => {
+  it("takes a long text but not an endless one", () => {
+    expect(Card.safeParse({ kind: "document", title: "Mail", text: "a".repeat(30_000) }).success).toBe(true);
+    expect(Card.safeParse({ kind: "document", title: "Mail", text: "a".repeat(30_001) }).success).toBe(false);
+    expect(Card.safeParse({ kind: "document", title: "t".repeat(101), text: "a" }).success).toBe(false);
   });
 });

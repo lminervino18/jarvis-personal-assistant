@@ -27,4 +27,14 @@ export const showTable = defineTool({
   },
 });
 
-export const displayTools = [showChart, showTable];
+export const showDocument = defineTool({
+  name: "show_document",
+  description:
+    "Muestra en un panel aparte, para leer y copiar, un texto que el dueño te pidió para usar afuera: un mail, un mensaje largo, un guion, un discurso, una carta, un post, una descripción, un resumen para pegar. Pasá el texto completo y listo para pegar (Markdown permitido), sin saludos ni comentarios tuyos adentro. En el chat decí solo una frase corta, sin repetir el texto.",
+  async execute(ctx, input) {
+    ctx.emitCard({ kind: "document", ...input });
+    return ok(SOURCE, [{ shown: "document", title: input.title, characters: input.text.length }], { note: "El texto ya está en un panel del chat con botón de copiar; no lo repitas en tu respuesta, decí una frase corta." });
+  },
+});
+
+export const displayTools = [showChart, showTable, showDocument];

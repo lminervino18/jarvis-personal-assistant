@@ -181,6 +181,15 @@ export const TableShape = {
 
 export const TableCard = z.object({ kind: z.literal("table"), ...TableShape });
 
+/** A text the owner asked for (a message, a script, an email), shown in its own panel to read and copy. */
+export const DocumentShape = {
+  title: z.string().min(1).max(100),
+  /** Markdown or plain text; what «Copiar» puts on the clipboard. */
+  text: z.string().min(1).max(30_000),
+};
+
+export const DocumentCard = z.object({ kind: z.literal("document"), ...DocumentShape });
+
 /** Up to three YouTube videos that may be what the owner asked for; tapping one downloads it. */
 export const MediaChoiceCard = z.object({
   kind: z.literal("media_choice"),
@@ -278,6 +287,7 @@ export const Card = z.discriminatedUnion("kind", [
   TaskCard,
   ChartCard,
   TableCard,
+  DocumentCard,
   AttachmentCard,
   VideoCard,
   EditCard,

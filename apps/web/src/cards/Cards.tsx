@@ -10,6 +10,7 @@ import { VideoCard } from "./VideoCard.js";
 import { EditCard } from "./EditCard.js";
 import { MediaChoiceCard } from "./MediaChoiceCard.js";
 import { PersonChoiceCard } from "./PersonChoiceCard.js";
+import { DocumentCard } from "./DocumentCard.js";
 
 type Of<K extends Card["kind"]> = Extract<Card, { kind: K }>;
 
@@ -453,6 +454,8 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
       return <ChartCard card={card} />;
     case "table":
       return <TableCard card={card} />;
+    case "document":
+      return <DocumentCard card={card} />;
     case "attachment":
       return <AttachmentView card={card} />;
     case "video":

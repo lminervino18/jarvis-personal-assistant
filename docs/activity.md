@@ -38,3 +38,7 @@ A tool that is not in the registry (a new SDK built-in, for instance) is shown w
 - The downloads and transfers modules do not report progress yet, so their calls show an indeterminate indicator.
 - Summaries live in memory: they are not rebuilt after reloading the page.
 - YouTube has no local logo; it uses a generic video icon.
+
+## Text panel (`show_document`)
+
+When the owner asks for a text to use elsewhere (an email, a long message, a script, a letter), JARVIS leaves it with `show_document`: a short card in the chat (title, three lines of preview, **Abrir** and **Copiar**) and the whole text, rendered as Markdown, in a panel of its own (a side panel on a computer, the full screen on a phone) with a **Copiar** button that copies the raw text. Same idea as ChatGPT's canvas. Web: `apps/web/src/cards/DocumentCard.tsx`; contract: `DocumentCard` in `packages/contracts`.

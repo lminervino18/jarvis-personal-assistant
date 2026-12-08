@@ -246,3 +246,15 @@ describe("app card", () => {
     expect(appProgress(app({ status: "deploying" }))).toBe(0.95);
   });
 });
+
+describe("document card", () => {
+  it("shows a short preview with open and copy, and keeps the text out of the chat", () => {
+    const text = `Hola Juan,\n\n${"Te escribo por la reunión del jueves. ".repeat(20)}`;
+    const html = render({ kind: "document", title: "Mail para Juan", text });
+    expect(html).toContain("Mail para Juan");
+    expect(html).toContain("Abrir");
+    expect(html).toContain("Copiar");
+    expect(html).toContain("…");
+    expect(html).not.toContain(text.slice(0, 600));
+  });
+});
