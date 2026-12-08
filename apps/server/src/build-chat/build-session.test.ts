@@ -852,6 +852,38 @@ describe("Construir with Codex", () => {
     expect(env.visible().at(-1)).toBe("assistant: Listo desde Antigravity.");
   });
 
+  it("gives Claude the recent conversation when it comes back after Antigravity took turns", async () => {
+    const env = setup([async function* () { yield init("s2"); yield done(); }, async function* () { yield done(); }]);
+    const earlier = [env.store.post("owner", "Armá una sección con mis proyectos", env.at()), env.store.post("assistant", "¿Cómo la llamo?", env.at(), { options: ["Proyectos", "Creaciones"] })];
+    env.store.markHandled(earlier);
+    env.store.update({ sessionId: "antigravity:agy-1" }, env.at());
+    env.service.request("Creaciones");
+    await env.session.tick();
+
+    const opening = env.received[0]?.[0] ?? "";
+    expect(opening).toContain("Armá una sección con mis proyectos");
+    expect(opening).toContain("Esta sesión es nueva");
+    expect(opening.endsWith("Creaciones")).toBe(true);
+
+    env.service.request("Dale");
+    await env.session.tick();
+    expect(env.received[1]).toEqual(["Dale"]);
+  });
+
+  it("shows the answer when Antigravity wraps its whole reply inside it", async () => {
+    const answers = [JSON.stringify({ answer: "" }), JSON.stringify({ answer: "Listo." })];
+    const agyBackend: AgentBackend = { name: "fake-agy", runsCommands: true, async run() { return { costUsd: 0, turns: 1, models: [], sessionId: "agy-1", output: { answer: answers.shift()! } }; } };
+    const env = setup([], undefined, {
+      backends: { antigravity: agyBackend },
+      providerSettings: () => ({ mode: "automatic", primary: "antigravity", claudeEnabled: false, codexEnabled: false, antigravityEnabled: true, fallbackOrder: ["antigravity"] }),
+    });
+    env.service.request("Uno");
+    await env.session.tick();
+    env.service.request("Dos");
+    await env.session.tick();
+    expect(env.visible()).toEqual(["owner: Uno", "owner: Dos", "assistant: Listo."]);
+  });
+
   it("retries Codex after a transient outage instead of waiting for Antigravity quota", async () => {
     const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
       return { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "temporary connection loss" } };

@@ -94,6 +94,7 @@ const AskInput = z.object({
 const ASK_DESCRIPTION =
   "Le pregunta algo a Lorenzo con 2 a 4 respuestas que él toca con un dedo (también puede escribir otra). Usala solo cuando algo es ambiguo de verdad y la respuesta cambia lo que vas a construir. Después de llamarla terminá el turno: su respuesta te llega como el próximo mensaje.";
 const ASKED = "Lorenzo ya ve la pregunta con las opciones. Terminá el turno ya, sin repetirla ni agregar nada (si tenés que devolver una respuesta final, dejala vacía): lo que conteste te llega como el próximo mensaje.";
+const FRESH_SESSION = "[Aviso del sistema] Esta sesión es nueva: arriba está lo último de la conversación, incluido lo que trabajó otro motor. Si había un trabajo a medias, revisá los cambios que ya hay en el código antes de seguir.";
 const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
 
@@ -386,17 +387,32 @@ export class BuildSession {
     this.waitForProvider(pendingIds(), nextRetryAfterMs);
   }
 
+  /** The last messages of the conversation, for a session that may not have seen them. */
+  private history(): string {
+    const lines = this.deps.store.messages(24).map((item) => `${item.role}: ${item.text.slice(0, 800)}`).join("\n").slice(-6_000);
+    return `[Historial relevante de JARVIS]\n${lines}\n[Fin del historial]`;
+  }
+
+  /** A new Claude session that follows earlier messages, such as after another provider took turns, starts with them. */
+  private opening(prompt: string, sessionId: string | undefined): string {
+    if (sessionOwner(sessionId) === "claude") return prompt;
+    const thisTurn = new Set(this.turnMessages.map((message) => message.id));
+    if (!this.deps.store.messages(24).some((message) => !thisTurn.has(message.id))) return prompt;
+    return `${this.history()}\n\n${FRESH_SESSION}\n\n${prompt}`;
+  }
+
   /** One Claude turn over a live input, so new messages fold into it; answers until when the plan refuses, if it does. */
   private async runClaude(prompt: string, base: string): Promise<number | undefined> {
+    const sessionId = this.deps.store.state().sessionId;
     const input = new LiveInput();
-    input.push(prompt);
+    input.push(this.opening(prompt, sessionId));
     this.live = input;
     this.draft = undefined;
     this.streamed = [];
     this.spoke = false;
     let limitedUntil: number | undefined;
     try {
-      const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, this.deps.store.state().sessionId) });
+      const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, sessionId) });
       this.stream = stream;
       for await (const message of stream) {
         limitedUntil = this.absorb(message) ?? limitedUntil;
@@ -493,9 +509,8 @@ export class BuildSession {
     };
     const previous = this.deps.store.state().sessionId;
     const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
-    const history = this.deps.store.messages(24).map((item) => `${item.role}: ${item.text.slice(0, 800)}`).join("\n").slice(-6_000);
     const run = (resume: string | undefined) =>
-      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n[Historial relevante de JARVIS]\n${history}\n[Fin del historial]\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
+      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
       let result = await run(resumeSessionId);
@@ -518,7 +533,8 @@ export class BuildSession {
       if (!output.success) return { done: false, unsafeReplay: true };
       if (controller.signal.aborted || this.deps.store.state().stopRequested) return { done: false };
       this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
-      if (output.data.answer.trim()) this.deps.store.post("assistant", output.data.answer.trim(), this.now());
+      const answer = plainAnswer(output.data.answer);
+      if (answer) this.deps.store.post("assistant", answer, this.now());
       return { done: true };
     } catch (error) {
       this.deps.log.warn({ provider, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "External build turn failed");
@@ -854,4 +870,12 @@ export class BuildSession {
     const day = date.toLocaleDateString("es-AR", { timeZone: this.deps.timezone, weekday: "long" });
     return `${time} del ${day}`;
   }
+}
+
+function plainAnswer(answer: string): string {
+  try {
+    const nested = CodexBuildOutput.safeParse(JSON.parse(answer));
+    if (nested.success) return nested.data.answer.trim();
+  } catch { /* plain text */ }
+  return answer.trim();
 }
