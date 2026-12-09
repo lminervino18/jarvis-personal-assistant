@@ -101,6 +101,7 @@ describe("LeadHunter", () => {
         ...(prompt.includes("gmail:m1") ? [job("gmail:m1", "Bakery landing", 82, "https://www.upwork.com/jobs/~01abc?utm=x")] : []),
         ...(prompt.includes("gmail:m3") ? [{ ...job("gmail:m3", "Dashboard invite", 100), kind: "invitation" }] : []),
         ...(prompt.includes("hn:1") ? [job("hn:1", "React dashboard", 70, "https://evil.example.com/phish")] : []),
+        ...(prompt.includes("hn:4") ? [job("hn:4", "Acme full stack", 65, null)] : []),
       ],
     });
 
@@ -115,6 +116,7 @@ describe("LeadHunter", () => {
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z")).map((lead) => [lead.title, lead.url])).toEqual([
       ["Bakery landing", "https://www.upwork.com/jobs/~01abc?utm=x"],
       ["React dashboard", "https://news.ycombinator.com/item?id=1"],
+      ["Acme full stack", "https://news.ycombinator.com/item?id=4"],
     ]);
     expect(env.sent.map((entry) => entry.kind)).toEqual(["chat_message", "push"]);
     expect(env.sent[0]?.payload.text).toMatch(/^Te invitaron en Contra: Dashboard invite/);

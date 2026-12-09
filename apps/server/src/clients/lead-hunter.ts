@@ -67,6 +67,7 @@ export function safeLink(url: string | null | undefined, source: string): string
 }
 
 function dedupeKey(item: FoundItem, input: LeadInput, link: string | null): string {
+  if (input.url) return input.key;
   if (link) {
     const url = new URL(link);
     return `${url.hostname}${url.pathname}`.toLowerCase();
