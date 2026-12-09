@@ -290,6 +290,9 @@ export class BuildSession {
     else if (providerFailoverErrors.has(failure.code)) this.deps.health?.failed(id, failure.code, failure.retryAfterMs);
   }
 
+  /** The message the last turn answered: the same one again is a retry and keeps its steps; a new one starts with a clean bar. */
+  private lastTurnKey: string | undefined;
+
   private async turn(): Promise<void> {
     const { store } = this.deps;
     this.turnMessages = store.pending();
@@ -299,7 +302,9 @@ export class BuildSession {
     this.operationTurnKey = ownerIds.length ? `owner:${ownerIds[0]}` : `system:${pendingIds()[0]}`;
     const todos = store.state().todos;
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
-    store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished ? { todos: [] } : {}) }, this.now());
+    const newRequest = this.operationTurnKey !== this.lastTurnKey;
+    this.lastTurnKey = this.operationTurnKey;
+    store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished || newRequest ? { todos: [] } : {}) }, this.now());
     const { plan, retryAt } = this.providerPlan();
     if (!plan.length) { this.waitForProvider(pendingIds(), retryAt ? retryAt - this.now().getTime() : CRASH_RETRY_MS); return; }
     let base: string;
