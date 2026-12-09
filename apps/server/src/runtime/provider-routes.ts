@@ -38,7 +38,7 @@ export class ProviderSettingsStore {
     this.current = stored ?? { ...DEFAULT_PROVIDER_SETTINGS };
     if (mirrorPath) this.writeMirror(this.current);
   }
-  get(): NormalizedProviderSettings { return { ...this.current, fallbackOrder: [...this.current.fallbackOrder] }; }
+  get(): NormalizedProviderSettings { return { ...this.current, fallbackOrder: [...this.current.fallbackOrder], creationOrder: [...this.current.creationOrder] }; }
   save(settings: ProviderSettings): void {
     const normalized = normalizeProviderSettings(settings);
     const tmp = `${this.path}.tmp`;

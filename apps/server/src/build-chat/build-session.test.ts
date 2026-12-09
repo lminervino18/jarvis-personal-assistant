@@ -926,6 +926,22 @@ describe("Construir with Codex", () => {
     expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:30:00.000Z" });
   });
 
+  it("builds with the creation order even when conversation prefers Codex", async () => {
+    let codexCalls = 0;
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      codexCalls++;
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Codex" } };
+    } };
+    const env = setup([async function* () { yield init(); yield say({ type: "text", text: "Hecho con Claude." }); yield done(); }], undefined, {
+      backends: { codex: backend },
+      providerSettings: () => ({ mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: true, fallbackOrder: ["codex", "claude"], creationOrder: ["claude", "codex"] }),
+    });
+    env.service.request("Construí algo");
+    await env.session.tick();
+    expect(codexCalls).toBe(0);
+    expect(env.visible().at(-1)).toBe("assistant: Hecho con Claude.");
+  });
+
   it("retries Codex after a transient outage instead of waiting for Antigravity quota", async () => {
     const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
       return { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "temporary connection loss" } };

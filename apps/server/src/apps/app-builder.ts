@@ -131,7 +131,7 @@ export class AppBuilder {
 
   /** The enabled providers that can run here; `retryAt` is when the first skipped one may be tried again. */
   private providerPlan(): { plan: ProviderId[]; retryAt?: number } {
-    const enabled: ProviderId[] = this.deps.providerSettings ? enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id)) : ["claude"];
+    const enabled: ProviderId[] = this.deps.providerSettings ? enabledProviders(this.deps.providerSettings(), (id) => id === "claude" || !!this.externalBackend(id), "creation") : ["claude"];
     const health = this.deps.health;
     if (!health) return { plan: enabled };
     const plan = enabled.filter((id) => health.usable(id));

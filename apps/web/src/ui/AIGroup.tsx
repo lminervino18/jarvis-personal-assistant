@@ -11,6 +11,7 @@ interface Settings extends Record<ProviderEnabledKey, boolean> {
   primary: ProviderId;
   antigravityFamily: AntigravityFamily;
   fallbackOrder: ProviderId[];
+  creationOrder?: ProviderId[];
 }
 
 interface CodexWindow {
@@ -117,6 +118,31 @@ function normalizeOrder(primary: ProviderId, current: readonly ProviderId[] | un
   for (const id of current ?? []) if (!result.includes(id)) result.push(id);
   for (const id of ALL_PROVIDERS) if (!result.includes(id)) result.push(id);
   return result;
+}
+
+function permutations(items: readonly ProviderId[]): ProviderId[][] {
+  if (items.length <= 1) return [[...items]];
+  return items.flatMap((first) => permutations(items.filter((id) => id !== first)).map((rest) => [first, ...rest]));
+}
+
+const ORDERS = permutations(ALL_PROVIDERS);
+
+function OrderRow({ title, sub, order, onChange }: { title: string; sub: string; order: readonly ProviderId[]; onChange: (order: ProviderId[]) => void }) {
+  return (
+    <label className="ai-row ai-order-row">
+      <span className="ai-active-copy">
+        <span className="ai-row-title">{title}</span>
+        <small className="ai-row-sub">{sub}</small>
+      </span>
+      <select className="ai-order-select" value={order.join(">")} onChange={(e) => onChange(e.target.value.split(">") as ProviderId[])}>
+        {ORDERS.map((ids) => (
+          <option key={ids.join(">")} value={ids.join(">")}>
+            {ids.map((id) => PROVIDER_NAME[id]).join(" → ")}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 function isFuture(iso?: string): boolean {
@@ -406,6 +432,23 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
             })}
           </div>
         </div>
+
+        {mode === "automatic" && snapshot && (
+          <>
+            <OrderRow
+              title="Conversación"
+              sub="Chat, voz, WhatsApp y resúmenes"
+              order={snapshot.settings.fallbackOrder}
+              onChange={(order) => void save({ primary: order[0], fallbackOrder: order })}
+            />
+            <OrderRow
+              title="Creación"
+              sub="Construir, apps, tareas, páginas y mails a clientes"
+              order={snapshot.settings.creationOrder ?? snapshot.settings.fallbackOrder}
+              onChange={(order) => void save({ creationOrder: order })}
+            />
+          </>
+        )}
       </div>
 
       <div className="ai-card ai-providers-card">

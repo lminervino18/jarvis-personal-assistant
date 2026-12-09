@@ -10,8 +10,8 @@ Estado al 2026-12-04: **implementado y validado localmente en los tres proveedor
 | Herramientas personales | `tools/mcp-server.ts`, `tools/runner.ts`, `runtime/antigravity-mcp.ts` | Claude usa MCP en proceso; Codex usa `dynamicTools` por App Server; Antigravity usa un servidor MCP Streamable HTTP efímero por turno en `127.0.0.1` con Bearer aleatorio + hook `PreToolUse`. Validación, taint, confirmaciones e idempotencia siguen en JARVIS. |
 | Resúmenes y generación auxiliar | `runtime/claude-runtime.ts`, `runtime/codex-runtime.ts`, `runtime/antigravity-runtime.ts`, `pages/`, `integrations/whatsapp/`, `downloads/`, `video-worker.ts` | `CompletionRequest` declara `role` semántico (`fast`, `chat`, `completion`). `ProviderRouter` quita modelos ajenos al proveedor destino y aplica failover ante cuota, auth o indisponibilidad (incluido `video-worker`). |
 | Tareas programadas y agentes | `tasks/agent-provider-router.ts`, `tasks/claude-agent-backend.ts`, `tasks/codex-agent-backend.ts`, `tasks/antigravity-agent-backend.ts` | El worker de recordatorios no necesita modelo. El runner de desarrollo enruta fases `planner` / `executor` / `reviewer` por orden configurable con transferencia de estado Git seguro y herramientas de archivo/comando aisladas. |
-| Construir y apps | `build-chat/build-session.ts`, `apps/app-builder.ts` | Iteran por el orden configurado de proveedores habilitados. Claude conserva su sesión nativa; Codex y Antigravity comparten el puente acotado (`pasos`, `servidor`, `publicar`), revisor independiente en copia descartable y publicador firmado. |
-| Frontend | `apps/web/src/ui/AIGroup.tsx`, `apps/web/src/ui/ChatView.tsx` | Permite elegir Automático, Solo Claude, Solo Codex o Solo Antigravity, definir principal y primer respaldo, habilitar/deshabilitar cada motor, seleccionar la familia de modelos de Antigravity (Automático Gemini → Claude, Solo Gemini o Solo Claude) y consultar consumo real por ventana. |
+| Construir y apps | `build-chat/build-session.ts`, `apps/app-builder.ts` | Iteran por el orden de **Creación** de proveedores habilitados. Claude conserva su sesión nativa; Codex y Antigravity comparten el puente acotado (`pasos`, `servidor`, `publicar`), revisor independiente en copia descartable y publicador firmado. |
+| Frontend | `apps/web/src/ui/AIGroup.tsx`, `apps/web/src/ui/ChatView.tsx` | Permite elegir Automático, Solo Claude, Solo Codex o Solo Antigravity, definir el orden de Conversación y el de Creación, habilitar/deshabilitar cada motor, seleccionar la familia de modelos de Antigravity (Automático Gemini → Claude, Solo Gemini o Solo Claude) y consultar consumo real por ventana. |
 
 ## Asignación automática de modelos por responsabilidad
 
@@ -56,6 +56,19 @@ Cada elección en Codex y Antigravity se valida dinámicamente contra el catálo
   5. Verificación en el stream de eventos: cualquier intento de herramienta fuera de política aborta el subproceso inmediatamente con error `internal` (sin failover).
 - **Agentes de desarrollo (`AntigravityAgentBackend`):** reutiliza las mismas herramientas acotadas y Bubblewrap que Codex (`jarvis_dev`), aplica `--json-schema` sobre archivo temporal y valida con Zod. Funciona en `TaskRunner`, `BuildSession` (Construir) y `AppBuilder`.
 
+## Orden por tipo de trabajo (2026-12-09)
+
+En modo Automático hay dos órdenes, para que la conversación no gaste la cuota que necesita la creación:
+
+| Orden | Qué usa | Configuración del dueño |
+| --- | --- | --- |
+| Conversación (`primary` + `fallbackOrder`) | Chat, voz, `@jarvis` en WhatsApp y completaciones `fast` y `chat` (resúmenes, estudios de chats, lectura de pedidos) | Codex → Claude → Antigravity |
+| Creación (`creationOrder`) | Construir, apps, tareas delegadas y completaciones `completion` (páginas, editor de video, propuestas y respuestas a clientes) | Claude → Antigravity → Codex |
+
+Sin `creationOrder` guardado, Creación sigue el orden de Conversación. En un modo exclusivo (Solo X) todo usa ese motor.
+
+Cuando todos los motores de un pedido fallan, la espera termina cuando vuelve el **primero** de ellos (el circuito más próximo), nunca el último que se probó. Vale para el chat (pedidos pendientes), Construir, apps y tareas. Antes de este arreglo, un Claude con la ventana de 5 h agotada y un respaldo con la semana agotada dejaban Construir esperando días.
+
 ## Failover seguro y continuidad
 
 - Configuración persistida en `/data/ai-providers.json` (espejada sin secretos en `/work/ai-providers.json`) y circuitos en `/data/ai-provider-state.json` y `/work/ai-agent-provider-state.json` (modo `0600`). Totalmente retrocompatible con archivos previos de dos proveedores.
@@ -74,7 +87,7 @@ Cada elección en Codex y Antigravity se valida dinámicamente contra el catálo
 1. **Claude Code:** mantener la suscripción oficial configurada (`CLAUDE_CODE_OAUTH_TOKEN` / login local).
 2. **Codex:** desplegar con el sidecar (`codex-sidecar`) y vincular desde Configuración → Inteligencia artificial → Codex → **Conectar ChatGPT** (flujo device-code oficial).
 3. **Antigravity:** instalar `agy` en el host (el login queda en `/srv/jarvis/antigravity-home`, compartido por chat y runner) (`ANTIGRAVITY_BINARY`, por defecto `agy` en `PATH`) y autenticar una vez con el flujo oficial de Google (`agy` local o flujo OAuth por SSH). Si `agy` no está instalado en un entorno (por ejemplo, una imagen Docker sin el binario), JARVIS lo informa como «No instalado» y sigue operando con Claude y Codex sin errores.
-4. En Configuración → Inteligencia artificial: habilitar los proveedores deseados, elegir **Automático** (con **Principal** y **Primer respaldo**) o un motor exclusivo (**Solo Claude**, **Solo Codex**, **Solo Antigravity**), y opcionalmente elegir la familia de modelos de Antigravity (**Automático Gemini → Claude**, **Solo Gemini**, **Solo Claude**).
+4. En Configuración → Inteligencia artificial: habilitar los proveedores deseados, elegir **Automático** (con un orden para **Conversación** y otro para **Creación**) o un motor exclusivo (**Solo Claude**, **Solo Codex**, **Solo Antigravity**), y opcionalmente elegir la familia de modelos de Antigravity (**Automático Gemini → Claude**, **Solo Gemini**, **Solo Claude**).
 
 ## Un solo login por cuenta (2026-12-07)
 

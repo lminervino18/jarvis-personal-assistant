@@ -5,6 +5,8 @@ import { ALL_PROVIDERS, isForeignModel, type AntigravityModelFamily } from "./mo
 
 export type ProviderId = ModelProviderId;
 export type ProviderMode = "automatic" | ProviderId;
+/** Talking (chat, voice, WhatsApp, summaries) and creating (Construir, apps, tasks, pages) can prefer different providers. */
+export type Workload = "conversation" | "creation";
 
 type EnabledFlags = Record<ProviderEnabledKey, boolean>;
 
@@ -13,6 +15,7 @@ export interface ProviderSettings extends Partial<EnabledFlags> {
   primary: ProviderId;
   antigravityFamily?: AntigravityModelFamily;
   fallbackOrder?: ProviderId[];
+  creationOrder?: ProviderId[];
 }
 
 export interface NormalizedProviderSettings extends EnabledFlags {
@@ -20,6 +23,7 @@ export interface NormalizedProviderSettings extends EnabledFlags {
   primary: ProviderId;
   antigravityFamily: AntigravityModelFamily;
   fallbackOrder: ProviderId[];
+  creationOrder: ProviderId[];
 }
 
 export interface ProviderStatus {
@@ -66,6 +70,7 @@ export const DEFAULT_PROVIDER_SETTINGS: NormalizedProviderSettings = {
   antigravityEnabled: false,
   antigravityFamily: "auto",
   fallbackOrder: [...ALL_PROVIDERS],
+  creationOrder: [...ALL_PROVIDERS],
 };
 
 const ProviderEnum = z.enum(MODEL_PROVIDERS);
@@ -77,6 +82,7 @@ export const ProviderSettingsSchema = z.object({
   ...(Object.fromEntries(MODEL_PROVIDERS.map((id) => [providerEnabledKey(id), z.boolean().optional()])) as Record<ProviderEnabledKey, z.ZodOptional<z.ZodBoolean>>),
   antigravityFamily: z.enum(["auto", "gemini", "claude"]).optional(),
   fallbackOrder: z.array(ProviderEnum).optional(),
+  creationOrder: z.array(ProviderEnum).optional(),
 });
 
 /** Parses stored or posted settings; anything invalid is `undefined`, never a partial guess. */
@@ -100,7 +106,13 @@ export function normalizeProviderSettings(settings?: Partial<ProviderSettings>):
     ? settings.antigravityFamily
     : DEFAULT_PROVIDER_SETTINGS.antigravityFamily;
   const enabled = Object.fromEntries(ALL_PROVIDERS.map((id) => [providerEnabledKey(id), isProviderEnabled(settings ?? {}, id)])) as EnabledFlags;
-  return { mode, primary, ...enabled, antigravityFamily: family, fallbackOrder: normalizeProviderOrder(primary, settings?.fallbackOrder) };
+  const fallbackOrder = normalizeProviderOrder(primary, settings?.fallbackOrder);
+  return { mode, primary, ...enabled, antigravityFamily: family, fallbackOrder, creationOrder: creationOrder(settings ?? {}) ?? fallbackOrder };
+}
+
+function creationOrder(settings: Partial<ProviderSettings>): ProviderId[] | undefined {
+  const known = settings.creationOrder?.filter((id) => ALL_PROVIDERS.includes(id));
+  return known?.length ? normalizeProviderOrder(known[0]!, known) : undefined;
 }
 
 export function isProviderEnabled(settings: Partial<EnabledFlags>, id: ProviderId): boolean {
@@ -108,14 +120,15 @@ export function isProviderEnabled(settings: Partial<EnabledFlags>, id: ProviderI
   return settings[key] ?? DEFAULT_PROVIDER_SETTINGS[key];
 }
 
-export function providerOrder(settings: ProviderSettings): ProviderId[] {
+/** The owner's order for one kind of work; creation follows conversation until the owner sets its own. */
+export function providerOrder(settings: ProviderSettings, workload: Workload = "conversation"): ProviderId[] {
   if (settings.mode !== "automatic") return [settings.mode];
-  return normalizeProviderOrder(settings.primary, settings.fallbackOrder);
+  return (workload === "creation" && creationOrder(settings)) || normalizeProviderOrder(settings.primary, settings.fallbackOrder);
 }
 
 /** The providers to try, in the owner's order: switched on and, when asked, accepted by `usable`. */
-export function enabledProviders(settings: ProviderSettings, usable: (id: ProviderId) => boolean = () => true): ProviderId[] {
-  return providerOrder(settings).filter((id) => isProviderEnabled(settings, id) && usable(id));
+export function enabledProviders(settings: ProviderSettings, usable: (id: ProviderId) => boolean = () => true, workload: Workload = "conversation"): ProviderId[] {
+  return providerOrder(settings, workload).filter((id) => isProviderEnabled(settings, id) && usable(id));
 }
 
 /** Claude's native session ids predate the other providers and stay unprefixed. */
@@ -245,7 +258,8 @@ export class ProviderRouter implements ModelRuntime {
   }
 
   async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
-    const ids = enabledProviders(this.settings, (candidate) => !!this.providers[candidate]?.complete && this.health.get(candidate)!.retryAt <= this.now() && (!request.files?.length || CAPABILITIES[candidate].attachments));
+    const workload: Workload = request.role === "completion" ? "creation" : "conversation";
+    const ids = enabledProviders(this.settings, (candidate) => !!this.providers[candidate]?.complete && this.health.get(candidate)!.retryAt <= this.now() && (!request.files?.length || CAPABILITIES[candidate].attachments), workload);
     if (!ids.length) throw new Error("completion runtime unavailable");
     let lastError: unknown;
     for (const id of ids) {

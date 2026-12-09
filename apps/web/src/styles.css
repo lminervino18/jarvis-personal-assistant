@@ -1289,6 +1289,24 @@ button {
   padding: 10px 12px 12px;
 }
 
+.ai-order-row {
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+
+.ai-order-select {
+  flex: 1 1 190px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+}
+
 .ai-segmented {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

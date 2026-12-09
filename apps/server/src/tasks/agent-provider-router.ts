@@ -49,7 +49,7 @@ export class AgentProviderRouter implements AgentBackend {
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
-    const enabled = enabledProviders(readAgentProviderSettings(this.settingsPath), (id) => !!this.backends[id]);
+    const enabled = enabledProviders(readAgentProviderSettings(this.settingsPath), (id) => !!this.backends[id], "creation");
     const candidates = enabled.filter((id) => this.health.usable(id));
     if (!candidates.length) {
       const retryAt = this.health.nextRetryAt(enabled);

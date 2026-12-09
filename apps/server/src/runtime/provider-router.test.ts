@@ -203,6 +203,17 @@ describe("ProviderRouter", () => {
     expect(events.at(-1)).toEqual({ type: "error", code: "quota_exceeded", message: "All enabled AI providers have exhausted quota", retryAfterMs: 30 * 60_000 });
   });
 
+  it("sends creation completions to the creation order and the rest to the conversation order", async () => {
+    const used: string[] = [];
+    const completer = (name: string): ModelRuntime => ({ name, async *runTurn() {}, async complete() { used.push(name); return name; } });
+    const split = { ...settings, primary: "codex" as const, fallbackOrder: ["codex" as const, "claude" as const], creationOrder: ["claude" as const, "codex" as const] };
+    const router = new ProviderRouter({ claude: completer("claude"), codex: completer("codex") }, () => undefined, split, () => 1_000);
+    await router.complete({ system: "s", prompt: "página", role: "completion" }, new AbortController().signal);
+    await router.complete({ system: "s", prompt: "resumen", role: "fast" }, new AbortController().signal);
+    await router.complete({ system: "s", prompt: "whatsapp", role: "chat" }, new AbortController().signal);
+    expect(used).toEqual(["claude", "codex", "codex"]);
+  });
+
   it("summarizes with Codex when Claude is in cooldown", async () => {
     let codexCalls = 0;
     const codex: ModelRuntime = { name: "fixture", async *runTurn() { /* not used */ }, async complete(request) { codexCalls++; expect(request.system).toContain("Resumís conversaciones"); return "resumen"; } };
@@ -409,6 +420,18 @@ describe("provider registry", () => {
   it("refuses settings that name a provider JARVIS does not know", () => {
     expect(parseProviderSettings({ mode: "grok", primary: "claude" })).toBeUndefined();
     expect(parseProviderSettings({ mode: "automatic", primary: "claude", fallbackOrder: ["grok"] })).toBeUndefined();
+  });
+
+  it("keeps creation on the conversation order until the owner gives it its own", () => {
+    const base = { mode: "automatic" as const, primary: "codex" as const, claudeEnabled: true, codexEnabled: true, antigravityEnabled: true, fallbackOrder: ["codex" as const, "claude" as const] };
+    expect(parseProviderSettings(base)?.creationOrder).toEqual(["codex", "claude", "antigravity"]);
+    expect(enabledProviders(base, undefined, "creation")).toEqual(["codex", "claude", "antigravity"]);
+    const split = { ...base, creationOrder: ["claude" as const, "antigravity" as const] };
+    expect(parseProviderSettings(split)?.creationOrder).toEqual(["claude", "antigravity", "codex"]);
+    expect(enabledProviders(split)).toEqual(["codex", "claude", "antigravity"]);
+    expect(enabledProviders(split, undefined, "creation")).toEqual(["claude", "antigravity", "codex"]);
+    expect(enabledProviders({ ...split, mode: "codex" }, undefined, "creation")).toEqual(["codex"]);
+    expect(parseProviderSettings({ ...base, creationOrder: ["grok"] })).toBeUndefined();
   });
 
   it("tries only switched-on providers, in the owner's order", () => {

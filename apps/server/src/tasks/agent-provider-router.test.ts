@@ -39,6 +39,7 @@ describe("AgentProviderRouter", () => {
       antigravityEnabled: false,
       antigravityFamily: "auto",
       fallbackOrder: ["claude", "codex", "antigravity"],
+      creationOrder: ["claude", "codex", "antigravity"],
     });
   });
 
@@ -50,6 +51,18 @@ describe("AgentProviderRouter", () => {
     const result = await router.run(request(paths.dir));
     expect(calls).toEqual(["claude", "codex"]);
     expect(result.error).toMatchObject({ code: "usage_limit", retryAfterMs: 30 * 60_000 });
+  });
+
+  it("follows the creation order even when conversation prefers Codex", async () => {
+    const paths = setup();
+    writeFileSync(paths.settingsPath, JSON.stringify({ mode: "automatic", primary: "codex", fallbackOrder: ["codex", "claude"], creationOrder: ["claude", "codex"], claudeEnabled: true, codexEnabled: true }));
+    const claudeCalls: AgentRunRequest[] = [];
+    const codexCalls: AgentRunRequest[] = [];
+    const claude = backend("claude", { costUsd: 0, turns: 1, models: [], sessionId: "c1", output: { answer: "ok" } }, claudeCalls);
+    const codex = backend("codex", { costUsd: 0, turns: 1, models: [], sessionId: "x1", output: { answer: "ok" } }, codexCalls);
+    await new AgentProviderRouter({ claude, codex }, paths.settingsPath, paths.statePath, () => 1_000).run(request(paths.dir));
+    expect(claudeCalls).toHaveLength(1);
+    expect(codexCalls).toHaveLength(0);
   });
 
   it("continues a quota-limited Claude phase with a seeded Codex phase and persists cooldown", async () => {

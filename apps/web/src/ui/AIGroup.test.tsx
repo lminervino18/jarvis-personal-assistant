@@ -61,6 +61,17 @@ describe("AIGroup", () => {
     expect(html).toContain("Sin cuota");
   });
 
+  it("shows separate orders for conversation and creation only in automatic mode", () => {
+    const split: AISnapshot = { ...fixtureSnapshot, settings: { ...fixtureSnapshot.settings, primary: "codex", fallbackOrder: ["codex", "claude", "antigravity"], creationOrder: ["claude", "antigravity", "codex"] } };
+    const html = renderToStaticMarkup(<AIGroup initialSnapshot={split} initialClaude={exhaustedClaude} />);
+    expect(html).toContain("Conversación");
+    expect(html).toContain("Creación");
+    expect(html).toContain("OpenAI → Claude → Antigravity");
+    expect(html).toContain("Claude → Antigravity → OpenAI");
+    const fixed = renderToStaticMarkup(<AIGroup initialSnapshot={{ ...split, settings: { ...split.settings, mode: "codex" } }} initialClaude={exhaustedClaude} />);
+    expect(fixed).not.toContain("Creación");
+  });
+
   it("blocks manual selection of providers whose quota is exhausted while keeping available ones selectable", () => {
     const claudeState = providerVisualState("claude", fixtureSnapshot, exhaustedClaude);
     const codexState = providerVisualState("codex", fixtureSnapshot, exhaustedClaude);
