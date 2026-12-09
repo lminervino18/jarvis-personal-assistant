@@ -4615,3 +4615,11 @@ button.activity-head:focus-visible {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.work-card-send {
+  padding: 0 12px 12px;
+}
+
+.work-card-send .work-chip {
+  width: 100%;
+}

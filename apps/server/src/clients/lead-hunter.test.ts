@@ -56,7 +56,7 @@ function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items
   if (options.profile !== false) writeFileSync(profilePath, "Lorenzo, ingeniero en informática recibido. USD 25/h, mínimo USD 200.");
   const store = new LeadStore(openMigratedDatabase(":memory:"));
   const calls: CompletionRequest[] = [];
-  const sent: { kind: string; dedupeKey: string; payload: { text?: string; cards?: { kind: string; title?: string; text?: string; url?: string }[]; body?: string } }[] = [];
+  const sent: { kind: string; dedupeKey: string; payload: { text?: string; cards?: { kind: string; title?: string; text?: string; url?: string }[]; body?: string; url?: string } }[] = [];
   const gmail = fakeGmail(options.mails ?? []);
   const hunter = new LeadHunter({
     store,
@@ -141,7 +141,7 @@ describe("LeadHunter", () => {
     expect(chat?.payload.text).toMatch(/^Pedidos de hoy: te dejé 2 propuestas listas \(de 3 pedidos nuevos\)/);
     expect(chat?.payload.cards?.map((card) => card.kind)).toEqual(["link", "document", "link", "document"]);
     expect(chat?.payload.cards?.[1]).toMatchObject({ title: "Propuesta 1 · Landing", text: "Hi! I can build this landing page in a week." });
-    expect(env.sent.find((entry) => entry.kind === "push")?.payload.body).toBe("Clientes: 2 propuestas listas para mandar");
+    expect(env.sent.find((entry) => entry.kind === "push")?.payload).toMatchObject({ body: "Clientes: 2 propuestas listas para mandar", url: "/trabajo" });
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z"))).toEqual([]);
 
     await env.hunter.tick(at("2026-12-09T23:30:00Z"));

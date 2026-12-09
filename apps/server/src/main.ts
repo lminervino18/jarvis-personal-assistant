@@ -415,6 +415,7 @@ if (media && runtime.complete) {
 }
 const leadStore = new LeadStore(db);
 const workBoard = new WorkBoard({ store: leadStore, calendar: new CalendarStore(db), settingsPath: join(config.dataDir, "clients", "settings.json"), timezone: config.timezone });
+services.work = workBoard;
 if (runtime.complete) {
   const leadHunter = new LeadHunter({
     store: leadStore,

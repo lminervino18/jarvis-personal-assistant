@@ -558,6 +558,19 @@ export const toolInputs = {
   app_stop: {
     app: z.string().trim().min(1).max(60).describe("El slug o el número de la app (app_list)"),
   },
+  work_list: {
+    column: z.enum(["possible", "sent", "meeting", "building", "delivered", "paid"]).optional().describe("Solo una columna del tablero de Trabajo; sin esto, todas"),
+  },
+  work_update: {
+    id: z.uuid().describe("El id del cliente o pedido (work_list)"),
+    to: z
+      .enum(["possible", "sent", "meeting", "building", "delivered", "paid", "lost"])
+      .optional()
+      .describe("A qué columna moverlo: possible (Posibles), sent (Propuesta enviada), meeting (En reunión), building (En producción), delivered (Entregado), paid (Cobrado) o lost (Perdido, sale del tablero)"),
+    proposal: z.string().trim().min(1).max(5000).optional().describe("La propuesta nueva completa, ya reescrita, en el idioma del pedido"),
+    amountUsd: z.number().positive().max(1_000_000).optional().describe("Cuánto cobró, en dólares; obligatorio para pasarlo a Cobrado"),
+    meetingAt: z.iso.datetime({ offset: true }).optional().describe("Cuándo es la reunión, con zona horaria; la agenda con su Meet"),
+  },
   page_list: {},
   page_responses: {
     slug: PageSlug,
@@ -589,6 +602,7 @@ export const untrustedContentTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "transfer_list",
   "transfer_suggest",
   "app_list",
+  "work_list",
 ]);
 
 /** Built-in Claude tools the runtime may expose. They are all treated as untrusted sources. */
@@ -605,6 +619,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "memory_forget",
   "calendar_create",
   "calendar_update",
+  "work_update",
   "agreements_propose",
   "agreements_confirm",
   "agreements_cancel",

@@ -10,6 +10,7 @@ import type { WhatsAppFiles } from "../files/whatsapp-files.js";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { PageService } from "../pages/page-service.js";
 import type { AppService } from "../apps/app-service.js";
+import type { WorkBoard } from "../clients/work-board.js";
 import type { Card, IntegrationProvider, ToolInput, ToolName, ToolResult } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
 import type { GmailService } from "../integrations/gmail/gmail-service.js";
@@ -56,6 +57,8 @@ export interface ToolServices {
   pages?: PageService;
   /** Web apps an agent builds and the host runs, each under its own secret link. */
   apps?: AppService;
+  /** The owner's freelance clients board. */
+  work?: WorkBoard;
   attachments?: AttachmentStore;
   /** Runs ffmpeg for tools that convert pictures; the real one when absent. */
   exec?: Exec;

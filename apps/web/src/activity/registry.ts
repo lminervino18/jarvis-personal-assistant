@@ -2,7 +2,7 @@ import type { ToolName } from "@jarvis/contracts";
 
 export type ToolCategory = "web" | "mail" | "messaging" | "files" | "media" | "agenda" | "memory" | "tasks" | "system";
 
-export type GlyphName = "globe" | "video" | "image" | "document" | "calendar" | "bell" | "memory" | "person" | "bolt" | "chart" | "transfer" | "gear";
+export type GlyphName = "globe" | "video" | "image" | "document" | "calendar" | "bell" | "memory" | "person" | "bolt" | "chart" | "transfer" | "gear" | "briefcase";
 
 /** A local logo under `public/logos` (a PNG) or a drawn glyph. Nothing is fetched from third parties. */
 export type Visual = { kind: "logo"; name: string } | { kind: "glyph"; name: GlyphName };
@@ -34,6 +34,7 @@ export const integrations = {
   images: { name: "Imágenes", category: "media", visual: { kind: "glyph", name: "image" } },
   display: { name: "la vista", category: "system", visual: { kind: "glyph", name: "chart" } },
   tasks: { name: "Tareas", category: "tasks", visual: { kind: "glyph", name: "bolt" } },
+  work: { name: "Trabajo", category: "tasks", visual: { kind: "glyph", name: "briefcase" } },
   system: { name: "Jarvis", category: "system", visual: { kind: "glyph", name: "gear" } },
   web: { name: "la web", category: "web", visual: { kind: "glyph", name: "globe" } },
   other: { name: "una herramienta", category: "system", visual: { kind: "glyph", name: "bolt" } },
@@ -125,6 +126,8 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   app_create: t("pages", "Encargando la app…", "App encargada"),
   app_update: t("pages", "Pidiendo cambios a la app…", "Cambios pedidos"),
   app_list: t("pages", "Mirando tus apps…", "Apps consultadas"),
+  work_list: t("work", "Mirando tus clientes…", "Clientes consultados"),
+  work_update: t("work", "Actualizando el tablero…", "Tablero actualizado"),
   app_stop: t("pages", "Dando de baja la app…", "App dada de baja"),
   drive_search: t("drive", "Buscando en Google Drive…", "Google Drive consultado"),
   drive_create_folder: t("drive", "Creando una carpeta en Drive…", "Carpeta creada"),

@@ -106,6 +106,13 @@ function Card({ card, onMoved }: { card: BoardCard; onMoved(): void }) {
     return () => clearTimeout(timer);
   }, [copied]);
 
+  const sendable = card.column === "possible" && card.proposal && card.url;
+  const copyAndOpen = () => {
+    void copyText(card.proposal as string);
+    window.open(card.url as string, "_blank", "noopener");
+    void moveCard(card.id, "sent").then((moved) => moved && onMoved());
+  };
+
   return (
     <li className="work-card" data-open={open}>
       <button type="button" className="work-card-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -113,6 +120,13 @@ function Card({ card, onMoved }: { card: BoardCard; onMoved(): void }) {
         <span>{cardMeta(card)}</span>
         {card.meeting && <span className="work-card-meeting">Reunión: {formatWhen(card.meeting.startUtc)}</span>}
       </button>
+      {sendable && (
+        <div className="work-card-send">
+          <button type="button" className="work-chip work-chip-primary" onClick={copyAndOpen}>
+            Copiar y abrir
+          </button>
+        </div>
+      )}
       {open && (
         <div className="work-card-body">
           <p>{card.summary}</p>

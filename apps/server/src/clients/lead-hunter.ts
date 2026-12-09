@@ -111,9 +111,9 @@ ${profile}
 
 Reglas:
 - Idioma: ${language === "es" ? "castellano neutro" : "inglés"}, el del pedido.
-- De 120 a 220 palabras, específica para este pedido y con la estructura de las plantillas del perfil. Primero, una línea que muestre que entendiste el problema. Después, cómo lo encararías en 2 o 3 pasos, una experiencia real del perfil que tenga que ver, una pregunta concreta para el cliente y el cierre.
+- De 120 a 220 palabras, específica para este pedido. Primero, una línea que muestre que entendiste el problema. Después, cómo lo resolverías en 2 o 3 pasos, una experiencia real del perfil que tenga que ver y el cierre.
 - Nunca inventes clientes, resultados ni habilidades que no estén en el perfil.
-- Precio y plazo solo si el pedido encaja en una oferta del perfil, con su precio; si no alcanza la información, proponé cerrarlo después de una charla de 30 minutos.
+- Apuntá a cerrar por escrito, sin reunión: si el pedido encaja en una oferta del perfil, da el alcance, el precio de esa oferta y el plazo, y cerrá diciendo que arranca apenas el cliente confirme, o pidiendo el único dato que falte para arrancar. Proponé una llamada corta solo si el pedido es grande o tan poco claro que no se puede cotizar sin hablar.
 - Sin mail, teléfono, WhatsApp ni otros datos de contacto, porque las plataformas lo prohíben. Los únicos links permitidos son los de los proyectos del perfil. No menciones comisiones.
 - Devolvé solo el texto de la propuesta, sin títulos ni comillas.`;
 }
@@ -232,7 +232,7 @@ export class LeadHunter {
     const cards: Card[] = lead.url ? [{ kind: "link", url: lead.url, title: lead.title, description: `Abrir en ${source}` }] : [];
     const key = `lead:${lead.id}`;
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
-    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: text.slice(0, 180), tag: key, url: "/" } }, now);
+    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: text.slice(0, 180), tag: key, url: "/trabajo" } }, now);
   }
 
   private async digest(now: Date, day: string, profile: string): Promise<void> {
@@ -273,7 +273,7 @@ export class LeadHunter {
     const text = [
       `Pedidos de hoy: te dejé ${proposed.length === 1 ? "1 propuesta lista" : `${proposed.length} propuestas listas`} (de ${reviewed} pedidos nuevos).`,
       ...lines,
-      "Copiá la propuesta, abrí el pedido y mandala desde la plataforma.",
+      "En Trabajo tocá «Copiar y abrir» en cada una: se abre el pedido con la propuesta copiada, la pegás y la mandás.",
     ].join("\n");
     const cards: Card[] = proposed.flatMap((lead, index): Card[] => [
       ...(lead.url ? [{ kind: "link" as const, url: lead.url, title: `${index + 1}. ${lead.title}`.slice(0, 200), description: `${sourceLabel(lead.source)}${lead.budget ? ` · ${lead.budget}` : ""} · ${lead.score}/100` }] : []),
@@ -281,7 +281,7 @@ export class LeadHunter {
     ]);
     const push = proposed.length === 1 ? "Clientes: 1 propuesta lista para mandar" : `Clientes: ${proposed.length} propuestas listas para mandar`;
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
-    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: push, tag: key, url: "/" } }, now);
+    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: push, tag: key, url: "/trabajo" } }, now);
   }
 
   private async call(request: CompletionRequest): Promise<string> {

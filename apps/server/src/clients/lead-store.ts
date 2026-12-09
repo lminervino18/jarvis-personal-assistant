@@ -147,6 +147,11 @@ export class LeadStore {
     return rows.map(toLead);
   }
 
+  setProposal(id: string, proposal: string, now: Date): Lead | undefined {
+    this.db.prepare("UPDATE leads SET proposal = ?, updated_at = ? WHERE id = ? AND status != 'skipped'").run(proposal, now.toISOString(), id);
+    return this.get(id);
+  }
+
   /** Moves a request on the board; being paid records when, and leaving «paid» forgets it. */
   move(id: string, move: LeadMove, now: Date): Lead | undefined {
     const at = now.toISOString();

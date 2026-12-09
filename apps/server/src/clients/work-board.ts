@@ -95,6 +95,15 @@ export class WorkBoard {
     return { ok: true, card: this.card(moved as Lead) };
   }
 
+  /** Replaces a proposal with the owner's version; a possible client with a new proposal stays on the board. */
+  editProposal(id: string, proposal: string, now: Date): BoardCard | undefined {
+    const lead = this.deps.store.get(id);
+    if (!lead || lead.status === "skipped") return undefined;
+    if (lead.status === "new" && lead.kind === "job") this.deps.store.move(id, { status: "proposed" }, now);
+    const edited = this.deps.store.setProposal(id, proposal, now);
+    return edited ? this.card(edited) : undefined;
+  }
+
   /** The agenda between two instants, with the client meetings marked. */
   calendar(fromUtc: string, toUtc: string): CalendarEntry[] {
     const work = this.deps.store.meetingEventIds();
