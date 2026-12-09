@@ -75,7 +75,10 @@ class FakeEngine implements AudioEngine {
     return this.context.currentTime;
   }
 
+  hangResume = false;
+
   async resume(): Promise<void> {
+    if (this.hangResume) return new Promise<void>(() => {});
     this.running = true;
   }
 
@@ -83,7 +86,15 @@ class FakeEngine implements AudioEngine {
     return 0;
   }
 
+  hangMic = false;
+  abandoned = 0;
+
+  abandonMicrophone(): void {
+    this.abandoned++;
+  }
+
   async startMicrophone(onFrame: (pcm: Int16Array) => void): Promise<void> {
+    if (this.hangMic) return new Promise<void>(() => {});
     if (this.micError) throw this.micError;
     this.frames = onFrame;
   }
@@ -572,6 +583,46 @@ describe("speaker, voice notes and calls", () => {
         if (attempt < 2) socket().server({ type: "transcript", turnId: turn, text: "comprar pan", final: false });
       }
       expect(session.getSnapshot()).toMatchObject({ dictation: "idle", dictated: { text: "comprar pan" } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not stay dead when the phone's audio freezes: it gives up, says so and works again on the next try", async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, socket, engine, connect } = setup();
+      connect(true);
+      await session.enableAudio();
+      engine().hangResume = true;
+      const stuck = session.startDictation();
+      await vi.advanceTimersByTimeAsync(5000);
+      await stuck;
+      expect(session.getSnapshot()).toMatchObject({ dictation: "idle" });
+      expect(session.getSnapshot().notice?.text).toContain("No pude abrir el micrófono");
+      await session.startDictation();
+      expect(session.getSnapshot().dictation).toBe("recording");
+      expect(socket().last("audio.begin")).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up a microphone that never opens after 20 seconds and records on the next try", async () => {
+    vi.useFakeTimers();
+    try {
+      const { session, engine, connect } = setup();
+      connect(true);
+      await session.enableAudio();
+      engine().hangMic = true;
+      const stuck = session.startDictation();
+      await vi.advanceTimersByTimeAsync(21_000);
+      await stuck;
+      expect(engine().abandoned).toBe(1);
+      expect(session.getSnapshot().dictation).toBe("idle");
+      engine().hangMic = false;
+      await session.startDictation();
+      expect(session.getSnapshot().dictation).toBe("recording");
     } finally {
       vi.useRealTimers();
     }

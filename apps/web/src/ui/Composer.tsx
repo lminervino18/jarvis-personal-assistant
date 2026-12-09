@@ -96,7 +96,11 @@ export function Composer(props: Props) {
    * slide left to cancel, or let go to write what was said. A short tap locks it right away.
    */
   const startHold = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!online || event.button !== 0 || holdState.current !== "none") return;
+    if (!online || event.button !== 0) return;
+    if (holdState.current !== "none") {
+      if (stopGesture.current || dictationNow.current !== "idle") return;
+      setHolding("none");
+    }
     event.preventDefault();
     const origin = { x: event.clientX, y: event.clientY, at: performance.now() };
     haptic();

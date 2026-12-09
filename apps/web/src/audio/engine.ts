@@ -26,6 +26,10 @@ export interface AudioEngine {
   outputLevel(): number;
   startMicrophone(onFrame: (pcm: Int16Array) => void): Promise<void>;
   stopMicrophone(): void;
+  /** Gives up an opening that is taking too long: whatever it opens later is closed by itself. */
+  abandonMicrophone?(): void;
+  /** Frees the audio of an engine that is being replaced. */
+  dispose?(): void;
   onRunningChange(listener: () => void): void;
   /** What the browser applied to the last microphone it opened. */
   captureReport?(): CaptureReport | null;
@@ -132,7 +136,12 @@ export class WebAudioEngine implements AudioEngine {
 
   async startMicrophone(onFrame: (pcm: Int16Array) => void): Promise<void> {
     if (this.microphone) return;
+    const attempt = ++this.attempts;
     const stream = await this.openStream();
+    if (attempt !== this.attempts) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     this.lastCapture = describeCapture(stream, this.context.sampleRate);
     try {
       this.workletLoaded ??= this.context.audioWorklet.addModule(captureWorkletUrl);
@@ -141,6 +150,10 @@ export class WebAudioEngine implements AudioEngine {
       stream.getTracks().forEach((track) => track.stop());
       this.workletLoaded = null;
       throw error;
+    }
+    if (attempt !== this.attempts) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
     }
     const node = new AudioWorkletNode(this.context, "pcm-capture", { numberOfOutputs: 1, outputChannelCount: [1] });
     node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => onFrame(new Int16Array(event.data));
@@ -159,6 +172,18 @@ export class WebAudioEngine implements AudioEngine {
 
   duck(ducked: boolean): void {
     this.output.gain.setTargetAtTime(ducked ? DUCKED_GAIN : 1, this.context.currentTime, DUCK_TIME_CONSTANT);
+  }
+
+  private attempts = 0;
+
+  abandonMicrophone(): void {
+    this.attempts++;
+    this.stopMicrophone();
+  }
+
+  dispose(): void {
+    this.abandonMicrophone();
+    void this.context.close().catch(() => undefined);
   }
 
   stopMicrophone(): void {

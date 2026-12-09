@@ -111,6 +111,9 @@ const MAX_VIEWPORT_REPORTS = 6;
 const MAX_DICTATION_RETRIES = 2;
 const DICTATION_LIMIT_MS = (12 * 60 - 3) * 1000;
 const DICTATION_RETRY_MS = 1500;
+/** How long the audio may take to wake up, and the microphone to open (a permission prompt can take a while). */
+const AUDIO_WAKE_MS = 4000;
+const MIC_OPEN_MS = 20_000;
 const MAX_CAPTURE_REPORTS = 3;
 const INITIAL_LISTEN_MS = 12_000;
 const CALL_LISTEN_MS = 5 * 60_000;
@@ -464,9 +467,7 @@ export class Session {
     this.sample = chunks;
     this.micStarting = true;
     try {
-      const engine = this.ensureEngine();
-      await engine.resume();
-      await engine.startMicrophone((pcm) => {
+      await this.captureWith((pcm) => {
         this.inputLevel = levelFromDbfs(rmsDbfs(pcm));
         chunks.push(pcm.slice());
       });
@@ -514,9 +515,7 @@ export class Session {
     if (!conversationId) return null;
     this.micStarting = true;
     try {
-      const engine = this.ensureEngine();
-      await engine.resume();
-      await engine.startMicrophone((pcm) => this.recordDictationFrame(pcm.slice()));
+      const engine = await this.captureWith((pcm) => this.recordDictationFrame(pcm.slice()));
       this.reportCapture();
       if (!wanted()) {
         engine.stopMicrophone();
@@ -719,6 +718,30 @@ export class Session {
   private setNotice(level: Notice["level"], text: string): void {
     this.notice = { id: ++this.noticeCount, level, text };
     this.emit();
+  }
+
+  /**
+   * Wakes the audio and opens the microphone, without ever waiting forever: on a phone the audio can
+   * stay frozen after a call or a reply, and a stuck wait would leave the microphone dead until the page is reloaded.
+   */
+  private async captureWith(onFrame: (pcm: Int16Array) => void, gesture = true): Promise<AudioEngine> {
+    const engine = this.ensureEngine();
+    try {
+      await within(engine.resume(), AUDIO_WAKE_MS, () => undefined);
+    } catch (error) {
+      if (gesture && this.engine === engine) {
+        this.engine = null;
+        engine.dispose?.();
+      }
+      throw error;
+    }
+    try {
+      await within(engine.startMicrophone(onFrame), MIC_OPEN_MS, () => undefined);
+    } catch (error) {
+      engine.abandonMicrophone?.();
+      throw error;
+    }
+    return engine;
   }
 
   private ensureEngine(): AudioEngine {
@@ -1043,9 +1066,7 @@ export class Session {
     if (this.micStarting) return;
     this.micStarting = true;
     try {
-      const engine = this.ensureEngine();
-      await engine.resume();
-      await engine.startMicrophone((pcm) => this.voice.push(pcm));
+      await this.captureWith((pcm) => this.voice.push(pcm), false);
       this.reportCapture();
       this.loadDetectors();
       this.micOpen = true;
@@ -1127,6 +1148,29 @@ function writeSpeakerPreference(on: boolean): void {
   } catch {
     return;
   }
+}
+
+/** Rejects after `ms` instead of waiting forever; whatever arrives late goes to `onLate`, so nothing stays open behind the owner's back. */
+export function within<T>(work: Promise<T>, ms: number, onLate: (value: T) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let over = false;
+    const timer = setTimeout(() => {
+      over = true;
+      reject(new MicError("unavailable"));
+    }, ms);
+    work.then(
+      (value) => {
+        if (over) return onLate(value);
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (over) return;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function micMessage(error: unknown): string {
