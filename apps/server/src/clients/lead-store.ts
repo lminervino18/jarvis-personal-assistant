@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
 
 export type LeadKind = "job" | "invitation" | "message";
-export type LeadStatus = "new" | "proposed" | "skipped";
+/** new and proposed are possible clients; sent to paid follow the work; lost and skipped are out of the board. */
+export type LeadStatus = "new" | "proposed" | "sent" | "meeting" | "building" | "delivered" | "paid" | "lost" | "skipped";
 export type LeadLanguage = "en" | "es";
 
 export interface Lead {
@@ -20,10 +21,21 @@ export interface Lead {
   reason: string;
   proposal: string | null;
   status: LeadStatus;
+  amountUsd: number | null;
+  meetingEventId: string | null;
+  paidAt: string | null;
   foundAt: string;
+  updatedAt: string;
 }
 
-export type NewLead = Omit<Lead, "id" | "proposal" | "status" | "foundAt"> & { dedupeKey: string };
+export type NewLead = Omit<Lead, "id" | "proposal" | "status" | "amountUsd" | "meetingEventId" | "paidAt" | "foundAt" | "updatedAt"> & { dedupeKey: string };
+
+/** A move on the board: the new status, and what goes with it. */
+export interface LeadMove {
+  status: Exclude<LeadStatus, "skipped">;
+  amountUsd?: number;
+  meetingEventId?: string;
+}
 
 interface LeadRow {
   id: string;
@@ -39,7 +51,11 @@ interface LeadRow {
   reason: string;
   proposal: string | null;
   status: LeadStatus;
+  amount_usd: number | null;
+  meeting_event_id: string | null;
+  paid_at: string | null;
   found_at: string;
+  updated_at: string;
 }
 
 function toLead(row: LeadRow): Lead {
@@ -57,7 +73,11 @@ function toLead(row: LeadRow): Lead {
     reason: row.reason,
     proposal: row.proposal,
     status: row.status,
+    amountUsd: row.amount_usd,
+    meetingEventId: row.meeting_event_id,
+    paidAt: row.paid_at,
     foundAt: row.found_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -110,11 +130,56 @@ export class LeadStore {
     return this.db.prepare("UPDATE leads SET status = 'skipped', updated_at = ? WHERE status = 'new' AND kind = 'job'").run(now.toISOString()).changes;
   }
 
-  /** Forgets inputs read long ago, which no source returns any more, and requests left out long ago. */
+  /**
+   * The board: proposals and client messages since `since`, and everything the owner is working on or was
+   * paid for. Requests left out, lost, or never acted on before `since` are not on it.
+   */
+  board(since: Date): Lead[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM leads
+         WHERE status IN ('sent', 'meeting', 'building', 'delivered', 'paid')
+            OR (status = 'proposed' AND updated_at >= @since)
+            OR (status = 'new' AND kind != 'job' AND found_at >= @since)
+         ORDER BY updated_at DESC`,
+      )
+      .all({ since: since.toISOString() }) as LeadRow[];
+    return rows.map(toLead);
+  }
+
+  /** Moves a request on the board; being paid records when, and leaving «paid» forgets it. */
+  move(id: string, move: LeadMove, now: Date): Lead | undefined {
+    const at = now.toISOString();
+    const paid = move.status === "paid";
+    this.db
+      .prepare(
+        `UPDATE leads SET status = @status, updated_at = @at,
+           amount_usd = CASE WHEN @paid THEN @amount ELSE amount_usd END,
+           paid_at = CASE WHEN @paid THEN COALESCE(paid_at, @at) ELSE NULL END,
+           meeting_event_id = COALESCE(@event, meeting_event_id)
+         WHERE id = @id`,
+      )
+      .run({ id, status: move.status, at, paid: paid ? 1 : 0, amount: move.amountUsd ?? null, event: move.meetingEventId ?? null });
+    return this.get(id);
+  }
+
+  /** The agenda events that are meetings with a client. */
+  meetingEventIds(): Set<string> {
+    const rows = this.db.prepare("SELECT meeting_event_id AS id FROM leads WHERE meeting_event_id IS NOT NULL").all() as { id: string }[];
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /** What the owner was paid from `since` on, in whole dollars. */
+  paidSince(since: Date): number {
+    const row = this.db.prepare("SELECT COALESCE(SUM(amount_usd), 0) AS total FROM leads WHERE status = 'paid' AND paid_at >= ?").get(since.toISOString()) as { total: number };
+    return row.total;
+  }
+
+  /** Forgets inputs read long ago, which no source returns any more, and requests nobody acted on in three months. */
   prune(now: Date): void {
     const day = 24 * 3_600_000;
     this.db.prepare("DELETE FROM lead_inputs_seen WHERE seen_at < ?").run(new Date(now.getTime() - 30 * day).toISOString());
-    this.db.prepare("DELETE FROM leads WHERE status = 'skipped' AND updated_at < ?").run(new Date(now.getTime() - 90 * day).toISOString());
+    this.db.prepare("DELETE FROM leads WHERE status IN ('skipped', 'proposed', 'lost') AND updated_at < ?").run(new Date(now.getTime() - 90 * day).toISOString());
   }
 
   digestSent(day: string): boolean {

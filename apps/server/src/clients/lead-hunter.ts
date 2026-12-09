@@ -19,6 +19,11 @@ const CALL_TIMEOUT_MS = 3 * 60_000;
 const DETAILS_LIMIT = 3_000;
 
 const SOURCE_LABELS: Record<string, string> = { upwork: "Upwork", workana: "Workana", linkedin: "LinkedIn", contra: "Contra", fiverr: "Fiverr", hn: "Hacker News" };
+/** How a source is called in Spanish, for the owner. */
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source;
+}
+
 const LINK_HOSTS: Record<string, string> = { upwork: "upwork.com", workana: "workana.com", linkedin: "linkedin.com", contra: "contra.com", fiverr: "fiverr.com", hn: "news.ycombinator.com" };
 
 const Found = z.object({
@@ -222,7 +227,7 @@ export class LeadHunter {
   }
 
   private alert(lead: Lead, now: Date): void {
-    const source = SOURCE_LABELS[lead.source] ?? lead.source;
+    const source = sourceLabel(lead.source);
     const text = `${lead.kind === "invitation" ? "Te invitaron" : "Te escribió un cliente"} en ${source}: ${lead.title}. ${lead.summary}`;
     const cards: Card[] = lead.url ? [{ kind: "link", url: lead.url, title: lead.title, description: `Abrir en ${source}` }] : [];
     const key = `lead:${lead.id}`;
@@ -254,7 +259,7 @@ export class LeadHunter {
   }
 
   private request(lead: Lead): string {
-    return [`Plataforma: ${SOURCE_LABELS[lead.source] ?? lead.source}`, `Pedido: ${lead.title}`, `Presupuesto: ${lead.budget ?? "no lo dice"}`, "", lead.details].join("\n");
+    return [`Plataforma: ${sourceLabel(lead.source)}`, `Pedido: ${lead.title}`, `Presupuesto: ${lead.budget ?? "no lo dice"}`, "", lead.details].join("\n");
   }
 
   private sendDigest(now: Date, day: string, reviewed: number, proposed: Lead[]): void {
@@ -264,14 +269,14 @@ export class LeadHunter {
       this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards: [] } }, now);
       return;
     }
-    const lines = proposed.map((lead, index) => `${index + 1}. [${SOURCE_LABELS[lead.source] ?? lead.source}] ${lead.title}${lead.budget ? ` · ${lead.budget}` : ""} · ${lead.score}/100: ${lead.reason}`);
+    const lines = proposed.map((lead, index) => `${index + 1}. [${sourceLabel(lead.source)}] ${lead.title}${lead.budget ? ` · ${lead.budget}` : ""} · ${lead.score}/100: ${lead.reason}`);
     const text = [
       `Pedidos de hoy: te dejé ${proposed.length === 1 ? "1 propuesta lista" : `${proposed.length} propuestas listas`} (de ${reviewed} pedidos nuevos).`,
       ...lines,
       "Copiá la propuesta, abrí el pedido y mandala desde la plataforma.",
     ].join("\n");
     const cards: Card[] = proposed.flatMap((lead, index): Card[] => [
-      ...(lead.url ? [{ kind: "link" as const, url: lead.url, title: `${index + 1}. ${lead.title}`.slice(0, 200), description: `${SOURCE_LABELS[lead.source] ?? lead.source}${lead.budget ? ` · ${lead.budget}` : ""} · ${lead.score}/100` }] : []),
+      ...(lead.url ? [{ kind: "link" as const, url: lead.url, title: `${index + 1}. ${lead.title}`.slice(0, 200), description: `${sourceLabel(lead.source)}${lead.budget ? ` · ${lead.budget}` : ""} · ${lead.score}/100` }] : []),
       { kind: "document", title: `Propuesta ${index + 1} · ${lead.title}`.slice(0, 100), text: lead.proposal as string },
     ]);
     const push = proposed.length === 1 ? "Clientes: 1 propuesta lista para mandar" : `Clientes: ${proposed.length} propuestas listas para mandar`;

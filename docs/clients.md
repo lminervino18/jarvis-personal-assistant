@@ -18,6 +18,24 @@ JARVIS looks for freelance work for the owner and leaves proposals ready to send
 
 Mail and posts are third-party data: the prompts say so, and the model's output is validated with a schema. A link is kept only when it is https and points to the platform the request came from.
 
+## The Trabajo section
+
+An owner-only section of the app (`/trabajo`) with two views. It refreshes on its own.
+
+- **Tablero:** the clients, in six columns: Posibles, Propuesta enviada, En reunión, En producción, Entregado and Cobrado.
+  - Posibles holds the week's proposals and the clients who wrote or invited.
+  - The owner moves each card with a tap. «Cobrado» asks for the amount, which adds to the month at the top, next to the next meeting.
+  - «Perdido» takes a card off the board and cancels its meeting if it is still to come.
+  - Proposals and messages left untouched for a week leave the board.
+- **Reunión:** moving a card here can take a date. That creates a 30-minute event in JARVIS's agenda, with the owner's fixed Meet link (`meetUrl` in `/data/clients/settings.json`, outside Git) as its place and the request's link as its notes. A new date moves the same event.
+- **Calendario:** JARVIS's agenda one week at a time, Monday to Sunday. Client meetings are marked and have an «Entrar» link.
+
+Routes, all owner-only:
+
+- `GET /api/work/board`;
+- `POST /api/work/leads/:id/move`;
+- `GET /api/work/calendar?from&to`, for up to two months.
+
 ## The owner's profile
 
 The rules come from `/data/clients/profile.md`, which is outside Git because it holds personal data:
@@ -39,13 +57,13 @@ The data lives in `jarvis.db`:
 - `lead_inputs_seen`: the inputs already read, forgotten after 30 days;
 - `lead_digests`: one row per day.
 
-Requests left out are deleted after 90 days.
+Requests left out, lost, or never acted on are deleted after 90 days. Paid and delivered work stays.
 
 ## Next stages
 
 1. A demo page for each proposal.
-2. A «Pedí presupuesto» intake page and a booking page (Monday to Friday, 18 to 21, 30 minutes, the owner's fixed Meet link).
-3. A «Clientes» section with the pipeline and monthly income; a won project becomes a task that agents build.
+2. A «Pedí presupuesto» intake page and a booking page (Monday to Friday, 18 to 21, 30 minutes, the owner's fixed Meet link) that moves the client to «En reunión» on its own.
+3. A won project becomes a task that agents build, and its card moves to «En producción» on its own.
 4. A weekly LinkedIn post draft.
 5. With the owner, in Chrome:
    - turn on each platform's alerts;

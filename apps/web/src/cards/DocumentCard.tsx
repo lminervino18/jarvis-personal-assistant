@@ -25,7 +25,7 @@ function Glyph({ d }: { d: string }) {
 }
 
 /** Copies on a phone and a computer, also where the clipboard API is not allowed. */
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

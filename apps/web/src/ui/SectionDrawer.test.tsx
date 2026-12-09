@@ -14,7 +14,7 @@ describe("sections drawer", () => {
   it("lists JARVIS and its sections in the same order as the computer's sidebar, marking the open one", () => {
     const html = renderToStaticMarkup(<SectionNav current="publications" state="idle" label="Listo" online getLevels={() => ({ input: 0, output: 0 })} onSelect={() => {}} />);
     const labels = [...html.matchAll(/<span>([^<]+)<\/span><\/button>/g)].map((match) => match[1]);
-    expect(labels).toEqual(["Archivos", "Creaciones", "Construir", "Configuración"]);
+    expect(labels).toEqual(["Archivos", "Creaciones", "Trabajo", "Construir", "Configuración"]);
     expect(html).toMatch(/aria-current="page"[^>]*><svg[^]*?<span>Creaciones<\/span>/);
   });
 });

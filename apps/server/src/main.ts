@@ -54,6 +54,8 @@ import { DeviceStore } from "./devices/device-store.js";
 import { createGmailIntegration } from "./integrations/gmail/setup.js";
 import { LeadHunter } from "./clients/lead-hunter.js";
 import { LeadStore } from "./clients/lead-store.js";
+import { WorkBoard } from "./clients/work-board.js";
+import { registerWorkRoutes } from "./clients/work-routes.js";
 import { PairingStore } from "./integrations/whatsapp/pairing-store.js";
 import { WhatsAppStatusSource } from "./integrations/whatsapp/status.js";
 import { YoutubeService } from "./integrations/youtube/youtube-service.js";
@@ -411,9 +413,11 @@ if (media && runtime.complete) {
     }),
   );
 }
+const leadStore = new LeadStore(db);
+const workBoard = new WorkBoard({ store: leadStore, calendar: new CalendarStore(db), settingsPath: join(config.dataDir, "clients", "settings.json"), timezone: config.timezone });
 if (runtime.complete) {
   const leadHunter = new LeadHunter({
-    store: new LeadStore(db),
+    store: leadStore,
     ...(gmail.service ? { gmail: gmail.service } : {}),
     complete: runtime.complete.bind(runtime),
     outbox: new Outbox(db),
@@ -604,6 +608,7 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
+    registerWorkRoutes(instance, helpers, workBoard);
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
     registerDeviceRoutes(instance, helpers, {
       devices,
