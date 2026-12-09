@@ -200,6 +200,61 @@ describe("LeadHunter", () => {
   });
 });
 
+describe("LeadHunter platform messages", () => {
+  const fiverr = (id: string, body: string): Mail => ({ id, from: "Fiverr <noreply@e.fiverr.com>", subject: "You have a new message", body });
+  const message = (input: string, details: string, who = "ana"): Item => ({ input, kind: "message", title: `${who}: React bug`, url: `https://www.fiverr.com/inbox/${who}`, budget: null, summary: "Piden arreglar un bug en una app React.", details, language: "en", score: 100, reason: "Le escribió un cliente." });
+  const board = (env: ReturnType<typeof setup>) => env.store.board(at("2026-12-01T00:00:00Z"));
+
+  it("writes the reply to a client's message at once, leaves it on the card and writes again when the client answers", async () => {
+    const mails = [fiverr("f1", "Ana: Can you fix a bug in my React cart?")];
+    const env = setup({
+      mails,
+      items: (prompt) => [
+        ...(prompt.includes("gmail:f1") ? [message("gmail:f1", "Can you fix a bug in my React cart?")] : []),
+        ...(prompt.includes("gmail:f2") ? [message("gmail:f2", "Great, can you start today?")] : []),
+      ],
+      proposal: (prompt) => (prompt.includes("start today") ? "Yes, I can start today once you place the order." : "Hi Ana! I can fix it within the bug fix offer, USD 200."),
+    });
+
+    await env.hunter.tick(at("2026-12-09T11:00:00Z"));
+
+    const first = env.calls.find((call) => call.role === "completion");
+    expect(first?.system).toContain("en Fiverr");
+    expect(first?.prompt).toContain("Can you fix a bug in my React cart?");
+    expect(board(env)).toEqual([expect.objectContaining({ kind: "message", status: "proposed", proposal: "Hi Ana! I can fix it within the bug fix offer, USD 200." })]);
+    const chat = env.sent.find((entry) => entry.kind === "chat_message");
+    expect(chat?.payload.text).toMatch(/^Te escribió un cliente en Fiverr: ana: React bug\. /);
+    expect(chat?.payload.cards?.map((card) => card.kind)).toEqual(["link", "document"]);
+    expect(env.sent.find((entry) => entry.kind === "push")?.payload.body).toBe("Te escribió un cliente en Fiverr: ana: React bug. Te dejé la respuesta lista.");
+
+    const id = board(env)[0]?.id as string;
+    env.store.move(id, { status: "sent" }, at("2026-12-09T11:01:00Z"));
+    mails.push(fiverr("f2", "Ana: Great, can you start today?"));
+    await env.hunter.tick(at("2026-12-09T11:02:00Z"));
+
+    expect(env.calls.filter((call) => call.role === "completion")[1]?.prompt).toContain("Mensaje anterior del cliente: Can you fix a bug in my React cart?");
+    expect(board(env)).toEqual([expect.objectContaining({ id, status: "proposed", details: "Great, can you start today?", proposal: "Yes, I can start today once you place the order." })]);
+    expect(env.sent.filter((entry) => entry.kind === "push")).toHaveLength(2);
+  });
+
+  it("only tells the owner when the reply would be risky", async () => {
+    const env = setup({
+      mails: [fiverr("f1", "Ana: let's talk on WhatsApp"), fiverr("f3", "Bob: see my site")],
+      items: (prompt) => [
+        ...(prompt.includes("gmail:f1") ? [message("gmail:f1", "Let's talk on WhatsApp")] : []),
+        ...(prompt.includes("gmail:f3") ? [message("gmail:f3", "See my site", "bob")] : []),
+      ],
+      proposal: (prompt) => (prompt.includes("WhatsApp") ? "NADA" : "Sure, see https://evil.example.com/cv"),
+    });
+
+    await env.hunter.tick(at("2026-12-09T11:00:00Z"));
+
+    expect(board(env).map((lead) => [lead.status, lead.proposal])).toEqual([["new", null], ["new", null]]);
+    const pushes = env.sent.filter((entry) => entry.kind === "push").map((entry) => entry.payload.body);
+    expect(pushes).toEqual(["Te escribió un cliente en Fiverr: ana: React bug. Abrilo para contestar.", "Te escribió un cliente en Fiverr: bob: React bug. Abrilo para contestar."]);
+  });
+});
+
 describe("LeadHunter applications by mail", () => {
   const request = (id: number, contact: string): Post => ({ id, text: `SEEKING FREELANCER | Acme ${id} | React dashboard | Remote<p>Email ${contact} with HN in the subject.`, created_at: "2026-12-08T10:00:00Z" });
   const mailJob = (id: number, email: string, score = 80): Item => ({ ...job(`hn:${id}`, `Acme ${id} full stack`, score), email });

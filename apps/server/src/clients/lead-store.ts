@@ -137,6 +137,28 @@ export class LeadStore {
     return row ? toLead(row) : undefined;
   }
 
+  byDedupeKey(dedupeKey: string): Lead | undefined {
+    const row = this.db.prepare("SELECT * FROM leads WHERE dedupe_key = ?").get(dedupeKey) as LeadRow | undefined;
+    return row ? toLead(row) : undefined;
+  }
+
+  /**
+   * A client wrote again in a conversation already on the board: the card takes the new message and, unless
+   * the work is under way, goes back to the possible clients.
+   */
+  reopen(id: string, message: { summary: string; details: string }, now: Date): Lead | undefined {
+    const at = now.toISOString();
+    this.db
+      .prepare(
+        `UPDATE leads SET summary = @summary, details = @details, updated_at = @at,
+           found_at = CASE WHEN status IN ('new', 'proposed', 'sent', 'lost') THEN @at ELSE found_at END,
+           status = CASE WHEN status IN ('new', 'proposed', 'sent', 'lost') THEN 'new' ELSE status END
+         WHERE id = @id AND status != 'skipped'`,
+      )
+      .run({ ...message, at, id });
+    return this.get(id);
+  }
+
   /** Jobs not yet in a digest, found after `since`, best first. */
   pendingJobs(since: Date): Lead[] {
     const rows = this.db

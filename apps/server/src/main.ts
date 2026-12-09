@@ -112,7 +112,7 @@ import type { TaskActionOutcome } from "./ws/client-connection.js";
 const PUBLICATION_SYNC_MS = 5_000;
 const OPS_RELAY_MS = 1_000;
 const APP_SYNC_MS = 3_000;
-const LEAD_HUNT_TICK_MS = 5 * 60_000;
+const LEAD_HUNT_TICK_MS = 2 * 60_000;
 const LEAD_REPLIES_TICK_MS = 2 * 60_000;
 
 function cardOutcome(service: TaskService, outcome: TaskOutcome): TaskActionOutcome {
