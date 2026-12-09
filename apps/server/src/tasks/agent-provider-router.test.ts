@@ -42,6 +42,16 @@ describe("AgentProviderRouter", () => {
     });
   });
 
+  it("waits for the first provider back, not the last one tried, when every provider fails", async () => {
+    const paths = setup();
+    const calls: string[] = [];
+    const limited = (name: string, retryAfterMs: number): AgentBackend => ({ name, runsCommands: true, async run() { calls.push(name); return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "limit", retryAfterMs } }; } });
+    const router = new AgentProviderRouter({ claude: limited("claude", 30 * 60_000), codex: limited("codex", 48 * 3_600_000) }, paths.settingsPath, paths.statePath, () => 1_000);
+    const result = await router.run(request(paths.dir));
+    expect(calls).toEqual(["claude", "codex"]);
+    expect(result.error).toMatchObject({ code: "usage_limit", retryAfterMs: 30 * 60_000 });
+  });
+
   it("continues a quota-limited Claude phase with a seeded Codex phase and persists cooldown", async () => {
     const paths = setup();
     const claudeCalls: AgentRunRequest[] = [];

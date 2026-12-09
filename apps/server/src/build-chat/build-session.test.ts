@@ -908,6 +908,24 @@ describe("Construir with Codex", () => {
     expect(env.visible()).toEqual(["owner: Uno", "owner: Dos", "assistant: Listo."]);
   });
 
+  it("resumes when Claude's plan resets, not when the last fallback's weekly quota does", async () => {
+    const root = mkdtempSync(join(tmpdir(), "jarvis-construir-health-"));
+    dirs.push(root);
+    const health = new AgentProviderHealth(join(root, "state.json"), () => Date.parse("2026-11-28T10:00:00Z"));
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Date.parse("2026-11-28T10:30:00Z") / 1000 } } as unknown as SDKMessage;
+    const agyBackend: AgentBackend = { name: "fake-agy", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "weekly", retryAfterMs: 48 * 3_600_000 } };
+    } };
+    const env = setup([async function* () { yield init(); yield quota; }], undefined, {
+      backends: { antigravity: agyBackend },
+      providerSettings: () => ({ mode: "automatic", primary: "claude", claudeEnabled: true, antigravityEnabled: true, fallbackOrder: ["claude", "antigravity"] }),
+      health,
+    });
+    env.service.request("No me hagas esperar hasta el viernes");
+    await env.session.tick();
+    expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:30:00.000Z" });
+  });
+
   it("retries Codex after a transient outage instead of waiting for Antigravity quota", async () => {
     const codexBackend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
       return { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "temporary connection loss" } };

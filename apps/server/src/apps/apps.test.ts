@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { AgentProviderHealth } from "../tasks/provider-health.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -465,6 +466,21 @@ describe("app builder", () => {
     await builder.tick();
     expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una app" });
     expect(store.require(app.id).resumeAt).toBe(new Date(now.getTime() + 2 * 60 * 60_000).toISOString());
+  });
+
+  it("waits for Claude's plan reset when it comes before the fallback's weekly quota", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const health = new AgentProviderHealth(join(root, "state.json"), () => now.getTime());
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(now.getTime() / 1000) + 1800 } } as unknown as SDKMessage;
+    const queryFn = (() => Object.assign((async function* () { yield init; yield quota; })(), { interrupt: async () => {} })) as never;
+    const weekly: AgentBackend = { name: "weekly", runsCommands: true, async run() { return { costUsd: 0, turns: 0, models: [], error: { code: "usage_limit", message: "weekly", retryAfterMs: 48 * 3_600_000 } }; } };
+    const settings: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true, fallbackOrder: ["claude", "codex"] };
+    const builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: {}, log: silent, queryFn, backends: { codex: weekly }, providerSettings: () => settings, health, now: () => now });
+    const app = store.create({ slug: "sin-viernes", title: "Sin viernes", secret: newSecret(), request: "una app" }, now);
+    await builder.tick();
+    expect(store.require(app.id)).toMatchObject({ status: "queued", pending: "una app" });
+    expect(store.require(app.id).resumeAt).toBe(new Date(now.getTime() + 1_800_000).toISOString());
   });
 
   it("does not wait for a distant quota reset when another provider had a repairable failure", async () => {

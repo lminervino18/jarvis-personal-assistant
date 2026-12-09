@@ -75,6 +75,8 @@ export class AgentProviderRouter implements AgentBackend {
       this.health.failed(id, result.error.code, result.error.retryAfterMs);
       previous = id;
     }
-    return last ?? { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "No coding backend available" } };
+    if (!last?.error) return { costUsd: 0, turns: 0, models: [], error: { code: "unavailable", message: "No coding backend available" } };
+    const retryAt = this.health.nextRetryAt(enabled);
+    return retryAt ? { ...last, error: { ...last.error, retryAfterMs: Math.max(60_000, retryAt - this.now()) } } : last;
   }
 }

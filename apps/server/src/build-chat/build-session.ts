@@ -382,14 +382,15 @@ export class BuildSession {
         currentPrompt = `[Transferencia de JARVIS: ${PROVIDER_LABELS[id]} se interrumpió. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt()}`;
       }
     }
+    const recoverAt = this.providerPlan().retryAt;
     if (claudeLimitedUntil && plan.length === 1) {
-      const at = new Date(Math.max(claudeLimitedUntil, this.now().getTime() + 60_000));
+      const at = new Date(Math.max(recoverAt ?? claudeLimitedUntil, this.now().getTime() + 60_000));
       store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
       store.post("system", "Al retomar tras el límite, inspeccioná el código, las publicaciones y las operaciones ya realizadas antes de continuar. No repitas efectos persistentes.", this.now());
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
     }
-    this.waitForProvider(pendingIds(), nextRetryAfterMs);
+    this.waitForProvider(pendingIds(), recoverAt ? recoverAt - this.now().getTime() : nextRetryAfterMs);
   }
 
   /** The last messages of the conversation, for a session that may not have seen them. */

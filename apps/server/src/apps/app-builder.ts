@@ -215,13 +215,14 @@ export class AppBuilder {
       // repairable app for days.
       nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.failure?.retryAfterMs ?? NON_QUOTA_RETRY_MS);
     }
+    const recoverAt = this.providerPlan().retryAt;
     if (claudeLimitedUntil && plan.length === 1) {
       const current = store.require(app.id);
-      const at = new Date(Math.max(claudeLimitedUntil, this.now().getTime() + 60_000));
+      const at = new Date(Math.max(recoverAt ?? claudeLimitedUntil, this.now().getTime() + 60_000));
       store.update(app.id, { status: "queued", pending: [current.working, current.pending].filter(Boolean).join("\n\n"), working: undefined, resumeAt: at.toISOString(), activity: "Esperando que se renueve el plan" }, this.now());
       return;
     }
-    this.defer(app.id, nextRetryAfterMs ?? CRASH_RETRY_MS);
+    this.defer(app.id, recoverAt ? recoverAt - this.now().getTime() : nextRetryAfterMs ?? CRASH_RETRY_MS);
   }
 
   /** Preserve the claimed instruction and workspace when no model can finish the build. */

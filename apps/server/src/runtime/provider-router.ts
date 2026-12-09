@@ -311,6 +311,16 @@ export class ProviderRouter implements ModelRuntime {
     return providerOrder(this.settings);
   }
 
+  /** When every eligible provider is cooling down, the first one back decides when to retry, never the last one tried. */
+  private exhausted(eligible: readonly ProviderId[]): Extract<RuntimeEvent, { type: "error" }> | undefined {
+    const now = this.now();
+    const states = eligible.map((id) => this.health.get(id)!);
+    if (!states.length || states.some((state) => state.retryAt <= now)) return undefined;
+    const retryAfterMs = Math.min(...states.map((state) => state.retryAt)) - now;
+    if (!states.every((state) => state.lastError === "quota_exceeded")) return { type: "error", code: "unavailable", message: "No AI provider is currently available", retryAfterMs };
+    return { type: "error", code: "quota_exceeded", message: eligible.length > 1 ? "All enabled AI providers have exhausted quota" : "Selected AI provider has exhausted quota", retryAfterMs };
+  }
+
   private cooldown(id: ProviderId, failure: { code: FailoverCode; retryAfterMs?: number }): void {
     const state = this.health.get(id)!;
     state.retryAt = this.now() + (failure.retryAfterMs !== undefined ? Math.max(5_000, failure.retryAfterMs) : failure.code === "quota_exceeded" ? 30 * 60_000 : failure.code === "auth_failed" ? 5 * 60_000 : 60_000);
@@ -322,11 +332,7 @@ export class ProviderRouter implements ModelRuntime {
     const eligible = enabledProviders(this.settings, (id) => !!this.providers[id] && (!input.files?.length || CAPABILITIES[id].attachments));
     const candidates = eligible.filter((id) => this.health.get(id)!.retryAt <= this.now());
     if (!candidates.length) {
-      if (eligible.length > 0 && eligible.every((id) => this.health.get(id)!.lastError === "quota_exceeded" && this.health.get(id)!.retryAt > this.now())) {
-        yield { type: "error", code: "quota_exceeded", message: eligible.length > 1 ? "All enabled AI providers have exhausted quota" : "Selected AI provider has exhausted quota" };
-        return;
-      }
-      yield { type: "error", code: input.files?.length ? "internal" : "unavailable", message: input.files?.length ? "No enabled AI provider can process attachments" : "No AI provider is currently available" };
+      yield this.exhausted(eligible) ?? { type: "error", code: input.files?.length ? "internal" : "unavailable", message: input.files?.length ? "No enabled AI provider can process attachments" : "No AI provider is currently available" };
       return;
     }
     let priorText = "";
@@ -407,8 +413,12 @@ export class ProviderRouter implements ModelRuntime {
       if (completedEffects) {
         try { verified = this.checkpoint?.(input.turnId); } catch { /* an unverifiable effect must never be replayed */ }
       }
-      if (failedTool || openTools.size > 0 || completedEffects && !verified || index === candidates.length - 1 || !FAILOVER_ERRORS.has(failure.code) || input.signal.aborted) {
+      if (failedTool || openTools.size > 0 || completedEffects && !verified || !FAILOVER_ERRORS.has(failure.code) || input.signal.aborted) {
         yield failure;
+        return;
+      }
+      if (index === candidates.length - 1) {
+        yield (eligible.length > 1 && this.exhausted(eligible)) || failure;
         return;
       }
       if (visible) priorText += emittedText;

@@ -186,11 +186,21 @@ describe("ProviderRouter", () => {
     expect(events).toEqual([{ type: "error", code: "internal", message: "No enabled AI provider can process attachments" }]);
   });
 
-  it("reports both exhausted subscriptions as quota, without inventing a reset time", async () => {
+  it("reports both exhausted subscriptions as quota and retries when the first one is back", async () => {
     const router = new ProviderRouter({ claude: runtime([], []), codex: runtime([], []) }, () => "history", settings, () => 1_000, { switches: 1, health: { claude: { retryAt: 31_000, lastError: "quota_exceeded", turns: 1, totalMs: 1 }, codex: { retryAt: 91_000, lastError: "quota_exceeded", turns: 1, totalMs: 1 } }, history: [] });
     const events: RuntimeEvent[] = [];
     for await (const event of router.runTurn(input())) events.push(event);
-    expect(events).toEqual([{ type: "error", code: "quota_exceeded", message: "All enabled AI providers have exhausted quota" }]);
+    expect(events).toEqual([{ type: "error", code: "quota_exceeded", message: "All enabled AI providers have exhausted quota", retryAfterMs: 30_000 }]);
+  });
+
+  it("waits for the first provider back, not the last one tried, when all of them run out in one turn", async () => {
+    const router = new ProviderRouter({
+      claude: runtime([{ type: "error", code: "quota_exceeded", message: "5 h", retryAfterMs: 30 * 60_000 }], []),
+      codex: runtime([{ type: "error", code: "quota_exceeded", message: "week", retryAfterMs: 48 * 3_600_000 }], []),
+    }, () => "history", settings, () => 1_000);
+    const events: RuntimeEvent[] = [];
+    for await (const event of router.runTurn(input())) events.push(event);
+    expect(events.at(-1)).toEqual({ type: "error", code: "quota_exceeded", message: "All enabled AI providers have exhausted quota", retryAfterMs: 30 * 60_000 });
   });
 
   it("summarizes with Codex when Claude is in cooldown", async () => {
