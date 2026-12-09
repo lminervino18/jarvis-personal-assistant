@@ -225,6 +225,12 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
+/** What a Claude meter says without a percentage: out of quota, available (no limit reached), or nothing known yet. */
+export function claudeEmptyText(exhausted: boolean, claude: ClaudeUsageData | null): string {
+  if (exhausted) return "Cuota agotada";
+  return claude?.allowed === true && !claude.stale ? "Disponible, sin límite alcanzado" : "Sin porcentaje disponible";
+}
+
 function LimitMeter({ title, percent, resetAt, emptyText = "Sin datos" }: { title: string; percent?: number; resetAt?: string; emptyText?: string }) {
   const valid = percent !== undefined && Number.isFinite(percent);
   const used = valid ? Math.max(0, Math.min(100, Math.round(percent))) : 0;
@@ -457,14 +463,17 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                         title="Límite de sesión (5 h)"
                         percent={claude?.session ? claude.session.utilization * 100 : undefined}
                         resetAt={claude?.session?.resetsAt}
-                        emptyText={state.exhausted ? "Cuota agotada" : "Sin datos todavía"}
+                        emptyText={claudeEmptyText(state.exhausted, claude)}
                       />
                       <LimitMeter
                         title="Límite semanal"
                         percent={claude?.week ? claude.week.utilization * 100 : undefined}
                         resetAt={claude?.week?.resetsAt ?? state.resetAt}
-                        emptyText={state.exhausted ? "Cuota agotada" : "Sin datos todavía"}
+                        emptyText={claudeEmptyText(state.exhausted, claude)}
                       />
+                      {!claude?.session && !claude?.week && !state.exhausted && (
+                        <p className="ai-limit-note">La cuenta de Claude que usa JARVIS no deja ver el porcentaje, solo si llegó al límite. Si se agota, acá aparece «Cuota agotada» con la hora en que vuelve.</p>
+                      )}
                     </>
                   )}
 

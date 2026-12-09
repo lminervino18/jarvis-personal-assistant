@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { agentNote, AIGroup, providerVisualState, type AISnapshot, type ClaudeUsageData } from "./AIGroup.js";
+import { agentNote, AIGroup, claudeEmptyText, providerVisualState, type AISnapshot, type ClaudeUsageData } from "./AIGroup.js";
 
 const futureIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
@@ -86,5 +86,15 @@ describe("AIGroup", () => {
     expect(agentNote("codex", snapshot)).toBeUndefined();
     expect(agentNote("antigravity", snapshot)).toBeUndefined();
     expect(renderToStaticMarkup(<AIGroup initialSnapshot={snapshot} initialClaude={null} />)).toContain("En Construir: sin sesión");
+  });
+});
+
+describe("Claude meter without a percentage", () => {
+  const seen = (extra: Partial<ClaudeUsageData>): ClaudeUsageData => ({ checkedAt: "2026-12-08T12:00:00Z", ...extra });
+  it("says whether Claude is out of quota, available, or unknown", () => {
+    expect(claudeEmptyText(true, null)).toBe("Cuota agotada");
+    expect(claudeEmptyText(false, seen({ allowed: true }))).toBe("Disponible, sin límite alcanzado");
+    expect(claudeEmptyText(false, seen({ allowed: true, stale: true }))).toBe("Sin porcentaje disponible");
+    expect(claudeEmptyText(false, null)).toBe("Sin porcentaje disponible");
   });
 });

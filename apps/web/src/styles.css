@@ -4298,3 +4298,10 @@ button.activity-head:focus-visible {
     }
   }
 }
+
+.ai-limit-note {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
