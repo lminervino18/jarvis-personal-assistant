@@ -223,7 +223,7 @@ describe("LeadHunter platform messages", () => {
     expect(first?.prompt).toContain("Can you fix a bug in my React cart?");
     expect(board(env)).toEqual([expect.objectContaining({ kind: "message", status: "proposed", proposal: "Hi Ana! I can fix it within the bug fix offer, USD 200." })]);
     const chat = env.sent.find((entry) => entry.kind === "chat_message");
-    expect(chat?.payload.text).toMatch(/^Te escribió un cliente en Fiverr: ana: React bug\. /);
+    expect(chat?.payload.text).toMatch(/^Te escribió un cliente en Fiverr: ana: React bug\. .*\nTe dejé la respuesta lista: .*\nOjo: /s);
     expect(chat?.payload.cards?.map((card) => card.kind)).toEqual(["link", "document"]);
     expect(env.sent.find((entry) => entry.kind === "push")?.payload.body).toBe("Te escribió un cliente en Fiverr: ana: React bug. Te dejé la respuesta lista.");
 
@@ -237,11 +237,11 @@ describe("LeadHunter platform messages", () => {
     expect(env.sent.filter((entry) => entry.kind === "push")).toHaveLength(2);
   });
 
-  it("only tells the owner when the reply would be risky", async () => {
+  it("only tells the owner, with a safety tip, when the reply would be risky, and links the inbox when the mail has no link", async () => {
     const env = setup({
       mails: [fiverr("f1", "Ana: let's talk on WhatsApp"), fiverr("f3", "Bob: see my site")],
       items: (prompt) => [
-        ...(prompt.includes("gmail:f1") ? [message("gmail:f1", "Let's talk on WhatsApp")] : []),
+        ...(prompt.includes("gmail:f1") ? [{ ...message("gmail:f1", "Let's talk on WhatsApp"), url: null }] : []),
         ...(prompt.includes("gmail:f3") ? [message("gmail:f3", "See my site", "bob")] : []),
       ],
       proposal: (prompt) => (prompt.includes("WhatsApp") ? "NADA" : "Sure, see https://evil.example.com/cv"),
@@ -249,7 +249,15 @@ describe("LeadHunter platform messages", () => {
 
     await env.hunter.tick(at("2026-12-09T11:00:00Z"));
 
-    expect(board(env).map((lead) => [lead.status, lead.proposal])).toEqual([["new", null], ["new", null]]);
+    expect(board(env).map((lead) => [lead.status, lead.proposal, lead.url])).toEqual(
+      expect.arrayContaining([
+        ["new", null, "https://www.fiverr.com/inbox"],
+        ["new", null, "https://www.fiverr.com/inbox/bob"],
+      ]),
+    );
+    const chats = env.sent.filter((entry) => entry.kind === "chat_message").map((entry) => entry.payload.text);
+    expect(chats).toHaveLength(2);
+    for (const text of chats) expect(text).toMatch(/No te escribí respuesta: .*\nOjo: no abras archivos ni links que te mande, y nunca pongas tu tarjeta/);
     const pushes = env.sent.filter((entry) => entry.kind === "push").map((entry) => entry.payload.body);
     expect(pushes).toEqual(["Te escribió un cliente en Fiverr: ana: React bug. Abrilo para contestar.", "Te escribió un cliente en Fiverr: bob: React bug. Abrilo para contestar."]);
   });

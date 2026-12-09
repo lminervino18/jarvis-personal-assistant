@@ -31,6 +31,9 @@ export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] ?? source;
 }
 
+const INBOXES: Record<string, string> = { fiverr: "https://www.fiverr.com/inbox", upwork: "https://www.upwork.com/ab/messages/rooms/" };
+const SAFETY_TIP = "Ojo: no abras archivos ni links que te mande, y nunca pongas tu tarjeta ni tu contraseña: el que paga es el cliente.";
+
 const LINK_HOSTS: Record<string, string> = { upwork: "upwork.com", workana: "workana.com", linkedin: "linkedin.com", contra: "contra.com", fiverr: "fiverr.com", hn: "news.ycombinator.com" };
 
 const Found = z.object({
@@ -162,7 +165,8 @@ Reglas:
 - Nunca inventes clientes, resultados ni habilidades que no estén en el perfil, y nunca bajes de los precios mínimos del perfil.
 - Apuntá a cerrar por escrito: si el pedido encaja en una oferta del perfil, da el alcance, el precio y el plazo y pedile que confirme; si falta un dato para cotizar, pedí solo ese.
 - Sin mail, teléfono, WhatsApp, links de reuniones ni otros datos de contacto, y sin pagos ni charlas fuera de ${platform}, porque la plataforma lo prohíbe. Los únicos links permitidos son los de los proyectos del perfil.
-- Si el mail no trae lo que escribió el cliente, o el mensaje parece una estafa (pide datos personales, pagos o charlas por fuera, o que instales algo), devolvé solo: ${NO_REPLY}
+- Es estafa si pide datos personales, pagos o charlas por fuera, o que instales algo, o si es vago y empuja a abrir un archivo o un link sin contar qué necesita: la estafa típica a vendedores nuevos («take a look at the attached document», «it's all ready on my end, I'm only waiting on you», «can you create a similar version?»).
+- Si el mail no trae lo que escribió el cliente, o el mensaje parece una estafa, devolvé solo: ${NO_REPLY}
 - Devolvé solo el texto de la respuesta, sin títulos ni comillas.`;
 }
 
@@ -270,7 +274,7 @@ export class LeadHunter {
             source: input.source,
             kind: item.kind,
             dedupeKey: key,
-            url: link,
+            url: link ?? (job ? null : (INBOXES[input.source] ?? null)),
             title: item.title,
             summary: item.summary,
             details: item.details.slice(0, DETAILS_LIMIT),
@@ -325,7 +329,10 @@ export class LeadHunter {
   private alert(lead: Lead, reply: string | undefined, inputKey: string, now: Date): void {
     const source = sourceLabel(lead.source);
     const head = `${lead.kind === "invitation" ? "Te invitaron" : "Te escribió un cliente"} en ${source}: ${lead.title}.`;
-    const text = `${head} ${lead.summary}${reply ? "\nTe dejé la respuesta lista: copiala, abrí la conversación y mandala (en Trabajo, «Copiar y abrir» hace las dos cosas)." : ""}`;
+    const next = reply
+      ? "Te dejé la respuesta lista: copiala, abrí la conversación y mandala (en Trabajo, «Copiar y abrir» hace las dos cosas)."
+      : "No te escribí respuesta: el aviso no trae lo que te escribió o parece una estafa.";
+    const text = `${head} ${lead.summary}\n${next}\n${SAFETY_TIP}`;
     const cards: Card[] = [
       ...(lead.url ? [{ kind: "link" as const, url: lead.url, title: lead.title, description: `Abrir en ${source}` }] : []),
       ...(reply ? [{ kind: "document" as const, title: `Respuesta · ${lead.title}`.slice(0, 100), text: reply }] : []),
