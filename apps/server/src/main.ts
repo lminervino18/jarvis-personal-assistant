@@ -52,6 +52,8 @@ import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { registerDeviceRoutes } from "./devices/device-gateway.js";
 import { DeviceStore } from "./devices/device-store.js";
 import { createGmailIntegration } from "./integrations/gmail/setup.js";
+import { LeadHunter } from "./clients/lead-hunter.js";
+import { LeadStore } from "./clients/lead-store.js";
 import { PairingStore } from "./integrations/whatsapp/pairing-store.js";
 import { WhatsAppStatusSource } from "./integrations/whatsapp/status.js";
 import { YoutubeService } from "./integrations/youtube/youtube-service.js";
@@ -107,6 +109,7 @@ import type { TaskActionOutcome } from "./ws/client-connection.js";
 const PUBLICATION_SYNC_MS = 5_000;
 const OPS_RELAY_MS = 1_000;
 const APP_SYNC_MS = 3_000;
+const LEAD_HUNT_TICK_MS = 5 * 60_000;
 
 function cardOutcome(service: TaskService, outcome: TaskOutcome): TaskActionOutcome {
   return outcome.ok ? { ok: true, card: service.card(outcome.task), message: outcome.message } : { ok: false, message: outcome.message };
@@ -407,6 +410,18 @@ if (media && runtime.complete) {
       ...(stt ? { transcribe: (audio, signal) => stt.transcribeSegments(audio, signal) } : {}),
     }),
   );
+}
+if (runtime.complete) {
+  const leadHunter = new LeadHunter({
+    store: new LeadStore(db),
+    ...(gmail.service ? { gmail: gmail.service } : {}),
+    complete: runtime.complete.bind(runtime),
+    outbox: new Outbox(db),
+    profilePath: join(config.dataDir, "clients", "profile.md"),
+    timezone: config.timezone,
+    log: logger,
+  });
+  setInterval(() => void leadHunter.tick(new Date()), LEAD_HUNT_TICK_MS).unref();
 }
 /** Whether each provider's own usage report lets it take ordinary work now. */
 const hasQuota: Record<ProviderId, () => Promise<boolean>> = {
