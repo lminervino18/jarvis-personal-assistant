@@ -88,3 +88,156 @@ export function useSaveToDevice(item: Pick<TransferFile, "id" | "name" | "mediaT
 
   return { state, save };
 }
+
+/** What one share sheet takes at once: more than this in memory and iOS restarts the app. */
+export const BATCH_BYTES = 300 * 1024 * 1024;
+
+/**
+ * Splits the picked files into rounds the phone can hold, in the order they are listed. Photos
+ * and videos of any number go through; a single file over the limit is left out (it goes one by one, through Safari).
+ */
+export function planBatches<T extends Pick<TransferFile, "size">>(items: readonly T[], maxBytes = BATCH_BYTES): { batches: T[][]; skipped: T[] } {
+  const batches: T[][] = [];
+  const skipped: T[] = [];
+  let current: T[] = [];
+  let bytes = 0;
+  for (const item of items) {
+    if (isLarge(item) || item.size > maxBytes) {
+      skipped.push(item);
+      continue;
+    }
+    if (current.length > 0 && bytes + item.size > maxBytes) {
+      batches.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(item);
+    bytes += item.size;
+  }
+  if (current.length > 0) batches.push(current);
+  return { batches, skipped };
+}
+
+/** The share sheet needs a fresh tap: a download that took longer than this waits for one. */
+const FRESH_TAP_MS = 1500;
+
+export type SaveManyState =
+  | { phase: "idle" }
+  | { phase: "preparing"; done: number; total: number; round: number; rounds: number }
+  | { phase: "ready"; count: number; round: number; rounds: number }
+  | { phase: "next"; round: number; rounds: number }
+  | { phase: "saved"; skipped: number }
+  | { phase: "failed"; message: string };
+
+/**
+ * Saving several Archivos files on a phone at once, like WhatsApp: it brings them into the page and
+ * opens a single share sheet with all of them («Guardar 30 imágenes»). Big selections go in rounds.
+ */
+export function useSaveMany() {
+  const [state, setState] = useState<SaveManyState>({ phase: "idle" });
+  const plan = useRef<{ batches: TransferFile[][]; skipped: number; round: number } | null>(null);
+  const ready = useRef<File[] | null>(null);
+  const alive = useRef(true);
+  const busy = useRef(false);
+  /** Grows on every reset, so a download that was started before it never touches what came after. */
+  const generation = useRef(0);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      ready.current = null;
+    };
+  }, []);
+
+  const reset = useCallback(() => {
+    generation.current += 1;
+    plan.current = null;
+    ready.current = null;
+    busy.current = false;
+    setState({ phase: "idle" });
+  }, []);
+
+  const share = useCallback(async () => {
+    const files = ready.current;
+    const current = plan.current;
+    if (!files || !current) return;
+    const rounds = current.batches.length;
+    if (typeof navigator.canShare === "function" && !navigator.canShare({ files })) {
+      ready.current = null;
+      if (alive.current) setState({ phase: "failed", message: "Este teléfono no deja guardar estos archivos juntos. Bajalos en un ZIP." });
+      busy.current = false;
+      return;
+    }
+    const mine = generation.current;
+    try {
+      await navigator.share({ files });
+    } catch (error) {
+      if (mine !== generation.current) return;
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "AbortError" || name === "NotAllowedError") {
+        if (alive.current) setState({ phase: "ready", count: files.length, round: current.round + 1, rounds });
+      } else if (alive.current) {
+        setState({ phase: "failed", message: "No pude abrir el menú para guardar. Probá de nuevo." });
+        busy.current = false;
+      }
+      return;
+    }
+    if (mine !== generation.current) return;
+    ready.current = null;
+    current.round += 1;
+    busy.current = false;
+    if (!alive.current) return;
+    setState(current.round < rounds ? { phase: "next", round: current.round + 1, rounds } : { phase: "saved", skipped: current.skipped });
+  }, []);
+
+  const prepare = useCallback(
+    async (round: number) => {
+      const current = plan.current;
+      const batch = current?.batches[round];
+      if (!current || !batch) return;
+      const started = performance.now();
+      const mine = generation.current;
+      const files: File[] = [];
+      try {
+        for (const item of batch) {
+          if (!alive.current || mine !== generation.current) return;
+          setState({ phase: "preparing", done: files.length, total: batch.length, round: round + 1, rounds: current.batches.length });
+          files.push(await fetchFile(item, () => undefined));
+        }
+      } catch {
+        if (mine !== generation.current) return;
+        if (alive.current) setState({ phase: "failed", message: "No pude traer todos los archivos. Probá de nuevo." });
+        busy.current = false;
+        return;
+      }
+      if (mine !== generation.current) return;
+      ready.current = files;
+      if (performance.now() - started < FRESH_TAP_MS) return share();
+      if (alive.current) setState({ phase: "ready", count: files.length, round: round + 1, rounds: current.batches.length });
+    },
+    [share],
+  );
+
+  /** One tap per step: starts, opens the sheet once the files are ready, or goes on with the next round. */
+  const save = useCallback(
+    async (items: readonly TransferFile[]) => {
+      if (ready.current) return share();
+      if (busy.current) return;
+      busy.current = true;
+      if (!plan.current) {
+        const { batches, skipped } = planBatches(items);
+        if (batches.length === 0) {
+          busy.current = false;
+          setState({ phase: "failed", message: "Estos archivos son muy pesados para guardarlos juntos. Bajalos de a uno." });
+          return;
+        }
+        plan.current = { batches, skipped: skipped.length, round: 0 };
+      }
+      await prepare(plan.current.round);
+    },
+    [prepare, share],
+  );
+
+  return { state, save, reset };
+}

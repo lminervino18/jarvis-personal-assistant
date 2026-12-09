@@ -19,7 +19,7 @@ import {
   type TransferFile,
   type TransfersState,
 } from "../transfers/api.js";
-import { savesBySharing, useSaveToDevice } from "../transfers/save.js";
+import { savesBySharing, useSaveMany, useSaveToDevice, type SaveManyState } from "../transfers/save.js";
 import { ownerUploads, TRANSFER_ARRIVED, type UploadItem, type UploadQueue } from "../transfers/uploads.js";
 import { MusicIcon, TransferViewer } from "./TransferViewer.js";
 
@@ -145,6 +145,24 @@ function DownloadFromLink({ jobs, now, onChange }: { jobs: MediaJob[]; now: Date
       )}
     </section>
   );
+}
+
+/** What the save button says at each step of saving the picked files on a phone. */
+export function saveManyLabel(state: SaveManyState, count: number, bytes: number): string {
+  switch (state.phase) {
+    case "preparing":
+      return `Preparando ${state.done + 1} de ${state.total}…${state.rounds > 1 ? ` (tanda ${state.round} de ${state.rounds})` : ""}`;
+    case "ready":
+      return state.rounds > 1 ? `Guardar tanda ${state.round} de ${state.rounds} (${state.count})` : `Listos: guardar ${state.count}`;
+    case "next":
+      return `Guardar tanda ${state.round} de ${state.rounds}`;
+    case "saved":
+      return "Guardados ✓";
+    case "failed":
+      return "Probar de nuevo";
+    default:
+      return count === 0 ? "Elegí archivos" : `Guardar ${count} en el teléfono (${formatSize(bytes)})`;
+  }
 }
 
 /** Uploads in progress, shared by Archivos and the public upload page. */
@@ -386,6 +404,7 @@ export function TransfersScreen({ onClose, embedded }: Props) {
   const sharing = useState(savesBySharing)[0];
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [zipMessage, setZipMessage] = useState<string | null>(null);
+  const many = useSaveMany();
   const downloading = typeof state === "object" && (state.jobs ?? []).some((job) => job.status === "queued" || job.status === "running");
 
   useEffect(() => {
@@ -430,13 +449,15 @@ export function TransfersScreen({ onClose, embedded }: Props) {
   };
   const now = new Date();
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (many.state.phase !== "idle") many.reset();
     setPicked((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
 
   /** The picked files in one ZIP: a download on a computer, Safari's own download on a phone (never the app's memory). */
   const downloadPicked = async () => {
@@ -458,6 +479,18 @@ export function TransfersScreen({ onClose, embedded }: Props) {
     setZipMessage(null);
     setPicked(null);
   };
+  const pickedItems = items.filter((item) => picked?.has(item.id));
+
+  useEffect(() => {
+    const saved = many.state;
+    if (saved.phase !== "saved") return;
+    const timer = setTimeout(() => {
+      many.reset();
+      setPicked(null);
+    }, saved.skipped > 0 ? 6000 : 1800);
+    return () => clearTimeout(timer);
+  }, [many.state.phase]);
+
   const pickedBytes = items.filter((item) => picked?.has(item.id)).reduce((total, item) => total + item.size, 0);
 
   return (
@@ -513,16 +546,27 @@ export function TransfersScreen({ onClose, embedded }: Props) {
         )}
         {typeof state === "object" && items.length === 0 && <p className="build-empty">Todavía no hay nada. Subí algo desde acá o desde el «+» del chat.</p>}
         {items.length > 1 && (
-          <div className="transfer-pick">
+          <div className="transfer-pick" aria-live="polite">
             {picked ? (
               <>
-                <button type="button" className="row-link" onClick={() => setPicked(picked.size === items.length ? new Set() : new Set(items.map((item) => item.id)))}>
+                <button type="button" className="row-link" onClick={() => (many.reset(), setPicked(picked.size === items.length ? new Set() : new Set(items.map((item) => item.id))))}>
                   {picked.size === items.length ? "Ninguno" : "Todos"}
                 </button>
-                <button type="button" className="button primary" disabled={picked.size === 0} onClick={() => void downloadPicked()}>
-                  {picked.size === 0 ? "Elegí archivos" : `Bajar ${picked.size} en un ZIP (${formatSize(pickedBytes)})`}
-                </button>
-                <button type="button" className="row-link" onClick={() => setPicked(null)}>
+                {sharing ? (
+                  <button type="button" className="button primary" disabled={picked.size === 0 || many.state.phase === "preparing" || many.state.phase === "saved"} onClick={() => void many.save(pickedItems)}>
+                    {saveManyLabel(many.state, picked.size, pickedBytes)}
+                  </button>
+                ) : (
+                  <button type="button" className="button primary" disabled={picked.size === 0} onClick={() => void downloadPicked()}>
+                    {picked.size === 0 ? "Elegí archivos" : `Bajar ${picked.size} en un ZIP (${formatSize(pickedBytes)})`}
+                  </button>
+                )}
+                {sharing && picked.size > 0 && (many.state.phase === "idle" || many.state.phase === "failed") && (
+                  <button type="button" className="row-link" onClick={() => void downloadPicked()}>
+                    Bajar en un ZIP
+                  </button>
+                )}
+                <button type="button" className="row-link" onClick={() => (many.reset(), setPicked(null))}>
                   Cancelar
                 </button>
               </>
@@ -532,6 +576,16 @@ export function TransfersScreen({ onClose, embedded }: Props) {
               </button>
             )}
           </div>
+        )}
+        {many.state.phase === "failed" && (
+          <p className="transfer-message" role="alert">
+            {many.state.message}
+          </p>
+        )}
+        {many.state.phase === "saved" && many.state.skipped > 0 && (
+          <p className="transfer-message" role="status">
+            {many.state.skipped === 1 ? "Un archivo muy pesado quedó afuera: bajalo de a uno." : `${many.state.skipped} archivos muy pesados quedaron afuera: bajalos de a uno.`}
+          </p>
         )}
         {zipMessage && (
           <p className="transfer-message" role="alert">

@@ -58,3 +58,7 @@ Above 150 MB, the phone does not bring the file into the page to share it: a 575
 Code:
 - server: `apps/server/src/transfers/`, plus `tools/transfer-tools.ts`;
 - web: `apps/web/src/transfers/`, `ui/TransfersScreen.tsx`, `ui/TransferViewer.tsx` and `ui/PublicPages.tsx`.
+
+### Saving several at once on a phone
+
+Selecting files on a phone offers **Guardar N en el teléfono** instead of the ZIP (the ZIP stays as a small link, and is the only option on a computer). It brings the originals into the page and opens one share sheet with all of them, like WhatsApp: «Guardar N imágenes» or «Guardar video» in the gallery. There is no limit on how many files; what it limits is memory. Files go in rounds of up to 300 MB (`planBatches`, one tap per round); a file over 150 MB is left out and goes one by one through Safari. When the download took more than 1.5 seconds the sheet waits for a fresh tap, which iOS requires (`useSaveMany`). A selected file is shown shrunken inside a rounded blue ring with a check.
