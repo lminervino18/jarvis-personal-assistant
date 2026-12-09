@@ -21,6 +21,7 @@ const EnvSchema = z.object({
   CLAUDE_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
   CLAUDE_CONFIG_DIR: z.string().optional(),
   CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
+  CLAUDE_USAGE_CONFIG_DIR: z.string().optional(),
   CLAUDE_MAX_TURNS: z.coerce.number().int().min(1).max(50).default(12),
   CLAUDE_SUMMARY_MODEL: z.string().min(1).default("claude-haiku-5-5"),
   CLAUDE_SESSION_MAX_TURNS: z.coerce.number().int().min(2).max(500).default(15),
@@ -56,6 +57,7 @@ export interface AppConfig {
     model: string;
     configDir?: string;
     oauthToken?: string;
+    usageConfigDir?: string;
     maxTurns: number;
     summaryModel: string;
     sessionMaxTurns: number;
@@ -95,6 +97,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       model: parsed.CLAUDE_MODEL,
       configDir: parsed.CLAUDE_CONFIG_DIR ? resolve(parsed.CLAUDE_CONFIG_DIR) : undefined,
       oauthToken: parsed.CLAUDE_CODE_OAUTH_TOKEN,
+      usageConfigDir: parsed.CLAUDE_USAGE_CONFIG_DIR ? resolve(parsed.CLAUDE_USAGE_CONFIG_DIR) : undefined,
       maxTurns: parsed.CLAUDE_MAX_TURNS,
       summaryModel: parsed.CLAUDE_SUMMARY_MODEL,
       sessionMaxTurns: parsed.CLAUDE_SESSION_MAX_TURNS,

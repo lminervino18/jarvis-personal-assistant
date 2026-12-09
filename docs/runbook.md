@@ -44,6 +44,8 @@ docker compose exec worker node -e 'const D=require("better-sqlite3");const db=n
 
 `claude setup-token` prints an OAuth token valid for about a year. Put a yearly reminder in your calendar. To renew: run it on your computer, replace `CLAUDE_CODE_OAUTH_TOKEN`, `docker compose up -d server`, and ask the assistant something simple. If the account ever shows as logged out, revoke the old token from your Claude account settings. If Anthropic changes the plan rules, `docs/claude-runtime.md` is where the route was checked.
 
+Configuración reads the plan usage with a second, full login in `/data/claude-usage`, because the token cannot. If the percentages stop showing, log in again on the server: run `claude auth login --claudeai` from the bundled Claude Code binary inside `jarvis-server-1`, with `CLAUDE_CONFIG_DIR=/data/claude-usage` and no `CLAUDE_CODE_OAUTH_TOKEN`. Open the printed link with the plan's account, authorize, and paste the code it shows. No restart is needed.
+
 ## Delegated tasks
 
 - **Runner status.** `integrations_status` in the chat, or `docker compose logs --tail 50 agent-runner`. The heartbeat in `work.db` is refreshed every 3 s while the runner lives.

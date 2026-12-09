@@ -54,6 +54,7 @@ ENV NODE_ENV=production \
     PORT=8080 \
     DATA_DIR=/data \
     CLAUDE_CONFIG_DIR=/data/claude \
+    CLAUDE_USAGE_CONFIG_DIR=/data/claude-usage \
     CODEX_HOME=/codex-home \
     CODEX_BINARY=/usr/local/bin/codex \
     ANTIGRAVITY_HOME=/antigravity-home \

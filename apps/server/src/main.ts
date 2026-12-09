@@ -291,6 +291,7 @@ const claudeRuntime: ModelRuntime =
         allowOverage: config.claude.allowOverage,
         configDir: config.claude.configDir,
         oauthToken: config.claude.oauthToken,
+        usageConfigDir: config.claude.usageConfigDir,
         systemPrompt: () => assistantContext().prompt,
         toolsetFor: (turnId) => toolRegistry.require(turnId),
         onRateLimit: (info) => planUsage.observe(info),

@@ -35,6 +35,8 @@ export interface ClaudeRuntimeOptions {
   allowOverage: boolean;
   configDir?: string;
   oauthToken?: string;
+  /** A Claude config dir with a full account login, used only to read the plan usage; the chat token cannot. */
+  usageConfigDir?: string;
   baseEnv?: NodeJS.ProcessEnv;
   systemPrompt(): string;
   toolsetFor(turnId: string): TurnToolset;
@@ -251,7 +253,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
       options: {
         abortController,
         cwd: options.workspaceDir,
-        env: buildRuntimeEnv(options.baseEnv ?? process.env, { timezone: options.timezone, configDir: options.configDir, oauthToken: options.oauthToken }),
+        env: buildRuntimeEnv(options.baseEnv ?? process.env, { timezone: options.timezone, planUsage: true, ...(options.usageConfigDir ? { configDir: options.usageConfigDir } : { configDir: options.configDir, oauthToken: options.oauthToken }) }),
         settingSources: [],
         tools: [],
         persistSession: false,

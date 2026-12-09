@@ -124,6 +124,13 @@ describe("buildRuntimeEnv", () => {
       expect(env).not.toHaveProperty(key);
     }
   });
+
+  it("keeps nonessential traffic off, except what reading the plan usage needs", () => {
+    expect(buildRuntimeEnv({}, { timezone: "UTC" })).toMatchObject({ CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" });
+    const usage = buildRuntimeEnv({}, { timezone: "UTC", planUsage: true });
+    expect(usage).not.toHaveProperty("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
+    expect(usage).toMatchObject({ DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1", DISABLE_AUTOUPDATER: "1" });
+  });
 });
 
 describe("tool policy hook", () => {

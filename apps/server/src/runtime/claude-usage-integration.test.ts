@@ -28,3 +28,29 @@ it("records official Claude SDK usage from a normal turn without an extra probe"
     expect(queryMock).toHaveBeenCalledTimes(1);
   } finally { rmSync(dir, { recursive: true, force: true }); queryMock.mockReset(); }
 });
+
+it("reads the plan usage with the full login, without the chat token and with the usage traffic allowed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jarvis-claude-usage-read-"));
+  try {
+    let env: Record<string, string> = {};
+    queryMock.mockImplementation((input: { options: { env: Record<string, string> } }) => {
+      env = input.options.env;
+      return {
+        usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => ({
+          rate_limits_available: true,
+          rate_limits: { five_hour: { utilization: 42, resets_at: "2026-12-09T03:40:00.096104+00:00" }, seven_day: { utilization: 20, resets_at: "2026-12-14T06:00:00+00:00" }, seven_day_opus: null, seven_day_sonnet: null },
+        }),
+        close() {},
+      };
+    });
+    const runtime = new ClaudeAgentRuntime({ workspaceDir: dir, timezone: "America/Argentina/Buenos_Aires", maxTurns: 2, allowOverage: false, configDir: "/data/claude", oauthToken: "chat-token", usageConfigDir: "/data/claude-usage", systemPrompt: () => "JARVIS", toolsetFor: () => ({ server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set() } }) });
+
+    const report = await runtime.planUsage(new AbortController().signal);
+
+    expect(report).toMatchObject({ session: { utilization: 0.42, resetsAt: "2026-12-09T03:40:00.096104+00:00" }, week: { utilization: 0.2 } });
+    expect(env.CLAUDE_CONFIG_DIR).toBe("/data/claude-usage");
+    expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(env).not.toHaveProperty("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
+    expect(env).toMatchObject({ DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" });
+  } finally { rmSync(dir, { recursive: true, force: true }); queryMock.mockReset(); }
+});

@@ -49,6 +49,7 @@ Caddy is the one container that runs as root inside its namespace (with every ca
 | --- | --- | --- |
 | `OWNER_PASSWORD_HASH` (and the password) | `/etc/jarvis/jarvis.env`, password manager | Change the password, wipe sessions. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `jarvis.env` | Revoke the token from the Claude account, run `claude setup-token`, replace. Someone with the token can spend the owner's plan. |
+| Claude login for the plan usage | `/data/claude-usage/.credentials.json` (mode 600, server volume, not in backups) | Log that session out from the Claude account settings, then log in again (runbook, «Renew the Claude token»). Its scopes are those of a full Claude Code login, so someone with the file can use the owner's plan. |
 | `TOKEN_ENCRYPTION_KEY` (+ `_PREVIOUS`) | `jarvis.env`, password manager | Rotate with `_PREVIOUS`; if the database was also taken, also revoke Google grants and unlink WhatsApp. |
 | Google client secret, Gmail refresh tokens | client secret in `jarvis.env`; tokens encrypted in the database | Revoke the grant at `myaccount.google.com/permissions`, rotate the client secret. |
 | WhatsApp session | encrypted in the database (`wa_auth_state`) | Unlink the device on the phone, wipe the session. |
