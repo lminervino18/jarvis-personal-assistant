@@ -15,6 +15,8 @@ const card = (overrides: Partial<BoardCard> = {}): BoardCard => ({
   proposal: "Hi!",
   amountUsd: null,
   meeting: null,
+  emailedTo: null,
+  repliedAt: null,
   foundAt: "2026-12-08T22:00:00Z",
   updatedAt: "2026-12-08T22:00:00Z",
   ...overrides,
@@ -39,6 +41,8 @@ describe("work board helpers", () => {
     expect(cardMeta(card())).toBe("Upwork · USD 400 · 82/100");
     expect(cardMeta(card({ kind: "invitation", budget: null }))).toBe("Upwork · Invitación");
     expect(cardMeta(card({ column: "sent" }))).toBe("Upwork · USD 400");
+    expect(cardMeta(card({ column: "sent", source: "Hacker News", budget: null, emailedTo: "jobs@acme.io" }))).toBe("Hacker News · Mail enviado");
+    expect(cardMeta(card({ column: "sent", source: "Hacker News", budget: null, emailedTo: "jobs@acme.io", repliedAt: "2026-12-09T17:00:00Z" }))).toBe("Hacker News · Respondió");
     expect(cardMeta(card({ column: "paid", amountUsd: 1200 }))).toBe("Upwork · USD 1.200 cobrados");
   });
 

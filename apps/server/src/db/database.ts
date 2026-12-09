@@ -36,6 +36,7 @@ import { sql as transferCreationsSql } from "./migrations/032-transfer-creations
 import { sql as conversationChannelSql } from "./migrations/033-conversation-channel.js";
 import { sql as leadsSql } from "./migrations/034-leads.js";
 import { sql as leadsPipelineSql } from "./migrations/035-leads-pipeline.js";
+import { sql as leadEmailsSql } from "./migrations/036-lead-emails.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -92,6 +93,7 @@ export const migrations: Migration[] = [
   { version: 33, name: "conversation-channel", sql: conversationChannelSql },
   { version: 34, name: "leads", sql: leadsSql },
   { version: 35, name: "leads-pipeline", sql: leadsPipelineSql },
+  { version: 36, name: "lead-emails", sql: leadEmailsSql },
 ];
 
 /**

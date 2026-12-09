@@ -9,7 +9,7 @@ export interface LeadInput {
   url?: string;
 }
 
-export type GmailReader = Pick<GmailService, "search" | "getThread">;
+export type GmailReader = Pick<GmailService, "search" | "getThread" | "send" | "emailFor">;
 
 const PLATFORMS: Record<string, string> = { "upwork.com": "upwork", "workana.com": "workana", "linkedin.com": "linkedin", "contra.com": "contra", "fiverr.com": "fiverr" };
 export const PLATFORM_QUERY = `from:(${Object.keys(PLATFORMS).join(" OR ")}) newer_than:2d`;

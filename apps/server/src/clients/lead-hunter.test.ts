@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { CompletionRequest } from "@jarvis/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
-import { LeadHunter, safeLink } from "./lead-hunter.js";
+import { contactEmail, LeadHunter, linksAllowed, safeLink } from "./lead-hunter.js";
 import { platformOf, type GmailReader } from "./lead-sources.js";
 import { LeadStore } from "./lead-store.js";
 
@@ -12,21 +12,31 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 interface Mail { id: string; from: string; subject: string; body: string }
+interface Reply { from: string; date: string }
+interface SentMail { label: string; to: string[]; subject: string; body: string }
 
-function fakeGmail(mails: Mail[]): GmailReader & { threadsRead: string[] } {
+function fakeGmail(mails: Mail[], replies: Reply[] = [], failSend: (to: string) => boolean = () => false) {
   const threadsRead: string[] = [];
-  return {
-    threadsRead,
-    search: async () => ({
-      items: mails.map((mail) => ({ messageId: mail.id, threadId: `t-${mail.id}`, from: mail.from, to: "owner@example.com", subject: mail.subject, date: "", snippet: "", labels: [], account: "personal" as const, accountEmail: "owner@example.com" })),
+  const sentMails: SentMail[] = [];
+  const summary = (id: string, from: string, subject: string, date: string) => ({ messageId: id, threadId: `t-${id}`, from, to: "owner@example.com", subject, date, snippet: "", labels: [], account: "personal" as const, accountEmail: "owner@example.com" });
+  const gmail = {
+    search: async (_account: string, query: string) => ({
+      items: query.includes("upwork.com") ? mails.map((mail) => summary(mail.id, mail.from, mail.subject, "")) : replies.map((reply, index) => summary(`r${index}`, reply.from, "Re: hi", reply.date)),
       unavailable: [],
     }),
-    getThread: async (_label, threadId) => {
+    getThread: async (_label: string, threadId: string) => {
       threadsRead.push(threadId);
       const mail = mails.find((item) => `t-${item.id}` === threadId) as Mail;
       return { account: "personal", accountEmail: "owner@example.com", omittedOlder: 0, messages: [{ messageId: mail.id, threadId, from: mail.from, to: "", subject: mail.subject, date: "", snippet: "", labels: [], body: mail.body, bodyTruncated: false, attachments: [] }] };
     },
-  } as GmailReader & { threadsRead: string[] };
+    send: async (label: string, mail: { to: string[]; subject: string; body: string }) => {
+      if (failSend(mail.to[0] as string)) throw new Error("gmail down");
+      sentMails.push({ label, ...mail });
+      return { id: "m", threadId: "t", from: "owner@example.com" };
+    },
+    emailFor: (label: string) => (label === "personal" ? "Owner@example.com" : undefined),
+  } as unknown as GmailReader;
+  return { gmail, threadsRead, sentMails };
 }
 
 type Post = { id: number; text: string; created_at: string };
@@ -47,17 +57,21 @@ const hnFetch = (freelancer: Post[], hiring: Post[] = []) =>
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
 
-type Item = { input: string; kind: string; title: string; url: string | null; budget: string | null; summary: string; details: string; language: string; score: number; reason: string };
+type Item = { input: string; kind: string; title: string; url: string | null; budget: string | null; summary: string; details: string; language: string; score: number; reason: string; email?: string | null };
 
-function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items?: (prompt: string) => Item[]; proposal?: () => string; profile?: boolean } = {}) {
+const PROFILE = "Lorenzo Minervino, ingeniero en informática recibido. USD 25/h, mínimo USD 200. Portfolio: https://lminervino18.com. GitHub: https://github.com/lminervino18";
+
+function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items?: (prompt: string) => Item[]; proposal?: (prompt: string) => string; profile?: boolean; replies?: Reply[]; failSend?: (to: string) => boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-leads-"));
   dirs.push(dir);
   const profilePath = join(dir, "profile.md");
-  if (options.profile !== false) writeFileSync(profilePath, "Lorenzo, ingeniero en informática recibido. USD 25/h, mínimo USD 200.");
+  if (options.profile !== false) writeFileSync(profilePath, PROFILE);
+  const settingsPath = join(dir, "settings.json");
+  writeFileSync(settingsPath, JSON.stringify({ applyFrom: "owner@example.com" }));
   const store = new LeadStore(openMigratedDatabase(":memory:"));
   const calls: CompletionRequest[] = [];
   const sent: { kind: string; dedupeKey: string; payload: { text?: string; cards?: { kind: string; title?: string; text?: string; url?: string }[]; body?: string; url?: string } }[] = [];
-  const gmail = fakeGmail(options.mails ?? []);
+  const { gmail, threadsRead, sentMails } = fakeGmail(options.mails ?? [], options.replies, options.failSend);
   const hunter = new LeadHunter({
     store,
     gmail,
@@ -65,14 +79,15 @@ function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items
     complete: async (request) => {
       calls.push(request);
       if (request.role === "fast") return JSON.stringify({ items: options.items?.(request.prompt) ?? [] });
-      return options.proposal?.() ?? "Hi! I can build this landing page in a week.";
+      return options.proposal?.(request.prompt) ?? "Hi! I can build this landing page in a week.";
     },
     outbox: { enqueue: (entry) => { sent.push(entry as never); return true; } },
     profilePath,
+    settingsPath,
     timezone: "America/Argentina/Buenos_Aires",
     log: { info: () => {}, warn: () => {} },
   });
-  return { hunter, store, calls, sent, gmail };
+  return { hunter, store, calls, sent, threadsRead, sentMails };
 }
 
 const job = (input: string, title: string, score: number, url: string | null = null): Item => ({ input, kind: "job", title, url, budget: "USD 400", summary: "Piden una landing.", details: "We need a landing page for our bakery.", language: "en", score, reason: "Encaja." });
@@ -112,7 +127,7 @@ describe("LeadHunter", () => {
     expect(read).toContain('key="hn:1"');
     expect(read).toContain("Acme | Full Stack (React) | REMOTE | Contract, 10-20 h/week");
     expect(read).not.toMatch(/gmail:m2|gmail:m4|hn:2|hn:3|hn:5|hn:6/);
-    expect(env.gmail.threadsRead).toEqual(["t-m1", "t-m3"]);
+    expect(env.threadsRead).toEqual(["t-m1", "t-m3"]);
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z")).map((lead) => [lead.title, lead.url])).toEqual([
       ["Bakery landing", "https://www.upwork.com/jobs/~01abc?utm=x"],
       ["React dashboard", "https://news.ycombinator.com/item?id=1"],
@@ -185,6 +200,83 @@ describe("LeadHunter", () => {
     await env.hunter.tick(at("2026-12-09T22:00:00Z"));
     expect(env.calls).toEqual([]);
     expect(env.sent).toEqual([]);
+  });
+});
+
+describe("LeadHunter applications by mail", () => {
+  const hiring = (id: number, contact: string): Post => ({ id, text: `Acme ${id} | Full Stack (React) | REMOTE | Contract<p>Email ${contact} with HN in the subject.`, created_at: "2026-12-08T10:00:00Z" });
+  const mailJob = (id: number, email: string, score = 80): Item => ({ ...job(`hn:${id}`, `Acme ${id} full stack`, score), email });
+  const mail = (body: string) => JSON.stringify({ subject: "HN: React contract", body });
+
+  it("emails a request that asks for applications by mail once, from the configured account, and moves it to sent", async () => {
+    const env = setup({
+      hiring: [hiring(4, "jobs@acme.io")],
+      items: (prompt) => (prompt.includes("hn:4") ? [mailJob(4, "jobs@acme.io")] : []),
+      proposal: () => mail("Hi! I can start this week.\n\nLorenzo Minervino\nhttps://lminervino18.com\nhttps://github.com/lminervino18."),
+    });
+
+    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+
+    expect(env.sentMails).toEqual([{ label: "personal", to: ["jobs@acme.io"], subject: "HN: React contract", body: expect.stringContaining("I can start this week") }]);
+    expect(env.calls.find((call) => call.role === "completion")?.system).toContain('{"subject":"...","body":"..."}');
+    const lead = env.store.board(at("2026-12-01T00:00:00Z"))[0];
+    expect(lead).toMatchObject({ status: "sent", contactEmail: "jobs@acme.io", proposal: expect.stringContaining("I can start this week") });
+    const chat = env.sent.find((entry) => entry.kind === "chat_message");
+    expect(chat?.payload.text).toMatch(/^Pedidos de hoy: mandé 1 postulación por mail \(de 1 pedidos nuevos\)/);
+    expect(chat?.payload.text).toContain("mail enviado a acme.io");
+    expect(chat?.payload.text).not.toContain("Copiar y abrir");
+    expect(env.sent.find((entry) => entry.kind === "push")?.payload.body).toBe("Clientes: 1 mail enviado");
+
+    await env.hunter.tick(at("2026-12-10T22:00:00Z"));
+    expect(env.sentMails).toHaveLength(1);
+  });
+
+  it("leaves an application as a proposal when its mail carries a foreign link or cannot go out", async () => {
+    const env = setup({
+      hiring: [hiring(4, "jobs@acme.io"), hiring(5, "hiring@beta.dev")],
+      items: (prompt) => [...(prompt.includes("hn:4") ? [mailJob(4, "jobs@acme.io", 90)] : []), ...(prompt.includes("hn:5") ? [mailJob(5, "hiring@beta.dev", 80)] : [])],
+      proposal: (prompt) => mail(prompt.includes("Acme 4") ? "See https://evil.example.com/cv" : "Hi, see https://lminervino18.com/projects"),
+      failSend: (to) => to === "hiring@beta.dev",
+    });
+
+    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+
+    expect(env.sentMails).toEqual([]);
+    expect(env.store.board(at("2026-12-01T00:00:00Z")).map((lead) => [lead.status, lead.emailedAt])).toEqual([["proposed", null], ["proposed", null]]);
+    const text = env.sent.find((entry) => entry.kind === "chat_message")?.payload.text;
+    expect(text).toMatch(/^Pedidos de hoy: te dejé 2 propuestas listas/);
+    expect(text).toContain("No pude mandar el mail de la 1, la 2: quedó como propuesta para que la mandes vos.");
+  });
+
+  it("tells the owner once when someone it emailed writes back", async () => {
+    const env = setup({ replies: [{ from: "Ana <Jobs@Acme.io>", date: "2026-12-09T13:00:00-03:00" }, { from: "Other <x@y.com>", date: "2026-12-09T13:00:00-03:00" }] });
+    const lead = env.store.add({ source: "hn", kind: "job", dedupeKey: "hn:4", url: null, title: "Acme full stack", summary: "s", details: "d", budget: null, language: "en", score: 80, reason: "r", contactEmail: "jobs@acme.io" }, at("2026-12-08T10:00:00Z"))!;
+    env.store.reserveEmail(lead.id, at("2026-12-08T22:00:00Z"));
+
+    await env.hunter.tick(at("2026-12-09T17:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T18:05:00Z"));
+
+    expect(env.sent.filter((entry) => entry.kind === "chat_message").map((entry) => entry.payload.text)).toEqual(["Te respondió por mail: Acme full stack. Miralo en tu Gmail."]);
+    expect(env.store.get(lead.id)?.repliedAt).toBe("2026-12-09T17:00:00.000Z");
+  });
+});
+
+describe("application mail checks", () => {
+  const post = (text: string, source = "hn") => ({ key: "hn:1", source, text });
+
+  it("keeps an address only when the post itself gives it", () => {
+    expect(contactEmail("Jobs@Acme.io", post("Email jobs@acme.io"))).toBe("jobs@acme.io");
+    expect(contactEmail("jobs@acme.io", post("write to jobs [at] acme [dot] io"))).toBe("jobs@acme.io");
+    expect(contactEmail("me@evil.com", post("Email jobs@acme.io"))).toBeNull();
+    expect(contactEmail("jobs@acme.io", post("Email jobs@acme.io", "upwork"))).toBeNull();
+    expect(contactEmail("not an email", post("not an email"))).toBeNull();
+  });
+
+  it("lets through only the profile's links", () => {
+    expect(linksAllowed("See https://lminervino18.com and https://github.com/lminervino18/jarvis-personal-assistant.", PROFILE)).toBe(true);
+    expect(linksAllowed("No links at all", PROFILE)).toBe(true);
+    expect(linksAllowed("See https://lminervino18.com.evil.io", PROFILE)).toBe(false);
+    expect(linksAllowed("See https://github.com/someone-else", PROFILE)).toBe(false);
   });
 });
 

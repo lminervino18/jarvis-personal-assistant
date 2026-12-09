@@ -9,6 +9,8 @@ JARVIS looks for freelance work for the owner and leaves proposals ready to send
 
 Instead, sending takes one tap («Copiar y abrir») plus paste and send.
 
+Mail is different. When a request asks for applications by mail, JARVIS sends one from the owner's Gmail without review (owner's decision, 2026-12-08). [Applications by mail](#applications-by-mail) explains how.
+
 ## How it works
 
 - **Every hour** the server reads what is new:
@@ -22,6 +24,21 @@ Instead, sending takes one tap («Copiar y abrir») plus paste and send.
 - If a proposal fails, for example for lack of quota, the digest waits 30 minutes and tries again with the same jobs.
 
 Mail and posts are third-party data: the prompts say so, and the model's output is validated with a schema. A link is kept only when it is https and points to the platform the request came from.
+
+## Applications by mail
+
+When the model reads a request it also returns the address the request asks to apply at. The address is kept only when:
+- it comes from a forum post (Hacker News today; never a platform mail);
+- it is a valid address;
+- its local part and each part of its domain except the ending are in the post itself. «jobs [at] acme [dot] io» passes; an invented address does not.
+
+At 19:00 a request with an address gets a mail instead of a platform proposal:
+- **The mail.** A subject that follows what the post asks for (for example «HN» in the subject), the same closing-in-writing approach, and a signature with the profile's portfolio and GitHub.
+- **Links.** Every link in it must be one of the profile's; otherwise it is not sent and stays a proposal.
+- **Sending.** It goes out from the Gmail account whose address is `applyFrom` in `/data/clients/settings.json`. The request is claimed first (`emailed_at`, status «Propuesta enviada») and then sent. If Gmail fails, the claim is given back and the digest says so. A mail goes out once.
+- **Replies.** Every hour, one search per 20 addresses looks for a reply from anyone emailed in the last 30 days. The first reply sets `replied_at`, tells the owner in the chat and with a push, and marks the card «Respondió». The reply stays in Gmail; nothing of its text is copied.
+
+All the proposals are written before any is stored. A digest that fails half way and tries again 30 minutes later loses none of them.
 
 ## The Trabajo section
 

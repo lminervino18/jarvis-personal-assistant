@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
 import { DateTime } from "luxon";
-import { z } from "zod";
 import type { CalendarStore } from "../agenda/calendar-store.js";
+import { readClientSettings } from "./client-settings.js";
 import { sourceLabel } from "./lead-hunter.js";
 import type { Lead, LeadStore } from "./lead-store.js";
 
@@ -11,8 +10,6 @@ export type Column = (typeof COLUMNS)[number];
 const BOARD_WINDOW_MS = 7 * 24 * 3_600_000;
 const MEETING_MS = 30 * 60_000;
 const CALENDAR_LIMIT = 500;
-
-const Settings = z.object({ meetUrl: z.url().startsWith("https://meet.google.com/").optional() });
 
 export interface BoardCard {
   id: string;
@@ -28,6 +25,9 @@ export interface BoardCard {
   proposal: string | null;
   amountUsd: number | null;
   meeting: { startUtc: string; location: string | null } | null;
+  /** Where JARVIS emailed the application by itself, when it did. */
+  emailedTo: string | null;
+  repliedAt: string | null;
   foundAt: string;
   updatedAt: string;
 }
@@ -62,7 +62,7 @@ export type MoveOutcome = { ok: true; card: BoardCard } | { ok: false; error: "n
 export interface WorkBoardDeps {
   store: LeadStore;
   calendar: CalendarStore;
-  /** JSON with the owner's fixed Meet link, kept on the server outside Git. */
+  /** The clients settings JSON (readClientSettings), for the owner's fixed Meet link. */
   settingsPath: string;
   timezone: string;
 }
@@ -134,6 +134,8 @@ export class WorkBoard {
       proposal: lead.proposal,
       amountUsd: lead.amountUsd,
       meeting: event?.status === "confirmed" ? { startUtc: event.startUtc, location: event.location } : null,
+      emailedTo: lead.emailedAt ? lead.contactEmail : null,
+      repliedAt: lead.repliedAt,
       foundAt: lead.foundAt,
       updatedAt: lead.updatedAt,
     };
@@ -143,7 +145,7 @@ export class WorkBoard {
     const start = new Date(meetingAt);
     const startUtc = start.toISOString();
     const endUtc = new Date(start.getTime() + MEETING_MS).toISOString();
-    const location = this.meetUrl();
+    const location = readClientSettings(this.deps.settingsPath).meetUrl;
     const existing = lead.meetingEventId ? this.deps.calendar.get(lead.meetingEventId) : undefined;
     if (existing) {
       this.deps.calendar.update(existing.id, { startUtc, endUtc, status: "confirmed", ...(location ? { location } : {}) }, now);
@@ -158,13 +160,5 @@ export class WorkBoard {
   private cancelMeeting(lead: Lead, now: Date): void {
     const event = lead.meetingEventId ? this.deps.calendar.get(lead.meetingEventId) : undefined;
     if (event?.status === "confirmed" && Date.parse(event.startUtc) > now.getTime()) this.deps.calendar.update(event.id, { status: "cancelled" }, now);
-  }
-
-  private meetUrl(): string | undefined {
-    try {
-      return Settings.parse(JSON.parse(readFileSync(this.deps.settingsPath, "utf8"))).meetUrl;
-    } catch {
-      return undefined;
-    }
   }
 }

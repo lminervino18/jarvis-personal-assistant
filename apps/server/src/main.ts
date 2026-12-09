@@ -414,7 +414,8 @@ if (media && runtime.complete) {
   );
 }
 const leadStore = new LeadStore(db);
-const workBoard = new WorkBoard({ store: leadStore, calendar: new CalendarStore(db), settingsPath: join(config.dataDir, "clients", "settings.json"), timezone: config.timezone });
+const clientSettingsPath = join(config.dataDir, "clients", "settings.json");
+const workBoard = new WorkBoard({ store: leadStore, calendar: new CalendarStore(db), settingsPath: clientSettingsPath, timezone: config.timezone });
 services.work = workBoard;
 if (runtime.complete) {
   const leadHunter = new LeadHunter({
@@ -423,6 +424,7 @@ if (runtime.complete) {
     complete: runtime.complete.bind(runtime),
     outbox: new Outbox(db),
     profilePath: join(config.dataDir, "clients", "profile.md"),
+    settingsPath: clientSettingsPath,
     timezone: config.timezone,
     log: logger,
   });

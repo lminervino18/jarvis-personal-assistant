@@ -28,6 +28,8 @@ function view(card: BoardCard) {
     ...(card.proposal ? { proposal: card.proposal } : {}),
     ...(card.amountUsd ? { paidUsd: card.amountUsd } : {}),
     ...(card.meeting ? { meetingAt: card.meeting.startUtc } : {}),
+    ...(card.emailedTo ? { emailedTo: card.emailedTo } : {}),
+    ...(card.repliedAt ? { repliedAt: card.repliedAt } : {}),
     updatedAt: card.updatedAt,
   };
 }

@@ -24,11 +24,18 @@ export interface Lead {
   amountUsd: number | null;
   meetingEventId: string | null;
   paidAt: string | null;
+  /** Where the request asks for applications by mail, checked against its own text. */
+  contactEmail: string | null;
+  emailedAt: string | null;
+  repliedAt: string | null;
   foundAt: string;
   updatedAt: string;
 }
 
-export type NewLead = Omit<Lead, "id" | "proposal" | "status" | "amountUsd" | "meetingEventId" | "paidAt" | "foundAt" | "updatedAt"> & { dedupeKey: string };
+export type NewLead = Omit<Lead, "id" | "proposal" | "status" | "amountUsd" | "meetingEventId" | "paidAt" | "contactEmail" | "emailedAt" | "repliedAt" | "foundAt" | "updatedAt"> & {
+  dedupeKey: string;
+  contactEmail?: string | null;
+};
 
 /** A move on the board: the new status, and what goes with it. */
 export interface LeadMove {
@@ -54,6 +61,9 @@ interface LeadRow {
   amount_usd: number | null;
   meeting_event_id: string | null;
   paid_at: string | null;
+  contact_email: string | null;
+  emailed_at: string | null;
+  replied_at: string | null;
   found_at: string;
   updated_at: string;
 }
@@ -76,6 +86,9 @@ function toLead(row: LeadRow): Lead {
     amountUsd: row.amount_usd,
     meetingEventId: row.meeting_event_id,
     paidAt: row.paid_at,
+    contactEmail: row.contact_email,
+    emailedAt: row.emailed_at,
+    repliedAt: row.replied_at,
     foundAt: row.found_at,
     updatedAt: row.updated_at,
   };
@@ -101,10 +114,10 @@ export class LeadStore {
     const at = now.toISOString();
     const inserted = this.db
       .prepare(
-        `INSERT OR IGNORE INTO leads (id, source, kind, dedupe_key, url, title, summary, details, budget, language, score, reason, status, found_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
+        `INSERT OR IGNORE INTO leads (id, source, kind, dedupe_key, url, title, summary, details, budget, language, score, reason, contact_email, status, found_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`,
       )
-      .run(id, lead.source, lead.kind, lead.dedupeKey, lead.url, lead.title, lead.summary, lead.details, lead.budget, lead.language, lead.score, lead.reason, at, at);
+      .run(id, lead.source, lead.kind, lead.dedupeKey, lead.url, lead.title, lead.summary, lead.details, lead.budget, lead.language, lead.score, lead.reason, lead.contactEmail ?? null, at, at);
     return inserted.changes ? this.get(id) : undefined;
   }
 
@@ -166,6 +179,29 @@ export class LeadStore {
       )
       .run({ id, status: move.status, at, paid: paid ? 1 : 0, amount: move.amountUsd ?? null, event: move.meetingEventId ?? null });
     return this.get(id);
+  }
+
+  /** Claims a request's application mail before it goes out, so it is sent once; false when it already was. */
+  reserveEmail(id: string, now: Date): boolean {
+    const at = now.toISOString();
+    return this.db.prepare("UPDATE leads SET status = 'sent', emailed_at = ?, updated_at = ? WHERE id = ? AND emailed_at IS NULL AND contact_email IS NOT NULL").run(at, at, id).changes === 1;
+  }
+
+  /** Gives the claim back when the mail could not go out: the request is a proposal for the owner again. */
+  releaseEmail(id: string, now: Date): void {
+    this.db.prepare("UPDATE leads SET status = 'proposed', emailed_at = NULL, updated_at = ? WHERE id = ?").run(now.toISOString(), id);
+  }
+
+  /** Requests JARVIS emailed after `since` that have no answer yet. */
+  awaitingReply(since: Date): Lead[] {
+    const rows = this.db
+      .prepare("SELECT * FROM leads WHERE emailed_at >= ? AND replied_at IS NULL AND contact_email IS NOT NULL AND status NOT IN ('lost', 'skipped') ORDER BY emailed_at")
+      .all(since.toISOString()) as LeadRow[];
+    return rows.map(toLead);
+  }
+
+  markReplied(id: string, now: Date): boolean {
+    return this.db.prepare("UPDATE leads SET replied_at = ?, updated_at = ? WHERE id = ? AND replied_at IS NULL").run(now.toISOString(), now.toISOString(), id).changes === 1;
   }
 
   /** The agenda events that are meetings with a client. */
