@@ -45,7 +45,7 @@ Each publication is a square tile like Archivos: a live, shrunken preview (pages
 
 ## Previews
 
-Pages and apps are shown in an `iframe` of their real URL, three times the tile's size and scaled down, with `sandbox="allow-scripts allow-same-origin"` (their own origin, never the app's), no taps and no forms. For that, the pages host answers `frame-ancestors <the JARVIS origin>` instead of `'none'`, and the app's CSP allows `frame-src` of the public domain. Nothing else can frame a page. Photo download links show the owner-only attachment.
+Pages and apps are shown in an `iframe` of their real URL, three times the tile's size and scaled down, with `sandbox="allow-scripts allow-same-origin"` (their own origin, never the app's), no taps and no forms. For that, the pages host answers `frame-ancestors <the JARVIS origin>` instead of `'none'`, and the app's CSP allows `frame-src` of the public domain. Apps write their own security headers (the builder usually sends `X-Frame-Options: DENY` and `frame-ancestors 'none'`), so Caddy rewrites them on the way out: it drops `X-Frame-Options` and sets `frame-ancestors` to the JARVIS origin (`infra/caddy/Caddyfile`, `@app`). Nothing else can frame a page or an app. Photo download links show the owner-only attachment.
 
 ## Expiry
 

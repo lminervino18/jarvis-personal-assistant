@@ -49,6 +49,8 @@
 	@app path_regexp app ^/a/([a-z0-9]{24})(/.*)?$
 	handle @app {
 		reverse_proxy app-{re.app.1}:8080 {
+			header_down -X-Frame-Options
+			header_down Content-Security-Policy "frame-ancestors [^;]*" "frame-ancestors https://{$JARVIS_DOMAIN}"
 			flush_interval -1
 			transport http {
 				dial_timeout 3s
