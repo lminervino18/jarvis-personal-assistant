@@ -10,6 +10,8 @@ export type Column = (typeof COLUMNS)[number];
 const BOARD_WINDOW_MS = 7 * 24 * 3_600_000;
 const MEETING_MS = 30 * 60_000;
 const CALENDAR_LIMIT = 500;
+const CALL_HOURS = { from: 18, to: 21 };
+const CALL_DAYS = 5;
 
 export interface BoardCard {
   id: string;
@@ -28,6 +30,8 @@ export interface BoardCard {
   /** Where JARVIS emailed the application by itself, when it did. */
   emailedTo: string | null;
   repliedAt: string | null;
+  /** JARVIS handed the mail conversation to the owner. */
+  needsOwner: boolean;
   foundAt: string;
   updatedAt: string;
 }
@@ -89,7 +93,7 @@ export class WorkBoard {
     const status = request.to === "possible" ? (lead.proposal ? "proposed" : "new") : request.to;
     const moved = this.deps.store.move(
       id,
-      { status, ...(request.to === "paid" ? { amountUsd: Math.round(request.amountUsd as number) } : {}), ...(meetingEventId ? { meetingEventId } : {}) },
+      { status, ...(request.amountUsd ? { amountUsd: Math.round(request.amountUsd) } : {}), ...(meetingEventId ? { meetingEventId } : {}) },
       now,
     );
     return { ok: true, card: this.card(moved as Lead) };
@@ -102,6 +106,29 @@ export class WorkBoard {
     if (lead.status === "new" && lead.kind === "job") this.deps.store.move(id, { status: "proposed" }, now);
     const edited = this.deps.store.setProposal(id, proposal, now);
     return edited ? this.card(edited) : undefined;
+  }
+
+  /**
+   * Half-hour slots for a client call on the next working days, from 18 to 21 in the owner's time zone,
+   * that the agenda leaves free, as UTC instants, the soonest first.
+   */
+  freeSlots(now: Date): string[] {
+    const days: DateTime[] = [];
+    for (let day = DateTime.fromJSDate(now, { zone: this.deps.timezone }).plus({ days: 1 }).startOf("day"); days.length < CALL_DAYS; day = day.plus({ days: 1 })) {
+      if (day.weekday <= 5) days.push(day);
+    }
+    const busy = this.deps.calendar
+      .occurrences(days[0]!.toUTC().toISO() as string, days.at(-1)!.endOf("day").toUTC().toISO() as string, CALENDAR_LIMIT)
+      .occurrences.filter(({ event }) => event.status === "confirmed" && !event.allDay)
+      .map(({ startUtc, endUtc }) => ({ start: Date.parse(startUtc), end: endUtc ? Date.parse(endUtc) : Date.parse(startUtc) + MEETING_MS }));
+    return days.flatMap((day) => {
+      const slots: string[] = [];
+      for (let start = day.set({ hour: CALL_HOURS.from }); start.plus(MEETING_MS) <= day.set({ hour: CALL_HOURS.to }); start = start.plus(MEETING_MS)) {
+        const from = start.toMillis();
+        if (!busy.some((event) => event.start < from + MEETING_MS && event.end > from)) slots.push(start.toUTC().toISO() as string);
+      }
+      return slots;
+    });
   }
 
   /** The agenda between two instants, with the client meetings marked. */
@@ -136,6 +163,7 @@ export class WorkBoard {
       meeting: event?.status === "confirmed" ? { startUtc: event.startUtc, location: event.location } : null,
       emailedTo: lead.emailedAt ? lead.contactEmail : null,
       repliedAt: lead.repliedAt,
+      needsOwner: lead.ownerNeededAt !== null,
       foundAt: lead.foundAt,
       updatedAt: lead.updatedAt,
     };

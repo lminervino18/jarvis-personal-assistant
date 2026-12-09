@@ -30,6 +30,7 @@ function view(card: BoardCard) {
     ...(card.meeting ? { meetingAt: card.meeting.startUtc } : {}),
     ...(card.emailedTo ? { emailedTo: card.emailedTo } : {}),
     ...(card.repliedAt ? { repliedAt: card.repliedAt } : {}),
+    ...(card.needsOwner ? { needsOwner: true } : {}),
     updatedAt: card.updatedAt,
   };
 }

@@ -25,6 +25,8 @@ export interface GmailMessageSummary {
 }
 
 export interface GmailMessage extends GmailMessageSummary {
+  /** The RFC 822 Message-ID header, to answer in the same conversation; absent when the mail has none. */
+  headerId?: string;
   body: string;
   bodyTruncated: boolean;
   attachments: GmailAttachment[];
@@ -181,5 +183,6 @@ export function toLabel(raw: z.infer<typeof RawLabelSchema>): GmailLabel {
 export function toMessage(raw: RawMessage, timezone: string): GmailMessage {
   const attachments = (raw.payload ? rawAttachments(raw.payload) : []).map(({ attachmentId: _id, data: _data, ...file }, index) => ({ index, ...file }));
   const { body, truncated } = extractBody(raw.payload);
-  return { ...toSummary(raw, timezone), body, bodyTruncated: truncated, attachments };
+  const headerId = header(raw.payload, "Message-ID");
+  return { ...toSummary(raw, timezone), ...(headerId ? { headerId } : {}), body, bodyTruncated: truncated, attachments };
 }

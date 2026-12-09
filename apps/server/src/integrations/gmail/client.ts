@@ -76,8 +76,8 @@ export class GmailClient {
   }
 
   /** Sends an RFC 2822 message (base64url) and returns its ids. */
-  async send(label: GmailAccountLabel, raw: string): Promise<{ id: string; threadId: string }> {
-    const sent = (await this.mutate(label, "POST", "/messages/send", { raw })) as { id?: string; threadId?: string } | undefined;
+  async send(label: GmailAccountLabel, raw: string, threadId?: string): Promise<{ id: string; threadId: string }> {
+    const sent = (await this.mutate(label, "POST", "/messages/send", { raw, ...(threadId ? { threadId } : {}) })) as { id?: string; threadId?: string } | undefined;
     return { id: sent?.id ?? "", threadId: sent?.threadId ?? "" };
   }
 

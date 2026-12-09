@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
+import type { GmailAccountLabel } from "@jarvis/contracts";
 import { z } from "zod";
+import type { GmailService } from "../integrations/gmail/gmail-service.js";
+
+const ACCOUNTS: GmailAccountLabel[] = ["personal", "work"];
 
 const Settings = z.object({
   meetUrl: z.url().startsWith("https://meet.google.com/").optional(),
@@ -18,4 +22,11 @@ export function readClientSettings(path: string): ClientSettings {
   } catch {
     return {};
   }
+}
+
+/** The connected Gmail account whose address is applyFrom: applications and answers to clients go out from it. */
+export function applySender(gmail: Pick<GmailService, "emailFor"> | undefined, settingsPath: string): GmailAccountLabel | undefined {
+  const from = readClientSettings(settingsPath).applyFrom?.toLowerCase();
+  if (!from || !gmail) return undefined;
+  return ACCOUNTS.find((label) => gmail.emailFor(label)?.toLowerCase() === from);
 }

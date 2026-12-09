@@ -12,16 +12,15 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 interface Mail { id: string; from: string; subject: string; body: string }
-interface Reply { from: string; date: string }
 interface SentMail { label: string; to: string[]; subject: string; body: string }
 
-function fakeGmail(mails: Mail[], replies: Reply[] = [], failSend: (to: string) => boolean = () => false) {
+function fakeGmail(mails: Mail[], failSend: (to: string) => boolean = () => false) {
   const threadsRead: string[] = [];
   const sentMails: SentMail[] = [];
   const summary = (id: string, from: string, subject: string, date: string) => ({ messageId: id, threadId: `t-${id}`, from, to: "owner@example.com", subject, date, snippet: "", labels: [], account: "personal" as const, accountEmail: "owner@example.com" });
   const gmail = {
     search: async (_account: string, query: string) => ({
-      items: query.includes("upwork.com") ? mails.map((mail) => summary(mail.id, mail.from, mail.subject, "")) : replies.map((reply, index) => summary(`r${index}`, reply.from, "Re: hi", reply.date)),
+      items: query.includes("upwork.com") ? mails.map((mail) => summary(mail.id, mail.from, mail.subject, "")) : [],
       unavailable: [],
     }),
     getThread: async (_label: string, threadId: string) => {
@@ -61,7 +60,7 @@ type Item = { input: string; kind: string; title: string; url: string | null; bu
 
 const PROFILE = "Lorenzo Minervino, ingeniero en informática recibido. USD 25/h, mínimo USD 200. Portfolio: https://lminervino18.com. GitHub: https://github.com/lminervino18";
 
-function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items?: (prompt: string) => Item[]; proposal?: (prompt: string) => string; profile?: boolean; replies?: Reply[]; failSend?: (to: string) => boolean } = {}) {
+function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items?: (prompt: string) => Item[]; proposal?: (prompt: string) => string; profile?: boolean; failSend?: (to: string) => boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-leads-"));
   dirs.push(dir);
   const profilePath = join(dir, "profile.md");
@@ -71,7 +70,7 @@ function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items
   const store = new LeadStore(openMigratedDatabase(":memory:"));
   const calls: CompletionRequest[] = [];
   const sent: { kind: string; dedupeKey: string; payload: { text?: string; cards?: { kind: string; title?: string; text?: string; url?: string }[]; body?: string; url?: string } }[] = [];
-  const { gmail, threadsRead, sentMails } = fakeGmail(options.mails ?? [], options.replies, options.failSend);
+  const { gmail, threadsRead, sentMails } = fakeGmail(options.mails ?? [], options.failSend);
   const hunter = new LeadHunter({
     store,
     gmail,
@@ -120,7 +119,7 @@ describe("LeadHunter", () => {
       ],
     });
 
-    await env.hunter.tick(at("2026-12-09T12:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T09:00:00Z"));
 
     const fast = env.calls.filter((call) => call.role === "fast");
     const read = fast.map((call) => call.prompt).join();
@@ -136,19 +135,19 @@ describe("LeadHunter", () => {
     expect(env.sent.map((entry) => entry.kind)).toEqual(["chat_message", "push"]);
     expect(env.sent[0]?.payload.text).toMatch(/^Te invitaron en Contra: Dashboard invite/);
 
-    await env.hunter.tick(at("2026-12-09T13:05:00Z"));
+    await env.hunter.tick(at("2026-12-09T10:05:00Z"));
     expect(env.calls.filter((call) => call.role === "fast")).toHaveLength(fast.length);
   });
 
-  it("writes proposals for the best requests at 19:00 and leaves them in the chat with a notification, once a day", async () => {
+  it("writes proposals for the best requests at 10:00 and leaves them in the chat with a notification, once a day", async () => {
     const env = setup({
       mails: [{ id: "m1", from: "jobs@workana.com", subject: "Proyectos", body: "varios" }],
       items: () => [job("gmail:m1", "Landing", 90, "https://www.workana.com/job/landing"), job("gmail:m1", "App", 75, "https://www.workana.com/job/app"), job("gmail:m1", "Logo", 30, "https://www.workana.com/job/logo")],
     });
-    await env.hunter.tick(at("2026-12-09T21:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T12:00:00Z"));
     expect(env.sent).toEqual([]);
 
-    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:00:00Z"));
 
     expect(env.calls.filter((call) => call.role === "completion")).toHaveLength(2);
     expect(env.calls.find((call) => call.role === "completion")?.prompt).toContain("We need a landing page for our bakery.");
@@ -159,7 +158,7 @@ describe("LeadHunter", () => {
     expect(env.sent.find((entry) => entry.kind === "push")?.payload).toMatchObject({ body: "Clientes: 2 propuestas listas para mandar", url: "/trabajo" });
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z"))).toEqual([]);
 
-    await env.hunter.tick(at("2026-12-09T23:30:00Z"));
+    await env.hunter.tick(at("2026-12-09T14:30:00Z"));
     expect(env.sent.filter((entry) => entry.kind === "chat_message")).toHaveLength(1);
   });
 
@@ -170,20 +169,20 @@ describe("LeadHunter", () => {
       items: () => [job("gmail:m1", "Landing", 90, "https://www.workana.com/job/landing")],
       proposal: () => { if (fail) throw new Error("quota"); return "Hola, lo armo."; },
     });
-    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:00:00Z"));
     expect(env.sent).toEqual([]);
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z"))).toHaveLength(1);
 
     fail = false;
-    await env.hunter.tick(at("2026-12-09T22:10:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:10:00Z"));
     expect(env.sent).toEqual([]);
-    await env.hunter.tick(at("2026-12-09T22:31:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:31:00Z"));
     expect(env.sent.find((entry) => entry.kind === "chat_message")?.payload.cards?.[1]).toMatchObject({ text: "Hola, lo armo." });
   });
 
-  it("says so at 19:00 when nothing fits, without a notification", async () => {
+  it("says so at 10:00 when nothing fits, without a notification", async () => {
     const env = setup();
-    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:00:00Z"));
     expect(env.sent).toMatchObject([{ kind: "chat_message", payload: { text: "Hoy no llegaron pedidos nuevos. Mañana sigo buscando." } }]);
   });
 
@@ -197,7 +196,7 @@ describe("LeadHunter", () => {
 
   it("does nothing without the owner's profile", async () => {
     const env = setup({ profile: false, mails: [{ id: "m1", from: "jobs@workana.com", subject: "Proyectos", body: "uno" }] });
-    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:00:00Z"));
     expect(env.calls).toEqual([]);
     expect(env.sent).toEqual([]);
   });
@@ -215,7 +214,7 @@ describe("LeadHunter applications by mail", () => {
       proposal: () => mail("Hi! I can start this week.\n\nLorenzo Minervino\nhttps://lminervino18.com\nhttps://github.com/lminervino18."),
     });
 
-    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:00:00Z"));
 
     expect(env.sentMails).toEqual([{ label: "personal", to: ["jobs@acme.io"], subject: "HN: React contract", body: expect.stringContaining("I can start this week") }]);
     expect(env.calls.find((call) => call.role === "completion")?.system).toContain('{"subject":"...","body":"..."}');
@@ -227,7 +226,7 @@ describe("LeadHunter applications by mail", () => {
     expect(chat?.payload.text).not.toContain("Copiar y abrir");
     expect(env.sent.find((entry) => entry.kind === "push")?.payload.body).toBe("Clientes: 1 mail enviado");
 
-    await env.hunter.tick(at("2026-12-10T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-10T13:00:00Z"));
     expect(env.sentMails).toHaveLength(1);
   });
 
@@ -239,25 +238,13 @@ describe("LeadHunter applications by mail", () => {
       failSend: (to) => to === "hiring@beta.dev",
     });
 
-    await env.hunter.tick(at("2026-12-09T22:00:00Z"));
+    await env.hunter.tick(at("2026-12-09T13:00:00Z"));
 
     expect(env.sentMails).toEqual([]);
     expect(env.store.board(at("2026-12-01T00:00:00Z")).map((lead) => [lead.status, lead.emailedAt])).toEqual([["proposed", null], ["proposed", null]]);
     const text = env.sent.find((entry) => entry.kind === "chat_message")?.payload.text;
     expect(text).toMatch(/^Pedidos de hoy: te dejé 2 propuestas listas/);
     expect(text).toContain("No pude mandar el mail de la 1, la 2: quedó como propuesta para que la mandes vos.");
-  });
-
-  it("tells the owner once when someone it emailed writes back", async () => {
-    const env = setup({ replies: [{ from: "Ana <Jobs@Acme.io>", date: "2026-12-09T13:00:00-03:00" }, { from: "Other <x@y.com>", date: "2026-12-09T13:00:00-03:00" }] });
-    const lead = env.store.add({ source: "hn", kind: "job", dedupeKey: "hn:4", url: null, title: "Acme full stack", summary: "s", details: "d", budget: null, language: "en", score: 80, reason: "r", contactEmail: "jobs@acme.io" }, at("2026-12-08T10:00:00Z"))!;
-    env.store.reserveEmail(lead.id, at("2026-12-08T22:00:00Z"));
-
-    await env.hunter.tick(at("2026-12-09T17:00:00Z"));
-    await env.hunter.tick(at("2026-12-09T18:05:00Z"));
-
-    expect(env.sent.filter((entry) => entry.kind === "chat_message").map((entry) => entry.payload.text)).toEqual(["Te respondió por mail: Acme full stack. Miralo en tu Gmail."]);
-    expect(env.store.get(lead.id)?.repliedAt).toBe("2026-12-09T17:00:00.000Z");
   });
 });
 

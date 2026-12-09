@@ -17,6 +17,7 @@ export interface BoardCard {
   meeting: { startUtc: string; location: string | null } | null;
   emailedTo: string | null;
   repliedAt: string | null;
+  needsOwner: boolean;
   foundAt: string;
   updatedAt: string;
 }
@@ -110,7 +111,8 @@ export function cardMeta(card: BoardCard): string {
   const parts = [card.source];
   if (card.kind === "invitation") parts.push("Invitación");
   if (card.kind === "message") parts.push("Mensaje");
-  if (card.repliedAt) parts.push("Respondió");
+  if (card.needsOwner) parts.push("Te toca responder");
+  else if (card.repliedAt) parts.push("Respondió");
   else if (card.emailedTo) parts.push("Mail enviado");
   if (card.budget) parts.push(card.budget);
   if (card.column === "possible" && card.kind === "job") parts.push(`${card.score}/100`);

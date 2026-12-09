@@ -13,6 +13,10 @@ export interface OutgoingMail {
   subject: string;
   body: string;
   files?: MailFile[];
+  /** The Message-ID header of the mail this one answers, so it lands in the same conversation. */
+  inReplyTo?: string;
+  /** The Gmail thread this mail belongs to. */
+  threadId?: string;
 }
 
 const LINE = 76;
@@ -56,6 +60,7 @@ export function buildRawMail(mail: OutgoingMail): string {
     `To: ${mail.to.map(headerSafe).join(", ")}`,
     ...(mail.cc?.length ? [`Cc: ${mail.cc.map(headerSafe).join(", ")}`] : []),
     `Subject: ${encodedWord(headerSafe(mail.subject))}`,
+    ...(mail.inReplyTo ? [`In-Reply-To: ${headerSafe(mail.inReplyTo)}`, `References: ${headerSafe(mail.inReplyTo)}`] : []),
     "MIME-Version: 1.0",
   ];
   if (!mail.files?.length) return Buffer.from(`${headers.join("\r\n")}\r\n${textPart(mail.body)}`, "utf8").toString("base64url");

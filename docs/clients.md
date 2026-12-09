@@ -19,7 +19,7 @@ Mail is different. When a request asks for applications by mail, JARVIS sends on
 - Account mails (codes, passwords, sign-ins, invoices) are marked as read and never reach the model.
 - Haiku extracts each work request and scores it from 0 to 100 against the owner's profile. Every input is read only once.
 - **Invitations and messages from a client** go to the chat and to the phone right away.
-- **At 19:00** (the server's time zone), Sonnet writes a proposal for up to five of the best jobs scoring 60 or more. Each proposal is in the request's language, English or Spanish. It aims to close in writing, with scope, the matching offer's price and a timeline. It asks for a short call only when the request is big or cannot be quoted without talking.
+- **At 10:00** (the server's time zone: 8:00 in New York, 14:00 in Madrid, so a mail lands as the client's day starts), Sonnet writes a proposal for up to five of the best jobs scoring 60 or more. Each proposal is in the request's language, English or Spanish. It aims to close in writing, with scope, the matching offer's price and a timeline. It asks for a short call only when the request is big or cannot be quoted without talking.
 - The chat gets one message with, for each job, the link and a document card with «Copiar». A push notification opens the Trabajo section. Jobs left out are not shown again.
 - If a proposal fails, for example for lack of quota, the digest waits 30 minutes and tries again with the same jobs.
 
@@ -32,13 +32,24 @@ When the model reads a request it also returns the address the request asks to a
 - it is a valid address;
 - its local part and each part of its domain except the ending are in the post itself. «jobs [at] acme [dot] io» passes; an invented address does not.
 
-At 19:00 a request with an address gets a mail instead of a platform proposal:
+At 10:00 a request with an address gets a mail instead of a platform proposal:
 - **The mail.** A subject that follows what the post asks for (for example «HN» in the subject), the same closing-in-writing approach, and a signature with the profile's portfolio and GitHub.
 - **Links.** Every link in it must be one of the profile's; otherwise it is not sent and stays a proposal.
 - **Sending.** It goes out from the Gmail account whose address is `applyFrom` in `/data/clients/settings.json`. The request is claimed first (`emailed_at`, status «Propuesta enviada») and then sent. If Gmail fails, the claim is given back and the digest says so. A mail goes out once.
-- **Replies.** Every hour, one search per 20 addresses looks for a reply from anyone emailed in the last 30 days. The first reply sets `replied_at`, tells the owner in the chat and with a push, and marks the card «Respondió». The reply stays in Gmail; nothing of its text is copied.
+- **Replies.** JARVIS answers them on its own; see [Answers to clients](#answers-to-clients).
 
 All the proposals are written before any is stored. A digest that fails half way and tries again 30 minutes later loses none of them.
+
+## Answers to clients
+
+Since 2026-12-09 (owner's decision) JARVIS runs the mail conversation with a client who answers an application. `LeadReplies` (`lead-replies.ts`) works like this:
+- **When it looks.** Every 2 minutes, while there are conversations open. A conversation is open when the request was emailed in the last 30 days, its card is «Propuesta enviada», «En reunión» or «En producción», and it was not handed to the owner. One Gmail search covers 20 addresses.
+- **What it answers with.** A new mail from the client is claimed first (`handled_through`), so it is handled once. JARVIS then reads the thread and asks Sonnet for a decision: reply, stay silent (automatic answers, thanks) or hand over. The prompt gets the profile, the original request, the application and the last 8 mails.
+- **How much it can do.** The owner lets it handle everything with what the profile says, personal data included. It can close the deal within the profile's prices: the card goes to «En producción» with the agreed amount. If the request is big or unclear, or the client asks to talk, it offers 2 or 3 free half-hour slots from 18 to 21 (owner's time) on the next 5 working days. Once the client picks one, it books it in the agenda with the fixed Meet and the card goes to «En reunión».
+- **What the owner must do.** Signing, invoicing or a technical test are left to the owner as a task in the chat, and the conversation goes on.
+- **How it sends.** The answer goes out from the `applyFrom` account in the same Gmail thread (`threadId`, `In-Reply-To`). Its links must be the profile's or the Meet link, and the slot must be one of the free ones. Otherwise it is not sent and the conversation is handed over.
+- **When it hands over.** When the profile lacks the answer, the mail looks like a scam, the decision fails three times, or the conversation reaches 8 answers. The card shows «Te toca responder» and JARVIS stays out of that conversation.
+- **What the owner sees.** Every answer, call, closed deal or rejection («Perdido») goes to the chat with the text sent and a push.
 
 ## The Trabajo section
 

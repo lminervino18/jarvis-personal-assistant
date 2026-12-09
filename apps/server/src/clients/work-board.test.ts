@@ -33,6 +33,22 @@ function setup(settings: object | null = { meetUrl: MEET }) {
 }
 
 describe("WorkBoard", () => {
+  it("offers half-hour call slots from 18 to 21 on the next working days that the agenda leaves free", () => {
+    const { calendar, work } = setup();
+    calendar.create({ title: "Dentista", startUtc: "2026-12-11T21:30:00Z", endUtc: "2026-12-11T22:30:00Z", timezone: "America/Argentina/Buenos_Aires" }, at("2026-12-09T12:00:00Z"));
+
+    const slots = work.freeSlots(at("2026-12-10T02:00:00Z"));
+
+    expect(slots).toHaveLength(5 * 6 - 2);
+    expect(slots.slice(0, 7)).toEqual([
+      "2026-12-10T21:00:00.000Z", "2026-12-10T21:30:00.000Z", "2026-12-10T22:00:00.000Z", "2026-12-10T22:30:00.000Z", "2026-12-10T23:00:00.000Z", "2026-12-10T23:30:00.000Z",
+      "2026-12-11T21:00:00.000Z",
+    ]);
+    expect(slots).not.toContain("2026-12-11T21:30:00.000Z");
+    expect(slots).not.toContain("2026-12-11T22:00:00.000Z");
+    expect(slots.some((slot) => slot.startsWith("2026-12-12") || slot.startsWith("2026-12-13"))).toBe(false);
+  });
+
   it("shows this week's proposals and client messages and everything in progress, nothing else", () => {
     const { store, work, add } = setup();
     const proposed = add();

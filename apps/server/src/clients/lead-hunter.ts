@@ -5,22 +5,19 @@ import { z } from "zod";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
 import { parseStructuredJson } from "../runtime/model-profiles.js";
 import type { Outbox } from "../worker/outbox.js";
-import { readClientSettings } from "./client-settings.js";
+import { applySender } from "./client-settings.js";
 import { hackerNewsInputs, mailInputs, type GmailReader, type LeadInput } from "./lead-sources.js";
 import type { Lead, LeadStore } from "./lead-store.js";
 
 const COLLECT_EVERY_MS = 60 * 60_000;
 const RETRY_DIGEST_MS = 30 * 60_000;
 const BATCH_SIZE = 6;
-const DIGEST_HOUR = 19;
+const DIGEST_HOUR = 10;
 const MAX_PROPOSALS = 5;
 const MIN_SCORE = 60;
 const PENDING_WINDOW_MS = 3 * 24 * 3_600_000;
 const CALL_TIMEOUT_MS = 3 * 60_000;
 const DETAILS_LIMIT = 3_000;
-const REPLY_WINDOW_MS = 30 * 24 * 3_600_000;
-const REPLY_BATCH = 20;
-const ACCOUNTS: GmailAccountLabel[] = ["personal", "work"];
 const URL_PATTERN = /https?:\/\/[^\s<>()"'\]]+/gi;
 const EmailAddress = z.email();
 const MailDraft = z.object({ subject: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(6_000) });
@@ -104,6 +101,12 @@ export function linksAllowed(text: string, profile: string): boolean {
   return (text.match(URL_PATTERN) ?? []).map(bareUrl).every((url) => allowed.some((base) => url === base || url.startsWith(base.endsWith("/") ? base : `${base}/`)));
 }
 
+/** Leaves a message in the chat and a notification that opens Trabajo, once per key. */
+export function notifyOwner(outbox: Pick<Outbox, "enqueue">, key: string, text: string, cards: Card[], now: Date, push = text): void {
+  outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
+  outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: push.slice(0, 180), tag: key, url: "/trabajo" } }, now);
+}
+
 function dedupeKey(item: FoundItem, input: LeadInput, link: string | null): string {
   if (input.url) return input.key;
   if (link) {
@@ -161,8 +164,8 @@ ${channel}`;
 
 /**
  * Finds work for the owner: every hour it reads the platforms' new mails and Hacker News's monthly threads,
- * and tells the owner right away when a client invited them, wrote to them or answered a mail. Every day
- * at 19:00 it writes proposals for the best requests and leaves them in the chat with a notification.
+ * and tells the owner right away when a client invited them or wrote to them. Every day
+ * at 10:00 it writes proposals for the best requests and leaves them in the chat with a notification.
  * A request that asks for applications by mail gets one from the owner's Gmail without review (owner's
  * decision, 2026-12-08); proposals on platforms are never sent by a program: the owner sends them.
  */
@@ -183,7 +186,6 @@ export class LeadHunter {
       if (now.getTime() - this.collectedAt >= COLLECT_EVERY_MS) {
         this.collectedAt = now.getTime();
         await this.collect(now, profile);
-        await this.watchReplies(now);
       }
       const day = DateTime.fromJSDate(now).setZone(this.deps.timezone);
       if (day.hour >= DIGEST_HOUR && now.getTime() >= this.digestRetryAt && !this.deps.store.digestSent(day.toISODate() as string)) {
@@ -291,7 +293,7 @@ export class LeadHunter {
         return;
       }
     }
-    const sender = this.sender();
+    const sender = applySender(this.deps.gmail, this.deps.settingsPath);
     const done: { lead: Lead; delivery?: Delivery }[] = [];
     for (const { lead, proposal, mail } of drafts) {
       store.propose(lead.id, proposal, now);
@@ -315,13 +317,6 @@ export class LeadHunter {
     return { lead, proposal: mail.body, mail };
   }
 
-  /** The Gmail account applications go out from: the one whose address is applyFrom in the settings. */
-  private sender(): GmailAccountLabel | undefined {
-    const from = readClientSettings(this.deps.settingsPath).applyFrom?.toLowerCase();
-    if (!from || !this.deps.gmail) return undefined;
-    return ACCOUNTS.find((label) => this.deps.gmail?.emailFor(label)?.toLowerCase() === from);
-  }
-
   /** Sends one application by mail, once: it is claimed before it goes out and given back if it fails. */
   private async apply(lead: Lead, mail: MailDraft, sender: GmailAccountLabel, profile: string, now: Date): Promise<Delivery> {
     const { store, gmail, log } = this.deps;
@@ -337,33 +332,12 @@ export class LeadHunter {
     }
   }
 
-  /** Tells the owner when someone JARVIS emailed in the last month writes back; the reply itself stays in Gmail. */
-  private async watchReplies(now: Date): Promise<void> {
-    const { store, gmail, log } = this.deps;
-    const sender = this.sender();
-    if (!gmail || !sender) return;
-    const waiting = store.awaitingReply(new Date(now.getTime() - REPLY_WINDOW_MS));
-    try {
-      for (let start = 0; start < waiting.length; start += REPLY_BATCH) {
-        const batch = waiting.slice(start, start + REPLY_BATCH);
-        const found = await gmail.search(sender, `from:(${batch.map((lead) => lead.contactEmail).join(" OR ")}) newer_than:2d`, 50);
-        for (const lead of batch) {
-          const answered = found.items.some((message) => message.from.toLowerCase().includes(lead.contactEmail as string) && (!message.date || Date.parse(message.date) > Date.parse(lead.emailedAt as string)));
-          if (answered && store.markReplied(lead.id, now)) this.notify(`lead-reply:${lead.id}`, `Te respondió por mail: ${lead.title}. Miralo en tu Gmail.`, [], now);
-        }
-      }
-    } catch (error) {
-      log.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "lead hunt: replies unavailable");
-    }
-  }
-
   private request(lead: Lead): string {
     return [`Plataforma: ${sourceLabel(lead.source)}`, `Pedido: ${lead.title}`, `Presupuesto: ${lead.budget ?? "no lo dice"}`, "", lead.details].join("\n");
   }
 
   private notify(key: string, text: string, cards: Card[], now: Date, push = text): void {
-    this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
-    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: push.slice(0, 180), tag: key, url: "/trabajo" } }, now);
+    notifyOwner(this.deps.outbox, key, text, cards, now, push);
   }
 
   private sendDigest(now: Date, day: string, reviewed: number, done: { lead: Lead; delivery?: Delivery }[]): void {

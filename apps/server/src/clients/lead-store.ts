@@ -28,11 +28,16 @@ export interface Lead {
   contactEmail: string | null;
   emailedAt: string | null;
   repliedAt: string | null;
+  /** Date of the newest client mail JARVIS already answered or passed on. */
+  handledThrough: string | null;
+  autoReplies: number;
+  /** When JARVIS handed the conversation to the owner; from then on it stays out of it. */
+  ownerNeededAt: string | null;
   foundAt: string;
   updatedAt: string;
 }
 
-export type NewLead = Omit<Lead, "id" | "proposal" | "status" | "amountUsd" | "meetingEventId" | "paidAt" | "contactEmail" | "emailedAt" | "repliedAt" | "foundAt" | "updatedAt"> & {
+export type NewLead = Omit<Lead, "id" | "proposal" | "status" | "amountUsd" | "meetingEventId" | "paidAt" | "contactEmail" | "emailedAt" | "repliedAt" | "handledThrough" | "autoReplies" | "ownerNeededAt" | "foundAt" | "updatedAt"> & {
   dedupeKey: string;
   contactEmail?: string | null;
 };
@@ -64,6 +69,9 @@ interface LeadRow {
   contact_email: string | null;
   emailed_at: string | null;
   replied_at: string | null;
+  handled_through: string | null;
+  auto_replies: number;
+  owner_needed_at: string | null;
   found_at: string;
   updated_at: string;
 }
@@ -89,6 +97,9 @@ function toLead(row: LeadRow): Lead {
     contactEmail: row.contact_email,
     emailedAt: row.emailed_at,
     repliedAt: row.replied_at,
+    handledThrough: row.handled_through,
+    autoReplies: row.auto_replies,
+    ownerNeededAt: row.owner_needed_at,
     foundAt: row.found_at,
     updatedAt: row.updated_at,
   };
@@ -165,14 +176,14 @@ export class LeadStore {
     return this.get(id);
   }
 
-  /** Moves a request on the board; being paid records when, and leaving «paid» forgets it. */
+  /** Moves a request on the board, keeping an agreed amount; being paid records when, and leaving «paid» forgets it. */
   move(id: string, move: LeadMove, now: Date): Lead | undefined {
     const at = now.toISOString();
     const paid = move.status === "paid";
     this.db
       .prepare(
         `UPDATE leads SET status = @status, updated_at = @at,
-           amount_usd = CASE WHEN @paid THEN @amount ELSE amount_usd END,
+           amount_usd = COALESCE(@amount, amount_usd),
            paid_at = CASE WHEN @paid THEN COALESCE(paid_at, @at) ELSE NULL END,
            meeting_event_id = COALESCE(@event, meeting_event_id)
          WHERE id = @id`,
@@ -192,16 +203,34 @@ export class LeadStore {
     this.db.prepare("UPDATE leads SET status = 'proposed', emailed_at = NULL, updated_at = ? WHERE id = ?").run(now.toISOString(), id);
   }
 
-  /** Requests JARVIS emailed after `since` that have no answer yet. */
-  awaitingReply(since: Date): Lead[] {
+  /** Mail conversations JARVIS still runs: emailed after `since`, still open on the board, not handed to the owner. */
+  conversations(since: Date): Lead[] {
     const rows = this.db
-      .prepare("SELECT * FROM leads WHERE emailed_at >= ? AND replied_at IS NULL AND contact_email IS NOT NULL AND status NOT IN ('lost', 'skipped') ORDER BY emailed_at")
+      .prepare("SELECT * FROM leads WHERE emailed_at >= ? AND contact_email IS NOT NULL AND owner_needed_at IS NULL AND status IN ('sent', 'meeting', 'building') ORDER BY emailed_at")
       .all(since.toISOString()) as LeadRow[];
     return rows.map(toLead);
   }
 
-  markReplied(id: string, now: Date): boolean {
-    return this.db.prepare("UPDATE leads SET replied_at = ?, updated_at = ? WHERE id = ? AND replied_at IS NULL").run(now.toISOString(), now.toISOString(), id).changes === 1;
+  /** Claims a client mail before it is answered, so it is handled once; false when another pass already did. */
+  claimMessage(id: string, through: string, previous: string | null, now: Date): boolean {
+    const at = now.toISOString();
+    return this.db
+      .prepare("UPDATE leads SET handled_through = ?, replied_at = COALESCE(replied_at, ?), updated_at = ? WHERE id = ? AND handled_through IS ?")
+      .run(through, at, at, id, previous).changes === 1;
+  }
+
+  /** Gives a claimed mail back when it could not be handled, so the next pass tries again. */
+  releaseMessage(id: string, previous: string | null): void {
+    this.db.prepare("UPDATE leads SET handled_through = ? WHERE id = ?").run(previous, id);
+  }
+
+  countReply(id: string, now: Date): void {
+    this.db.prepare("UPDATE leads SET auto_replies = auto_replies + 1, updated_at = ? WHERE id = ?").run(now.toISOString(), id);
+  }
+
+  /** Hands the conversation to the owner: JARVIS answers it no more. */
+  needOwner(id: string, now: Date): void {
+    this.db.prepare("UPDATE leads SET owner_needed_at = COALESCE(owner_needed_at, ?), updated_at = ? WHERE id = ?").run(now.toISOString(), now.toISOString(), id);
   }
 
   /** The agenda events that are meetings with a client. */

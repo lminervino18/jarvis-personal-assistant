@@ -294,7 +294,7 @@ export class GmailService implements IntegrationStatusSource {
     const problem = this.cannotSend(label);
     if (problem) throw new GoogleApiError("not_connected", problem, { account: label });
     try {
-      const sent = await this.client.send(label, buildRawMail({ ...mail, from: account.email }));
+      const sent = await this.client.send(label, buildRawMail({ ...mail, from: account.email }), mail.threadId);
       return { ...sent, from: account.email };
     } catch (error) {
       throw asApiError(error);
