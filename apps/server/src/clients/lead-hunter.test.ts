@@ -93,13 +93,14 @@ const job = (input: string, title: string, score: number, url: string | null = n
 const at = (iso: string) => new Date(iso);
 
 describe("LeadHunter", () => {
-  it("reads the platforms' mails and Hacker News once, keeps account mails from the model and alerts at once on an invitation", async () => {
+  it("reads the platforms' mails and Hacker News's freelancer requests once, keeps account mails and job alerts from the model and alerts at once on an invitation", async () => {
     const env = setup({
       mails: [
         { id: "m1", from: "Upwork <donotreply@upwork.com>", subject: "New jobs for you", body: "Landing page for a bakery https://www.upwork.com/jobs/~01abc" },
         { id: "m2", from: "Upwork <donotreply@upwork.com>", subject: "Your verification code", body: "123456" },
         { id: "m3", from: "Contra <hello@contra.com>", subject: "You were invited", body: "A client invited you" },
         { id: "m4", from: "Friend <friend@example.com>", subject: "Hola", body: "nada" },
+        { id: "m5", from: "LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>", subject: "Full Stack Developer at Acme", body: "Apply now" },
       ],
       posts: [
         { id: 1, text: "SEEKING FREELANCER | Remote | React dashboard", created_at: "2026-12-08T10:00:00Z" },
@@ -115,7 +116,6 @@ describe("LeadHunter", () => {
         ...(prompt.includes("gmail:m1") ? [job("gmail:m1", "Bakery landing", 82, "https://www.upwork.com/jobs/~01abc?utm=x")] : []),
         ...(prompt.includes("gmail:m3") ? [{ ...job("gmail:m3", "Dashboard invite", 100), kind: "invitation" }] : []),
         ...(prompt.includes("hn:1") ? [job("hn:1", "React dashboard", 70, "https://evil.example.com/phish")] : []),
-        ...(prompt.includes("hn:4") ? [job("hn:4", "Acme full stack", 65, null)] : []),
       ],
     });
 
@@ -124,13 +124,11 @@ describe("LeadHunter", () => {
     const fast = env.calls.filter((call) => call.role === "fast");
     const read = fast.map((call) => call.prompt).join();
     expect(read).toContain('key="hn:1"');
-    expect(read).toContain("Acme | Full Stack (React) | REMOTE | Contract, 10-20 h/week");
-    expect(read).not.toMatch(/gmail:m2|gmail:m4|hn:2|hn:3|hn:5|hn:6/);
+    expect(read).not.toMatch(/gmail:m2|gmail:m4|gmail:m5|hn:2|hn:3|hn:4|hn:5|hn:6/);
     expect(env.threadsRead).toEqual(["t-m1", "t-m3"]);
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z")).map((lead) => [lead.title, lead.url])).toEqual([
       ["Bakery landing", "https://www.upwork.com/jobs/~01abc?utm=x"],
       ["React dashboard", "https://news.ycombinator.com/item?id=1"],
-      ["Acme full stack", "https://news.ycombinator.com/item?id=4"],
     ]);
     expect(env.sent.map((entry) => entry.kind)).toEqual(["chat_message", "push"]);
     expect(env.sent[0]?.payload.text).toMatch(/^Te invitaron en Contra: Dashboard invite/);
@@ -203,13 +201,13 @@ describe("LeadHunter", () => {
 });
 
 describe("LeadHunter applications by mail", () => {
-  const hiring = (id: number, contact: string): Post => ({ id, text: `Acme ${id} | Full Stack (React) | REMOTE | Contract<p>Email ${contact} with HN in the subject.`, created_at: "2026-12-08T10:00:00Z" });
+  const request = (id: number, contact: string): Post => ({ id, text: `SEEKING FREELANCER | Acme ${id} | React dashboard | Remote<p>Email ${contact} with HN in the subject.`, created_at: "2026-12-08T10:00:00Z" });
   const mailJob = (id: number, email: string, score = 80): Item => ({ ...job(`hn:${id}`, `Acme ${id} full stack`, score), email });
   const mail = (body: string) => JSON.stringify({ subject: "HN: React contract", body });
 
   it("emails a request that asks for applications by mail once, from the configured account, and moves it to sent", async () => {
     const env = setup({
-      hiring: [hiring(4, "jobs@acme.io")],
+      posts: [request(4, "jobs@acme.io")],
       items: (prompt) => (prompt.includes("hn:4") ? [mailJob(4, "jobs@acme.io")] : []),
       proposal: () => mail("Hi! I can start this week.\n\nLorenzo Minervino\nhttps://lminervino18.com\nhttps://github.com/lminervino18."),
     });
@@ -232,7 +230,7 @@ describe("LeadHunter applications by mail", () => {
 
   it("leaves an application as a proposal when its mail carries a foreign link or cannot go out", async () => {
     const env = setup({
-      hiring: [hiring(4, "jobs@acme.io"), hiring(5, "hiring@beta.dev")],
+      posts: [request(4, "jobs@acme.io"), request(5, "hiring@beta.dev")],
       items: (prompt) => [...(prompt.includes("hn:4") ? [mailJob(4, "jobs@acme.io", 90)] : []), ...(prompt.includes("hn:5") ? [mailJob(5, "hiring@beta.dev", 80)] : [])],
       proposal: (prompt) => mail(prompt.includes("Acme 4") ? "See https://evil.example.com/cv" : "Hi, see https://lminervino18.com/projects"),
       failSend: (to) => to === "hiring@beta.dev",

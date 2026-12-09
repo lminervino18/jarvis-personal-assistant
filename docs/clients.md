@@ -15,9 +15,10 @@ Mail is different. When a request asks for applications by mail, JARVIS sends on
 
 - **Every hour** the server reads what is new:
   - the platforms' mails in both Gmail accounts (Upwork, Workana, LinkedIn, Contra and Fiverr, by sender domain, last two days);
-  - Hacker News's monthly threads (public Algolia API, no account): remote contract, freelance or part-time roles from «Who is hiring?» and requests from «Freelancer? Seeking freelancer?», posted in the last ten days. Each is the newest thread with that title and ten comments or more, whoever posted it.
-- Account mails (codes, passwords, sign-ins, invoices) are marked as read and never reach the model.
-- Haiku extracts each work request and scores it from 0 to 100 against the owner's profile. Every input is read only once.
+  - Hacker News's monthly «Freelancer? Seeking freelancer?» thread (public Algolia API, no account): requests posted in the last ten days. It is the newest thread with that title and ten comments or more, whoever posted it.
+- The hunt looks for client projects only, never jobs (owner's decision, 2026-12-09), so Hacker News's «Who is hiring?» is not read.
+- Account mails (codes, passwords, sign-ins, invoices) and LinkedIn job alerts are marked as read and never reach the model.
+- Haiku extracts each work request and scores it from 0 to 100 against the owner's profile. It leaves out any job posting, even a remote, contract or part-time one. Every input is read only once.
 - **Invitations and messages from a client** go to the chat and to the phone right away.
 - **At 10:00** (the server's time zone: 8:00 in New York, 14:00 in Madrid, so a mail lands as the client's day starts), Sonnet writes a proposal for up to five of the best jobs scoring 60 or more. Each proposal is in the request's language, English or Spanish. It aims to close in writing, with scope, the matching offer's price and a timeline. It asks for a short call only when the request is big or cannot be quoted without talking.
 - The chat gets one message with, for each job, the link and a document card with «Copiar». A push notification opens the Trabajo section. Jobs left out are not shown again.

@@ -124,6 +124,7 @@ ${profile}
 </perfil>
 
 De cada entrada sacá los pedidos de trabajo concretos. Un mail puede traer varios o ninguno: avisos de cuenta, promociones y novedades no son pedidos.
+Lorenzo solo busca proyectos para clientes, con un alcance y una entrega. Un puesto de trabajo no es un pedido, aunque sea remoto, por contrato o de pocas horas (full-time, part-time, «join our team», una vacante, un rol por horas en una plataforma de evaluación de IA): dejalo afuera.
 - input: la key de la entrada.
 - kind: "job" si es un proyecto publicado; "invitation" si un cliente invitó a Lorenzo a postularse o a una entrevista; "message" si un cliente le escribió directamente.
 - title: corto, en el idioma original.
@@ -132,7 +133,7 @@ De cada entrada sacá los pedidos de trabajo concretos. Un mail puede traer vari
 - summary: 2 o 3 líneas en castellano con qué piden.
 - details: la descripción del pedido tal cual la escribió el cliente, en su idioma, hasta unas 400 palabras.
 - language: "en" o "es", el idioma en que hay que contestarle.
-- score: de 0 a 100, qué tan buen candidato es para Lorenzo según su perfil y sus reglas (presupuesto, tipo de trabajo, que lo pueda hacer bien y a distancia, que no sea un puesto full-time). Las invitaciones y los mensajes de clientes siempre valen 100.
+- score: de 0 a 100, qué tan buen candidato es para Lorenzo según su perfil y sus reglas (presupuesto, tipo de trabajo, que lo pueda hacer bien y a distancia). Las invitaciones y los mensajes de clientes siempre valen 100.
 - reason: una línea en castellano con el porqué.
 - email: si el pedido pide postularse o escribir por mail, esa dirección (desofuscada si viene como «nombre [at] dominio»); si no, null.
 

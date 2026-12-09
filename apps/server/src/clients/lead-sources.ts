@@ -14,14 +14,12 @@ export type GmailReader = Pick<GmailService, "search" | "getThread" | "send" | "
 const PLATFORMS: Record<string, string> = { "upwork.com": "upwork", "workana.com": "workana", "linkedin.com": "linkedin", "contra.com": "contra", "fiverr.com": "fiverr" };
 export const PLATFORM_QUERY = `from:(${Object.keys(PLATFORMS).join(" OR ")}) newer_than:2d`;
 const ACCOUNT_MAIL = /verification code|security code|one-time|c[oó]digo de (verificaci[oó]n|seguridad|acceso)|contrase[ñn]a|password|sign-?in|inicio de sesi[oó]n|new login|nuevo acceso|invoice|factura|receipt|recibo/i;
+const JOB_ALERTS = /\b(jobalerts|jobs)-noreply@linkedin\.com/i;
 const MAIL_TEXT_LIMIT = 6_000;
 const MAIL_SEARCH_LIMIT = 40;
 
 const HN_API = "https://hn.algolia.com/api/v1";
-const HN_THREADS = [
-  { query: "Who is hiring", title: /^Ask HN: Who is hiring\?/i, wanted: (head: string) => /contract|freelance|part[- ]time/i.test(head) && /remote/i.test(head) },
-  { query: "Seeking freelancer", title: /^Ask HN: Freelancer\? Seeking freelancer\?/i, wanted: (head: string) => /^\s*SEEKING FREELANCER/i.test(head) },
-];
+const HN_THREAD = { query: "Seeking freelancer", title: /^Ask HN: Freelancer\? Seeking freelancer\?/i, wanted: (head: string) => /^\s*SEEKING FREELANCER/i.test(head) };
 const HN_THREAD_MIN_COMMENTS = 10;
 const HN_MAX_AGE_MS = 10 * 24 * 3_600_000;
 const HN_TEXT_LIMIT = 4_000;
@@ -35,8 +33,9 @@ export function platformOf(from: string): string | undefined {
 }
 
 /**
- * The platforms' recent mails that were not read yet. Account mails (codes, passwords, invoices) are
- * never sent to the model: they are returned in `skipped` so they count as read.
+ * The platforms' recent mails that were not read yet. Account mails (codes, passwords, invoices) and
+ * LinkedIn's job alerts, which offer jobs and not projects, are never sent to the model: they are returned
+ * in `skipped` so they count as read.
  */
 export async function mailInputs(gmail: GmailReader, unseen: (keys: string[]) => Set<string>): Promise<{ inputs: LeadInput[]; skipped: string[] }> {
   const found = await gmail.search("all", PLATFORM_QUERY, MAIL_SEARCH_LIMIT);
@@ -47,7 +46,7 @@ export async function mailInputs(gmail: GmailReader, unseen: (keys: string[]) =>
   for (const message of candidates) {
     const key = `gmail:${message.messageId}`;
     if (!fresh.has(key)) continue;
-    if (ACCOUNT_MAIL.test(message.subject)) {
+    if (ACCOUNT_MAIL.test(message.subject) || JOB_ALERTS.test(message.from)) {
       skipped.push(key);
       continue;
     }
@@ -73,23 +72,21 @@ async function hnJson<T>(fetchFn: typeof fetch, path: string): Promise<T> {
 }
 
 /**
- * Work offered in the last days on Hacker News's monthly threads: remote contract, freelance or part-time
- * roles from «Who is hiring?» and requests from «Freelancer? Seeking freelancer?». The thread is the newest
- * with that title and some activity, whoever posted it, so stray copies with a couple of comments are left out.
+ * Requests for freelancers posted in the last days on Hacker News's monthly «Freelancer? Seeking freelancer?»
+ * thread. The thread is the newest with that title and some activity, whoever posted it, so stray copies with
+ * a couple of comments are left out. «Who is hiring?» is not read: it offers jobs, not projects.
  */
 export async function hackerNewsInputs(fetchFn: typeof fetch, now: Date): Promise<LeadInput[]> {
+  const { hits } = await hnJson<{ hits: HnHit[] }>(fetchFn, `search_by_date?tags=story&hitsPerPage=10&query=${encodeURIComponent(`"${HN_THREAD.query}"`)}`);
+  const story = hits.find((hit) => HN_THREAD.title.test(hit.title ?? "") && (hit.num_comments ?? 0) >= HN_THREAD_MIN_COMMENTS);
+  if (!story) return [];
+  const comments = (await hnJson<HnItem>(fetchFn, `items/${story.objectID}`)).children ?? [];
   const inputs: LeadInput[] = [];
-  for (const thread of HN_THREADS) {
-    const { hits } = await hnJson<{ hits: HnHit[] }>(fetchFn, `search_by_date?tags=story&hitsPerPage=10&query=${encodeURIComponent(`"${thread.query}"`)}`);
-    const story = hits.find((hit) => thread.title.test(hit.title ?? "") && (hit.num_comments ?? 0) >= HN_THREAD_MIN_COMMENTS);
-    if (!story) continue;
-    const comments = (await hnJson<HnItem>(fetchFn, `items/${story.objectID}`)).children ?? [];
-    for (const comment of comments) {
-      if (!comment.text || !comment.created_at || now.getTime() - Date.parse(comment.created_at) > HN_MAX_AGE_MS) continue;
-      const text = plainText(comment.text);
-      if (!thread.wanted(text.split("\n")[0] ?? "")) continue;
-      inputs.push({ key: `hn:${comment.id}`, source: "hn", url: `https://news.ycombinator.com/item?id=${comment.id}`, text: text.slice(0, HN_TEXT_LIMIT) });
-    }
+  for (const comment of comments) {
+    if (!comment.text || !comment.created_at || now.getTime() - Date.parse(comment.created_at) > HN_MAX_AGE_MS) continue;
+    const text = plainText(comment.text);
+    if (!HN_THREAD.wanted(text.split("\n")[0] ?? "")) continue;
+    inputs.push({ key: `hn:${comment.id}`, source: "hn", url: `https://news.ycombinator.com/item?id=${comment.id}`, text: text.slice(0, HN_TEXT_LIMIT) });
   }
   return inputs;
 }
