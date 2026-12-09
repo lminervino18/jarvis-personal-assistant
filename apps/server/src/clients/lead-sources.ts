@@ -18,9 +18,12 @@ const MAIL_TEXT_LIMIT = 6_000;
 const MAIL_SEARCH_LIMIT = 40;
 
 const HN_API = "https://hn.algolia.com/api/v1";
-const HN_THREAD = /^Ask HN: Freelancer\? Seeking freelancer\?/i;
-const HN_SEEKING = /^\s*SEEKING FREELANCER/i;
-const HN_MAX_AGE_MS = 3 * 24 * 3_600_000;
+const HN_THREADS = [
+  { query: "Who is hiring", title: /^Ask HN: Who is hiring\?/i, wanted: (head: string) => /contract|freelance|part[- ]time/i.test(head) && /remote/i.test(head) },
+  { query: "Seeking freelancer", title: /^Ask HN: Freelancer\? Seeking freelancer\?/i, wanted: (head: string) => /^\s*SEEKING FREELANCER/i.test(head) },
+];
+const HN_THREAD_MIN_COMMENTS = 10;
+const HN_MAX_AGE_MS = 10 * 24 * 3_600_000;
 const HN_TEXT_LIMIT = 4_000;
 
 /** The platform a mail comes from, by the sender's domain; undefined for anyone else. */
@@ -57,24 +60,36 @@ export async function mailInputs(gmail: GmailReader, unseen: (keys: string[]) =>
 }
 
 function plainText(html: string): string {
-  return decodeEntities(html.replace(/<p>/gi, "\n\n").replace(/<[^>]+>/g, "")).replace(/&#x2F;/gi, "/").trim();
+  return decodeEntities(html.replace(/<p>/gi, "\n\n").replace(/<[^>]+>/g, "")).trim();
 }
 
-interface HnHit { objectID: string; title?: string }
+interface HnHit { objectID: string; title?: string; created_at?: string; num_comments?: number }
 interface HnItem { id: number; text?: string | null; created_at?: string; children?: HnItem[] }
 
-/** Requests posted in the last days on Hacker News's monthly «Freelancer? Seeking freelancer?» thread. */
+async function hnJson<T>(fetchFn: typeof fetch, path: string): Promise<T> {
+  const response = await fetchFn(`${HN_API}/${path}`);
+  if (!response.ok) throw new Error(`hacker news: ${response.status}`);
+  return (await response.json()) as T;
+}
+
+/**
+ * Work offered in the last days on Hacker News's monthly threads: remote contract, freelance or part-time
+ * roles from «Who is hiring?» and requests from «Freelancer? Seeking freelancer?». The thread is the newest
+ * with that title and some activity, whoever posted it, so stray copies with a couple of comments are left out.
+ */
 export async function hackerNewsInputs(fetchFn: typeof fetch, now: Date): Promise<LeadInput[]> {
-  const search = await fetchFn(`${HN_API}/search_by_date?tags=story,author_whoishiring&query=freelancer&hitsPerPage=5`);
-  if (!search.ok) throw new Error(`hacker news search: ${search.status}`);
-  const story = ((await search.json()) as { hits: HnHit[] }).hits.find((hit) => HN_THREAD.test(hit.title ?? ""));
-  if (!story) return [];
-  const thread = await fetchFn(`${HN_API}/items/${story.objectID}`);
-  if (!thread.ok) throw new Error(`hacker news thread: ${thread.status}`);
-  const comments = ((await thread.json()) as HnItem).children ?? [];
-  return comments
-    .filter((comment) => comment.text && comment.created_at && now.getTime() - Date.parse(comment.created_at) <= HN_MAX_AGE_MS)
-    .map((comment) => ({ comment, text: plainText(comment.text as string) }))
-    .filter(({ text }) => HN_SEEKING.test(text))
-    .map(({ comment, text }) => ({ key: `hn:${comment.id}`, source: "hn", url: `https://news.ycombinator.com/item?id=${comment.id}`, text: text.slice(0, HN_TEXT_LIMIT) }));
+  const inputs: LeadInput[] = [];
+  for (const thread of HN_THREADS) {
+    const { hits } = await hnJson<{ hits: HnHit[] }>(fetchFn, `search_by_date?tags=story&hitsPerPage=10&query=${encodeURIComponent(`"${thread.query}"`)}`);
+    const story = hits.find((hit) => thread.title.test(hit.title ?? "") && (hit.num_comments ?? 0) >= HN_THREAD_MIN_COMMENTS);
+    if (!story) continue;
+    const comments = (await hnJson<HnItem>(fetchFn, `items/${story.objectID}`)).children ?? [];
+    for (const comment of comments) {
+      if (!comment.text || !comment.created_at || now.getTime() - Date.parse(comment.created_at) > HN_MAX_AGE_MS) continue;
+      const text = plainText(comment.text);
+      if (!thread.wanted(text.split("\n")[0] ?? "")) continue;
+      inputs.push({ key: `hn:${comment.id}`, source: "hn", url: `https://news.ycombinator.com/item?id=${comment.id}`, text: text.slice(0, HN_TEXT_LIMIT) });
+    }
+  }
+  return inputs;
 }

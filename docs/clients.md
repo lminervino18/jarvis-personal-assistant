@@ -8,7 +8,7 @@ JARVIS looks for freelance work for the owner and leaves proposals ready to send
 
 - **Every hour** the server reads what is new:
   - the platforms' mails in both Gmail accounts (Upwork, Workana, LinkedIn, Contra and Fiverr, by sender domain, last two days);
-  - the requests posted in the last three days on Hacker News's monthly «Freelancer? Seeking freelancer?» thread (public Algolia API, no account).
+  - Hacker News's monthly threads (public Algolia API, no account): remote contract, freelance or part-time roles from «Who is hiring?» and requests from «Freelancer? Seeking freelancer?», posted in the last ten days. Each is the newest thread with that title and ten comments or more, whoever posted it.
 - Account mails (codes, passwords, sign-ins, invoices) are marked as read and never reach the model.
 - Haiku extracts each work request and scores it from 0 to 100 against the owner's profile. Every input is read only once.
 - **Invitations and messages from a client** go to the chat and to the phone right away.

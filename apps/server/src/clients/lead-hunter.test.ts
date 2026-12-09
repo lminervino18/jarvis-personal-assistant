@@ -29,16 +29,27 @@ function fakeGmail(mails: Mail[]): GmailReader & { threadsRead: string[] } {
   } as GmailReader & { threadsRead: string[] };
 }
 
-const hnFetch = (comments: { id: number; text: string; created_at: string }[]) =>
+type Post = { id: number; text: string; created_at: string };
+
+const hnFetch = (freelancer: Post[], hiring: Post[] = []) =>
   (async (url: string | URL | Request) => {
-    const href = String(url);
-    if (href.includes("search_by_date")) return new Response(JSON.stringify({ hits: [{ objectID: "900", title: "Ask HN: Freelancer? Seeking freelancer? (December 2026)" }] }));
-    return new Response(JSON.stringify({ id: 900, children: comments }));
+    const href = decodeURIComponent(String(url));
+    if (href.includes('"Seeking freelancer"')) {
+      return new Response(JSON.stringify({ hits: [
+        { objectID: "899", title: "Ask HN: Freelancer? Seeking freelancer? (December 2026)", created_at: "2026-12-03T16:00:00Z", num_comments: 2 },
+        { objectID: "900", title: "Ask HN: Freelancer? Seeking freelancer? (December 2026)", created_at: "2026-12-01T16:00:00Z", num_comments: 20 },
+        { objectID: "800", title: "Ask HN: Freelancer? Seeking freelancer? (November 2026)", created_at: "2026-11-01T16:00:00Z", num_comments: 30 },
+      ] }));
+    }
+    if (href.includes('"Who is hiring"')) return new Response(JSON.stringify({ hits: [{ objectID: "910", title: "Ask HN: Who is hiring? (December 2026)", created_at: "2026-12-01T16:00:00Z", num_comments: 190 }] }));
+    if (href.endsWith("/items/900")) return new Response(JSON.stringify({ id: 900, children: freelancer }));
+    if (href.endsWith("/items/910")) return new Response(JSON.stringify({ id: 910, children: hiring }));
+    return new Response("not found", { status: 404 });
   }) as typeof fetch;
 
 type Item = { input: string; kind: string; title: string; url: string | null; budget: string | null; summary: string; details: string; language: string; score: number; reason: string };
 
-function setup(options: { mails?: Mail[]; posts?: { id: number; text: string; created_at: string }[]; items?: (prompt: string) => Item[]; proposal?: () => string; profile?: boolean } = {}) {
+function setup(options: { mails?: Mail[]; posts?: Post[]; hiring?: Post[]; items?: (prompt: string) => Item[]; proposal?: () => string; profile?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-leads-"));
   dirs.push(dir);
   const profilePath = join(dir, "profile.md");
@@ -50,7 +61,7 @@ function setup(options: { mails?: Mail[]; posts?: { id: number; text: string; cr
   const hunter = new LeadHunter({
     store,
     gmail,
-    fetch: hnFetch(options.posts ?? []),
+    fetch: hnFetch(options.posts ?? [], options.hiring ?? []),
     complete: async (request) => {
       calls.push(request);
       if (request.role === "fast") return JSON.stringify({ items: options.items?.(request.prompt) ?? [] });
@@ -81,6 +92,11 @@ describe("LeadHunter", () => {
         { id: 2, text: "SEEKING WORK | me", created_at: "2026-12-08T10:00:00Z" },
         { id: 3, text: "SEEKING FREELANCER | old", created_at: "2026-11-01T10:00:00Z" },
       ],
+      hiring: [
+        { id: 4, text: "Acme | Full Stack (React) | REMOTE | Contract, 10-20 h&#x2F;week<p>We need help.", created_at: "2026-12-02T10:00:00Z" },
+        { id: 5, text: "Big Co | Staff Engineer | REMOTE | Full-time<p>Contract work later", created_at: "2026-12-02T10:00:00Z" },
+        { id: 6, text: "Shop | Contract developer | Onsite NYC", created_at: "2026-12-02T10:00:00Z" },
+      ],
       items: (prompt) => [
         ...(prompt.includes("gmail:m1") ? [job("gmail:m1", "Bakery landing", 82, "https://www.upwork.com/jobs/~01abc?utm=x")] : []),
         ...(prompt.includes("gmail:m3") ? [{ ...job("gmail:m3", "Dashboard invite", 100), kind: "invitation" }] : []),
@@ -91,8 +107,10 @@ describe("LeadHunter", () => {
     await env.hunter.tick(at("2026-12-09T12:00:00Z"));
 
     const fast = env.calls.filter((call) => call.role === "fast");
-    expect(fast.map((call) => call.prompt).join()).toContain('key="hn:1"');
-    expect(fast.map((call) => call.prompt).join()).not.toMatch(/gmail:m2|gmail:m4|hn:2|hn:3/);
+    const read = fast.map((call) => call.prompt).join();
+    expect(read).toContain('key="hn:1"');
+    expect(read).toContain("Acme | Full Stack (React) | REMOTE | Contract, 10-20 h/week");
+    expect(read).not.toMatch(/gmail:m2|gmail:m4|hn:2|hn:3|hn:5|hn:6/);
     expect(env.gmail.threadsRead).toEqual(["t-m1", "t-m3"]);
     expect(env.store.pendingJobs(at("2026-12-01T00:00:00Z")).map((lead) => [lead.title, lead.url])).toEqual([
       ["Bakery landing", "https://www.upwork.com/jobs/~01abc?utm=x"],
