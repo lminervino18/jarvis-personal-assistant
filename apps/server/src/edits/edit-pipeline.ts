@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
@@ -14,7 +14,7 @@ import { editInTransfers } from "./edit-files.js";
 import { FORMATS, type EditPlan } from "./edit-plan.js";
 import type { EditResult, EditSource, EditStore, EditVersion, VideoEdit } from "./edit-store.js";
 import type { Asset, Material } from "./material.js";
-import { blackStretches, finalEncode, frameAt, indexFirst, logoCopy, loudness, pcm, pictureProxy, previewCopy, stillProxy, voiceFilters, type Run } from "./media.js";
+import { blackStretches, finalEncode, frameAt, indexFirst, levelFix, levelOk, logoCopy, loudness, pcm, relevel, pictureProxy, previewCopy, stillProxy, voiceFilters, type Run } from "./media.js";
 import { planEdit, type PlannerDeps } from "./planner.js";
 import { renderEdit } from "./render.js";
 import { PlanError, resolvePlan, type ResolvedEdit } from "./resolve.js";
@@ -79,6 +79,14 @@ function fileSlug(title: string): string {
 }
 
 /** Turns a queued edit version into a finished, checked video: material, plan, picture, sound, render, checks. */
+/** How many times a finished video whose sound missed the level check is corrected before giving up. */
+const LEVEL_REPAIRS = 2;
+
+function onlyLevelFailed(checks: EditResult["checks"]): boolean {
+  const failed = checks.filter((check) => !check.ok);
+  return failed.length > 0 && failed.every((check) => check.name === "volumen");
+}
+
 export class EditPipeline {
   private readonly now: () => Date;
 
@@ -112,7 +120,14 @@ export class EditPipeline {
       if (!this.advance(version, "verify", 0.86)) return;
       const final = join(work, "final.mp4");
       await finalEncode(this.deps.run, { picture: join(work, "render.mov"), mix: join(work, "mix.wav"), fps: plan.fps }, final);
-      const checks = await this.verify(final, resolved, plan, material, edit);
+      let checks = await this.verify(final, resolved, plan, material, edit);
+      for (let attempt = 0; attempt < LEVEL_REPAIRS && onlyLevelFailed(checks); attempt += 1) {
+        const fixed = join(work, "fixed.mp4");
+        await relevel(this.deps.run, final, levelFix(await loudness(this.deps.run, final), attempt), fixed);
+        renameSync(fixed, final);
+        log.info({ editId: edit.id, version: version.version, attempt: attempt + 1 }, "edit sound corrected after the level check");
+        checks = await this.verify(final, resolved, plan, material, edit);
+      }
       const failed = checks.filter((check) => !check.ok);
       if (failed.length) throw new EditError(`No pasó el control de calidad (${failed.map((check) => `${check.name}: ${check.detail}`).join("; ")}).`);
       const result = await this.keep(version, plan, resolved, material, work, final, checks, started);
@@ -312,7 +327,7 @@ export class EditPipeline {
     const duration = Number(probed.format?.duration ?? 0);
     checks.push({ name: "duración", ok: Math.abs(duration - resolved.duration) <= 0.2, detail: `${duration.toFixed(2)} s (esperado ${resolved.duration.toFixed(2)} s)` });
     const level = await loudness(run, final);
-    checks.push({ name: "volumen", ok: level.integrated >= -15.5 && level.integrated <= -12.5 && level.truePeak <= -1, detail: `${level.integrated} LUFS, pico real ${level.truePeak} dBTP` });
+    checks.push({ name: "volumen", ok: levelOk(level), detail: `${level.integrated} LUFS, pico real ${level.truePeak} dBTP` });
     const fps = plan.fps;
     const allowed = [
       ...resolved.timeline.clips.filter((clip) => clip.transition === "fade").map((clip): Span => [clip.from / fps - 0.1, (clip.from + clip.transitionFrames) / fps + 0.1]),

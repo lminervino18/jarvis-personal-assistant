@@ -263,7 +263,35 @@ export async function loudness(exec: Run, file: string): Promise<Loudness> {
   };
 }
 
-const LOUDNORM = "I=-14:TP=-1.5:LRA=11";
+/** The true peak is aimed at -2 dBTP because the AAC encode adds up to about a dB of overshoot on top of it. */
+const LOUDNORM = "I=-14:TP=-2:LRA=11";
+
+/** What the delivered file has to measure: -14 LUFS give or take, and no true peak above -1 dBTP. */
+export const LEVEL_OK = { minLufs: -15.5, maxLufs: -12.5, maxPeak: -1 } as const;
+
+export function levelOk(level: Loudness): boolean {
+  return level.integrated >= LEVEL_OK.minLufs && level.integrated <= LEVEL_OK.maxLufs && level.truePeak <= LEVEL_OK.maxPeak;
+}
+
+/**
+ * How to correct a delivered file that missed the level check: bring it back to -14 LUFS and keep its true
+ * peak under what the check allows, with more margin on each new attempt. A peak that the gain alone cannot
+ * bring down gets a limiter at the same ceiling.
+ */
+export function levelFix(level: Loudness, attempt: number): { gainDb: number; limiter?: number } {
+  const ceiling = -1.5 - 0.5 * attempt;
+  const inRange = level.integrated >= LEVEL_OK.minLufs && level.integrated <= LEVEL_OK.maxLufs;
+  const lowest = LEVEL_OK.minLufs + 0.3 - level.integrated;
+  const gainDb = Number((inRange ? Math.min(0, Math.max(lowest, ceiling - level.truePeak - 0.2)) : -14 - level.integrated).toFixed(2));
+  const peakAfter = level.truePeak + gainDb;
+  return peakAfter > ceiling ? { gainDb, limiter: Number(Math.pow(10, ceiling / 20).toFixed(4)) } : { gainDb };
+}
+
+/** Re-encodes only the sound of a finished file with the correction, leaving the picture untouched. */
+export async function relevel(exec: Run, file: string, fix: { gainDb: number; limiter?: number }, out: string): Promise<void> {
+  const filter = [`volume=${fix.gainDb}dB`, ...(fix.limiter ? [`alimiter=limit=${fix.limiter}:level=false`] : []), "aresample=48000"].join(",");
+  await exec("ffmpeg", ["-v", "error", "-y", "-i", file, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af", filter, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out]);
+}
 
 /** The final file: the composited picture encoded once as H.264, with the mix leveled to -14 LUFS. */
 export async function finalEncode(exec: Run, input: { picture: string; mix: string; fps: number }, out: string): Promise<void> {

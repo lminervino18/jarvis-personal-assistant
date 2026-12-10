@@ -31,11 +31,13 @@ video worker (own container, 1.5 CPU, low priority), one job at a time
            sound: voice chain per clip leveled on speech only; music normalized, 10 dB under the
            voice and back up in the pauses; effects synthesized by code
   render   Remotion composition «jarvis-edit» to a ProRes intermediate, without sound
-  verify   one H.264 High encode with the mix through two-pass loudnorm (-14 LUFS, -1.5 dBTP)
+  verify   one H.264 High encode with the mix through two-pass loudnorm (-14 LUFS, -2 dBTP, so the AAC overshoot stays under -1)
            checks: codec and size, constant fps, duration, loudness and true peak, black frames,
            index first, subtitles in order and off the end card, originals unchanged
   ready    preview and cover as attachments; chat message + push
 ```
+
+If the only check that fails is the sound level (loudness or true peak, as happened on 2026-12-10 with -0.8 dBTP), the pipeline corrects the finished file instead of failing: it re-encodes just the audio with the gain that brings it back to -14 LUFS under the peak ceiling, with a limiter if the gain is not enough, and checks again, up to two times, each with more margin (`levelFix` in `edits/media.ts`). Any other failed check still fails the version.
 
 A revision (`video_edit_revise`) reuses the analysis and gives the planner the previous plan with the requested changes. The previous version stays until the new one is ready.
 
