@@ -128,7 +128,8 @@ export async function runTool(ctx: ToolContext, definition: AnyToolDefinition, r
     if ("refused" in prepared) return prepared.refused;
 
     const changesState = stateChangingTools.has(definition.name);
-    if (changesState && ctx.security.tainted && !ctx.security.skipConfirmations) {
+    const needsConfirmation = (definition.needsConfirmation as ((i: unknown) => boolean) | undefined)?.(prepared.input) ?? true;
+    if (changesState && needsConfirmation && ctx.security.tainted && !ctx.security.skipConfirmations) {
       return requestConfirmation(ctx, definition, prepared.input, ctx.security.tainted);
     }
 

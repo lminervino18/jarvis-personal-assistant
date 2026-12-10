@@ -3,6 +3,7 @@ import type { Card } from "@jarvis/contracts";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import { saveToTransfers, type TransferSink } from "../transfers/transfer-output.js";
 import type { Outbox } from "../worker/outbox.js";
+import { CodexImageError, imageType, type CodexImages, type ImageFile } from "./codex-image.js";
 
 const API = "https://api.openai.com/v1/images";
 const DEFAULT_MODEL = "gpt-image-2";
@@ -10,33 +11,44 @@ const TIMEOUT_MS = 3 * 60_000;
 const NOTIFICATION_TITLE = "J.A.R.V.IS";
 
 const SIZES = { square: "1024x1024", portrait: "1024x1536", landscape: "1536x1024" } as const;
+const EXTENSIONS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 
 export type ImageQuality = "low" | "medium" | "high";
 export type ImageFormat = keyof typeof SIZES;
 
 export interface ImageRequest {
   prompt: string;
-  referenceIds: string[];
+  /** Pictures to edit or build on, already read from the chat, WhatsApp, Drive or Archivos. */
+  references: ImageFile[];
   quality: ImageQuality;
   format: ImageFormat;
   /** A resolved WhatsApp chat that gets the image when it is ready. */
   sendTo?: { jid: string; name: string; text?: string };
+  /** What the owner asked to do with the image once it is ready: JARVIS carries on with it by itself. */
+  then?: string;
+  /** The request came from the owner's WhatsApp, so the follow-up does not wait for confirmations either. */
+  skipConfirmations?: boolean;
 }
 
 export interface ImageServiceDeps {
-  apiKey: string;
+  /** Generation on the owner's ChatGPT plan, always tried first. */
+  codex?: Pick<CodexImages, "generate">;
+  /** OpenAI API key, used only when ChatGPT has no quota left or Codex is down. */
+  apiKey?: string;
   attachments: AttachmentStore;
   transfers?: TransferSink;
   outbox: Outbox;
   /** Queues the image for a WhatsApp chat; the bridge sends it at most once. */
   sendWhatsApp(input: { jid: string; text: string; attachmentId: string }): void;
+  /** Starts a JARVIS turn that carries on with the ready image. */
+  followUp?(input: { text: string; skipConfirmations: boolean }): void;
   log: { info(data: object, message: string): void; warn(data: object, message: string): void };
   model?: string;
   fetchFn?: typeof fetch;
   now?(): Date;
 }
 
-/** A refusal or failure from OpenAI, in words the owner can act on. */
+/** A refusal or failure, in words the owner can act on. */
 export class ImageError extends Error {}
 
 function failure(status: number, code: string | undefined): string {
@@ -47,7 +59,16 @@ function failure(status: number, code: string | undefined): string {
   return "OpenAI no pudo generar la imagen.";
 }
 
-/** Generates images with OpenAI in the background and leaves them in the chat (and WhatsApp when asked). */
+/** The turn that carries on with a ready image, as the system tells it to JARVIS. */
+export function imageFollowUpPrompt(attachmentId: string, transferId: string | undefined, then: string): string {
+  const creations = transferId ? ` y en Creaciones con transferId ${transferId}` : "";
+  return [
+    `[Aviso del sistema] Ya está la imagen que generaste: está en el chat con attachmentId ${attachmentId}${creations}.`,
+    `Cuando la pediste quedó esto por hacer con ella: «${then}». Hacelo ahora con tus herramientas, sin generarla de nuevo, y contá en una frase qué hiciste. Si una herramienta te deja la acción esperando su OK en una tarjeta, decíselo en una frase.`,
+  ].join("\n");
+}
+
+/** Generates images in the background, on ChatGPT first, and leaves them in the chat (and WhatsApp when asked). */
 export class ImageService {
   private readonly jobs = new Set<Promise<void>>();
 
@@ -69,16 +90,20 @@ export class ImageService {
   private async generate(id: string, request: ImageRequest): Promise<void> {
     const started = Date.now();
     try {
-      const data = await this.call(request);
+      const { data, via } = await this.create(request);
+      const mediaType = imageType(data);
+      if (!mediaType) throw new ImageError("La imagen llegó dañada.");
       const now = this.now();
-      const saved = this.deps.attachments.save({ name: `imagen-${id.slice(0, 8)}.png`, mediaType: "image/png", data }, now);
+      const saved = this.deps.attachments.save({ name: `imagen-${id.slice(0, 8)}.${EXTENSIONS[mediaType]}`, mediaType, data }, now);
       if (!saved) throw new ImageError("No pude guardar la imagen.");
-      saveToTransfers(this.deps.transfers, { sender: "Imagen de Jarvis", name: saved.name, mediaType: saved.mediaType, data }, now);
-      this.deps.log.info({ quality: request.quality, references: request.referenceIds.length, ms: Date.now() - started }, "image created");
+      const kept = saveToTransfers(this.deps.transfers, { sender: "Imagen de Jarvis", name: saved.name, mediaType: saved.mediaType, data }, now);
+      this.deps.log.info({ via, quality: request.quality, references: request.references.length, ms: Date.now() - started }, "image created");
       const card: Card = { kind: "attachment", attachmentId: saved.id, name: saved.name, mediaType: saved.mediaType, size: saved.size };
       if (request.sendTo) this.deps.sendWhatsApp({ jid: request.sendTo.jid, text: request.sendTo.text ?? "", attachmentId: saved.id });
       const sent = request.sendTo ? ` y se la mandé a ${request.sendTo.name}` : "";
-      this.notify(`image-ready:${id}`, { text: `Lista la imagen${sent}. [imagen ${saved.id}]`, cards: [card] }, `Lista la imagen${sent}`);
+      const paid = via === "api" ? " (con la API de OpenAI: ChatGPT Plus no tenía cuota)" : "";
+      this.notify(`image-ready:${id}`, { text: `Lista la imagen${sent}${paid}. [imagen ${saved.id}]`, cards: [card] }, `Lista la imagen${sent}`);
+      if (request.then) this.deps.followUp?.({ text: imageFollowUpPrompt(saved.id, kept?.id, request.then), skipConfirmations: request.skipConfirmations === true });
     } catch (error) {
       const message = error instanceof ImageError ? error.message : "No pude generar la imagen.";
       this.deps.log.warn({ err: message }, "image failed");
@@ -86,20 +111,31 @@ export class ImageService {
     }
   }
 
-  private async call(request: ImageRequest): Promise<Buffer> {
+  private async create(request: ImageRequest): Promise<{ data: Buffer; via: "chatgpt" | "api" }> {
+    const { codex, apiKey } = this.deps;
+    if (codex) {
+      try {
+        return { data: await codex.generate({ prompt: request.prompt, references: request.references, format: request.format }), via: "chatgpt" };
+      } catch (error) {
+        if (!(error instanceof CodexImageError)) throw error;
+        if (!apiKey || error.code === "refused") throw new ImageError(error.message);
+        this.deps.log.warn({ code: error.code }, "codex image unavailable, using the API");
+      }
+    }
+    if (!apiKey) throw new ImageError("No hay con qué generar imágenes en el servidor.");
+    return { data: await this.callApi(request, apiKey), via: "api" };
+  }
+
+  private async callApi(request: ImageRequest, apiKey: string): Promise<Buffer> {
     const model = this.deps.model ?? DEFAULT_MODEL;
     const fields = { model, prompt: request.prompt, size: SIZES[request.format], quality: request.quality, n: "1" };
     let body: FormData | string;
-    let headers: Record<string, string> = { authorization: `Bearer ${this.deps.apiKey}` };
+    let headers: Record<string, string> = { authorization: `Bearer ${apiKey}` };
     let url = `${API}/generations`;
-    if (request.referenceIds.length > 0) {
+    if (request.references.length > 0) {
       const form = new FormData();
       for (const [key, value] of Object.entries(fields)) form.append(key, value);
-      for (const reference of request.referenceIds) {
-        const file = this.deps.attachments.read(reference);
-        if (!file) throw new ImageError("No encontré una de las fotos de referencia.");
-        form.append("image[]", new Blob([new Uint8Array(file.data)], { type: file.attachment.mediaType }), file.attachment.name);
-      }
+      for (const file of request.references) form.append("image[]", new Blob([new Uint8Array(file.data)], { type: file.mediaType }), file.name);
       body = form;
       url = `${API}/edits`;
     } else {

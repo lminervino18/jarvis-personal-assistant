@@ -18,6 +18,7 @@ import { saveBuildFiles } from "./build-chat/build-files.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { ImageService } from "./images/image-service.js";
+import { CodexImages } from "./images/codex-image.js";
 import { AiVideoService } from "./ai-videos/ai-video-service.js";
 import { WhatsAppOutbox } from "./integrations/whatsapp/outbox.js";
 import { ProjectShipper } from "./projects/project-shipper.js";
@@ -77,7 +78,7 @@ import { sendRequestedVideos, sendVideo } from "./videos/video-delivery.js";
 import { narratorFromEnv } from "./videos/narrator.js";
 import { defaultExec } from "./videos/video-qa.js";
 import { VoiceNoteMaker } from "./voice/voice-note.js";
-import { ChatStudies, studyFollowUpPrompt, type ChatStudy } from "./integrations/whatsapp/chat-study.js";
+import { ChatStudies, studyFollowUpPrompt } from "./integrations/whatsapp/chat-study.js";
 import { analyzeFile } from "./files/file-analysis.js";
 import { FileLinks } from "./files/file-links.js";
 import { baileysDownload, WhatsAppFiles } from "./files/whatsapp-files.js";
@@ -375,14 +376,18 @@ const videosDir = join(config.dataDir, "videos");
 services.videos = videos;
 const edits = new EditStore(db);
 services.edits = edits;
-if (process.env.OPENAI_API_KEY) {
+/** Set once the orchestrator exists: a turn of the main chat that carries on when background work ends. */
+const followUpTurn: { start?: (text: string, skipConfirmations: boolean) => Promise<void> } = {};
+{
   const whatsappOutbox = new WhatsAppOutbox(db);
   services.images = new ImageService({
-    apiKey: process.env.OPENAI_API_KEY,
+    codex: new CodexImages(codexBinary, codexCwd),
+    ...(process.env.OPENAI_API_KEY ? { apiKey: process.env.OPENAI_API_KEY } : {}),
     attachments,
     transfers: { store: transfers, dir: transfersDir },
     outbox: new Outbox(db),
     sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
+    followUp: ({ text, skipConfirmations }) => void followUpTurn.start?.(text, skipConfirmations),
     log: logger,
     ...(process.env.IMAGE_MODEL ? { model: process.env.IMAGE_MODEL } : {}),
   });
@@ -456,7 +461,6 @@ const hasQuota: Record<ProviderId, () => Promise<boolean>> = {
 };
 /** Set once the orchestrator exists: the owner's @jarvis in WhatsApp runs as a turn of the main chat. */
 const ownerMention: { turn?: (request: MentionRequest) => Promise<string | undefined> } = {};
-const studyFollowUp: { run?: (studies: ChatStudy[]) => Promise<void> } = {};
 const watcher = new WhatsAppWatcher({
   db,
   ownerName: config.ownerDisplayName,
@@ -498,7 +502,7 @@ if (runtime.complete) {
     timezone: config.timezone,
     model: config.claude.summaryModel,
     log: logger,
-    onAnswered: (studies) => void studyFollowUp.run?.(studies),
+    onAnswered: (studies) => void followUpTurn.start?.(studyFollowUpPrompt(studies), false),
   });
   services.chatStudies.resume();
 }
@@ -534,14 +538,14 @@ const orchestrator = new ConversationOrchestrator({
   ...(Number(process.env.VOICE_ACK_AFTER_MS) > 0 ? { acknowledgeAfterMs: Number(process.env.VOICE_ACK_AFTER_MS) } : {}),
   ...(Number(process.env.VOICE_TOOL_ACK_AFTER_MS) > 0 ? { toolAcknowledgeAfterMs: Number(process.env.VOICE_TOOL_ACK_AFTER_MS) } : {}),
 });
-studyFollowUp.run = async (studies) => {
+followUpTurn.start = async (text, skipConfirmations) => {
   const deadline = Date.now() + 15 * 60_000;
   try {
     const conversation = store.resolveOrCreate();
     while (orchestrator.runningTurn(conversation.id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10_000));
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), text: studyFollowUpPrompt(studies), inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), text, inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), ...(skipConfirmations ? { skipConfirmations } : {}) });
   } catch (error) {
-    logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "chat study follow-up failed");
+    logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "follow-up turn failed");
   }
 };
 ownerMention.turn = async (request) => {

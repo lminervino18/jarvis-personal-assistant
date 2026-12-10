@@ -75,7 +75,7 @@ export interface ToolServices {
   drive?: DriveServices;
   /** Files passing between the owner's devices, and the links to upload or share them. */
   transfers?: TransferServices;
-  /** Image generation with OpenAI; undefined without an API key. */
+  /** Image generation on the owner's ChatGPT plan, with the OpenAI API as fallback. */
   images?: Pick<ImageService, "start">;
   aiVideos?: Pick<AiVideoService, "start">;
   chatStudies?: ChatStudies;
@@ -117,6 +117,8 @@ export interface ToolDefinition<N extends ToolName> {
   execute(ctx: ToolContext, input: ToolInput<N>): Promise<ToolResult<unknown>>;
   /** How a state-changing call is shown in a confirmation card. */
   describe?(ctx: ToolContext, input: ToolInput<N>): ConfirmationSummary;
+  /** Which calls of a state-changing tool wait for the owner after untrusted content; every call when absent. */
+  needsConfirmation?(input: ToolInput<N>): boolean;
   /**
    * Checks a call before it runs or waits for confirmation: refuses it (for example an unknown
    * recipient) or returns the input to use, so a card holds exactly what will run.

@@ -502,12 +502,16 @@ export const toolInputs = {
   },
   image_create: {
     prompt: z.string().trim().min(3).max(4000),
-    /** Photos the owner uploaded, used as references to edit or build on. */
+    /** Images to edit or build on: photos from the chat, WhatsApp (whatsapp_get_file), Drive (drive_download) or earlier generated images. */
     attachmentIds: z.array(z.uuid()).max(4).optional(),
+    /** Or images from Archivos or Creaciones (transfer_list). */
+    transferIds: z.array(z.uuid()).max(4).optional(),
     quality: z.enum(["low", "medium", "high"]).optional(),
     format: z.enum(["square", "portrait", "landscape"]).optional(),
     /** A WhatsApp chat (id, number or name, or "me") that gets the image as soon as it is ready. */
     sendTo: z.object({ to: z.string().trim().min(1).max(120), text: z.string().trim().max(1000).optional() }).optional(),
+    /** What to do with the image once it is ready, complete with ids: JARVIS carries on with it by itself. */
+    then: z.string().trim().min(3).max(1000).optional(),
   },
   ai_video_create: {
     /** What happens in the video, in English and in detail: action, camera, light, style and sound. */

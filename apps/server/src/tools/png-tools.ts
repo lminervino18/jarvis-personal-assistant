@@ -41,7 +41,8 @@ async function toRaster(file: { name: string; mediaType: string; data: Buffer },
   return resize(raster, Math.round(raster.width * scale), Math.round(raster.height * scale));
 }
 
-function source(ctx: ToolContext, input: { attachmentId?: string; transferId?: string }): { name: string; mediaType: string; data: Buffer } | string {
+/** Reads an image from the chat or from Archivos, or says in words why it cannot. */
+export function imageSource(ctx: ToolContext, input: { attachmentId?: string; transferId?: string }): { name: string; mediaType: string; data: Buffer } | string {
   if (input.attachmentId) {
     const stored = ctx.services.attachments?.read(input.attachmentId);
     if (!stored) return "No encontré esa imagen en el chat.";
@@ -72,7 +73,7 @@ export const pngEdit = defineTool({
   async execute(ctx, input) {
     const attachments = ctx.services.attachments;
     if (!attachments) return fail("disabled", "Los archivos del chat no están configurados en el servidor.");
-    const file = source(ctx, input);
+    const file = imageSource(ctx, input);
     if (typeof file === "string") return fail("not_found", file);
     let original: Raster;
     try {
