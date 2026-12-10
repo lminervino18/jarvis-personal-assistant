@@ -4807,3 +4807,167 @@ button.activity-head:focus-visible {
 .ai-provider-item:has(.switch:not(:checked)) .connection-account {
   color: var(--secondary);
 }
+
+/* Engines: how each one does for Charla and for Construir, and its limits, always in view. */
+.ai-provider-trigger {
+  cursor: default;
+}
+
+.ai-lanes {
+  display: grid;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.ai-lane {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.ai-lane::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ai-lane b {
+  min-width: 4.4em;
+  color: var(--label);
+  font-weight: 650;
+}
+
+.ai-lane[data-status="connected"] {
+  color: var(--green);
+}
+
+.ai-lane[data-status="warning"] {
+  color: var(--orange, #ff9f0a);
+}
+
+.ai-lane[data-status="exhausted"] {
+  color: var(--red);
+}
+
+.ai-limits {
+  border-top: 0;
+  background: transparent;
+}
+
+.ai-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ai-provider-item:has(.switch:not(:checked)) .ai-lane {
+  opacity: 0.55;
+}
+
+/* Every screen shares one look: the same header, the same cards, the same small titles and buttons. */
+.build-header {
+  border-bottom: 0;
+  padding-bottom: 6px;
+}
+
+.build-header h2 {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+
+.build-header p {
+  max-width: 48ch;
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.work-summary > div,
+.work-column,
+.work-card,
+.transfer-drop,
+.transfer-upload,
+.transfer-download,
+.transfer-links,
+.card {
+  border: 0.5px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.work-card {
+  border-radius: 16px;
+}
+
+.work-card[data-open="true"] {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.06));
+}
+
+.transfer-drop {
+  border-style: dashed;
+  border-color: var(--glass-edge);
+}
+
+.transfer-download,
+.transfer-links {
+  padding: 16px;
+}
+
+.transfer-download h3,
+.transfer-links h3,
+.work-column h3,
+.work-day h3 {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.work-chip,
+.button {
+  border-radius: 999px;
+}
+
+.work-summary strong {
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 459px) {
+  .ai-lane b {
+    min-width: 0;
+  }
+
+  .set-section {
+    margin-top: 24px;
+  }
+
+  .ai-priority {
+    padding: 14px;
+  }
+
+  .transfer-download,
+  .transfer-links {
+    padding: 14px;
+  }
+}

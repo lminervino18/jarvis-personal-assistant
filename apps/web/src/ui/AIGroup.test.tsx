@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { agentNote, AIGroup, claudeEmptyText, priorityNote, priorityOf, settingsAfterToggle, priorityOrder, prioritySettings, providerVisualState, takesWork, type AISnapshot, type ClaudeUsageData, type ProviderId } from "./AIGroup.js";
+import { AIGroup, buildLane, chatLane, claudeEmptyText, priorityNote, priorityOf, settingsAfterToggle, priorityOrder, prioritySettings, providerVisualState, takesWork, type AISnapshot, type ClaudeUsageData, type ProviderId } from "./AIGroup.js";
 
 const futureIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
@@ -121,12 +121,33 @@ describe("AIGroup", () => {
     expect(agyState.tone).toBe("connected");
   });
 
-  it("says when Construir skips a provider the chat still uses, and why", () => {
-    const snapshot: AISnapshot = { ...fixtureSnapshot, agents: { claude: { retryAt: futureIso, lastError: "auth" }, codex: { retryAt: new Date(Date.now() - 1_000).toISOString(), lastError: "auth" } } };
-    expect(agentNote("claude", snapshot)).toMatch(/^En Construir: sin sesión · reintenta /);
-    expect(agentNote("codex", snapshot)).toBeUndefined();
-    expect(agentNote("antigravity", snapshot)).toBeUndefined();
-    expect(renderToStaticMarkup(<AIGroup initialSnapshot={snapshot} initialClaude={null} />)).toContain("En Construir: sin sesión");
+  it("tells apart how an engine does for Charla and for Construir, which can pause an engine the chat still uses", () => {
+    const snapshot: AISnapshot = { ...fixtureSnapshot, agents: { codex: { retryAt: futureIso, lastError: "auth" }, antigravity: { retryAt: new Date(Date.now() - 1_000).toISOString(), lastError: "auth" } } };
+    const state = providerVisualState("codex", snapshot, null);
+    expect(chatLane(state)).toEqual({ status: "connected", text: state.text });
+    expect(buildLane("codex", snapshot, state)).toMatchObject({ status: "warning", text: expect.stringMatching(/^En pausa: sin sesión · reintenta /) });
+    expect(buildLane("antigravity", snapshot, providerVisualState("antigravity", snapshot, null))).toEqual({ status: "connected", text: "Disponible" });
+    const html = renderToStaticMarkup(<AIGroup initialSnapshot={snapshot} initialClaude={null} />);
+    expect(html).toContain("<b>Charla</b>");
+    expect(html).toContain("<b>Construir</b>");
+    expect(html).toContain("En pausa: sin sesión");
+  });
+
+  it("lets OpenAI be linked without opening Ajustes, and keeps the other settings hidden once it is", () => {
+    const unlinked: AISnapshot = { ...fixtureSnapshot, codex: { ...fixtureSnapshot.codex, connected: false } };
+    expect(renderToStaticMarkup(<AIGroup initialSnapshot={unlinked} initialClaude={null} />)).toContain("Conectar");
+    const linked = renderToStaticMarkup(<AIGroup initialSnapshot={fixtureSnapshot} initialClaude={null} />);
+    expect(linked).not.toContain("Conectar");
+    expect(linked).not.toContain("Desvincular");
+    expect(linked).toContain("Ajustes");
+  });
+
+  it("shows the limits of every engine without opening anything", () => {
+    const html = renderToStaticMarkup(<AIGroup initialSnapshot={fixtureSnapshot} initialClaude={null} />);
+    expect(html.match(/class="ai-limits"/g)).toHaveLength(3);
+    expect(html).toContain("Límite de sesión (5 h)");
+    expect(html).toContain("Límite semanal");
+    expect(html).not.toContain("Actualizar límites");
   });
 });
 
