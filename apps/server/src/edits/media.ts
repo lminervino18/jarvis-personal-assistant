@@ -307,6 +307,35 @@ export async function finalEncode(exec: Run, input: { picture: string; mix: stri
   ]);
 }
 
+export type Repair = "reencode" | "level" | "faststart";
+
+/** What can be done to a finished file about each check it failed; the rest cannot be fixed after the render. */
+export function repairsFor(checks: readonly { name: string; ok: boolean }[]): Repair[] {
+  const failed = new Set(checks.filter((check) => !check.ok).map((check) => check.name));
+  const repairs: Repair[] = [];
+  if (["archivo", "cuadros por segundo fijos", "duración"].some((name) => failed.has(name))) repairs.push("reencode");
+  if (failed.has("volumen")) repairs.push("level");
+  if (failed.has("arranca sin esperar") && !repairs.includes("reencode")) repairs.push("faststart");
+  return repairs;
+}
+
+/** Re-encodes a finished file into exactly what the delivery check asks for: codec, size, constant fps, expected length, index first. */
+export async function normalizeFile(exec: Run, file: string, spec: { width: number; height: number; fps: number; duration: number }, out: string): Promise<void> {
+  await exec("ffmpeg", [
+    "-v", "error", "-y", "-i", file,
+    "-map", "0:v:0", "-map", "0:a:0",
+    "-vf", `scale=${spec.width}:${spec.height}:force_original_aspect_ratio=decrease,pad=${spec.width}:${spec.height}:(ow-iw)/2:(oh-ih)/2`,
+    "-c:v", "libx264", "-profile:v", "high", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-r", String(spec.fps), "-fps_mode", "cfr",
+    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t", spec.duration.toFixed(3),
+    "-movflags", "+faststart", out,
+  ]);
+}
+
+/** Moves the index to the front without touching picture or sound. */
+export async function faststart(exec: Run, file: string, out: string): Promise<void> {
+  await exec("ffmpeg", ["-v", "error", "-y", "-i", file, "-c", "copy", "-movflags", "+faststart", out]);
+}
+
 /** A light copy to watch in the chat. */
 export async function previewCopy(exec: Run, final: string, out: string, portrait: boolean): Promise<void> {
   await exec("ffmpeg", ["-v", "error", "-y", "-i", final, "-vf", portrait ? "scale=720:-2" : "scale=-2:720", "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out]);

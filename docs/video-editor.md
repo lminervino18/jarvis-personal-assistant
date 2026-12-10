@@ -37,7 +37,7 @@ video worker (own container, 1.5 CPU, low priority), one job at a time
   ready    preview and cover as attachments; chat message + push
 ```
 
-If the only check that fails is the sound level (loudness or true peak, as happened on 2026-12-10 with -0.8 dBTP), the pipeline corrects the finished file instead of failing: it re-encodes just the audio with the gain that brings it back to -14 LUFS under the peak ceiling, with a limiter if the gain is not enough, and checks again, up to two times, each with more margin (`levelFix` in `edits/media.ts`). Any other failed check still fails the version.
+A finished video is never thrown away over a check (owner's decision, 2026-12-10; the first case was a -0.8 dBTP true peak on 2026-12-10). Whatever can be fixed on the finished file is fixed and checked again, up to three rounds (`EditPipeline.settle`, `repairsFor` in `edits/media.ts`): a wrong codec, size, frame rate or length gets a re-encode to exactly what the check asks for; the sound level gets a gain back to -14 LUFS under the peak ceiling, with a limiter if the gain is not enough, more margin on each round; a late index gets moved to the front. What still cannot be fixed after the render (black frames, subtitle order, originals changed) is delivered anyway, with «No quedó perfecto: …» as the first warning in the chat message and in the card.
 
 A revision (`video_edit_revise`) reuses the analysis and gives the planner the previous plan with the requested changes. The previous version stays until the new one is ready.
 

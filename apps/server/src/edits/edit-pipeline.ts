@@ -14,7 +14,7 @@ import { editInTransfers } from "./edit-files.js";
 import { FORMATS, type EditPlan } from "./edit-plan.js";
 import type { EditResult, EditSource, EditStore, EditVersion, VideoEdit } from "./edit-store.js";
 import type { Asset, Material } from "./material.js";
-import { blackStretches, finalEncode, frameAt, indexFirst, levelFix, levelOk, logoCopy, loudness, pcm, relevel, pictureProxy, previewCopy, stillProxy, voiceFilters, type Run } from "./media.js";
+import { blackStretches, faststart, finalEncode, frameAt, indexFirst, levelFix, levelOk, logoCopy, loudness, normalizeFile, pcm, relevel, repairsFor, pictureProxy, previewCopy, stillProxy, voiceFilters, type Run } from "./media.js";
 import { planEdit, type PlannerDeps } from "./planner.js";
 import { renderEdit } from "./render.js";
 import { PlanError, resolvePlan, type ResolvedEdit } from "./resolve.js";
@@ -79,13 +79,15 @@ function fileSlug(title: string): string {
 }
 
 /** Turns a queued edit version into a finished, checked video: material, plan, picture, sound, render, checks. */
-/** How many times a finished video whose sound missed the level check is corrected before giving up. */
-const LEVEL_REPAIRS = 2;
-
-function onlyLevelFailed(checks: EditResult["checks"]): boolean {
-  const failed = checks.filter((check) => !check.ok);
-  return failed.length > 0 && failed.every((check) => check.name === "volumen");
+/** What the owner is told about the checks that could not be fixed; a changed original is told apart from polish. */
+export function describeUnresolved(checks: EditResult["checks"]): string[] {
+  return checks
+    .filter((check) => !check.ok)
+    .map((check) => (check.name === "originales intactos" ? `Ojo con el material: un archivo original cambió mientras se editaba (${check.detail}). Revisá que el video use lo que mandaste.` : `No quedó perfecto: ${check.name} (${check.detail}).`));
 }
+
+/** How many times a finished video that missed a check is corrected and checked again before it is delivered as it is. */
+const REPAIR_ROUNDS = 3;
 
 export class EditPipeline {
   private readonly now: () => Date;
@@ -120,17 +122,10 @@ export class EditPipeline {
       if (!this.advance(version, "verify", 0.86)) return;
       const final = join(work, "final.mp4");
       await finalEncode(this.deps.run, { picture: join(work, "render.mov"), mix: join(work, "mix.wav"), fps: plan.fps }, final);
-      let checks = await this.verify(final, resolved, plan, material, edit);
-      for (let attempt = 0; attempt < LEVEL_REPAIRS && onlyLevelFailed(checks); attempt += 1) {
-        const fixed = join(work, "fixed.mp4");
-        await relevel(this.deps.run, final, levelFix(await loudness(this.deps.run, final), attempt), fixed);
-        renameSync(fixed, final);
-        log.info({ editId: edit.id, version: version.version, attempt: attempt + 1 }, "edit sound corrected after the level check");
-        checks = await this.verify(final, resolved, plan, material, edit);
-      }
-      const failed = checks.filter((check) => !check.ok);
-      if (failed.length) throw new EditError(`No pasó el control de calidad (${failed.map((check) => `${check.name}: ${check.detail}`).join("; ")}).`);
-      const result = await this.keep(version, plan, resolved, material, work, final, checks, started);
+      const checks = await this.settle(final, work, resolved, plan, material, edit, version);
+      const unresolved = describeUnresolved(checks);
+      if (unresolved.length) log.warn({ editId: edit.id, version: version.version, unresolved: unresolved.length }, "edit delivered with checks it could not fix");
+      const result = await this.keep(version, plan, resolved, material, work, final, checks, started, unresolved);
       if (store.finish(edit.id, version.version, result, this.now())) {
         if (this.deps.transfers) editInTransfers(store, this.deps.transfers, edit.id, this.now());
         this.notifyReady(edit.id, version.version, plan.title, result);
@@ -142,10 +137,53 @@ export class EditPipeline {
       log.warn({ editId: edit.id, version: version.version, status, err: message.slice(0, 300) }, "edit failed");
       if (status === "failed") this.notifyFailed(edit.id, version.version, store.version(edit.id, version.version)?.plan?.title ?? edit.title, message);
     } finally {
-      for (const name of ["render.mov", "mix.wav"]) rmSync(join(work, name), { force: true });
+      for (const name of ["render.mov", "mix.wav", "fixed.mp4"]) rmSync(join(work, name), { force: true });
       rmSync(scratch, { recursive: true, force: true });
       for (const name of existsSync(work) ? readdirSync(work) : []) if (/^(clip-|logo-)/.test(name)) rmSync(join(work, name), { force: true });
     }
+  }
+
+  /**
+   * A video is never thrown away over a check: what can be fixed on the finished file is fixed and
+   * checked again, a few times; what still cannot be fixed is delivered with a warning for the owner.
+   */
+  private async settle(final: string, work: string, resolved: ResolvedEdit, plan: EditPlan, material: Material, edit: VideoEdit, version: EditVersion): Promise<EditResult["checks"]> {
+    const { run, log } = this.deps;
+    const size = FORMATS[plan.format];
+    let checks = await this.verify(final, resolved, plan, material, edit);
+    let lastFailed = "";
+    for (let round = 0; round < REPAIR_ROUNDS; round += 1) {
+      const repairs = repairsFor(checks);
+      if (repairs.length === 0) break;
+      const failedNow = checks.filter((check) => !check.ok).map((check) => check.name).join(",");
+      if (failedNow === lastFailed && !repairs.includes("level")) break;
+      lastFailed = failedNow;
+      const fixed = join(work, "fixed.mp4");
+      try {
+        if (repairs.includes("reencode")) {
+          await normalizeFile(run, final, { width: size.width, height: size.height, fps: plan.fps, duration: resolved.duration }, fixed);
+          renameSync(fixed, final);
+        }
+        if (repairs.includes("level") || (repairs.includes("reencode") && !levelOk(await loudness(run, final)))) {
+          await relevel(run, final, levelFix(await loudness(run, final), round), fixed);
+          renameSync(fixed, final);
+        }
+        if (repairs.includes("faststart")) {
+          await faststart(run, final, fixed);
+          renameSync(fixed, final);
+        }
+      } catch (error) {
+        log.warn({ editId: edit.id, version: version.version, round: round + 1, err: error instanceof Error ? error.message.slice(0, 200) : "error" }, "edit repair failed");
+        break;
+      }
+      log.info({ editId: edit.id, version: version.version, round: round + 1, repairs }, "edit corrected after the quality check");
+      try {
+        checks = await this.verify(final, resolved, plan, material, edit);
+      } catch {
+        break;
+      }
+    }
+    return checks;
   }
 
   private advance(version: EditVersion, status: "analyze" | "plan" | "prepare" | "render" | "verify", progress: number): boolean {
@@ -352,7 +390,7 @@ export class EditPipeline {
     return checks;
   }
 
-  private async keep(version: EditVersion, plan: EditPlan, resolved: ResolvedEdit, material: Material, work: string, final: string, checks: EditResult["checks"], started: number): Promise<EditResult> {
+  private async keep(version: EditVersion, plan: EditPlan, resolved: ResolvedEdit, material: Material, work: string, final: string, checks: EditResult["checks"], started: number, unresolved: string[]): Promise<EditResult> {
     const { attachments, run } = this.deps;
     const now = this.now();
     const slug = fileSlug(plan.title);
@@ -367,7 +405,7 @@ export class EditPipeline {
     const srt = plan.subtitles.enabled ? save(join(work, "subtitles.srt"), `${slug}.srt`, "application/x-subrip") : undefined;
     rmSync(preview, { force: true });
     saveToTransfers(this.deps.transfers, { sender: "Editor de video", name: `${slug}.jpg`, mediaType: "image/jpeg", sourcePath: cover }, now);
-    const warnings = [...new Set([...resolved.warnings, ...material.assets.flatMap((asset) => asset.flags.filter((flag) => flag.startsWith("no se pudo")).map((flag) => `${asset.name}: ${flag}`))])];
+    const warnings = [...new Set([...unresolved, ...resolved.warnings, ...material.assets.flatMap((asset) => asset.flags.filter((flag) => flag.startsWith("no se pudo")).map((flag) => `${asset.name}: ${flag}`))])];
     return {
       durationMs: Math.round(resolved.duration * 1000),
       file: final,
