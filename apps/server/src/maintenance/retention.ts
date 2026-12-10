@@ -176,6 +176,7 @@ export const videoEdits: RetentionRule = {
         const folder = join(root, id, `v${version.version}`);
         const replaced = version.status === "ready" && latestReady !== undefined && version.version < latestReady;
         const dead = version.status === "failed" || version.status === "cancelled";
+        if (!(await stat(folder).catch(() => undefined))) continue;
         if ((replaced || dead) && olderThan(version.updated_at, policy.editVersionDays, now)) {
           candidates.push({
             category: this.category,

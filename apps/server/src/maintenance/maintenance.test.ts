@@ -125,6 +125,24 @@ describe("video edits", () => {
     expect(exists("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/v1")).toBe(true);
     expect(exists("cccccccc-cccc-4ccc-8ccc-cccccccccccc")).toBe(false);
   });
+
+  it("does not fail the next day over versions it already removed", async () => {
+    const env = setup();
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    env.db.prepare("INSERT INTO video_edits (id, title, instructions, sources_json, current_version, created_at, updated_at) VALUES (?, 't', 'i', '[]', 2, ?, ?)").run(id, ago(9), ago(2));
+    for (const [version, status, at] of [[1, "failed", ago(9)], [2, "ready", ago(2)]] as const) {
+      env.db.prepare("INSERT INTO video_edit_versions (edit_id, version, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, version, status, at, at);
+      env.file(join(env.dataDir, "edits", id, `v${version}`, "final.mp4"), 500);
+    }
+    env.maintenance.request("run");
+    await env.maintenance.tick();
+    expect(env.runs().at(-1)?.status).toBe("done");
+    env.setNow(new Date(NOW.getTime() + DAY));
+    env.maintenance.request("run");
+    await env.maintenance.tick();
+    expect(env.runs().at(-1)?.status).toBe("done");
+    expect(env.summary().errors).toEqual([]);
+  });
 });
 
 describe("caches", () => {
