@@ -1,0 +1,36 @@
+import { useId, type ReactNode } from "react";
+
+const GLYPHS = {
+  speaker: "M3 9v6h4l5 4V5L7 9H3Zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z",
+  bell: "M12 22a2.2 2.2 0 0 0 2.2-2.2h-4.4A2.2 2.2 0 0 0 12 22Zm6-6.2V11a6 6 0 0 0-4.5-5.8V4.5a1.5 1.5 0 0 0-3 0v.7A6 6 0 0 0 6 11v4.8l-2 2v1h16v-1l-2-2Z",
+  mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2Z",
+  exit: "M10 4H5v16h5v-2H7V6h3V4Zm5.6 4.4L14.2 9.8 15.4 11H9v2h6.4l-1.2 1.2 1.4 1.4L19.2 12l-3.6-3.6Z",
+} as const;
+
+export type RowGlyph = keyof typeof GLYPHS;
+export type RowTone = "blue" | "green" | "orange" | "red" | "violet";
+
+/** The small colored tile at the start of a settings row. */
+export function RowIcon({ glyph, tone = "blue" }: { glyph: RowGlyph; tone?: RowTone }) {
+  return (
+    <span className="row-icon" data-tone={tone} aria-hidden="true">
+      <svg viewBox="0 0 24 24" width={18} height={18}>
+        <path fill="currentColor" d={GLYPHS[glyph]} />
+      </svg>
+    </span>
+  );
+}
+
+/** A titled block of settings: every section of Configuración looks and spaces the same. */
+export function SettingsSection({ title, caption, children }: { title: string; caption?: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="set-section" aria-labelledby={id}>
+      <header className="set-head">
+        <h3 id={id}>{title}</h3>
+        {caption && <p>{caption}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}

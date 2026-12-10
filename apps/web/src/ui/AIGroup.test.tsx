@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { agentNote, AIGroup, claudeEmptyText, priorityNote, priorityOf, priorityOrder, prioritySettings, providerVisualState, takesWork, type AISnapshot, type ClaudeUsageData, type ProviderId } from "./AIGroup.js";
+import { agentNote, AIGroup, claudeEmptyText, priorityNote, priorityOf, settingsAfterToggle, priorityOrder, prioritySettings, providerVisualState, takesWork, type AISnapshot, type ClaudeUsageData, type ProviderId } from "./AIGroup.js";
 
 const futureIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
@@ -49,7 +49,6 @@ const exhaustedClaude: ClaudeUsageData = { allowed: false, checkedAt: new Date()
 describe("AIGroup", () => {
   it("shows one priority card for Charla and one for Construir, each with the three engines, their logos and the switches", () => {
     const html = renderToStaticMarkup(<AIGroup initialSnapshot={fixtureSnapshot} initialClaude={exhaustedClaude} />);
-    expect(html).toContain("Inteligencia artificial");
     expect(html).toContain("Charla");
     expect(html).toContain("Construir");
     expect(html).toContain('aria-label="Prioridad para Charla"');
@@ -89,6 +88,18 @@ describe("AIGroup", () => {
     expect(priorityNote("codex", "claude", ["claude"], false, off)).toBe("OpenAI no está disponible ahora: Claude trabaja en su lugar.");
     expect(priorityNote("claude", undefined, [], false, out)).toContain("Ningún motor está disponible");
     expect(priorityNote("codex", "codex", [], true, ok)).toContain("sin respaldo");
+  });
+
+  it("cannot pick an engine that is switched off, and moves the priority when the chosen one is switched off", () => {
+    const off = { ...fixtureSnapshot, settings: { ...fixtureSnapshot.settings, primary: "claude" as const, codexEnabled: false } };
+    const html = renderToStaticMarkup(<AIGroup initialSnapshot={off} initialClaude={null} />);
+    expect(html).toContain("Apagado");
+    expect(html).toMatch(/data-provider="codex" data-chosen="false"[^>]*disabled/);
+    const settings = { ...fixtureSnapshot.settings, mode: "automatic" as const, primary: "claude" as const, fallbackOrder: ["claude", "codex", "antigravity"] as ProviderId[], creationOrder: ["claude", "antigravity", "codex"] as ProviderId[] };
+    expect(settingsAfterToggle(settings, "claude", false)).toEqual({ claudeEnabled: false, primary: "codex", fallbackOrder: ["codex", "claude", "antigravity"], creationOrder: ["antigravity", "claude", "codex"] });
+    expect(settingsAfterToggle(settings, "codex", false)).toEqual({ codexEnabled: false });
+    expect(settingsAfterToggle(settings, "codex", true)).toEqual({ codexEnabled: true });
+    expect(settingsAfterToggle({ ...settings, mode: "claude" }, "claude", false)).toMatchObject({ claudeEnabled: false, mode: "automatic", primary: "codex" });
   });
 
   it("blocks manual selection of providers whose quota is exhausted while keeping available ones selectable", () => {

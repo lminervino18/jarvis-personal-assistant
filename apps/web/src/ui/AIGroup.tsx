@@ -187,6 +187,36 @@ export function agentNote(id: ProviderId, snapshot: AISnapshot | null): string |
   return `En Construir: ${AGENT_REASON[circuit.lastError] ?? "no responde"} · reintenta ${resetLabel(circuit.retryAt)}`;
 }
 
+/**
+ * The settings after switching an engine on or off. An engine that is switched off cannot stay as the
+ * first choice: the work moves to the next one that is on, so a priority never points at a dead engine.
+ */
+export function settingsAfterToggle(settings: Settings, id: ProviderId, on: boolean): Partial<Settings> {
+  const patch: Partial<Settings> = { [providerEnabledKey(id)]: on };
+  if (on) return patch;
+  const stillOn = (other: ProviderId) => other !== id && settings[providerEnabledKey(other)] !== false;
+  const next = (order: readonly ProviderId[]) => order.find(stillOn);
+  const chat = normalizeOrder(settings.primary, settings.fallbackOrder);
+  const buildOrder = settings.creationOrder ?? settings.fallbackOrder;
+  const build = normalizeOrder(buildOrder[0] ?? settings.primary, buildOrder);
+  if (settings.mode === id) {
+    const first = next(chat);
+    return { ...patch, mode: "automatic", ...(first ? { primary: first, fallbackOrder: normalizeOrder(first, chat) } : {}), ...(first ? { creationOrder: normalizeOrder(first, build) } : {}) };
+  }
+  if (settings.primary === id) {
+    const first = next(chat);
+    if (first) {
+      patch.primary = first;
+      patch.fallbackOrder = normalizeOrder(first, chat);
+    }
+  }
+  if (build[0] === id) {
+    const first = next(build);
+    if (first) patch.creationOrder = normalizeOrder(first, build);
+  }
+  return patch;
+}
+
 export type PriorityKind = "chat" | "build";
 
 /** The settings that make `id` the first choice for one kind of work; the others stay behind it as the automatic fallback. */
@@ -215,8 +245,8 @@ export function takesWork(order: readonly ProviderId[], visual: Record<ProviderI
   return order.find((id) => enabled(id) && visual[id].tone !== "off" && !visual[id].exhausted);
 }
 
-function PriorityTile({ id, chosen, focusable, state, busy, onChoose }: { id: ProviderId; chosen: boolean; focusable: boolean; state: ProviderVisualState; busy: boolean; onChoose(): void }) {
-  const unusable = state.tone === "off";
+function PriorityTile({ id, chosen, focusable, state, switchedOff, busy, onChoose }: { id: ProviderId; chosen: boolean; focusable: boolean; state: ProviderVisualState; switchedOff: boolean; busy: boolean; onChoose(): void }) {
+  const unusable = state.tone === "off" || switchedOff;
   return (
     <button
       type="button"
@@ -232,7 +262,7 @@ function PriorityTile({ id, chosen, focusable, state, busy, onChoose }: { id: Pr
     >
       <ProviderLogo id={id} size={44} on={!unusable} />
       <span className="ai-tile-name">{PROVIDER_NAME[id]}</span>
-      <small className="ai-tile-state">{state.exhausted ? "Sin cuota" : unusable ? state.text : chosen ? "Primera opción" : "Disponible"}</small>
+      <small className="ai-tile-state">{switchedOff ? "Apagado" : state.exhausted ? "Sin cuota" : unusable ? state.text : chosen ? "Primera opción" : "Disponible"}</small>
       <span className="ai-tile-check" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="12" height="12">
           <path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
@@ -264,7 +294,7 @@ function PriorityCard({ title, caption, kind, snapshot, visual, busy, onChoose }
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
     if (!step || busy) return;
     event.preventDefault();
-    const options = ALL_PROVIDERS.filter((id) => visual[id].tone !== "off");
+    const options = ALL_PROVIDERS.filter((id) => visual[id].tone !== "off" && enabled(id));
     const next = options[(options.indexOf(chosen) + step + options.length) % options.length];
     if (!next || next === chosen) return;
     onChoose(next);
@@ -286,7 +316,7 @@ function PriorityCard({ title, caption, kind, snapshot, visual, busy, onChoose }
       </header>
       <div ref={group} className="ai-tiles" role="radiogroup" aria-label={`Prioridad para ${title}`} onKeyDown={move}>
         {ALL_PROVIDERS.map((id) => (
-          <PriorityTile key={id} id={id} chosen={chosen === id} focusable={chosen === id} state={visual[id]} busy={busy} onChoose={() => onChoose(id)} />
+          <PriorityTile key={id} id={id} chosen={chosen === id} focusable={chosen === id} state={visual[id]} switchedOff={!enabled(id)} busy={busy} onChoose={() => onChoose(id)} />
         ))}
       </div>
       <p className="ai-priority-foot">{priorityNote(chosen, using, behind, snapshot.settings.mode !== "automatic", visual[chosen])}</p>
@@ -406,7 +436,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
 
   const choose = (kind: PriorityKind, id: ProviderId) => {
     if (!snapshot) return;
-    void save({ ...prioritySettings(snapshot.settings, kind, id), [providerEnabledKey(id)]: true });
+    void save(prioritySettings(snapshot.settings, kind, id));
   };
 
   const refreshProvider = async (id: ProviderId) => {
@@ -446,9 +476,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
   const codexWeekly = snapshot?.codex.windows?.find((w) => (w.durationMinutes !== undefined && w.durationMinutes >= 1440) || w.name === "secondary");
 
   return (
-    <section className="group ai-section" aria-label="Inteligencia artificial">
-      <h3 className="ai-section-heading">Inteligencia artificial</h3>
-
+    <div className="ai-section">
       {snapshot ? (
         <>
           <PriorityCard title="Charla" caption="Chat, voz, WhatsApp y resúmenes" kind="chat" snapshot={snapshot} visual={visual} busy={saving} onChoose={(id) => choose("chat", id)} />
@@ -460,6 +488,10 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
         </div>
       )}
 
+      <header className="ai-engines-head">
+        <h4>Motores</h4>
+        <small>Prendé o apagá cada uno. Un motor apagado no se usa ni se puede elegir como prioridad.</small>
+      </header>
       <div className="ai-card ai-providers-card">
         {ALL_PROVIDERS.map((id) => {
           const state = visual[id];
@@ -467,7 +499,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
           const enabled = snapshot?.settings[providerEnabledKey(id)] ?? false;
           const isOpen = expanded === id;
           const isActive = activeId === id;
-          const togglePatch = (checked: boolean): Partial<Settings> => ({ [providerEnabledKey(id)]: checked });
+          const togglePatch = (checked: boolean): Partial<Settings> => (snapshot ? settingsAfterToggle(snapshot.settings, id, checked) : { [providerEnabledKey(id)]: checked });
 
           return (
             <div key={id} className="ai-provider-item">
@@ -629,6 +661,6 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
         </p>
       )}
       {message && <p className="group-footer ai-error-text">{message}</p>}
-    </section>
+    </div>
   );
 }

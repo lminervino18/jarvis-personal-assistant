@@ -1,6 +1,7 @@
 import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
 import { AIGroup } from "./AIGroup.js";
+import { RowIcon, SettingsSection } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useDialogFocus } from "../hooks.js";
 import type { PushResult } from "../conversation/session.js";
@@ -24,7 +25,10 @@ function VoiceRow({ onTrain }: { onTrain(): void }) {
   return (
     <div className="group">
       <div className="row">
-        <span>Reconocer mi voz</span>
+        <span className="row-lead">
+          <RowIcon glyph="mic" tone="violet" />
+          <span>Reconocer mi voz</span>
+        </span>
         <button type="button" className="row-link" onClick={onTrain}>
           {enrolled ? "Volver a entrenar" : "Entrenar"}
         </button>
@@ -77,47 +81,72 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
     refreshPush();
   };
 
+  const showVoice = speech || (!demo && Boolean(onTrainVoice));
   return (
     <>
-      {speech && (
-        <div className="group">
-          <label className="row">
-            <span>Leer respuestas en voz alta</span>
-            <input type="checkbox" role="switch" className="switch" checked={speakerOn} onChange={onToggleSpeaker} />
-          </label>
-          <p className="group-footer">En la llamada siempre te respondo hablando.</p>
-        </div>
+      {showVoice && (
+        <SettingsSection title="Voz" caption="Cómo te escucho y cómo te hablo.">
+          {speech && (
+            <div className="group">
+              <label className="row">
+                <span className="row-lead">
+                  <RowIcon glyph="speaker" tone="blue" />
+                  <span>Leer respuestas en voz alta</span>
+                </span>
+                <input type="checkbox" role="switch" className="switch" checked={speakerOn} onChange={onToggleSpeaker} />
+              </label>
+              <p className="group-footer">En la llamada siempre te respondo hablando.</p>
+            </div>
+          )}
+          {!demo && onTrainVoice && <VoiceRow onTrain={onTrainVoice} />}
+        </SettingsSection>
       )}
 
-      <div className="group">
-        <div className="row">
-          <span>Notificaciones</span>
-          <span className="row-value" data-status={push ?? "off"}>
-            {push ? pushLabel[push] : "…"}
-          </span>
+      <SettingsSection title="Notificaciones" caption="Para que no te pierdas lo importante.">
+        <div className="group">
+          <div className="row">
+            <span className="row-lead">
+              <RowIcon glyph="bell" tone="orange" />
+              <span>Avisos en el teléfono</span>
+            </span>
+            <span className="row-value" data-status={push ?? "off"}>
+              {push ? pushLabel[push] : "…"}
+            </span>
+          </div>
+          {push === "off" && (
+            <button type="button" className="row row-action" disabled={busy || !online} onClick={() => void enablePush()}>
+              {busy ? "Activando…" : "Activar notificaciones"}
+            </button>
+          )}
+          <p className="group-footer" role="status">
+            {message ?? (push ? pushHelp[push] : "")}
+          </p>
         </div>
-        {push === "off" && (
-          <button type="button" className="row row-action" disabled={busy || !online} onClick={() => void enablePush()}>
-            {busy ? "Activando…" : "Activar notificaciones"}
-          </button>
-        )}
-        <p className="group-footer" role="status">
-          {message ?? (push ? pushHelp[push] : "")}
-        </p>
-      </div>
+      </SettingsSection>
 
-      {!demo && onTrainVoice && <VoiceRow onTrain={onTrainVoice} />}
+      {!demo && (
+        <SettingsSection title="Conexiones" caption="Las cuentas que Jarvis puede usar por vos.">
+          <ConnectionsGroup />
+        </SettingsSection>
+      )}
 
-      {!demo && <ConnectionsGroup />}
-
-      {!demo && <AIGroup />}
+      {!demo && (
+        <SettingsSection title="Inteligencia artificial" caption="Qué motor usa Jarvis para cada cosa, y qué pasa cuando uno se queda sin cuota.">
+          <AIGroup />
+        </SettingsSection>
+      )}
 
       {onLogout && (
-        <div className="group">
-          <button type="button" className="row row-action row-danger" onClick={onLogout}>
-            Cerrar sesión
-          </button>
-        </div>
+        <SettingsSection title="Cuenta">
+          <div className="group">
+            <button type="button" className="row row-action row-danger" onClick={onLogout}>
+              <span className="row-lead">
+                <RowIcon glyph="exit" tone="red" />
+                <span>Cerrar sesión</span>
+              </span>
+            </button>
+          </div>
+        </SettingsSection>
       )}
       {demo && <p className="group-footer">Modo demo: datos ficticios.</p>}
     </>
