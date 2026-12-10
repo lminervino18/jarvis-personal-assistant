@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MODEL_PROVIDERS, providerEnabledKey, type ModelProviderId, type ProviderEnabledKey } from "@jarvis/contracts";
 import { resetLabel } from "./UsageGroup.js";
 
@@ -6,7 +6,7 @@ export type ProviderId = ModelProviderId;
 type AntigravityFamily = "auto" | "gemini" | "claude";
 const ALL_PROVIDERS: readonly ProviderId[] = MODEL_PROVIDERS;
 
-interface Settings extends Record<ProviderEnabledKey, boolean> {
+export interface Settings extends Record<ProviderEnabledKey, boolean> {
   mode: "automatic" | ProviderId;
   primary: ProviderId;
   antigravityFamily: AntigravityFamily;
@@ -120,31 +120,6 @@ function normalizeOrder(primary: ProviderId, current: readonly ProviderId[] | un
   return result;
 }
 
-function permutations(items: readonly ProviderId[]): ProviderId[][] {
-  if (items.length <= 1) return [[...items]];
-  return items.flatMap((first) => permutations(items.filter((id) => id !== first)).map((rest) => [first, ...rest]));
-}
-
-const ORDERS = permutations(ALL_PROVIDERS);
-
-function OrderRow({ title, sub, order, onChange }: { title: string; sub: string; order: readonly ProviderId[]; onChange: (order: ProviderId[]) => void }) {
-  return (
-    <label className="ai-row ai-order-row">
-      <span className="ai-active-copy">
-        <span className="ai-row-title">{title}</span>
-        <small className="ai-row-sub">{sub}</small>
-      </span>
-      <select className="ai-order-select" value={order.join(">")} onChange={(e) => onChange(e.target.value.split(">") as ProviderId[])}>
-        {ORDERS.map((ids) => (
-          <option key={ids.join(">")} value={ids.join(">")}>
-            {ids.map((id) => PROVIDER_NAME[id]).join(" → ")}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
 function isFuture(iso?: string): boolean {
   if (!iso) return false;
   const parsed = Date.parse(iso);
@@ -212,7 +187,114 @@ export function agentNote(id: ProviderId, snapshot: AISnapshot | null): string |
   return `En Construir: ${AGENT_REASON[circuit.lastError] ?? "no responde"} · reintenta ${resetLabel(circuit.retryAt)}`;
 }
 
-function ProviderLogo({ id, size = 30, on = true }: { id: ProviderId | "automatic"; size?: number; on?: boolean }) {
+export type PriorityKind = "chat" | "build";
+
+/** The settings that make `id` the first choice for one kind of work; the others stay behind it as the automatic fallback. */
+export function prioritySettings(settings: Settings, kind: PriorityKind, id: ProviderId): Partial<Settings> {
+  if (kind === "chat") {
+    const fallbackOrder = normalizeOrder(id, settings.fallbackOrder);
+    return { mode: "automatic", primary: id, fallbackOrder };
+  }
+  return { mode: "automatic", creationOrder: normalizeOrder(id, settings.creationOrder ?? settings.fallbackOrder) };
+}
+
+/** The provider the owner put first for this kind of work. */
+export function priorityOf(settings: Settings, kind: PriorityKind): ProviderId {
+  if (settings.mode !== "automatic") return settings.mode;
+  return kind === "chat" ? settings.primary : (settings.creationOrder ?? settings.fallbackOrder)[0] ?? settings.primary;
+}
+
+/** The order of fallback behind the first choice. */
+export function priorityOrder(settings: Settings, kind: PriorityKind): ProviderId[] {
+  const first = priorityOf(settings, kind);
+  return normalizeOrder(first, kind === "chat" ? settings.fallbackOrder : (settings.creationOrder ?? settings.fallbackOrder));
+}
+
+/** Who really takes the work now: the first in line that is on, linked and not out of quota. */
+export function takesWork(order: readonly ProviderId[], visual: Record<ProviderId, ProviderVisualState>, enabled: (id: ProviderId) => boolean): ProviderId | undefined {
+  return order.find((id) => enabled(id) && visual[id].tone !== "off" && !visual[id].exhausted);
+}
+
+function PriorityTile({ id, chosen, focusable, state, busy, onChoose }: { id: ProviderId; chosen: boolean; focusable: boolean; state: ProviderVisualState; busy: boolean; onChoose(): void }) {
+  const unusable = state.tone === "off";
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={chosen}
+      className="ai-tile"
+      data-provider={id}
+      data-chosen={chosen}
+      data-exhausted={state.exhausted}
+      tabIndex={focusable ? 0 : -1}
+      disabled={unusable || busy}
+      onClick={onChoose}
+    >
+      <ProviderLogo id={id} size={44} on={!unusable} />
+      <span className="ai-tile-name">{PROVIDER_NAME[id]}</span>
+      <small className="ai-tile-state">{state.exhausted ? "Sin cuota" : unusable ? state.text : chosen ? "Primera opción" : "Disponible"}</small>
+      <span className="ai-tile-check" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="12" height="12">
+          <path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
+        </svg>
+      </span>
+    </button>
+  );
+}
+
+/** What the card says under the engines, for each way the first choice can be doing. */
+export function priorityNote(chosen: ProviderId, using: ProviderId | undefined, behind: readonly ProviderId[], exclusive: boolean, state: ProviderVisualState): string {
+  if (exclusive) return `Hasta ahora estaba fijado solo en ${PROVIDER_NAME[chosen]}, sin respaldo. Elegí una prioridad para activar el respaldo automático.`;
+  if (!using) return "Ningún motor está disponible ahora. Los pedidos esperan a que vuelva el primero.";
+  if (using !== chosen) {
+    return state.exhausted ? `${PROVIDER_NAME[chosen]} no tiene cuota: ${PROVIDER_NAME[using]} trabaja en su lugar hasta que vuelva.` : `${PROVIDER_NAME[chosen]} no está disponible ahora: ${PROVIDER_NAME[using]} trabaja en su lugar.`;
+  }
+  return behind.length > 0 ? `Si ${PROVIDER_NAME[chosen]} se queda sin cuota, pasa solo a ${behind.map((id) => PROVIDER_NAME[id]).join(" y después a ")}.` : "No hay otro motor activo de respaldo.";
+}
+
+function PriorityCard({ title, caption, kind, snapshot, visual, busy, onChoose }: { title: string; caption: string; kind: PriorityKind; snapshot: AISnapshot; visual: Record<ProviderId, ProviderVisualState>; busy: boolean; onChoose(id: ProviderId): void }) {
+  const chosen = priorityOf(snapshot.settings, kind);
+  const order = priorityOrder(snapshot.settings, kind);
+  const enabled = (id: ProviderId) => snapshot.settings[providerEnabledKey(id)] !== false;
+  const skipped = (id: ProviderId) => kind === "build" && isFuture(snapshot.agents?.[id]?.retryAt);
+  const using = takesWork(order, visual, (id) => enabled(id) && !skipped(id));
+  const behind = order.filter((id) => id !== chosen && enabled(id));
+  const group = useRef<HTMLDivElement>(null);
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step || busy) return;
+    event.preventDefault();
+    const options = ALL_PROVIDERS.filter((id) => visual[id].tone !== "off");
+    const next = options[(options.indexOf(chosen) + step + options.length) % options.length];
+    if (!next || next === chosen) return;
+    onChoose(next);
+    window.setTimeout(() => group.current?.querySelector<HTMLElement>(`[data-provider="${next}"]`)?.focus(), 0);
+  };
+  return (
+    <div className="ai-card ai-priority">
+      <header className="ai-priority-head">
+        <div>
+          <h4>{title}</h4>
+          <small>{caption}</small>
+        </div>
+        {using && (
+          <span className="ai-active-pill" data-live="true">
+            <ProviderLogo id={using} size={20} />
+            <span>{using === chosen ? "Usando" : "Reemplaza"} {PROVIDER_NAME[using]}</span>
+          </span>
+        )}
+      </header>
+      <div ref={group} className="ai-tiles" role="radiogroup" aria-label={`Prioridad para ${title}`} onKeyDown={move}>
+        {ALL_PROVIDERS.map((id) => (
+          <PriorityTile key={id} id={id} chosen={chosen === id} focusable={chosen === id} state={visual[id]} busy={busy} onChoose={() => onChoose(id)} />
+        ))}
+      </div>
+      <p className="ai-priority-foot">{priorityNote(chosen, using, behind, snapshot.settings.mode !== "automatic", visual[chosen])}</p>
+    </div>
+  );
+}
+
+function ProviderLogo({ id, size = 30, on = true }: { id: ProviderId; size?: number; on?: boolean }) {
   const iconSize = Math.round(size * 0.6);
   return (
     <span className="ai-logo" data-provider={id} data-on={on} style={{ width: size, height: size }} aria-hidden="true">
@@ -232,11 +314,6 @@ function ProviderLogo({ id, size = 30, on = true }: { id: ProviderId | "automati
           <path d="M4.5 18.5 12 4.2l7.5 14.3" />
           <path d="M7.6 14.2c2.5-1.5 6.3-1.5 8.8 0" />
           <circle cx="12" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
-        </svg>
-      )}
-      {id === "automatic" && (
-        <svg viewBox="0 0 24 24" width={iconSize} height={iconSize} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z" />
         </svg>
       )}
     </span>
@@ -308,8 +385,11 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
     if (snapshot?.codex.connected) setLogin(null);
   }, [snapshot?.codex.connected]);
 
+  const [saving, setSaving] = useState(false);
+
   const save = async (patch: Partial<Settings>) => {
-    if (!snapshot) return;
+    if (!snapshot || saving) return;
+    setSaving(true);
     setMessage(null);
     const primary = patch.primary ?? snapshot.settings.primary;
     const fallbackOrder = normalizeOrder(primary, patch.fallbackOrder ?? snapshot.settings.fallbackOrder);
@@ -321,15 +401,12 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
     });
     if (next) setSnapshot({ ...snapshot, ...next });
     else setMessage("No pude guardar el cambio.");
+    setSaving(false);
   };
 
-  const selectMode = (mode: Settings["mode"]) => {
+  const choose = (kind: PriorityKind, id: ProviderId) => {
     if (!snapshot) return;
-    if (mode === "automatic") {
-      void save({ mode: "automatic" });
-      return;
-    }
-    void save({ mode, primary: mode, [providerEnabledKey(mode)]: true });
+    void save({ ...prioritySettings(snapshot.settings, kind, id), [providerEnabledKey(id)]: true });
   };
 
   const refreshProvider = async (id: ProviderId) => {
@@ -362,7 +439,6 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
     ALL_PROVIDERS.map((id) => [id, providerVisualState(id, snapshot, claude)]),
   ) as Record<ProviderId, ProviderVisualState>;
 
-  const mode = snapshot?.settings.mode ?? "automatic";
   const activeId = snapshot?.active;
   const enabledCount = ALL_PROVIDERS.filter((id) => snapshot?.settings[providerEnabledKey(id)]).length;
 
@@ -373,83 +449,16 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
     <section className="group ai-section" aria-label="Inteligencia artificial">
       <h3 className="ai-section-heading">Inteligencia artificial</h3>
 
-      <div className="ai-card">
-        <div className="ai-row ai-active-row">
-          <div className="ai-active-copy">
-            <span className="ai-row-title">En uso ahora</span>
-            <small className="ai-row-sub">
-              {mode === "automatic" ? "Automático · cambia solo si se agota la cuota" : `Fijado en ${PROVIDER_NAME[mode]}`}
-            </small>
-          </div>
-          <span className="ai-active-pill" data-live={Boolean(activeId)}>
-            {activeId ? (
-              <>
-                <ProviderLogo id={activeId} size={20} on />
-                <span>{PROVIDER_NAME[activeId]}</span>
-              </>
-            ) : (
-              <span>{snapshot ? "Sin motor" : "…"}</span>
-            )}
-          </span>
+      {snapshot ? (
+        <>
+          <PriorityCard title="Charla" caption="Chat, voz, WhatsApp y resúmenes" kind="chat" snapshot={snapshot} visual={visual} busy={saving} onChoose={(id) => choose("chat", id)} />
+          <PriorityCard title="Construir" caption="Construir, apps, tareas, páginas y mails a clientes" kind="build" snapshot={snapshot} visual={visual} busy={saving} onChoose={(id) => choose("build", id)} />
+        </>
+      ) : (
+        <div className="ai-card ai-priority">
+          <p className="ai-priority-foot">Cargando…</p>
         </div>
-
-        <div className="ai-row ai-picker-row">
-          <div className="ai-segmented" role="radiogroup" aria-label="Cambiar inteligencia artificial">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={mode === "automatic"}
-              className="ai-segment"
-              data-active={mode === "automatic"}
-              disabled={!snapshot}
-              onClick={() => selectMode("automatic")}
-            >
-              <ProviderLogo id="automatic" size={18} on={mode === "automatic"} />
-              <span>Auto</span>
-            </button>
-            {ALL_PROVIDERS.map((id) => {
-              const state = visual[id];
-              const isSelected = mode === id;
-              const disabled = !snapshot || !state.selectable;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  className="ai-segment"
-                  data-active={isSelected}
-                  data-exhausted={state.exhausted}
-                  disabled={disabled}
-                  title={state.exhausted ? `${PROVIDER_NAME[id]}: ${state.text}` : undefined}
-                  onClick={() => selectMode(id)}
-                >
-                  <ProviderLogo id={id} size={18} on={!disabled} />
-                  <span>{PROVIDER_NAME[id]}</span>
-                  {state.exhausted && <small className="ai-segment-tag">Sin cuota</small>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {mode === "automatic" && snapshot && (
-          <>
-            <OrderRow
-              title="Conversación"
-              sub="Chat, voz, WhatsApp y resúmenes"
-              order={snapshot.settings.fallbackOrder}
-              onChange={(order) => void save({ primary: order[0], fallbackOrder: order })}
-            />
-            <OrderRow
-              title="Creación"
-              sub="Construir, apps, tareas, páginas y mails a clientes"
-              order={snapshot.settings.creationOrder ?? snapshot.settings.fallbackOrder}
-              onChange={(order) => void save({ creationOrder: order })}
-            />
-          </>
-        )}
-      </div>
+      )}
 
       <div className="ai-card ai-providers-card">
         {ALL_PROVIDERS.map((id) => {

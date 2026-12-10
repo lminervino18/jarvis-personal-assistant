@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { agentNote, AIGroup, claudeEmptyText, providerVisualState, type AISnapshot, type ClaudeUsageData } from "./AIGroup.js";
+import { agentNote, AIGroup, claudeEmptyText, priorityNote, priorityOf, priorityOrder, prioritySettings, providerVisualState, takesWork, type AISnapshot, type ClaudeUsageData, type ProviderId } from "./AIGroup.js";
 
 const futureIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
 
@@ -47,29 +47,48 @@ const fixtureSnapshot: AISnapshot = {
 const exhaustedClaude: ClaudeUsageData = { allowed: false, checkedAt: new Date().toISOString() };
 
 describe("AIGroup", () => {
-  it("renders active provider, switcher options, logos and switches for Claude, OpenAI, and Antigravity", () => {
+  it("shows one priority card for Charla and one for Construir, each with the three engines, their logos and the switches", () => {
     const html = renderToStaticMarkup(<AIGroup initialSnapshot={fixtureSnapshot} initialClaude={exhaustedClaude} />);
     expect(html).toContain("Inteligencia artificial");
-    expect(html).toContain("En uso ahora");
-    expect(html).toContain("Auto");
-    expect(html).toContain("Claude");
-    expect(html).toContain("OpenAI");
-    expect(html).toContain("Antigravity");
+    expect(html).toContain("Charla");
+    expect(html).toContain("Construir");
+    expect(html).toContain('aria-label="Prioridad para Charla"');
+    expect(html).toContain('aria-label="Prioridad para Construir"');
+    expect(html.match(/class="ai-tile"/g)).toHaveLength(6);
     expect(html).toContain("Habilitar Claude");
     expect(html).toContain("Habilitar OpenAI");
     expect(html).toContain("Habilitar Antigravity");
     expect(html).toContain("Sin cuota");
+    expect(html).not.toContain("→");
   });
 
-  it("shows separate orders for conversation and creation only in automatic mode", () => {
-    const split: AISnapshot = { ...fixtureSnapshot, settings: { ...fixtureSnapshot.settings, primary: "codex", fallbackOrder: ["codex", "claude", "antigravity"], creationOrder: ["claude", "antigravity", "codex"] } };
-    const html = renderToStaticMarkup(<AIGroup initialSnapshot={split} initialClaude={exhaustedClaude} />);
-    expect(html).toContain("Conversación");
-    expect(html).toContain("Creación");
-    expect(html).toContain("OpenAI → Claude → Antigravity");
-    expect(html).toContain("Claude → Antigravity → OpenAI");
-    const fixed = renderToStaticMarkup(<AIGroup initialSnapshot={{ ...split, settings: { ...split.settings, mode: "codex" } }} initialClaude={exhaustedClaude} />);
-    expect(fixed).not.toContain("Creación");
+  it("makes one engine the first choice for one kind of work and keeps the rest behind it as the automatic fallback", () => {
+    const settings = { ...fixtureSnapshot.settings, mode: "automatic" as const, primary: "claude" as const, fallbackOrder: ["claude", "codex", "antigravity"] as ProviderId[], creationOrder: ["claude", "antigravity", "codex"] as ProviderId[] };
+    expect(prioritySettings(settings, "chat", "codex")).toEqual({ mode: "automatic", primary: "codex", fallbackOrder: ["codex", "claude", "antigravity"] });
+    expect(prioritySettings(settings, "build", "codex")).toEqual({ mode: "automatic", creationOrder: ["codex", "claude", "antigravity"] });
+    expect(priorityOf(settings, "chat")).toBe("claude");
+    expect(priorityOf(settings, "build")).toBe("claude");
+    expect(priorityOrder({ ...settings, creationOrder: ["antigravity", "codex", "claude"] }, "build")).toEqual(["antigravity", "codex", "claude"]);
+    expect(priorityOf({ ...settings, mode: "codex" }, "build")).toBe("codex");
+  });
+
+  it("says who takes the work when the first choice has no quota", () => {
+    const visual = { claude: providerVisualState("claude", fixtureSnapshot, exhaustedClaude), codex: providerVisualState("codex", fixtureSnapshot, exhaustedClaude), antigravity: providerVisualState("antigravity", fixtureSnapshot, exhaustedClaude) };
+    expect(takesWork(["claude", "codex", "antigravity"], visual, () => true)).toBe("codex");
+    expect(takesWork(["claude", "codex", "antigravity"], visual, (id) => id === "antigravity")).toBe("antigravity");
+    const html = renderToStaticMarkup(<AIGroup initialSnapshot={fixtureSnapshot} initialClaude={exhaustedClaude} />);
+    expect(html).toContain("Claude no tiene cuota: OpenAI trabaja en su lugar hasta que vuelva.");
+  });
+
+  it("tells what the first choice is doing, in each case", () => {
+    const ok = { tone: "connected", text: "Conectado", exhausted: false, selectable: true } as const;
+    const out = { tone: "exhausted", text: "Cuota agotada", exhausted: true, selectable: false } as const;
+    const off = { tone: "off", text: "Sin vincular", exhausted: false, selectable: false } as const;
+    expect(priorityNote("claude", "claude", ["codex", "antigravity"], false, ok)).toBe("Si Claude se queda sin cuota, pasa solo a OpenAI y después a Antigravity.");
+    expect(priorityNote("claude", "codex", ["codex"], false, out)).toBe("Claude no tiene cuota: OpenAI trabaja en su lugar hasta que vuelva.");
+    expect(priorityNote("codex", "claude", ["claude"], false, off)).toBe("OpenAI no está disponible ahora: Claude trabaja en su lugar.");
+    expect(priorityNote("claude", undefined, [], false, out)).toContain("Ningún motor está disponible");
+    expect(priorityNote("codex", "codex", [], true, ok)).toContain("sin respaldo");
   });
 
   it("blocks manual selection of providers whose quota is exhausted while keeping available ones selectable", () => {

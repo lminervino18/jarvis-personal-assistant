@@ -1,6 +1,6 @@
 # Motores de IA: Claude, Codex y Antigravity
 
-Estado al 2026-12-04: **implementado y validado localmente en los tres proveedores dentro de sus cuotas actuales; pendiente de validación productiva en el VPS**. La rama `feat/ai-provider-failover` permite elegir **Claude Code**, **Codex** o **Google Antigravity** (modo exclusivo o **Automático** con orden de prioridad configurable), con failover seguro entre los tres proveedores para chat, voz, WhatsApp del dueño, completaciones auxiliares (páginas, estudios de chats, momentos y editor de video), tareas delegadas (`agent-runner`), Construir y el constructor de apps. Cada proveedor asigna automáticamente sus propios modelos según la responsabilidad de JARVIS sin exigir configuración manual por agente.
+Estado al 2026-12-04: **implementado y validado localmente en los tres proveedores dentro de sus cuotas actuales; pendiente de validación productiva en el VPS**. La rama `feat/ai-provider-failover` permite elegir **Claude Code**, **Codex** o **Google Antigravity** (desde 2026-12-10 se elige una prioridad por tipo de trabajo, con respaldo automático: ver «Prioridad en Configuración» al final), con failover seguro entre los tres proveedores para chat, voz, WhatsApp del dueño, completaciones auxiliares (páginas, estudios de chats, momentos y editor de video), tareas delegadas (`agent-runner`), Construir y el constructor de apps. Cada proveedor asigna automáticamente sus propios modelos según la responsabilidad de JARVIS sin exigir configuración manual por agente.
 
 ## Auditoría de la arquitectura y generalización
 
@@ -11,7 +11,7 @@ Estado al 2026-12-04: **implementado y validado localmente en los tres proveedor
 | Resúmenes y generación auxiliar | `runtime/claude-runtime.ts`, `runtime/codex-runtime.ts`, `runtime/antigravity-runtime.ts`, `pages/`, `integrations/whatsapp/`, `downloads/`, `video-worker.ts` | `CompletionRequest` declara `role` semántico (`fast`, `chat`, `completion`). `ProviderRouter` quita modelos ajenos al proveedor destino y aplica failover ante cuota, auth o indisponibilidad (incluido `video-worker`). |
 | Tareas programadas y agentes | `tasks/agent-provider-router.ts`, `tasks/claude-agent-backend.ts`, `tasks/codex-agent-backend.ts`, `tasks/antigravity-agent-backend.ts` | El worker de recordatorios no necesita modelo. El runner de desarrollo enruta fases `planner` / `executor` / `reviewer` por orden configurable con transferencia de estado Git seguro y herramientas de archivo/comando aisladas. |
 | Construir y apps | `build-chat/build-session.ts`, `apps/app-builder.ts` | Iteran por el orden de **Creación** de proveedores habilitados. Claude conserva su sesión nativa; Codex y Antigravity comparten el puente acotado (`pasos`, `servidor`, `publicar`), revisor independiente en copia descartable y publicador firmado. |
-| Frontend | `apps/web/src/ui/AIGroup.tsx`, `apps/web/src/ui/ChatView.tsx` | Permite elegir Automático, Solo Claude, Solo Codex o Solo Antigravity, definir el orden de Conversación y el de Creación, habilitar/deshabilitar cada motor, seleccionar la familia de modelos de Antigravity (Automático Gemini → Claude, Solo Gemini o Solo Claude) y consultar consumo real por ventana. |
+| Frontend | `apps/web/src/ui/AIGroup.tsx`, `apps/web/src/ui/ChatView.tsx` | Dos tarjetas de prioridad, **Charla** y **Construir**: en cada una el dueño elige **un solo** motor como primera opción (con su ícono y su color) y el resto queda detrás como respaldo automático; permite además habilitar/deshabilitar cada motor, seleccionar la familia de modelos de Antigravity (Automático Gemini → Claude, Solo Gemini o Solo Claude) y consultar consumo real por ventana. |
 
 ## Asignación automática de modelos por responsabilidad
 
@@ -168,3 +168,9 @@ Sin desplegar: volver a `main` y conservar la rama `feat/ai-provider-failover`. 
 - [Google Antigravity Headless Mode](https://antigravity.google/docs/cli/headless)
 - [Google Antigravity Models & Plans](https://antigravity.google/docs/models)
 - [Google Antigravity MCP & Hooks](https://antigravity.google/docs/mcp)
+
+## Prioridad en Configuración (2026-12-10)
+
+Configuración ya no ofrece el orden de los tres motores ni «Solo X». Muestra dos tarjetas, **Charla** (chat, voz, WhatsApp y resúmenes) y **Construir** (Construir, apps, tareas, páginas y mails a clientes), y en cada una el dueño elige **un solo** motor como primera opción. El resto queda detrás, en el orden que ya tenían, como respaldo automático: si el elegido se queda sin cuota o sin sesión, el trabajo pasa solo al siguiente que pueda. La tarjeta dice quién lo toma ahora y por qué.
+
+No cambió el servidor: elegir en Charla guarda `primary` y `fallbackOrder` con ese motor primero, y elegir en Construir guarda `creationOrder`, siempre con `mode: "automatic"`. Los motores salen de `MODEL_PROVIDERS`, así que uno nuevo aparece como una opción más. Para apagar un motor se usa su interruptor, más abajo. Código: `apps/web/src/ui/AIGroup.tsx` (`PriorityCard`, `prioritySettings`).
