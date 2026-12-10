@@ -4809,16 +4809,6 @@ button.activity-head:focus-visible {
 }
 
 /* Engines: how each one does for Charla and for Construir, and its limits, always in view. */
-.ai-provider-trigger {
-  cursor: default;
-}
-
-.ai-lanes {
-  display: grid;
-  gap: 3px;
-  margin-top: 3px;
-}
-
 .ai-lane {
   display: flex;
   flex-wrap: wrap;
@@ -4855,11 +4845,6 @@ button.activity-head:focus-visible {
 
 .ai-lane[data-status="exhausted"] {
   color: var(--red);
-}
-
-.ai-limits {
-  border-top: 0;
-  background: transparent;
 }
 
 .ai-more {

@@ -180,17 +180,18 @@ export function providerVisualState(id: ProviderId, snapshot: AISnapshot | null,
 
 const AGENT_REASON: Record<string, string> = { auth: "sin sesión", usage_limit: "sin cuota" };
 
+/** The one word each engine shows until it is opened. */
+export function engineStatus(state: ProviderVisualState, enabled: boolean): Lane {
+  if (!enabled) return { status: "off", text: "Apagado" };
+  return state.tone === "connected" ? { status: "connected", text: "Disponible" } : { status: state.exhausted ? "exhausted" : "warning", text: "No disponible" };
+}
+
 export interface Lane {
   status: "connected" | "warning" | "exhausted" | "off";
   text: string;
 }
 
-/** How the engine does for chatting (the same account the chat uses). */
-export function chatLane(state: ProviderVisualState): Lane {
-  return { status: state.tone, text: state.text };
-}
-
-/** How it does for Construir, apps and tasks, which keep their own record of what failed: they can pause an engine the chat still uses. */
+/** How an engine does for Construir, apps and tasks, which keep their own record of what failed: they can pause an engine the chat still uses. */
 export function buildLane(id: ProviderId, snapshot: AISnapshot | null, state: ProviderVisualState): Lane {
   const circuit = snapshot?.agents?.[id];
   if (state.tone === "off") return { status: "off", text: state.text };
@@ -508,30 +509,27 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
           const state = visual[id];
           const status = snapshot?.providers.find((item) => item.id === id);
           const enabled = snapshot?.settings[providerEnabledKey(id)] ?? false;
-          const isOpen = expanded === id;
+          const isOpen = expanded === id || (id === "codex" && snapshot?.codex.connected === false);
           const isActive = activeId === id;
-          const showActions = isOpen || (id === "codex" && snapshot?.codex.connected === false);
+          const simple = engineStatus(state, enabled);
           const togglePatch = (checked: boolean): Partial<Settings> => (snapshot ? settingsAfterToggle(snapshot.settings, id, checked) : { [providerEnabledKey(id)]: checked });
 
           return (
             <div key={id} className="ai-provider-item">
               <div className="ai-row ai-provider-row">
-                <div className="ai-provider-trigger">
-                  <ProviderLogo id={id} size={36} on={state.tone === "connected"} />
+                <button type="button" className="ai-provider-trigger" aria-expanded={isOpen} aria-label={`${PROVIDER_NAME[id]}: ver las cuotas`} onClick={() => setExpanded(expanded === id ? null : id)}>
+                  <ProviderLogo id={id} size={36} on={state.tone === "connected" && enabled} />
                   <span className="connection-name">
                     <span className="ai-provider-title">
                       <span className="connection-account">{PROVIDER_NAME[id]}</span>
                       {isActive && <span className="ai-live-tag">En uso</span>}
                     </span>
-                    <span className="ai-lanes">
-                      {([["Charla", chatLane(state)], ["Construir", buildLane(id, snapshot, state)]] as const).map(([label, lane]) => (
-                        <small key={label} className="ai-lane" data-status={lane.status}>
-                          <b>{label}</b> {lane.text}
-                        </small>
-                      ))}
-                    </span>
+                    <small className="ai-lane" data-status={simple.status}>
+                      {simple.text}
+                    </small>
                   </span>
-                </div>
+                  <Chevron open={isOpen} />
+                </button>
                 <input
                   type="checkbox"
                   role="switch"
@@ -543,6 +541,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                 />
               </div>
 
+              {isOpen && (
               <div className="ai-limits">
                   {id === "claude" && (
                     <>
@@ -598,7 +597,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                           <LimitMeter title="Límite semanal" emptyText={snapshot?.antigravity?.connected ? "Sin datos todavía" : "Sin vincular"} />
                         </>
                       )}
-                      {isOpen && snapshot?.antigravity?.connected && (
+                      {snapshot?.antigravity?.connected && (
                         <div className="ai-family-row">
                           <span className="ai-limit-label">Modelos</span>
                           <div className="ai-family-pills" role="radiogroup" aria-label="Modelos de Antigravity">
@@ -621,11 +620,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                     </>
                   )}
 
-                  <button type="button" className="ai-more" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : id)}>
-                    {isOpen ? "Ocultar ajustes" : "Ajustes"}
-                    <Chevron open={isOpen} />
-                  </button>
-                  {showActions && (
+                  {buildLane(id, snapshot, state).status === "warning" && <p className="ai-limit-note">Para Construir está en pausa: {buildLane(id, snapshot, state).text.replace(/^En pausa: /, "")}. La charla lo sigue usando.</p>}
                   <div className="ai-limits-actions">
                     <button
                       type="button"
@@ -646,9 +641,8 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                         </button>
                       ))}
                   </div>
-                  )}
 
-                  {showActions && id === "codex" && login && (
+                  {id === "codex" && login && (
                     <p className="ai-login-note">
                       Abrí{" "}
                       <a href={login.verificationUrl} target="_blank" rel="noreferrer">
@@ -658,6 +652,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                     </p>
                   )}
               </div>
+              )}
             </div>
           );
         })}
