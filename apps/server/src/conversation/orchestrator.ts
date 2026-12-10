@@ -15,6 +15,7 @@ import { ackForTool, type AckKind } from "../voice/acknowledgment.js";
 import { providerCheckpoint } from "../runtime/provider-checkpoint.js";
 import { isProvider, PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import type { PendingTurnStore } from "./pending-turn-store.js";
+import { NarrationGuard } from "./narration-guard.js";
 
 export interface Logger {
   info(data: object, message?: string): void;
@@ -864,6 +865,8 @@ export class ConversationOrchestrator {
     afterTool: () => void,
   ): Promise<TurnOutcome> {
     const outcome: TurnOutcome = { text: "", usedTools: false };
+    const spoken = new NarrationGuard((text) => voice.speaker?.textDelta(text));
+    let answer = "";
     const events = this.deps.runtime.runTurn({
       conversationId: input.conversationId,
       turnId: input.turnId,
@@ -883,11 +886,14 @@ export class ConversationOrchestrator {
           outcome.firstTextAt ??= performance.now();
           voice.ack?.textArrived();
           outcome.text += event.text;
+          answer += event.text;
           emit({ type: "assistant.delta", turnId: input.turnId, text: event.text });
-          voice.speaker?.textDelta(event.text);
+          spoken.push(event.text);
           break;
         case "tool_start":
           outcome.usedTools = true;
+          answer = "";
+          spoken.drop();
           voice.speaker?.toolStarted();
           voice.ack?.toolStarted(event.name);
           emit({ type: "tool", turnId: input.turnId, toolUseId: event.toolUseId, name: event.name, phase: "start" });
@@ -927,6 +933,8 @@ export class ConversationOrchestrator {
           break;
       }
     }
+    spoken.flush();
+    if (outcome.usedTools && answer.trim()) outcome.text = answer.replace(/^\s+/, "");
     return outcome;
   }
 }

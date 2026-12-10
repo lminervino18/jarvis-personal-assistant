@@ -367,6 +367,35 @@ describe("session rotation", () => {
   });
 });
 
+describe("what the owner reads and hears", () => {
+  it("keeps only what comes after the last tool: the narration before it is not the answer", async () => {
+    const runtime: ModelRuntime = {
+      name: "narrating-fixture",
+      async *runTurn() {
+        yield { type: "session", sessionId: "s1", model: "fixture", tools: [], mcpServers: [], authSource: "fixture" };
+        yield { type: "text_delta", text: "Necesito leer el chat para ver los gastos. " };
+        yield { type: "tool_start", toolUseId: "t1", name: "mcp__jarvis__whatsapp_get_messages" };
+        yield { type: "tool_end", toolUseId: "t1", name: "mcp__jarvis__whatsapp_get_messages", isError: false };
+        yield { type: "text_delta", text: "\n\nCada uno le manda 22.450." };
+        yield { type: "result", sessionId: "s1", text: "", durationMs: 1, numTurns: 1, usage: noUsage };
+      },
+    };
+    const { store, orchestrator, conversationId } = setup(40, { runtime });
+    const spoken: string[] = [];
+    const speaker = {
+      firstAudioAt: undefined,
+      textDelta: (text: string) => spoken.push(text),
+      toolStarted: () => {},
+      finish: async () => {},
+      cancel: () => {},
+    };
+    await orchestrator.startTurn({ ...turn(conversationId, "¿cuánto le mando a cada uno?"), replyMode: "voice", createSpeaker: () => speaker });
+    expect(store.history(conversationId, 10).items.at(-1)?.text).toBe("Cada uno le manda 22.450.");
+    expect(spoken.join("")).not.toContain("Necesito leer");
+    expect(spoken.join("")).toContain("Cada uno le manda 22.450.");
+  });
+});
+
 describe("sensitive content and voice", () => {
   it("stops speaking and keeps the reply as text once the turn read a text-only source", async () => {
     const toolRegistry = new TurnToolRegistry();
