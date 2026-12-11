@@ -1,0 +1,50 @@
+name: ios
+
+on:
+  push:
+    branches: [main, "feat/ios-app"]
+    paths: ["apps/ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @jarvis/ios
+      - run: pnpm --filter @jarvis/ios exec cap sync ios
+      - name: Build for the simulator
+        run: >
+          xcodebuild -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug
+          -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build
+      - name: Open JARVIS in the simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$device" com.lminervino18.jarvis
+          sleep 30
+          xcrun simctl io "$device" screenshot simulator.png
+          xcrun simctl spawn "$device" log show --last 2m --predicate 'process == "App"' --style compact | grep -E "Capacitor|WebView|⚡️" | tail -20 || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator
+          path: simulator.png
+          retention-days: 14

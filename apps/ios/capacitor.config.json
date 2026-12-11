@@ -1,0 +1,19 @@
+{
+  "appId": "com.lminervino18.jarvis",
+  "appName": "JARVIS",
+  "webDir": "www",
+  "server": {
+    "url": "https://jarvis.lminervino18.com",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "appendUserAgent": "JARVIS-iOS",
+    "backgroundColor": "#04060b",
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  },
+  "plugins": {
+    "CapacitorCookies": { "disabled": true },
+    "CapacitorHttp": { "disabled": true }
+  }
+}
