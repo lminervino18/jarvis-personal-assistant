@@ -87,3 +87,6 @@ Se pueden cambiar si el dueño lo pide.
 | 2026-12-11 | Corrección: 158 avisos en 30 días, no 175 | Error de suma en la primera versión; confirmado con producción | — |
 | 2026-12-11 | App privada con Capacitor remoto; propuestas v2 unificadas para web, app y Atajos | Pedido del dueño: una sola JARVIS con app nativa | SwiftUI completo, React Native o Expo, `WKWebView` propio, Tauri, web empaquetada |
 | 2026-12-11 | Selección del dueño registrada; fases reordenadas por sus prioridades | Página de decisiones completa | — |
+| 2026-12-11 | Aviso inmediato para pedidos de 80 puntos o más | Solo 5 pedidos pasaron 60 y uno llegó a 80 desde el 27-11 | 60 (el umbral del resumen): sonaría demasiado |
+| 2026-12-11 | La agenda pasa a su propia sección | El dueño quiere ver su calendario dentro de JARVIS; estaba escondida en Trabajo | Dejarla como pestaña de Trabajo |
+| 2026-12-11 | Sin sueño en Salud por ahora | La Galaxy Fit3 no funciona con iPhone (Samsung); queda el tiempo en cama | — |
