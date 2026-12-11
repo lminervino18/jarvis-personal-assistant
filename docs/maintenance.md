@@ -53,7 +53,7 @@ What can be recovered on a normal day is small (old task workspaces, failed or r
 | Text-to-speech caches | 500 MB each, oldest first | They make repeated phrases instant and free |
 | Server operation answers | 2 days | Construir reads them within seconds |
 | Docker images | current, previous and in use | Rollback needs the previous tag |
-| Docker build cache | 8 GB | Deploys reuse layers; `deploy.sh` caps it at 10 GB right after building |
+| Docker build cache | 8 GB | Since 2026-12-11 images come from CI and `deploy.sh` drops the cache; it only grows when a deploy had to build here |
 | Publish spool `done/` and `results/` | 30 days | The record of every publication is in `work.db` |
 | Transfers | 24 hours, by the transfers service itself | Already expires on its own |
 | Pages, apps and download links on the public domain | 7 days after their last change, unless kept, by the server (`docs/publications.md`) | The owner sees and keeps them in Creaciones and gets a warning the day before |

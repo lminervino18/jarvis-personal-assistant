@@ -111,7 +111,7 @@ cd /opt/jarvis
 infra/scripts/deploy.sh "$(git rev-parse --short HEAD)"
 ```
 
-The script builds the images (`jarvis:<tag>`, `jarvis-backup:<tag>` and those of the enabled profiles), records the tag and the previous one in `/opt/jarvis/.env`, and runs `docker compose up -d --wait`. When a previous deployment exists it first runs a backup (`backup.sh`) and refuses to continue if that fails. Optional profiles:
+The script pulls the images CI built and checked for that commit (`ghcr.io/<owner>/<name>:<commit>`, see "Images from CI" below) and names them `jarvis:<tag>`, `jarvis-backup:<tag>` and so on. When they are missing (CI still running, or the host not logged in to the registry) it builds them on the server instead. It records the tag and the previous one in `/opt/jarvis/.env`, and runs `docker compose up -d --wait`. When a previous deployment exists it first runs a backup (`backup.sh`) and refuses to continue if that fails. Optional profiles:
 
 ```bash
 echo 'COMPOSE_PROFILES=voice' >> .env        # local Piper and faster-whisper (needs 4 vCPU / 8 GB)
@@ -119,6 +119,16 @@ echo 'COMPOSE_PROFILES=whatsapp' >> .env    # comma-separate to enable both
 ```
 
 Local voice also needs `STT_PROVIDER=faster-whisper`, `FASTER_WHISPER_URL=http://whisper:8000/v1`, `TTS_PROVIDER=piper`, `PIPER_URL=http://piper:5000` in `jarvis.env`. The WhatsApp bridge is a single container sharing `/data` with the server and holds a lock file there; never scale it. It stays idle unless `WHATSAPP_ENABLED=true`.
+
+### Images from CI
+
+Since 2026-12-11 (owner's decision) nothing heavy runs on the server. Every push to `main` or to a `publish/` branch runs the `ci` workflow, and once lint, typecheck, tests and the image checks pass, its `images` job builds the five images (`jarvis`, `jarvis-video`, `jarvis-agent-runner`, `jarvis-warp`, `jarvis-backup`) and pushes them to GitHub's registry tagged with the commit. Layers are cached in the registry (`jarvis-cache`), so a deploy downloads only what changed. The same job keeps the newest 20 versions of each image and removes the rest (`infra/scripts/prune-registry.sh`). GitHub does not charge for its container registry today and promises a month's notice before it does.
+
+The images are private: they carry third-party binaries (Claude Code, Antigravity) that must not be redistributed. The host logs in once, as `deploy`, with a classic GitHub token that has only `read:packages`:
+
+```bash
+docker login ghcr.io --username <owner> --password-stdin   # paste the token, then Ctrl-D
+```
 
 ## 5. Check it works
 
@@ -135,11 +145,11 @@ Then open `https://<domain>` in the phone browser, sign in, and install the PWA.
 
 ```bash
 cd /opt/jarvis && git pull --ff-only
-infra/scripts/deploy.sh "$(git rev-parse --short HEAD)"      # snapshot, build, start
+infra/scripts/deploy.sh "$(git rev-parse --short HEAD)"      # snapshot, pull, start (after CI is green)
 infra/scripts/deploy.sh rollback                             # previous tag
 ```
 
-After a successful deploy, `deploy.sh` keeps only the running tag and the previous one of the `jarvis*` images and trims the build cache to 10 GB, so repeated deploys do not fill the disk.
+After a successful deploy, `deploy.sh` keeps only the running tag and the previous one of the `jarvis*` images. It drops the build cache when the images came from CI and trims it to 10 GB when it had to build them, so repeated deploys do not fill the disk.
 
 The WhatsApp bridge is left running when its bundle (`dist/whatsapp-bridge.js`) and its Baileys version are the same in the new image. Every restart is a new login for WhatsApp, and dozens in a day made it drop the session (2026-11-30). Its image is kept while it runs.
 
@@ -176,7 +186,7 @@ See [agents.md](agents.md) for the design and [claude-runtime.md](claude-runtime
    docker compose up -d --wait
    ```
    - The installer copies the old `work-data` volume to `/srv/jarvis/work` the first time.
-   - From then on, `deploy.sh` rebuilds the runner image and reinstalls the service with each tag, including on rollback.
+   - From then on, `deploy.sh` brings the runner image with the others (pulled from CI, or built when missing) and reinstalls the service with each tag, including on rollback.
    - With Bash enabled and the sandbox required, the runner refuses to start when bubblewrap cannot work; `journalctl -u jarvis-agent-runner` shows why.
    - The Docker variant (`COMPOSE_PROFILES=agents`) is still available for hosts where the container sandbox works; `AGENT_BASH=false` is the last resort.
 5. **Check.** In the chat, ask "¿están andando los agentes?"; `integrations_status` reports the runner's heartbeat. Then run the controlled task from a development checkout (`pnpm --filter @jarvis/server demo:tasks --claude`) to see the full path with real models.

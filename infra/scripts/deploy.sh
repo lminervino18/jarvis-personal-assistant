@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: infra/scripts/deploy.sh <tag>    snapshot, build the tag and start it
+# Usage: infra/scripts/deploy.sh <tag>    snapshot, pull (or build) the tag and start it
 #        infra/scripts/deploy.sh rollback restart the previous tag (see docs/runbook.md for the database)
 set -euo pipefail
 
@@ -18,6 +18,8 @@ write_var() {
 
 host_runner_installer=/usr/local/sbin/jarvis-agent-runner-install
 build_cache_limit=${JARVIS_BUILD_CACHE_LIMIT:-10GB}
+registry=${JARVIS_REGISTRY:-ghcr.io/lminervino18}
+ci_images=(jarvis jarvis-video jarvis-agent-runner jarvis-warp jarvis-backup)
 
 # A hash of the WhatsApp bridge code and library in an image; empty when they cannot be read.
 bridge_fingerprint() {
@@ -48,6 +50,24 @@ switch_tag() {
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
 
+# Takes the images CI built and checked for the tag's commit and names them as compose expects.
+# Fails when any is missing (CI still running, or no registry login), so the caller builds instead.
+pull_images() {
+  local tag=$1 commit name remote
+  commit=$(git rev-parse --verify --quiet "$tag^{commit}") || return 1
+  for name in "${ci_images[@]}"; do
+    remote=$registry/$name:$commit
+    docker pull --quiet "$remote" >/dev/null || return 1
+    docker tag "$remote" "$name:$tag"
+    docker image rm "$remote" >/dev/null
+  done
+}
+
+build_images() {
+  JARVIS_TAG=$1 docker compose build
+  if [ -x "$host_runner_installer" ]; then JARVIS_TAG=$1 docker compose --profile agents build agent-runner; fi
+}
+
 prune() {
   local current previous image
   current=$(read_var JARVIS_TAG)
@@ -63,8 +83,13 @@ prune() {
 deploy() {
   local tag=$1
   if [ -n "$(read_var JARVIS_TAG)" ]; then docker compose run --rm backup backup.sh; fi
-  JARVIS_TAG=$tag docker compose build
-  if [ -x "$host_runner_installer" ]; then JARVIS_TAG=$tag docker compose --profile agents build agent-runner; fi
+  if pull_images "$tag"; then
+    printf 'deploy: images for %s pulled from %s\n' "$tag" "$registry"
+    docker builder prune -af >/dev/null || printf 'deploy: could not drop the build cache\n' >&2
+  else
+    printf 'deploy: no CI images for %s; building them here\n' "$tag" >&2
+    build_images "$tag"
+  fi
   switch_tag "$tag"
   prune
 }
