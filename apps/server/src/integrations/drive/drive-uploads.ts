@@ -263,7 +263,7 @@ export class DriveUploads {
 
   private notify(row: Row, push: string, chat: string): void {
     const at = this.now();
-    this.outbox.enqueue({ kind: "push", dedupeKey: `drive-upload:${row.id}:push`, payload: { title: NOTIFICATION_TITLE, body: push, tag: `drive-upload:${row.id}`, url: "/transferencias" } }, at);
+    this.outbox.enqueue({ kind: "push", dedupeKey: `drive-upload:${row.id}:push`, payload: { title: NOTIFICATION_TITLE, category: "downloads", body: push, tag: `drive-upload:${row.id}`, url: "/transferencias" } }, at);
     this.outbox.enqueue({ kind: "chat_message", dedupeKey: `drive-upload:${row.id}:chat`, payload: { text: chat, cards: [] } }, at);
   }
 }

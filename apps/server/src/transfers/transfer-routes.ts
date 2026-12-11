@@ -116,7 +116,7 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
       transfer.origin === "link"
         ? `${transfer.sender ?? "Alguien"} te mandó archivos con tu link: están en Archivos, en calidad original. Se borran a las 24 horas.`
         : `Llegó «${transfer.name}» desde la compu: está en Archivos, en calidad original. Se borra a las 24 horas.`;
-    outbox.enqueue({ kind: "push", dedupeKey: `transfers:${source}:${window}:push`, payload: { title: NOTIFICATION_TITLE, body: `${from}.`, tag: `transfers:${source}`, url: TRANSFERS_PAGE } }, at);
+    outbox.enqueue({ kind: "push", dedupeKey: `transfers:${source}:${window}:push`, payload: { title: NOTIFICATION_TITLE, category: "downloads", body: `${from}.`, tag: `transfers:${source}`, url: TRANSFERS_PAGE } }, at);
     outbox.enqueue({ kind: "chat_message", dedupeKey: `transfers:${source}:${window}:chat`, payload: { text, cards: [] } }, at);
   };
 

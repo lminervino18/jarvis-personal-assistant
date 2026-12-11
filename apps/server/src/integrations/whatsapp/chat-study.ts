@@ -329,7 +329,7 @@ export class ChatStudies {
     const now = this.now();
     const first = this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `chat-study:${batchId}:chat`, payload: { text: [text, ...answers].join("\n\n"), cards: [] } }, now);
     if (first && studies.some((study) => study.status === "ready" && study.focus)) this.deps.onAnswered?.(studies);
-    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `chat-study:${batchId}:push`, payload: { title: NOTIFICATION_TITLE, body: "Terminé de leer los chats que me pediste.", tag: `chat-study:${batchId}`, url: "/" } }, now);
+    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `chat-study:${batchId}:push`, payload: { title: NOTIFICATION_TITLE, category: "studies", body: "Terminé de leer los chats que me pediste.", tag: `chat-study:${batchId}`, url: "/" } }, now);
   }
 
   private now(): Date {

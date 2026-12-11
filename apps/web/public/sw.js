@@ -86,8 +86,13 @@ self.addEventListener("push", (event) => {
     ...(tag ? { tag, renotify: true } : {}),
   };
   const title = typeof data.title === "string" && data.title ? data.title : DEFAULT_TITLE;
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(Promise.all([self.registration.showNotification(title, options), showBadge(data.badge)]));
 });
+
+function showBadge(count) {
+  if (typeof count !== "number" || !self.navigator.setAppBadge) return Promise.resolve();
+  return (count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge()).catch(() => undefined);
+}
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

@@ -69,7 +69,7 @@ async function run(): Promise<void> {
     outbox: new WhatsAppOutbox(db),
     notifyCode: (code, now) =>
       new Outbox(db).enqueue(
-        { kind: "push", dedupeKey: `whatsapp-code:${now.getTime()}`, payload: { title: NOTIFICATION_TITLE, body: `Código de WhatsApp: ${code}. Cargalo en WhatsApp, en Dispositivos vinculados.`, tag: "whatsapp-code", url: "/" } },
+        { kind: "push", dedupeKey: `whatsapp-code:${now.getTime()}`, payload: { title: NOTIFICATION_TITLE, category: "whatsapp", body: `Código de WhatsApp: ${code}. Cargalo en WhatsApp, en Dispositivos vinculados.`, tag: "whatsapp-code", url: "/" } },
         now,
       ),
     files: new AttachmentStore(db, resolve(dataDir, "attachments")),

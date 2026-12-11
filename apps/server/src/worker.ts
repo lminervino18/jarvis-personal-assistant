@@ -6,6 +6,7 @@ import { createLogger } from "./logger.js";
 import { createWebPushSender } from "./push/sender.js";
 import { loadWorkerConfig } from "./worker/config.js";
 import { OutboxDispatcher } from "./worker/dispatcher.js";
+import { countPendingApprovals } from "./push/badge.js";
 import { TaskNotifier } from "./tasks/task-notifier.js";
 import { TaskStore } from "./tasks/task-store.js";
 import { DiskWatch, readDiskUsage } from "./worker/disk-watch.js";
@@ -52,7 +53,12 @@ const maintenance = new Maintenance({
   log: logger,
 });
 
-const dispatcher = new OutboxDispatcher({ db, log: logger, sender: config.vapid ? createWebPushSender(config.vapid) : undefined });
+const dispatcher = new OutboxDispatcher({
+  db,
+  log: logger,
+  sender: config.vapid ? createWebPushSender(config.vapid) : undefined,
+  pendingApprovals: (now) => countPendingApprovals(db, workDb, now),
+});
 
 if (!config.vapid) logger.warn("VAPID keys are not configured; reminders reach the chat only");
 

@@ -2,7 +2,7 @@ import type { Logger } from "pino";
 import type { z } from "zod";
 import type { Db } from "../db/database.js";
 import { ConversationStore } from "../conversation/conversation-store.js";
-import { PushNotification } from "../push/notification.js";
+import { CATEGORY_LEVELS, PushNotification } from "../push/notification.js";
 import { PushSendError, type PushSender } from "../push/sender.js";
 import { PushSubscriptionStore } from "../push/subscriptions.js";
 import { ChatPayload } from "./chat-messages.js";
@@ -17,6 +17,8 @@ export interface DispatcherDeps {
   log: Pick<Logger, "warn" | "error">;
   /** Absent when VAPID keys are not configured: push entries are closed without sending. */
   sender?: PushSender;
+  /** Approvals waiting for the owner, shown as the number on the app icon. */
+  pendingApprovals?(now: Date): number;
 }
 
 /**
@@ -76,16 +78,18 @@ export class OutboxDispatcher {
   private async deliverPush(entry: ClaimedEntry, now: Date): Promise<Outcome> {
     const notification = parsePayload(entry.payloadJson, PushNotification);
     if (!notification) return { status: "dead", error: "invalid_payload" };
-    const { sender } = this.deps;
+    if (notification.category && CATEGORY_LEVELS[notification.category] === "never") return { status: "sent", note: "muted_by_owner" };
+    const { sender, pendingApprovals } = this.deps;
     if (!sender) return { status: "sent", note: "push_disabled" };
     const subscriptions = this.subscriptions.list();
     if (subscriptions.length === 0) return { status: "sent", note: "no_subscriptions" };
 
+    const delivery = pendingApprovals ? { ...notification, badge: pendingApprovals(now) } : notification;
     let delivered = 0;
     const failures: string[] = [];
     for (const subscription of subscriptions) {
       try {
-        await sender.send(subscription, notification);
+        await sender.send(subscription, delivery);
         this.subscriptions.recordSuccess(subscription.id, now);
         delivered++;
       } catch (error) {

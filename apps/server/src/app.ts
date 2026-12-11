@@ -30,7 +30,7 @@ export interface AppDeps {
   stt: SpeechToTextService;
   tts: TextToSpeechService;
   pushPublicKey?: string | null;
-  onPushSubscribe?(subscription: PushSubscription, userAgent: string | undefined): Promise<void>;
+  onPushSubscribe?(subscription: PushSubscription, userAgent: string | undefined): Promise<boolean>;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
   refreshCard?(card: Card): Card;

@@ -299,7 +299,7 @@ export class AppService {
     const now = new Date();
     const dedupe = `app:${app.id}:${key}`;
     const chat: ChatPayload = { text, cards };
-    const push: PushNotification = { title: NOTIFICATION_TITLE, body: text.split("\n")[0]!.slice(0, 140), tag: `app:${app.id}`, url: "/" };
+    const push: PushNotification = { title: NOTIFICATION_TITLE, body: text.split("\n")[0]!.slice(0, 140), tag: `app:${app.id}`, url: "/", category: "creations" };
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${dedupe}:chat`, payload: chat }, now);
     this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${dedupe}:push`, payload: push }, now);
   }

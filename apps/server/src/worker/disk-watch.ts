@@ -45,7 +45,7 @@ export class DiskWatch {
     const free = Math.floor(usage.freeBytes / GB);
     const day = now.toISOString().slice(0, 10);
     const text = `El disco del servidor está al ${percent} % (quedan ${free} GB). Si se llena no puedo guardar mensajes ni publicar cambios: hay que liberar espacio (docs/runbook.md, «Disk filling»).`;
-    this.outbox.enqueue({ kind: "push", dedupeKey: `disk:${day}:push`, payload: { title: NOTIFICATION_TITLE, body: `Disco del servidor al ${percent} %: quedan ${free} GB.`, tag: "disk", url: "/" } }, now);
+    this.outbox.enqueue({ kind: "push", dedupeKey: `disk:${day}:push`, payload: { title: NOTIFICATION_TITLE, category: "server", body: `Disco del servidor al ${percent} %: quedan ${free} GB.`, tag: "disk", url: "/" } }, now);
     this.outbox.enqueue({ kind: "chat_message", dedupeKey: `disk:${day}:chat`, payload: { text, cards: [] } }, now);
     return usage;
   }

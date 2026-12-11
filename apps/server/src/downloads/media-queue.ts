@@ -501,7 +501,7 @@ export class MediaQueue {
 
   private notify(job: MediaJob, push: string, chat: string): void {
     const at = this.now();
-    this.outbox.enqueue({ kind: "push", dedupeKey: `download:${job.id}:push`, payload: { title: NOTIFICATION_TITLE, body: push, tag: `download:${job.id}`, url: "/transferencias" } }, at);
+    this.outbox.enqueue({ kind: "push", dedupeKey: `download:${job.id}:push`, payload: { title: NOTIFICATION_TITLE, category: "downloads", body: push, tag: `download:${job.id}`, url: "/transferencias" } }, at);
     this.outbox.enqueue({ kind: "chat_message", dedupeKey: `download:${job.id}:chat`, payload: { text: chat, cards: [] } }, at);
   }
 }

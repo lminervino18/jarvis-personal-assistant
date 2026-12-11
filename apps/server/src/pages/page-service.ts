@@ -212,7 +212,7 @@ export class PageService {
 
   private notify(key: string, message: { chat: ChatPayload; push: string }): void {
     const now = this.now();
-    const push: PushNotification = { title: NOTIFICATION_TITLE, body: message.push, tag: key.split(":").slice(0, 2).join(":"), url: "/" };
+    const push: PushNotification = { title: NOTIFICATION_TITLE, body: message.push, tag: key.split(":").slice(0, 2).join(":"), url: "/", category: "creations" };
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: message.chat }, now);
     this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: push }, now);
   }

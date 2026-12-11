@@ -24,7 +24,7 @@ export class PushSendError extends Error {
 
 export interface PushSender {
   /** Delivers one notification to one subscription. Throws PushSendError on any failure. */
-  send(subscription: StoredSubscription, notification: PushNotification): Promise<void>;
+  send(subscription: StoredSubscription, notification: PushNotification & { badge?: number }): Promise<void>;
 }
 
 export function createWebPushSender(vapid: VapidConfig): PushSender {

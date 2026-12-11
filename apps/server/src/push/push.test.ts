@@ -72,6 +72,22 @@ describe("push subscriptions", () => {
     expect(db.prepare("SELECT failure_count, user_agent FROM push_subscriptions").get()).toEqual({ failure_count: 0, user_agent: "Browser/2" });
   });
 
+  it("keeps only the newest subscription of each kind of phone and every computer browser", () => {
+    const store = new PushSubscriptionStore(openMigratedDatabase(":memory:"));
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.2 Mobile/15E148";
+    const linux = "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0";
+    expect(store.save({ endpoint: "https://web.push.apple.com/old", keys }, iphone, NOW)).toBe(true);
+    store.save({ endpoint: "https://fcm.googleapis.com/fcm/send/linux", keys }, linux, NOW);
+    store.save({ endpoint: "https://updates.push.services.mozilla.com/wpush/v2/firefox", keys }, "Mozilla/5.0 (X11; Linux x86_64) Firefox/150.0", NOW);
+    expect(store.save({ endpoint: "https://web.push.apple.com/reinstalled", keys }, iphone, NOW)).toBe(true);
+    expect(store.save({ endpoint: "https://web.push.apple.com/reinstalled", keys }, iphone, NOW)).toBe(false);
+    expect(store.list().map((subscription) => subscription.endpoint).sort()).toEqual([
+      "https://fcm.googleapis.com/fcm/send/linux",
+      "https://updates.push.services.mozilla.com/wpush/v2/firefox",
+      "https://web.push.apple.com/reinstalled",
+    ]);
+  });
+
   it("refuses to store a private endpoint", () => {
     const store = new PushSubscriptionStore(openMigratedDatabase(":memory:"));
     expect(() => store.save({ endpoint: "https://10.0.0.5/push", keys }, undefined, NOW)).toThrow(PushEndpointError);
@@ -86,6 +102,7 @@ describe("discreet notifications", () => {
       body: "Comprar pan",
       tag: "reminder:r-1",
       url: "/",
+      category: "reminders",
     });
   });
 

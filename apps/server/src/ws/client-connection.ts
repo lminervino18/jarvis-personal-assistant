@@ -72,7 +72,8 @@ export interface ConnectionDeps {
   pushPublicKey: string | null;
   log: Logger;
   isStillAuthorized(): boolean;
-  onPushSubscribe?(subscription: PushSubscription): Promise<void>;
+  /** Stores the subscription; resolves true when this device was not subscribed yet. */
+  onPushSubscribe?(subscription: PushSubscription): Promise<boolean>;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
   /** The current state of a card stored in history (a task that moved on, a confirmation already decided). */
@@ -292,19 +293,7 @@ export class ClientConnection implements Subscriber {
         return;
       }
       case "push.subscribe":
-        if (!this.deps.onPushSubscribe) {
-          this.send({ type: "notice", level: "warning", code: "push_unavailable", message: "Las notificaciones no están configuradas." });
-          return;
-        }
-        try {
-          await this.deps.onPushSubscribe(message.subscription);
-        } catch (error) {
-          this.deps.log.warn({ err: error instanceof Error ? error.message : "unknown" }, "push subscription rejected");
-          this.send({ type: "error", code: "bad_request", message: "Ese dispositivo no puede recibir notificaciones.", retryable: false });
-          return;
-        }
-        this.send({ type: "notice", level: "info", code: "push_subscribed", message: "Notificaciones activadas en este dispositivo." });
-        return;
+        return this.onPushSubscribe(message.subscription);
       case "task.action":
         return this.onTaskAction(message);
       case "call.state":
@@ -334,6 +323,21 @@ export class ClientConnection implements Subscriber {
       case "ping":
         this.send({ type: "pong", t: message.t });
         return;
+    }
+  }
+
+  private async onPushSubscribe(subscription: PushSubscription): Promise<void> {
+    if (!this.deps.onPushSubscribe) {
+      this.send({ type: "notice", level: "warning", code: "push_unavailable", message: "Las notificaciones no están configuradas." });
+      return;
+    }
+    try {
+      if (await this.deps.onPushSubscribe(subscription)) {
+        this.send({ type: "notice", level: "info", code: "push_subscribed", message: "Notificaciones activadas en este dispositivo." });
+      }
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message : "unknown" }, "push subscription rejected");
+      this.send({ type: "error", code: "bad_request", message: "Ese dispositivo no puede recibir notificaciones.", retryable: false });
     }
   }
 

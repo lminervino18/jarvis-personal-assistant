@@ -253,6 +253,6 @@ export class Publications {
     const text = `Mañana se borra ${what} «${item.title}». Si la querés más tiempo, fijala con el pin en Creaciones.`;
     const key = `publication-expiry:${item.kind}:${item.id}:${item.expiresAt}`;
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards: [] } }, now);
-    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: text, tag: `publication:${item.kind}:${item.id}`, url: "/publicaciones" } }, now);
+    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "creations", body: text, tag: `publication:${item.kind}:${item.id}`, url: "/publicaciones" } }, now);
   }
 }

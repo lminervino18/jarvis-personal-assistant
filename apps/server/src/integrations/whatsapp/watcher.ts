@@ -241,7 +241,7 @@ export class WhatsAppWatcher {
       {
         kind: "push",
         dedupeKey: `abajo:${row.sender_jid ?? row.chat_jid}:${window}`,
-        payload: { title: NOTIFICATION_TITLE, body: group ? `${who} está abajo (lo dijo en «${group}»).` : `${who} está abajo.`, tag: `abajo:${row.chat_jid}`, url: "/" },
+        payload: { title: NOTIFICATION_TITLE, category: "whatsapp", body: group ? `${who} está abajo (lo dijo en «${group}»).` : `${who} está abajo.`, tag: `abajo:${row.chat_jid}`, url: "/" },
       },
       now,
     );

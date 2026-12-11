@@ -11,7 +11,7 @@ import { Conversation } from "./ui/Conversation.js";
 import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
-import { subscribeToPush } from "./pwa/push.js";
+import { clearBadgeWhenOpen, currentPushSubscription, subscribeToPush } from "./pwa/push.js";
 import "./styles.css";
 
 preventZoom(document);
@@ -27,6 +27,7 @@ function createSession(): Session {
     loadDetectors: () => import("./audio/silero.js").then((module) => module.loadSileroDetectors()),
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     subscribePush: subscribeToPush,
+    currentPushSubscription,
   });
   const result = parseIntegrationResult(window.location.search);
   if (result) {
@@ -51,5 +52,8 @@ if (shared) {
   root.render(<StrictMode>{shared.page === "upload" ? <PublicUpload token={shared.token} /> : <PublicDownload token={shared.token} />}</StrictMode>);
 } else {
   root.render(<StrictMode>{demo ? <Conversation session={createDemoSession()} demo /> : <App session={createSession()} />}</StrictMode>);
-  if (!demo) registerServiceWorker();
+  if (!demo) {
+    registerServiceWorker();
+    clearBadgeWhenOpen();
+  }
 }

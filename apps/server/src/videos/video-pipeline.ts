@@ -226,6 +226,6 @@ export class VideoPipeline {
     const key = `video:${version.videoId}:${version.version}:${outcome}`;
     const now = this.now();
     outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
-    outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: outcome === "ready" ? "Tu video está listo." : "No pude terminar un video.", tag: key, url: "/" } }, now);
+    outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "creations", body: outcome === "ready" ? "Tu video está listo." : "No pude terminar un video.", tag: key, url: "/" } }, now);
   }
 }

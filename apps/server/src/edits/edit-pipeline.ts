@@ -435,6 +435,6 @@ export class EditPipeline {
     const outbox = new Outbox(this.deps.db);
     const now = this.now();
     outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
-    outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body, tag: key, url: "/" } }, now);
+    outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "creations", body, tag: key, url: "/" } }, now);
   }
 }

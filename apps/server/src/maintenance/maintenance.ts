@@ -222,7 +222,7 @@ export class Maintenance {
     const detail = latest.error ?? (JSON.parse(latest.summary_json ?? "{}") as Partial<MaintenanceSummary>).errors?.[0] ?? "sin detalle";
     const now = this.now();
     const key = `maintenance:${latest.local_date}`;
-    new Outbox(this.deps.db).enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: "La limpieza diaria del servidor falló dos veces seguidas.", tag: "maintenance", url: "/" } }, now);
+    new Outbox(this.deps.db).enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "server", body: "La limpieza diaria del servidor falló dos veces seguidas.", tag: "maintenance", url: "/" } }, now);
     new Outbox(this.deps.db).enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text: `La limpieza diaria del servidor no terminó bien dos días seguidos (${detail}). No se borró nada importante; revisalo con Construir o en docs/maintenance.md.`, cards: [] } }, now);
   }
 }

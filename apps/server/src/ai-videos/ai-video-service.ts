@@ -221,7 +221,7 @@ export class AiVideoService {
   private notify(key: string, chat: { text: string; cards: Card[] }, push: string): void {
     const now = this.now();
     this.deps.outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: chat }, now);
-    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: push, tag: key, url: "/" } }, now);
+    this.deps.outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "creations", body: push, tag: key, url: "/" } }, now);
   }
 
   private now(): Date {

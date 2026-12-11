@@ -93,6 +93,8 @@ export interface SessionDeps {
   createEngine(options: PcmPlayerOptions): AudioEngine;
   isSessionValid?(): Promise<boolean>;
   subscribePush?(publicKey: string): Promise<PushResult & { subscription?: Extract<ClientMessage, { type: "push.subscribe" }>["subscription"] }>;
+  /** This device's subscription when notifications are already on, so the server keeps only the live one. */
+  currentPushSubscription?(): Promise<Extract<ClientMessage, { type: "push.subscribe" }>["subscription"] | undefined>;
   newId?(): string;
   now?(): number;
   /** Loads the Silero speech detector; without it the volume fallback is used. */
@@ -165,6 +167,7 @@ export class Session {
   private dictationPcm: Uint8Array[] = [];
   private dictationUnsent = false;
   private dictationResendOnReady = false;
+  private pushSynced = false;
   private dictationRetries = 0;
   private dictationPartial = "";
   private wakeLock: WakeLockSentinel | null = null;
@@ -662,6 +665,12 @@ export class Session {
     this.emit();
   }
 
+  private async syncPush(): Promise<void> {
+    if (this.pushSynced || !this.capabilities?.pushPublicKey) return;
+    const subscription = await this.deps.currentPushSubscription?.();
+    if (subscription && this.client.send({ type: "push.subscribe", subscription })) this.pushSynced = true;
+  }
+
   async enablePush(): Promise<PushResult> {
     const key = this.capabilities?.pushPublicKey;
     if (!key || !this.deps.subscribePush) return { ok: false, message: "Las notificaciones no están configuradas en el servidor." };
@@ -812,6 +821,7 @@ export class Session {
         if (this.callActive) this.client.send({ type: "call.state", active: true });
         this.rearm();
         if (this.dictationResendOnReady) this.resendDictation();
+        void this.syncPush();
         break;
       case "state":
         if (message.state === "transcribing" && message.turnId) this.onUtteranceClosed(message.turnId);

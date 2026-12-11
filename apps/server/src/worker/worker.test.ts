@@ -46,10 +46,10 @@ function fixtureDb(): { db: Db; open(): Db } {
 }
 
 class FakeSender implements PushSender {
-  readonly sent: { endpoint: string; notification: PushNotification }[] = [];
+  readonly sent: { endpoint: string; notification: PushNotification & { badge?: number } }[] = [];
   readonly failures = new Map<string, PushSendError>();
 
-  async send(subscription: StoredSubscription, notification: PushNotification): Promise<void> {
+  async send(subscription: StoredSubscription, notification: PushNotification & { badge?: number }): Promise<void> {
     const failure = this.failures.get(subscription.endpoint);
     if (failure) throw failure;
     this.sent.push({ endpoint: subscription.endpoint, notification });
@@ -293,6 +293,21 @@ describe("outbox dispatcher", () => {
     expect(entry(db)).toMatchObject({ status: "sent", attempts: 1, locked_until_utc: null });
     expect(db.prepare("SELECT count(*) AS n FROM push_subscriptions WHERE last_success_at IS NOT NULL").get()).toEqual({ n: 2 });
     expect(await dispatcher(db, sender).runOnce(minutesFrom(NOW, 60))).toBe(0);
+  });
+
+  it("never sends what the owner muted and carries the approvals count for the icon", async () => {
+    const db = openMigratedDatabase(":memory:");
+    subscribe(db, "push.example.test");
+    const outbox = new Outbox(db);
+    outbox.enqueue({ kind: "push", dedupeKey: "study", payload: { title: "J.A.R.V.IS", category: "studies", body: "Terminé", tag: "chat-study:1", url: "/" } }, NOW);
+    outbox.enqueue({ kind: "push", dedupeKey: "task", payload: { title: "J.A.R.V.IS", category: "agents", body: "Lista", tag: "task:1", url: "/" } }, NOW);
+    const sender = new FakeSender();
+    await new OutboxDispatcher({ db, log: silent, sender, pendingApprovals: () => 2 }).runOnce(NOW);
+    expect(sender.sent.map((item) => item.notification)).toEqual([{ title: "J.A.R.V.IS", category: "agents", body: "Lista", tag: "task:1", url: "/", badge: 2 }]);
+    expect(db.prepare("SELECT dedupe_key, status, last_error FROM outbox ORDER BY dedupe_key").all()).toEqual([
+      { dedupe_key: "study", status: "sent", last_error: "muted_by_owner" },
+      { dedupe_key: "task", status: "sent", last_error: null },
+    ]);
   });
 
   it("retries with exponential backoff and buries the entry after the last attempt", async () => {

@@ -38,6 +38,27 @@ export async function subscribeToPush(publicKey: string): Promise<PushResult & {
   }
 }
 
+/** This device's current subscription when notifications are already on; never asks for permission. */
+export async function currentPushSubscription(): Promise<Subscription | undefined> {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || Notification.permission !== "granted") return undefined;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const json = (await registration?.pushManager.getSubscription())?.toJSON();
+    const { p256dh, auth } = json?.keys ?? {};
+    return json?.endpoint && p256dh && auth ? { endpoint: json.endpoint, keys: { p256dh, auth } } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The icon number counts approvals waiting since the last notification; opening the app shows them, so it clears. */
+export function clearBadgeWhenOpen(): void {
+  if (!("clearAppBadge" in navigator)) return;
+  const clear = () => document.visibilityState === "visible" && void navigator.clearAppBadge().catch(() => undefined);
+  clear();
+  document.addEventListener("visibilitychange", clear);
+}
+
 export type PushStatus = "install" | "unsupported" | "blocked" | "off" | "on";
 
 /** Whether this device can and does receive notifications; never asks for permission. */

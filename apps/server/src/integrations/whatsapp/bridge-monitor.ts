@@ -59,7 +59,7 @@ export class BridgeMonitor {
     const at = new Date(now);
     const window = Math.floor(now / NOTICE_WINDOW_MS);
     const outbox = new Outbox(this.db);
-    outbox.enqueue({ kind: "push", dedupeKey: `whatsapp-down:${window}:${kind}:push`, payload: { title: NOTIFICATION_TITLE, body: text, tag: "whatsapp-down", url: "/" } }, at);
+    outbox.enqueue({ kind: "push", dedupeKey: `whatsapp-down:${window}:${kind}:push`, payload: { title: NOTIFICATION_TITLE, category: "whatsapp", body: text, tag: "whatsapp-down", url: "/" } }, at);
     outbox.enqueue({ kind: "chat_message", dedupeKey: `whatsapp-down:${window}:${kind}:chat`, payload: { text, cards: [] } }, at);
   }
 }

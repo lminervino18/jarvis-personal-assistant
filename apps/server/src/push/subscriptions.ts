@@ -36,13 +36,27 @@ export function assertPushEndpoint(endpoint: string): void {
   if (isIpLiteral || isLocal) throw new PushEndpointError("Endpoint de notificaciones no permitido.");
 }
 
+/**
+ * The kind of phone or tablet a user agent belongs to. Reinstalling the web app on the same phone
+ * creates a new subscription while the old one keeps accepting pushes, so the newest per kind wins.
+ * Computers return undefined: each browser keeps its own subscription.
+ */
+export function mobileDeviceKind(userAgent: string | undefined): string | undefined {
+  if (!userAgent) return undefined;
+  return ["iPhone", "iPad", "Android"].find((kind) => userAgent.includes(kind));
+}
+
 /** Browser push subscriptions of the owner's devices. */
 export class PushSubscriptionStore {
   constructor(private readonly db: Db) {}
 
-  /** Validates and stores a subscription; the same endpoint is updated, never duplicated. */
-  save(subscription: PushSubscriptionInput, userAgent: string | undefined, now = new Date()): void {
+  /**
+   * Validates and stores a subscription; the same endpoint is updated, never duplicated, and older
+   * subscriptions of the same kind of phone are dropped. Returns whether the endpoint was new.
+   */
+  save(subscription: PushSubscriptionInput, userAgent: string | undefined, now = new Date()): boolean {
     assertPushEndpoint(subscription.endpoint);
+    const known = this.db.prepare("SELECT 1 FROM push_subscriptions WHERE endpoint = ?").get(subscription.endpoint) !== undefined;
     this.db
       .prepare(
         `INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, user_agent, created_at)
@@ -51,6 +65,14 @@ export class PushSubscriptionStore {
            user_agent = excluded.user_agent, failure_count = 0`,
       )
       .run(randomUUID(), subscription.endpoint, subscription.keys.p256dh, subscription.keys.auth, userAgent?.slice(0, 300) ?? null, now.toISOString());
+    this.dropOlderOfKind(subscription.endpoint, mobileDeviceKind(userAgent));
+    return !known;
+  }
+
+  private dropOlderOfKind(endpoint: string, kind: string | undefined): void {
+    if (!kind) return;
+    const rows = this.db.prepare("SELECT id, user_agent FROM push_subscriptions WHERE endpoint <> ?").all(endpoint) as { id: string; user_agent: string | null }[];
+    for (const row of rows) if (mobileDeviceKind(row.user_agent ?? undefined) === kind) this.remove(row.id);
   }
 
   list(): StoredSubscription[] {

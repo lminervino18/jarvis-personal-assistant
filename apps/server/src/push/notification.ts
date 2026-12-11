@@ -4,22 +4,40 @@ export const NOTIFICATION_TITLE = "J.A.R.V.IS";
 export const SENSITIVE_BODY = "Tenés un recordatorio.";
 const MAX_BODY_LENGTH = 140;
 
+/** What a notification is about; the owner chose how each one reaches them (`docs/iphone/decisions.md`). */
+export const NotificationCategory = z.enum(["agents", "approvals", "creations", "downloads", "reminders", "leads", "whatsapp", "server", "studies"]);
+export type NotificationCategory = z.infer<typeof NotificationCategory>;
+
+/** Urgent and normal both ring now on the web; the native app adds the difference. Never is not sent at all. */
+export const CATEGORY_LEVELS: Record<NotificationCategory, "urgent" | "normal" | "never"> = {
+  agents: "normal",
+  approvals: "urgent",
+  creations: "normal",
+  downloads: "normal",
+  reminders: "urgent",
+  leads: "urgent",
+  whatsapp: "urgent",
+  server: "normal",
+  studies: "never",
+};
+
 /** What the service worker receives. Built when the reminder fires, so private text never reaches the outbox. */
 export const PushNotification = z.object({
   title: z.string(),
   body: z.string(),
   tag: z.string(),
   url: z.string(),
+  category: NotificationCategory.optional(),
 });
 export type PushNotification = z.infer<typeof PushNotification>;
 
 export function reminderNotification(reminder: { id: string; text: string; sensitive: boolean }): PushNotification {
   const text = reminder.text.trim();
   const body = reminder.sensitive ? SENSITIVE_BODY : text.length > MAX_BODY_LENGTH ? `${text.slice(0, MAX_BODY_LENGTH - 1)}…` : text;
-  return { title: NOTIFICATION_TITLE, body, tag: `reminder:${reminder.id}`, url: "/" };
+  return { title: NOTIFICATION_TITLE, body, tag: `reminder:${reminder.id}`, url: "/", category: "reminders" };
 }
 
 export function missedRemindersNotification(count: number): PushNotification {
   const body = count === 1 ? "Se te pasó un recordatorio mientras no estaba disponible." : `Se te pasaron ${count} recordatorios mientras no estaba disponible.`;
-  return { title: NOTIFICATION_TITLE, body, tag: "reminders:missed", url: "/" };
+  return { title: NOTIFICATION_TITLE, body, tag: "reminders:missed", url: "/", category: "reminders" };
 }
