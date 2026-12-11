@@ -35,16 +35,22 @@ jobs:
           CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build
       - name: Open JARVIS in the simulator
         run: |
-          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          devices=$(xcrun simctl list devices available -j)
+          device=$(jq -r '[.devices[][] | select(.name == "iPhone 16" or .name == "iPhone 17")][0].udid // empty' <<<"$devices")
+          [ -n "$device" ] || device=$(jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid' <<<"$devices")
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
+          xcrun simctl ui "$device" appearance light
           xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/App.app
+          mkdir -p shots
           xcrun simctl launch "$device" com.lminervino18.jarvis
-          sleep 30
-          xcrun simctl io "$device" screenshot simulator.png
-          xcrun simctl spawn "$device" log show --last 2m --predicate 'process == "App"' --style compact | grep -E "Capacitor|WebView|⚡️" | tail -20 || true
+          sleep 2
+          xcrun simctl io "$device" screenshot shots/1-launch.png
+          sleep 28
+          xcrun simctl io "$device" screenshot shots/2-login.png
+          xcrun simctl spawn "$device" log show --last 2m --predicate 'process == "App"' --style compact | grep -E "Capacitor|WebView|KeyboardPlugin|⚡️" | tail -20 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-simulator
-          path: simulator.png
+          path: shots
           retention-days: 14
