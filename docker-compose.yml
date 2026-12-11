@@ -52,6 +52,8 @@ services:
           cpus: "1.5"
           memory: 2g
           pids: 512
+        reservations:
+          memory: 512m
 
   codex-sidecar:
     <<: *hardening
@@ -80,6 +82,8 @@ services:
           cpus: "1"
           memory: 1g
           pids: 256
+        reservations:
+          memory: 192m
 
   worker:
     <<: *app
@@ -101,6 +105,8 @@ services:
           cpus: "0.5"
           memory: 256m
           pids: 128
+        reservations:
+          memory: 128m
 
   video:
     <<: *app
@@ -142,6 +148,8 @@ services:
           cpus: "0.5"
           memory: 512m
           pids: 128
+        reservations:
+          memory: 192m
 
   warp:
     <<: *hardening
@@ -222,6 +230,8 @@ services:
           cpus: "0.5"
           memory: 256m
           pids: 128
+        reservations:
+          memory: 64m
 
   backup:
     <<: *hardening
@@ -239,6 +249,7 @@ services:
       - backup-cache:/cache
     tmpfs:
       - /tmp:size=64m,mode=1777
+    cpu_shares: 256
     depends_on:
       server:
         condition: service_healthy
