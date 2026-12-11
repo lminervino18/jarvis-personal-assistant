@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { runPendingOps, ServerOps } from "./ops/server-ops.js";
+import { GithubActions, githubRepo } from "./publisher/ci.js";
 import { Publisher } from "./publisher/publisher.js";
 import { jsonLog as log, spawnExec as exec } from "./util/spawn-exec.js";
 
@@ -33,6 +34,7 @@ const publisher = new Publisher(
     deployTimeoutMs: env.PUBLISH_DEPLOY_TIMEOUT_MINUTES * 60_000,
   },
   exec,
+  new GithubActions(githubRepo(env.PUBLISH_FETCH_URL)),
   log,
 );
 const ops = new ServerOps({ jarvisDir: env.JARVIS_DIR, spoolDir: env.PUBLISH_DIR }, exec);

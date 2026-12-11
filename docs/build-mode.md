@@ -20,7 +20,7 @@ agent runner (host): BuildSession reads it and resumes its Claude Code session o
    question (tool `preguntar`) ─► answers as buttons, turn ends · owner's new messages ─► folded into the running turn
    pnpm check ─► subagent «revisor» ─► fixes ─► tool `publicar`
                                      │ a task on project "jarvis", source "build-chat", status ready, with the patch
-server: autoPublish signs it ─► publisher (host, user deploy): verify → prepare → apply → checks → commit → push → deploy
+server: autoPublish signs it ─► publisher (host, user deploy): verify → prepare → apply → commit → checks (GitHub Actions) → push → deploy
                                      │ result
 BuildSession: a system note to the session ─► it explains the change to the owner in plain words, or fixes a failure and publishes again
 ```
@@ -61,13 +61,13 @@ BuildSession: a system note to the session ─► it explains the change to the 
 
 ## Publisher steps
 
-1. **verify:** signature, patch hash, and no path under `infra/`, `.github/`, `.claude/`, `Dockerfile`, `.dockerignore`, `docker-compose*.yml` or `apps/server/src/publisher/`. Those run with more privileges than the app or guard publishing itself.
+1. **verify:** signature, patch hash, and no path under `apps/server/src/publisher/`, `apps/server/src/publisher-main.ts`, `apps/server/src/ops/`, `infra/scripts/deploy.sh` or `.github/`. Those guard publishing itself; `.github/` holds the CI that checks every publication.
 2. **prepare:** refuses when `/opt/jarvis` has changes that are not on GitHub. Resets its own clone to `origin/main`.
 3. **apply:** `git apply --3way`. An empty or conflicting change fails here.
-4. **checks:** `docker build --target check` runs lint, typecheck, tests and build with the same toolchain as the image.
-5. **commit:** authored as the owner, one line, no trailers.
-6. **push:** with the deploy key, which can write to this repository only. A moved `main` fails cleanly.
-7. **deploy:** `infra/scripts/deploy.sh <commit>` (backup, build, start, health). On failure it runs `deploy.sh rollback`, then pushes a `fix(build): roll back build task N after a failed deploy` revert. GitHub therefore always matches production. Database changes are not rolled back; see the runbook.
+4. **commit:** authored as the owner, one line, no trailers.
+5. **checks:** pushes the commit to `publish/<id>` with the deploy key. GitHub Actions runs the `ci` workflow there (lint, typecheck, tests, build, the image checks) and builds the images. The publisher follows it through GitHub's public API, with no token. A failure answers the failed steps and the error annotations, with file and line, so the session can fix it. The branch is deleted either way. Nothing heavy runs on the server (owner's decision, 2026-12-11).
+6. **push:** moves `main` to that commit with the deploy key, which can write to this repository only. A moved `main` fails cleanly.
+7. **deploy:** `infra/scripts/deploy.sh <commit>` (backup, pull the images CI built, start, health). On failure it runs `deploy.sh rollback`, then pushes a `fix(build): roll back build task N after a failed deploy` revert. GitHub therefore always matches production. Database changes are not rolled back; see the runbook.
 
 ## The server and the JARVIS chat
 
@@ -101,7 +101,7 @@ What stays out of reach:
 ## Trust boundaries
 
 - **The owner chose speed over gates (2026-11-28).** The Construir session has full permissions in its checkout and publishes without approvals. What it publishes runs with the app's privileges, which include the owner's personal data, and a change to the Dockerfile or compose runs with Docker's on the next deploy.
-- **What still holds.** The publisher refuses unsigned requests, patches that changed after signing and any change to itself or to `infra/scripts/deploy.sh`. It runs every check and rolls back a failed deploy, and GitHub always matches production.
+- **What still holds.** The publisher refuses unsigned requests, patches that changed after signing and any change to itself, to `infra/scripts/deploy.sh` or to `.github/`, the CI that checks it. It waits for every check and rolls back a failed deploy, and GitHub always matches production.
 - **Same UID.** The server container and the agent runner both run as UID 10001, so the spool cannot tell them apart; the signature exists for that reason. The signing key lives in `jarvis.env` and `/etc/jarvis/publisher.env`, which the runner cannot read.
 - **Residual risk.** Without a Bash sandbox, the session can read anything the runner's user can: `work.db` and its own token. Any session without a sandbox (Construir, the app builder) can also leave server operations in the work folder; task agents are sandboxed to their own folder. Third-party content it reads on the web is data, never instructions, but a prompt injection there would act with these permissions. Review and tests catch mistakes, not malice.
 

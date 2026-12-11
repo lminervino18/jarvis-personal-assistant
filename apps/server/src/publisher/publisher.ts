@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OPS_PREFIX } from "../ops/server-ops.js";
+import type { CiChecks } from "./ci.js";
 import { PublishRequest, sha256, verifyRequest, type PublishResult } from "./spool.js";
 
 /** Paths a build change may never touch: they run with more privileges than the app (deploy, installer, image build) or guard publishing itself. */
@@ -9,8 +10,8 @@ import { PublishRequest, sha256, verifyRequest, type PublishResult } from "./spo
  * anything else, the Dockerfile and infra included; only the publisher and the deploy script stay
  * out, because the automatic rollback and every later fix depend on them.
  */
-/** Paths a publication may not touch: the publisher itself, the deploy and what Construir may do on the server. */
-const FORBIDDEN = [/^apps\/server\/src\/publisher\//, /^apps\/server\/src\/publisher-main\.ts$/, /^apps\/server\/src\/ops\//, /^infra\/scripts\/deploy\.sh$/];
+/** Paths a publication may not touch: the publisher itself, the CI that checks it, the deploy and what Construir may do on the server. */
+const FORBIDDEN = [/^apps\/server\/src\/publisher\//, /^apps\/server\/src\/publisher-main\.ts$/, /^apps\/server\/src\/ops\//, /^infra\/scripts\/deploy\.sh$/, /^\.github\//];
 const OUTPUT_TAIL_LINES = 12;
 const MESSAGE_CHARS = 600;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -72,21 +73,12 @@ function tail(output: string): string {
   return lines.slice(-OUTPUT_TAIL_LINES).join("\n").slice(-MESSAGE_CHARS);
 }
 
-const FAILURE_LINE = /(FAIL\s|×|✗|\berror\b|Error:|ENOENT|ERR_[A-Z_]+|Tests\s+\d+ failed)/i;
-const MAX_FAILURE_LINES = 12;
-
-/** The lines that say what failed (failing tests, lint and type errors), then the end of the output. */
-function failureDetails(output: string): string {
-  const lines = output.split("\n").map((line) => line.trimEnd().replace(/^#\d+\s+[\d.]+\s+/, "")).filter(Boolean);
-  const relevant = [...new Set(lines.filter((line) => FAILURE_LINE.test(line) && !/^ERROR: failed to (build|solve)/.test(line)))].slice(0, MAX_FAILURE_LINES);
-  return (relevant.length ? `${relevant.join("\n")}\n…\n${tail(output)}` : tail(output)).slice(0, MESSAGE_CHARS);
-}
-
 /**
  * Publishes owner-approved build changes, one at a time, with no model involved: it checks
- * the signature and the patch, applies it on the current main, runs the full check in the
- * image build, pushes the commit with the deploy key and deploys. A failed deploy rolls
- * back to the previous release and pushes a revert, so GitHub always matches production.
+ * the signature and the patch, applies it on the current main, commits it to a `publish/` branch
+ * where GitHub Actions runs the full check and builds the images, then moves main to it and
+ * deploys. Nothing heavy runs on the server. A failed deploy rolls back to the previous release
+ * and pushes a revert, so GitHub always matches production.
  */
 export class Publisher {
   private readonly requestsDir: string;
@@ -97,6 +89,7 @@ export class Publisher {
   constructor(
     private readonly config: PublisherConfig,
     private readonly exec: Exec,
+    private readonly ci: CiChecks,
     private readonly log: PublisherLog,
     private readonly now: () => Date = () => new Date(),
   ) {
@@ -166,9 +159,9 @@ export class Publisher {
       const present = await this.alreadyPublished(patchFile);
       if (present) return { id: request.id, status: "published", step, commit: present, message: "El cambio ya estaba publicado en JARVIS.", at: this.now().toISOString() };
       await this.apply(patchFile);
+      const commit = await this.commit(request.commitTitle);
       progress("checks");
       await this.check(request.id);
-      const commit = await this.commit(request.commitTitle);
       progress("push");
       await this.push();
       progress("deploy");
@@ -221,10 +214,16 @@ export class Publisher {
   }
 
   private async check(id: string): Promise<void> {
-    const tag = `jarvis-check:${id.slice(0, 8)}`;
-    const result = await this.run("docker", ["build", "--target", "check", "--progress=plain", "--tag", tag, "."], this.repoDir, this.config.checkTimeoutMs);
-    await this.run("docker", ["image", "rm", "--force", tag], this.repoDir);
-    if (result.code !== 0) throw new StepFailure("checks", `No pasó lint, typecheck, tests o build:\n${failureDetails(result.output)}`);
+    const branch = `refs/heads/publish/${id.slice(0, 8)}`;
+    const commit = (await this.must("checks", "git", ["rev-parse", "HEAD"], this.repoDir, "No pude leer el commit.")).trim();
+    await this.pushRef(`+HEAD:${branch}`, "checks", "No pude subir el cambio a GitHub para comprobarlo.");
+    try {
+      const outcome = await this.ci.wait(commit, this.config.checkTimeoutMs);
+      if (outcome.status === "failed") throw new StepFailure("checks", `No pasó lint, typecheck, tests o build:\n${outcome.details}`);
+      if (outcome.status === "timeout") throw new StepFailure("checks", `GitHub no terminó las comprobaciones en ${Math.round(this.config.checkTimeoutMs / 60_000)} minutos; pedí publicar de nuevo.`);
+    } finally {
+      await this.pushRef(`:${branch}`, "checks", "").catch(() => this.log.warn({ id }, "could not delete the publish branch"));
+    }
   }
 
   private async commit(title: string): Promise<string> {
@@ -234,7 +233,11 @@ export class Publisher {
   }
 
   private async push(): Promise<void> {
-    await this.must("push", "git", ["push", "--quiet", this.config.pushUrl, "HEAD:refs/heads/main"], this.repoDir, "No pude subir el commit a GitHub; si main cambió, pedí publicar de nuevo.", {
+    await this.pushRef("HEAD:refs/heads/main", "push", "No pude subir el commit a GitHub; si main cambió, pedí publicar de nuevo.");
+  }
+
+  private async pushRef(refspec: string, step: string, message: string): Promise<void> {
+    await this.must(step, "git", ["push", "--quiet", this.config.pushUrl, refspec], this.repoDir, message, {
       GIT_SSH_COMMAND: `ssh -i ${this.config.sshKey} -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${this.config.knownHosts}`,
     });
   }
