@@ -1,45 +1,77 @@
 import { readFileSync, writeFileSync } from "node:fs";
 const [src, out] = process.argv.slice(2);
-const items = JSON.parse(readFileSync(src, "utf8"));
-const CLASS = { quick: "Quick wins", estructural: "Mejoras estructurales", avanzada: "Integraciones avanzadas", experimental: "Experimentales", no: "No vale la pena" };
-const STATE = { verificada: "Implementada y verificada", parcial: "Implementada parcialmente", "sin-verificar": "Implementada sin verificar", pendiente: "Pendiente", experimental: "Experimental", "no-viable": "No viable" };
-const IMPACT = ["", "bajo", "medio", "alto"];
+const data = JSON.parse(readFileSync(src, "utf8"));
+const REC = { si: "Sí", probar: "Probar primero", despues: "Más adelante", no: "No" };
+const CLASS = { quick: "quick win", base: "base", grande: "grande", experimental: "experimental" };
+const VERIF = { confirmada: "confirmada", limitada: "con limitaciones", "a-probar": "a probar en el iPhone", "requiere-apple": "requiere aprobación de Apple" };
+const SUPPORT = { si: "sí", parcial: "parcial", no: "no" };
 const cell = (v) => String(v).replaceAll("|", "\\|");
+const support = (s) => `${SUPPORT[s.s]}${s.t ? `: ${s.t}` : ""}`;
+const refs = (list) => list.map((r) => (r.startsWith("http") ? r : `\`${r}\``)).join(", ");
+const prefNames = new Map(data.preferencias.map((p) => [p.id, p.q]));
+
 const lines = [
   "# Propuestas para el iPhone",
   "",
-  "Generado desde `proposals.json` (la misma fuente que la página de decisiones). Para cambiar una propuesta, editar el JSON y regenerar este archivo.",
+  `Generado desde \`proposals.json\` (versión ${data.version}, ${data.actualizado}), la misma fuente que la página de decisiones. Para cambiar una propuesta, editar el JSON y regenerar: \`node docs/iphone/proposals-md.mjs docs/iphone/proposals.json docs/iphone/proposals.md\`.`,
   "",
-  "Estados: implementada y verificada, implementada parcialmente, implementada sin verificar, pendiente, experimental, no viable.",
+  "Cada propuesta dice qué hace en la web instalada, en la app y con Atajos. Las decisiones del dueño no viven acá: se exportan desde la página con los mismos IDs.",
   "",
-  "## Matriz",
+  "## Resumen",
   "",
-  "| Prioridad | Propuesta | Clase | Área | Estado | Impacto | Complejidad | Esfuerzo | Depende de |",
+  "| Capítulo | Propuesta | Recomendación | Clase | Esfuerzo | Web | App | Verificación | Depende de |",
   "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-  ...[...items].sort((a, b) => a.prioridad - b.prioridad).map((p) =>
-    `| ${p.prioridad} | ${cell(p.nombre)} | ${CLASS[p.clase]} | ${p.area} | ${STATE[p.estado]} | ${IMPACT[p.impacto]} | ${p.complejidad} | ${p.esfuerzo} (${cell(p.dias)} ${p.dias === "1" ? "día" : "días"}) | ${p.deps.join(", ") || "—"} |`,
+  ...data.propuestas.map((p) =>
+    `| ${p.cap} | ${cell(p.nombre)} (\`${p.id}\`) | ${REC[p.rec]} | ${CLASS[p.clase]} | ${p.esfuerzo} | ${SUPPORT[p.web.s]} | ${SUPPORT[p.app.s]} | ${VERIF[p.verif]} | ${p.deps.join(", ") || "—"} |`,
   ),
   "",
 ];
-for (const [key, title] of Object.entries(CLASS)) {
-  lines.push(`## ${title}`, "");
-  for (const p of items.filter((i) => i.clase === key).sort((a, b) => a.prioridad - b.prioridad)) {
+
+for (const cap of data.capitulos) {
+  lines.push(`## ${cap.nombre}`, "", cap.intro, "");
+  for (const p of data.propuestas.filter((i) => i.cap === cap.id)) {
     lines.push(
       `### ${p.nombre} (\`${p.id}\`)`,
       "",
-      p.desc,
+      p.que,
       "",
-      `- **Utilidad:** ${p.utilidad}`,
-      `- **Estado:** ${STATE[p.estado]}. ${p.evidencia}`,
-      `- **Viabilidad:** ${p.viabilidad}`,
-      `- **iPhone:** ${p.iphone}`,
-      `- **Costo:** ${p.costo}. **Recursos:** ${p.recursos}`,
-      `- **Riesgos:** ${p.riesgos}`,
-      `- **Restricciones:** ${p.restricciones}`,
+      `- **Ejemplo:** ${p.ejemplo}`,
+      `- **Web instalada:** ${support(p.web)}`,
+      `- **App:** ${support(p.app)}`,
+      `- **Atajos:** ${p.atajos}`,
+      `- **Hoy:** ${support(p.existe)}`,
+      `- **Costo:** ${p.costo} **Permisos:** ${p.permisos}`,
+      `- **Límites:** ${p.limites}`,
       `- **Recomendación:** ${p.recomendacion}`,
-      ...(p.refs.length ? [`- **Referencias:** ${p.refs.map((r) => (r.startsWith("http") ? r : `\`${r}\``)).join(", ")}`] : []),
+      `- **Clase y esfuerzo:** ${CLASS[p.clase]}, ${p.esfuerzo}. **Verificación:** ${VERIF[p.verif]}.`,
+      ...(p.deps.length ? [`- **Depende de:** ${p.deps.join(", ")}`] : []),
+      ...(p.prefs.length ? [`- **Preguntas:** ${p.prefs.map((id) => prefNames.get(id)).join(" · ")}`] : []),
+      `- **Técnico:** ${p.detalle}`,
+      `- **Origen:** ${p.origen === "nueva" ? "nueva" : `\`${p.origen}\``}. **Reclasificación:** ${p.reclasif.join(", ")}`,
+      ...(p.refs.length ? [`- **Referencias:** ${refs(p.refs)}`] : []),
       "",
     );
   }
 }
+
+lines.push("## Base técnica", "", "No requieren una decisión del dueño: las decide la implementación cuando una propuesta aprobada las necesita.", "");
+for (const b of data.base) {
+  lines.push(
+    `### ${b.nombre} (\`${b.id}\`)`,
+    "",
+    b.que,
+    "",
+    `- **Estado:** ${b.estado}`,
+    ...(b.deps.length ? [`- **Depende de:** ${b.deps.join(", ")}`] : []),
+    `- **Reclasificación:** ${b.reclasif.join(", ")}`,
+    ...(b.refs.length ? [`- **Referencias:** ${refs(b.refs)}`] : []),
+    "",
+  );
+}
+
+lines.push("## Descartadas", "");
+for (const n of data.no) lines.push(`- **${n.nombre}** (\`${n.id}\`): ${n.que}`);
+lines.push("", "## Fusionadas desde la versión 1", "");
+for (const f of data.fusionadas) lines.push(`- \`${f.id}\` → \`${f.en}\`: ${f.motivo}`);
+lines.push("");
 writeFileSync(out, lines.join("\n"));

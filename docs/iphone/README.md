@@ -1,45 +1,49 @@
 # JARVIS en el iPhone
 
-Investigación del 2026-12-11 para llevar JARVIS al iPhone sin app nativa ni Apple Developer Program: PWA, Safari, Atajos, Siri, automatizaciones y Web Push.
+Plan para llevar JARVIS al iPhone por tres puertas que comparten todo: la web instalada (PWA), una app privada firmada con la cuenta Apple Developer de la empresa del dueño y los atajos. Sin App Store.
 
-**Estado: propuestas publicadas, esperando la selección del dueño. No hay nada implementado.**
+**Estado (2026-12-11):**
+- Investigación y propuestas publicadas, esperando la selección del dueño.
+- Prueba de concepto de la app en la rama `feat/ios-app`: compila y abre en el simulador en CI. No está instalada en un iPhone.
+- Nada más implementado.
 
 ## Conclusión
 
-Casi todo lo pedido se puede sin app nativa. Hace falta una pieza nueva: una pasarela HTTP para Atajos, con tokens por dispositivo sobre `devices/`. Con ella funcionan Siri, el botón de acción, el menú Compartir y las automatizaciones.
-
-Antes conviene arreglar tres fallas actuales:
-- cada aviso se manda 4 veces, a 4 suscripciones del mismo iPhone;
-- los avisos probablemente no llevan a su destino en iOS;
-- las llamadas pierden el micrófono cuando la pantalla se apaga, y nadie lo mide.
+- **Arquitectura:** Capacitor 9 en modo remoto. La app carga la misma web, así que cada cambio de pantalla llega a la web y a la app con el deploy de siempre. Lo que la web no puede hacer va en Swift: Compartir, widgets, actividades en vivo, avisos con botones, Siri y audio en segundo plano (`native.md`).
+- **Una implementación por función:** un notificador central con adaptadores Web Push y APNs, una recepción central de contenido y una pasarela del teléfono que usan los atajos y la app (`architecture.md`, `roadmap.md`).
+- **Antes de la app, tres arreglos que sirven a ambas:** cada aviso se manda 4 veces, los avisos probablemente no llevan a su destino y las llamadas pierden el micrófono cuando se apaga la pantalla, sin medirlo.
+- **Firma:** compilar sin secretos en el repositorio público y firmar aparte, con aprobación del dueño, fuera del alcance de los agentes (`signing.md`).
 
 ## Documentos
 
 | Archivo | Qué tiene |
 | --- | --- |
 | `audit.md` | Estado de cada componente con evidencia del código y de producción |
-| `compatibility.md` | Qué permite iOS de verdad, con versión mínima, condiciones y fuentes |
-| `architecture.md` | Pasarela del teléfono, atajo intérprete, eventos, cola de acciones, política de avisos, seguridad y reversión |
-| `proposals.json` | Las 34 propuestas: la fuente única de la página y de `proposals.md` |
-| `proposals.md` | Matriz y detalle generados desde el JSON |
-| `testing.md` | Línea base medida, objetivos provisionales y prueba de 10 minutos en el teléfono |
+| `compatibility.md` | Qué permite iOS en la web, en Atajos y en una app nativa, con límites y fuentes |
+| `native.md` | Comparación de enfoques, recomendación, qué se comparte, seguridad del contenedor y la prueba de concepto |
+| `architecture.md` | Pasarela del teléfono, notificador central, atajo intérprete, eventos, cola de acciones, seguridad y reversión |
+| `signing.md` | Cuenta de la empresa, TestFlight o Ad Hoc, dónde viven los secretos, tipos de cambio y actualizaciones |
+| `roadmap.md` | Fases, regla de una sola implementación y reclasificación del plan anterior |
+| `proposals.json` | Fuente única: capítulos, 42 propuestas, 12 piezas base, descartadas, preferencias y preguntas |
+| `proposals.md` | Lo mismo en Markdown, generado desde el JSON |
+| `testing.md` | Línea base, objetivos, pruebas en el teléfono y checklist de la app |
 | `decisions.md` | Decisiones tomadas, pendientes y registro |
 
 ## Página de decisiones
 
 - **Página:** «JARVIS en el iPhone», artifact `e60dbd7a-be66-42a0-ac34-d62a87a9982f`, privada del dueño.
-- **Qué guarda.** Por cada propuesta: decisión, orden y nota. También las respuestas a las preguntas abiertas.
-- **Dónde lo guarda.** En su base de datos:
-  - `decisions/<id de propuesta>`: `{ decision, order, note, at }`;
-  - `answers/<id de pregunta>`: `{ value, at }`.
+- **Qué guarda**, en su base de datos, con los IDs de `proposals.json`:
+  - `decisions/<id de propuesta>`: `{ decision, platform, priority, order, note, at }`, con `decision` en `si`, `no`, `probar`, `despues` o `entender`, y `platform` en `auto`, `ambas`, `app` o `atajos`;
+  - `prefs/<id de preferencia>`: `{ values, other, at }`;
+  - `answers/<id de pregunta>`: `{ value, other, at }`.
+- La página también exporta todo como Markdown y JSON para pegar en otra sesión.
 
 **Para retomar en otra sesión:**
-1. Leer las decisiones con `db_list` sobre `decisions` y `answers` de ese artifact.
-2. Registrarlas en `decisions.md`.
-3. Crear la rama `feat/iphone-pwa-integration`, si no existe.
-4. Implementar por módulos en el orden elegido.
+1. Leer `decisions`, `prefs` y `answers` con `db_list` sobre ese artifact, o pedirle al dueño la exportación.
+2. Registrar las decisiones en `decisions.md`.
+3. Seguir `roadmap.md` en el orden que resulte, una rama por fase. La app sigue en `feat/ios-app`.
 
 **Si cambia una propuesta:**
 1. Editar `proposals.json`.
-2. Regenerar la matriz: `node docs/iphone/proposals-md.mjs docs/iphone/proposals.json docs/iphone/proposals.md`.
-3. Republicar la página: leerla con `read_artifact` y reemplazar el array `const P = [...]` por el JSON nuevo, con cada `<` escrito como `\u003c`.
+2. Regenerar: `node docs/iphone/proposals-md.mjs docs/iphone/proposals.json docs/iphone/proposals.md`.
+3. Republicar la página reemplazando el JSON embebido (`<script type="application/json" id="data">`), con cada `<` escrito como `<`.

@@ -17,8 +17,8 @@
 - Turnos de voz por día: 13, 17 y 30 entre el 21 y el 23-11; 6 en total desde el 01-12.
 
 **Avisos.**
-- 175 en 30 días y 0 muertos.
-- Unos 6 por día, con picos de 23.
+- 158 en 30 días y 0 muertos.
+- Unos 5 por día, con picos de 23.
 - 4 suscripciones del mismo teléfono.
 
 **Sin medir todavía:**
@@ -40,7 +40,7 @@ Se fijan después de dos semanas con las métricas nuevas:
 | Turnos de voz cancelados | 34 % | ≤ 15 % |
 | Llamadas que terminan sin que cuelgues | sin medir | < 1 cada 10 minutos de llamada |
 | Reconexión exitosa tras volver a la app | sin medir | ≥ 95 % |
-| Avisos por día | 6, picos de 23 | ≤ 4 que interrumpan; el resto al resumen |
+| Avisos por día | 5, picos de 23 | ≤ 4 que interrumpan; el resto al resumen |
 | Copias de cada aviso | 4 | 1 por dispositivo |
 
 ## Prueba en el teléfono (10 minutos)
@@ -71,3 +71,27 @@ Los pasos 5 a 7 no requieren código; los resultados deciden las propuestas expe
   - Reapertura del micrófono ante `mute`, `ended` e `interrupted` con un `AudioEngine` falso.
   - Visibilidad informada al servidor.
 - **Fixtures.** Sintéticos, en `fixtures/`, sin datos reales.
+
+## App nativa
+
+**Qué prueba cada cosa.** Ninguna función se da por andando en el iPhone si solo pasó en Chromium, en tests o en el simulador.
+
+| Herramienta | Qué demuestra | Qué no demuestra |
+| --- | --- | --- |
+| Vitest (server y web) | la lógica compartida: notificador, pasarela, cola, adaptadores | nada del iPhone |
+| CI `ios.yml` en el simulador | que la app compila, abre y carga la web | permisos, micrófono, APNs, extensiones, segundo plano |
+| XCUITest (solo si hace falta) | flujos nativos propios: la extensión de Compartir, los controles | comportamiento real de iOS con el teléfono bloqueado |
+| iPhone del dueño con TestFlight | todo lo anterior en el uso real | — |
+
+**Checklist en el iPhone por versión de la app** (unos 10 minutos, se anota en el chat):
+
+1. **Instalar y entrar.** Instalar desde TestFlight, abrir y entrar. Cerrar la app del todo y volver a abrirla: ¿sigue la sesión?
+2. **Chat.** Mandar un mensaje y ver la respuesta en streaming. Bloquear y desbloquear: ¿se reconecta solo?
+3. **Llamada con la app abierta.** Empezar una llamada, hablar dos turnos e interrumpirlo una vez.
+4. **Links y archivos.** Abrir un adjunto propio, una transferencia y un link externo. ¿Se ven sin pedir login? ¿El externo abre en una hoja de Safari?
+5. **Descargar.** Descargar una transferencia: ¿aparece la hoja para guardar en Archivos?
+6. **Sin conexión.** Modo avión, abrir la app: ¿aparece «Sin conexión con JARVIS» y Reintentar vuelve?
+7. **Iframes.** Abrir una app de Creaciones y un video de YouTube: se ven y no piden el micrófono.
+8. **Versión.** Configuración muestra la versión y build instaladas.
+
+Cada fase nueva suma sus pasos: avisos y sus botones (fase 2), widgets y actividades en vivo (fase 3), llamada con la pantalla bloqueada y con AirPods (fase 4).

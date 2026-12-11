@@ -1,0 +1,98 @@
+# Compilar, firmar y entregar la app (diseño, 2026-12-11)
+
+Nada de esto está configurado. Espera dos cosas del dueño: saber qué cuenta tiene la empresa y qué acceso le puede dar. Nunca se piden contraseñas, códigos de verificación ni claves privadas por el chat.
+
+## Reglas
+
+- La app no se publica en la App Store ni se vende.
+- Solo se usan recursos de la empresa autorizados para este proyecto.
+- El código que modifica un agente no tiene acceso a los secretos de firma.
+- Desarrollo, revisión y release van separados.
+- No hay actualizaciones remotas de código nativo: los cambios web llegan por la vista web, como en cualquier navegador; los nativos, solo como versión nueva firmada.
+
+## Qué cuenta sirve
+
+| Cuenta de la empresa | ¿Sirve? | Por qué |
+| --- | --- | --- |
+| Apple Developer Program de organización | sí | TestFlight interno y Ad Hoc para hasta 100 iPhone por año |
+| Apple Developer Enterprise Program | no | Sus términos la limitan a apps internas del negocio para empleados; JARVIS es personal |
+
+## Distribución
+
+| | TestFlight interno (recomendado) | Ad Hoc con enlace privado |
+| --- | --- | --- |
+| Qué necesita la empresa | Crear la app en su App Store Connect y sumar al dueño como usuario | Registrar el UDID del iPhone y generar perfiles por cada parte de la app |
+| Revisión de Apple | no para pruebas internas | no |
+| Instalar | app TestFlight, con actualización automática | enlace `itms-services` desde una página privada |
+| Modo desarrollador en el iPhone | no | sí (iOS 16 o posterior) |
+| Duración | cada build vence a los 90 días | el perfil vence al año |
+| Avisos APNs | producción | producción |
+| Costo extra | 0 | 0 |
+
+**Recomendado: TestFlight interno.** Las actualizaciones aparecen solas en el teléfono y la empresa no maneja UDID ni perfiles. Ad Hoc queda como alternativa si la empresa no quiere la app en su App Store Connect; en ese caso la página de instalación reusa los enlaces privados con vencimiento de Transferencias, porque el instalador de iOS no lleva la cookie de JARVIS.
+
+## Qué pedirle a la empresa
+
+El mínimo, en este orden:
+
+1. **El tipo de cuenta** (tabla de arriba).
+2. **Un App ID** `com.lminervino18.jarvis` (o con el prefijo que use la empresa), más uno por extensión cuando se aprueben: `.share`, `.widgets`. Capacidades: notificaciones push, App Group `group.com.lminervino18.jarvis`, dominios asociados y avisos sensibles al tiempo. HealthKit o CarPlay solo si el dueño los aprueba.
+3. **Para TestFlight:** la app creada en su App Store Connect, y el dueño como usuario con rol Developer, acceso limitado a esa app y permiso para usar el certificado de distribución administrado por Apple.
+4. **Una clave APNs** limitada al tema `com.lminervino18.jarvis` y al entorno de producción (Apple permite ambas restricciones desde febrero de 2025). La usa solo el servidor para mandar avisos.
+
+No hace falta: rol Admin ni Account Holder, acceso a otras apps, certificados exportados (`.p12`) ni claves de equipo con acceso a todo.
+
+**Verificar el alcance antes de usar cualquier credencial.** No se supone que una clave está limitada a una app: con la clave de App Store Connect se lista `GET /v1/apps` y debe aparecer solo JARVIS; la clave APNs se prueba contra otro tema y debe fallar. Si una credencial tiene más alcance del pedido, no se usa y se le pide a la empresa una más acotada.
+
+## Dónde viven los secretos
+
+```
+repositorio público (agentes)          entorno de firma (sin agentes)            Apple
+────────────────────────────          ──────────────────────────────            ─────
+push a main con apps/ios/** ─► CI compila sin firmar
+                                 (macos-26, gratis)
+                                 archivo + SHA ───────► espera el toque del dueño
+                                                        exporta y firma con
+                                                        firma administrada por Apple ─► TestFlight
+                                                        clave App Store Connect                │
+                                                        (secreto del entorno)                  ▼
+                                                                                    iPhone del dueño
+```
+
+- **Compilar** corre en el repositorio público, sin secretos, en los runners macOS gratuitos (el repositorio es público). Ya existe: `.github/workflows/ios.yml`.
+- **Firmar y subir** corre en un repositorio privado aparte, fuera del alcance del token que usan los agentes para publicar, con un entorno protegido de GitHub: solo `main`, aprobación del dueño por toque y la clave de App Store Connect como secreto del entorno. Ese paso no ejecuta código del repositorio público: toma el archivo ya compilado, lo firma con `xcodebuild -exportArchive` y lo sube.
+- **Firma administrada por Apple:** la clave privada del certificado no sale de Apple. El secreto sensible es la clave de App Store Connect, porque permite pedir firmas.
+- **La clave APNs** va al `.env` del servidor por el mismo camino que los demás secretos (`docs/deploy.md`), nunca por el chat ni por Git.
+- **Alternativa: Xcode Cloud de la empresa.** Ningún secreto sale de Apple y trae 25 horas de compilación por mes con la membresía. La empresa tendría que conectar el repositorio a su cuenta y la configuración inicial puede requerir una Mac. Queda como opción si la empresa prefiere que la firma no salga de su cuenta.
+
+**A verificar en la etapa E:** que firmar un archivo compilado sin firma conserve los permisos (push, App Group). Si no los conserva, el entorno de firma compila desde el mismo commit después de comprobar que el proyecto no tiene fases de script ni paquetes con plugins de compilación.
+
+## Tipos de cambio
+
+| Cambio | Ejemplo | Cómo llega |
+| --- | --- | --- |
+| Web o servidor | una pantalla, una herramienta | deploy de siempre; la app lo ve al recargar |
+| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila, el dueño aprueba la firma, TestFlight la instala |
+| Capacidad nueva | App Group, HealthKit | la empresa actualiza el App ID; después, versión nueva |
+| Contrato compartido | un campo nuevo de la pasarela | primero el servidor, compatible con versiones viejas; después, la app |
+
+**Versión y avisos de actualización.** La app manda su versión y build en el user agent (`JARVIS-iOS/<versión> (<build>)`). El servidor conoce la última versión firmada por la etiqueta `ios-v<versión>-<build>` que deja el paso de firma en el repositorio público, y Configuración muestra «App 0.3 (42) · hay una versión nueva en TestFlight». Si un cambio del servidor necesita una versión mínima, la web muestra un aviso para actualizar; nunca se baja código nativo por fuera de Apple.
+
+## Costos
+
+- Membresía de Apple: la paga la empresa; este proyecto no agrega cargos.
+- Compilar: 0, runners macOS del repositorio público.
+- Firmar en el repositorio privado: minutos de macOS de la cuota gratuita de la cuenta, unos pocos por versión. Verificar el plan de GitHub antes de la etapa E.
+- TestFlight y APNs: 0.
+
+## Fuentes
+
+- Apple, TestFlight: https://developer.apple.com/testflight/
+- Apple, distribución Ad Hoc y registro de dispositivos: https://developer.apple.com/help/account/devices/devices-overview/
+- Apple, modo desarrollador: https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device
+- Apple, roles de App Store Connect: https://developer.apple.com/help/app-store-connect/reference/account-management/role-permissions/
+- Apple, claves de App Store Connect API: https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api
+- Apple, claves APNs por tema y entorno (novedad del 2025-02-17): https://developer.apple.com/news/
+- Apple, Enterprise Program: https://developer.apple.com/programs/enterprise/
+- Apple, Xcode Cloud: https://developer.apple.com/xcode-cloud/
+- GitHub, entornos protegidos: https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment

@@ -1,521 +1,982 @@
 # Propuestas para el iPhone
 
-Generado desde `proposals.json` (la misma fuente que la página de decisiones). Para cambiar una propuesta, editar el JSON y regenerar este archivo.
+Generado desde `proposals.json` (versión 2, 2026-12-11), la misma fuente que la página de decisiones. Para cambiar una propuesta, editar el JSON y regenerar: `node docs/iphone/proposals-md.mjs docs/iphone/proposals.json docs/iphone/proposals.md`.
 
-Estados: implementada y verificada, implementada parcialmente, implementada sin verificar, pendiente, experimental, no viable.
+Cada propuesta dice qué hace en la web instalada, en la app y con Atajos. Las decisiones del dueño no viven acá: se exportan desde la página con los mismos IDs.
 
-## Matriz
+## Resumen
 
-| Prioridad | Propuesta | Clase | Área | Estado | Impacto | Complejidad | Esfuerzo | Depende de |
+| Capítulo | Propuesta | Recomendación | Clase | Esfuerzo | Web | App | Verificación | Depende de |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Un aviso, una sola vez | Quick wins | Comunicación | Implementada parcialmente | alto | baja | S (1 día) | — |
-| 2 | Tocar un aviso te lleva al lugar exacto | Quick wins | Comunicación | Implementada sin verificar | alto | baja | S (1–2 días) | — |
-| 3 | Llamadas que no se cortan | Quick wins | Voz | Implementada parcialmente | alto | media | S (2 días) | — |
-| 4 | Tu agenda de JARVIS en el Calendario del iPhone | Quick wins | Asistente personal | Pendiente | medio | baja | S (1 día) | — |
-| 5 | Avisos inteligentes | Quick wins | Comunicación | Pendiente | alto | media | M (3 días) | avisos-al-lugar-exacto |
-| 6 | Sección Integración iPhone con asistente de instalación | Quick wins | Plataforma | Implementada parcialmente | medio | media | M (2 días) | — |
-| 7 | Pasarela del teléfono | Mejoras estructurales | Plataforma | Implementada parcialmente | alto | alta | L (5–7 días) | — |
-| 8 | Un solo atajo «JARVIS» | Mejoras estructurales | Asistente personal | Pendiente | alto | media | M (3 días) | pasarela-telefono |
-| 9 | Compartir con JARVIS | Mejoras estructurales | Productividad | Pendiente | alto | media | M (3 días) | pasarela-telefono |
-| 10 | Eventos del iPhone | Mejoras estructurales | Automatización | Pendiente | medio | media | M (4 días) | pasarela-telefono |
-| 11 | Cola de acciones del teléfono | Mejoras estructurales | Interacción con dispositivos | Pendiente | medio | media | M (3–4 días) | pasarela-telefono, atajo-jarvis |
-| 12 | Entrar con Face ID | Mejoras estructurales | Seguridad | Pendiente | medio | media | M (2–3 días) | — |
-| 13 | Buen día hablado | Integraciones avanzadas | Asistente personal | Pendiente | alto | media | S (1–2 días) | atajo-jarvis, eventos-iphone |
-| 14 | Leads freelance que valen la pena | Integraciones avanzadas | Trabajo | Implementada parcialmente | medio | baja | S (1 día) | avisos-inteligentes |
-| 15 | Contexto trabajo / personal | Integraciones avanzadas | Trabajo | Pendiente | medio | media | S (1–2 días) | eventos-iphone, avisos-inteligentes |
-| 16 | Etiquetas NFC como botones | Integraciones avanzadas | Interacción con dispositivos | Pendiente | medio | baja | S (1 día) | eventos-iphone |
-| 17 | Agentes y Construir desde Siri | Integraciones avanzadas | Gestión de agentes | Pendiente | medio | baja | S (1 día) | atajo-jarvis |
-| 18 | Gastos con Apple Pay | Integraciones avanzadas | Finanzas | Pendiente | medio | media | M (2 días) | pasarela-telefono, eventos-iphone |
-| 19 | Gimnasio y entrenamientos | Integraciones avanzadas | Salud y deporte | Pendiente | medio | baja | S (1 día) | eventos-iphone |
-| 20 | Modo auto (CarPlay) | Integraciones avanzadas | Asistencia contextual | Pendiente | medio | media | S (1–2 días) | atajo-jarvis, eventos-iphone, avisos-inteligentes |
-| 21 | Recordatorios por ubicación | Integraciones avanzadas | Productividad | Pendiente | medio | baja | S (1 día) | cola-telefono |
-| 22 | Cierre del día al poner a cargar | Integraciones avanzadas | Asistencia contextual | Pendiente | medio | baja | S (1 día) | eventos-iphone |
-| 23 | Voz más rápida | Integraciones avanzadas | Voz | Implementada parcialmente | medio | alta | L (4–6 días) | llamadas-estables |
-| 24 | La voz de JARVIS dentro de Siri | Experimentales | Voz | Experimental | medio | baja | S (1 día) | atajo-jarvis |
-| 25 | Llegar a casa | Integraciones avanzadas | Hogar | Pendiente | bajo | baja | S (1 día) | eventos-iphone, contexto-trabajo-personal |
-| 26 | Sesión de audio de llamada | Experimentales | Voz | Experimental | bajo | baja | S (0,5 días) | llamadas-estables |
-| 27 | Salud en el resumen | Experimentales | Salud y deporte | Experimental | bajo | media | M (2 días) | eventos-iphone |
-| 28 | Capturas de pantalla a JARVIS | Experimentales | Productividad | Experimental | bajo | baja | S (1 día) | compartir-con-jarvis |
-| 29 | Los AirPods leen los avisos de JARVIS | Experimentales | Comunicación | Experimental | bajo | baja | S (0 días) | — |
-| 30 | Abrir la llamada desde el botón de acción | Experimentales | Interacción con dispositivos | Experimental | bajo | baja | S (0,5 días) | — |
-| 90 | Migrar la voz a WebRTC | No vale la pena | Voz | Pendiente | bajo | alta | L (10+ días) | — |
-| 91 | Un servidor MCP aparte para el iPhone | No vale la pena | Plataforma | Pendiente | bajo | media | M (3 días) | — |
-| 92 | Controles de la pantalla bloqueada para la llamada | No vale la pena | Voz | Pendiente | bajo | baja | S (1 día) | — |
-| 93 | Accesos, compartir y archivos desde el manifest | No vale la pena | Plataforma | No viable | bajo | baja | S (0 días) | — |
+| hablar | Botón de acción, Centro de control y pantalla bloqueada (`boton-accion`) | Sí | base | M | parcial | sí | confirmada | app-instalable, pasarela-telefono |
+| hablar | Hablarle por Siri (`siri`) | Sí | base | M | parcial | sí | confirmada | app-instalable, pasarela-telefono |
+| hablar | Seguir hablando con la pantalla bloqueada (`llamada-en-segundo-plano`) | Sí | grande | L | no | sí | confirmada | app-instalable, audio-nativo |
+| compartir | JARVIS en el menú Compartir (`compartir-con-jarvis`) | Sí | base | M | parcial | sí | confirmada | app-instalable, recepcion-central |
+| compartir | Escanear papeles (`escaner-documentos`) | Más adelante | base | S | parcial | sí | confirmada | app-instalable, recepcion-central |
+| compartir | Cámara de JARVIS desde la pantalla bloqueada (`camara-bloqueada`) | Probar primero | experimental | M | no | sí | a probar en el iPhone | app-instalable, recepcion-central |
+| compartir | Preguntarle por lo que ves en pantalla (`capturas-a-jarvis`) | Probar primero | experimental | M | parcial | parcial | a probar en el iPhone | compartir-con-jarvis |
+| avisos | Avisos con criterio (`avisos-inteligentes`) | Sí | quick win | M | sí | sí | confirmada | avisos-centrales |
+| avisos | Responder y aprobar desde el aviso (`avisos-con-botones`) | Sí | base | M | no | sí | confirmada | app-instalable, avisos-centrales, avisos-inteligentes |
+| avisos | Urgentes que atraviesan Concentración (`avisos-urgentes`) | Sí | base | S | no | sí | confirmada | app-instalable, avisos-inteligentes |
+| avisos | Los AirPods te leen los avisos (`airpods-anuncian`) | Sí | base | S | parcial | sí | confirmada | app-instalable, avisos-con-botones |
+| inicio | Widgets de JARVIS (`widgets-inicio`) | Sí | base | M | parcial | sí | confirmada | app-instalable, pasarela-telefono |
+| bloqueo | Actividades en vivo y Dynamic Island (`actividades-en-vivo`) | Sí | base | L | no | sí | confirmada | app-instalable, avisos-centrales |
+| bloqueo | Widgets y controles de la pantalla bloqueada (`widgets-bloqueo`) | Sí | base | S | no | sí | confirmada | widgets-inicio |
+| auto | Buen día hablado (`buen-dia`) | Sí | base | S | sí | sí | con limitaciones | eventos-iphone |
+| auto | Cierre del día al poner a cargar (`cierre-del-dia`) | Sí | base | S | sí | sí | confirmada | eventos-iphone |
+| auto | JARVIS cambia con tu modo Concentración (`contexto-trabajo-personal`) | Sí | base | S | parcial | sí | confirmada | avisos-inteligentes |
+| auto | Modo auto (`modo-auto`) | Más adelante | base | S | sí | sí | confirmada | eventos-iphone, avisos-inteligentes |
+| auto | Al llegar o salir de un lugar (`llegar-a-casa`) | Más adelante | base | S | sí | sí | confirmada | eventos-iphone |
+| auto | Etiquetas NFC como botones (`nfc-botones`) | Probar primero | base | S | sí | sí | confirmada | eventos-iphone |
+| auto | Al ponerte los AirPods (`airpods-conectar`) | Probar primero | base | S | parcial | sí | confirmada | app-instalable, eventos-iphone |
+| productividad | Tu agenda de JARVIS en el Calendario (`agenda-en-calendario`) | Sí | quick win | S | sí | sí | confirmada | — |
+| productividad | Recordatorios en la app Recordatorios (`recordatorios-apple`) | Sí | base | M | parcial | sí | confirmada | app-instalable, cola-telefono |
+| productividad | Alarmas y temporizadores de verdad (`alarmas-reales`) | Sí | base | M | parcial | sí | confirmada | app-instalable, cola-telefono |
+| productividad | Agentes y Construir desde Siri y la isla (`agentes-por-siri`) | Sí | base | S | parcial | sí | confirmada | siri, actividades-en-vivo |
+| productividad | Buscar en JARVIS desde Spotlight (`spotlight`) | Más adelante | base | M | no | sí | confirmada | app-instalable |
+| productividad | Leads freelance que valen la pena (`leads-que-valen`) | Sí | quick win | S | sí | sí | confirmada | avisos-inteligentes |
+| salud | Salud en el resumen (`salud-en-resumen`) | Probar primero | base | M | parcial | sí | confirmada | app-instalable, buen-dia |
+| salud | Gimnasio y entrenamientos (`gimnasio`) | Más adelante | base | S | sí | sí | confirmada | eventos-iphone |
+| salud | Gastos con Apple Pay (`gastos-apple-pay`) | Probar primero | base | S | sí | sí | con limitaciones | eventos-iphone |
+| personal | Dónde estoy, solo cuando pregunto (`ubicacion-puntual`) | Más adelante | quick win | S | sí | sí | confirmada | — |
+| personal | Contactos del iPhone (`contactos`) | No | base | S | no | sí | confirmada | app-instalable |
+| dispositivos | JARVIS en el Apple Watch (`apple-watch`) | Sí | base | S | parcial | sí | confirmada | avisos-con-botones, actividades-en-vivo |
+| dispositivos | JARVIS en CarPlay (`carplay-voz`) | Más adelante | experimental | L | no | sí | requiere aprobación de Apple | llamada-en-segundo-plano |
+| dispositivos | Configurar el terminal ARC desde el iPhone (`esp32-bluetooth`) | Más adelante | base | M | no | sí | confirmada | app-instalable |
+| dispositivos | Controlar la casa (Apple Home) (`casa-homekit`) | No | base | M | no | sí | confirmada | app-instalable |
+| voz | Audio nativo en las llamadas (`audio-nativo`) | Sí | grande | L | parcial | sí | confirmada | app-instalable, llamadas-estables |
+| voz | Voz más rápida (`voz-mas-rapida`) | Probar primero | quick win | M | sí | sí | confirmada | llamadas-estables |
+| voz | Transcribir en el iPhone (`stt-en-el-telefono`) | Probar primero | experimental | M | no | sí | a probar en el iPhone | audio-nativo |
+| voz | La voz de JARVIS dentro de Siri (`voz-jarvis-en-siri`) | Probar primero | experimental | S | parcial | parcial | a probar en el iPhone | siri |
+| seguridad | Entrar y aprobar con Face ID (`face-id`) | Sí | base | M | sí | sí | confirmada | — |
+| extra | Inteligencia en el iPhone para cosas chicas (`modelo-local`) | Probar primero | experimental | M | no | sí | a probar en el iPhone | app-instalable |
 
-## Quick wins
+## Hablar con JARVIS
 
-### Un aviso, una sola vez (`avisos-sin-duplicados`)
+Cómo lo llamás desde cualquier lugar: un botón, Siri, una llamada que sigue con el teléfono bloqueado.
 
-Atar cada suscripción push a un dispositivo con nombre, borrar las que quedaron de instalaciones viejas y mostrarlas en Configuración con un botón para quitar cada una.
+### Botón de acción, Centro de control y pantalla bloqueada (`boton-accion`)
 
-- **Utilidad:** Hay 4 suscripciones activas y las 4 son de iPhone: cada aviso sale 4 veces. Si el teléfono todavía tiene instalaciones viejas, te llegan repetidos.
-- **Estado:** Implementada parcialmente. push_subscriptions en producción: 4 filas, user agent iPhone, creadas el 22-11, 24-11, 25-11 y 04-12; todas con último envío correcto el 11-12 a las 11:50 y 0 fallas. Ninguna está atada a una sesión o dispositivo.
-- **Viabilidad:** Alta. Es lógica del servidor y de Configuración; el registro de push ya existe.
-- **iPhone:** iOS 16.4+, app instalada en inicio. Cada reinstalación crea una suscripción nueva porque el almacenamiento de la app es otro.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Borrar una suscripción buena: se mitiga marcando la del dispositivo actual y pidiendo confirmación.
-- **Restricciones:** Necesita una migración (columna de dispositivo/sesión en push_subscriptions).
-- **Recomendación:** Implementar ya. Antes, confirmá si te llegan avisos repetidos.
-- **Referencias:** `apps/server/src/push/subscriptions.ts`, `apps/web/src/pwa/push.ts`, `apps/server/src/push/sender.ts`
+Un toque físico abre JARVIS como vos elijas: la llamada, el dictado sin abrir la app, el chat o un menú.
 
-### Tocar un aviso te lleva al lugar exacto (`avisos-al-lugar-exacto`)
+- **Ejemplo:** Caminando, mantenés apretado el botón de acción y decís «recordame comprar pilas» sin mirar la pantalla.
+- **Web instalada:** parcial: El botón corre un atajo; que el atajo abra la app web instalada no está verificado.
+- **App:** sí: La app publica controles para el botón de acción, el Centro de control y la pantalla bloqueada (iOS 18), y un dictado que no abre la app.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Micrófono, solo si dictás.
+- **Límites:** El botón de acción existe desde el iPhone 15 Pro; en modelos anteriores quedan el Centro de control y la pantalla bloqueada. El dictado sin abrir la app usa el dictado de iOS, no la voz de JARVIS.
+- **Recomendación:** Sí. Es lo que más acerca JARVIS al día a día.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, pasarela-telefono
+- **Preguntas:** ¿Qué hace el botón de acción?
+- **Técnico:** ControlWidget (WidgetKit, iOS 18) con un botón que ejecuta un App Intent. Abrir la llamada es un OpenIntent con ruta interna. Dictar sin abrir la app es un intent con openAppWhenRun en falso que pide el texto y lo manda a /api/phone/step con el token del llavero compartido.
+- **Origen:** `abrir-app-desde-atajo`. **Reclasificación:** ios, atajos
+- **Referencias:** `docs/iphone/architecture.md`
 
-Mandar el destino con la opción estándar navigate (o como Declarative Web Push) en vez de data.url, y poner el número de pendientes en el ícono con la Badging API.
+### Hablarle por Siri (`siri`)
 
-- **Utilidad:** Hoy un aviso de leads apunta a /trabajo y uno de tarea a su tarea, pero en iPhone probablemente abren siempre el inicio. Con navigate el toque te deja donde hace falta, también para aprobar algo.
-- **Estado:** Implementada sin verificar. sw.js guarda el destino en data.url y lo lee en notificationclick. Según la base de compatibilidad de MDN, Safari iOS no soporta la opción data de showNotification ni el evento notificationclick, y sí soporta navigate desde iOS 18.5. Nadie lo probó en tu teléfono.
-- **Viabilidad:** Alta. navigate en iOS 18.5+; Declarative Web Push en iOS 18.4+ y además evita la penalidad por push silencioso.
-- **iPhone:** iOS 18.5+ para navigate; badge desde iOS 16.4 con permiso de notificaciones.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Bajo: si navigate no está, se mantiene el comportamiento actual.
-- **Restricciones:** En iOS no hay agrupación por tag (WebKit 319860), así que agrupar lo hace el servidor (ver avisos inteligentes).
-- **Recomendación:** Implementar ya, con una prueba de 2 minutos en el teléfono.
-- **Referencias:** `apps/web/public/sw.js`, `apps/web/src/hooks.ts`, https://webkit.org/blog/16535/meet-declarative-web-push/
+«Oye Siri, preguntale a JARVIS…» y te contesta sin abrir nada. Si tarda, sigue solo y te avisa.
 
-### Llamadas que no se cortan (`llamadas-estables`)
+- **Ejemplo:** Cocinando: «Oye Siri, preguntale a JARVIS cuánto le debo a Juani». Te responde en voz alta.
+- **Web instalada:** parcial: Con un atajo «JARVIS» que se instala una vez desde iCloud.
+- **App:** sí: La app trae sus frases de Siri listas, sin crear nada a mano. En iOS 27 las tareas largas muestran el progreso como actividad en vivo.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Siri (iOS lo pide la primera vez).
+- **Límites:** Siri contesta con su voz, no con la de JARVIS. La Siri nueva con IA está en beta y solo en inglés; en español funcionan las frases fijas como «preguntale a JARVIS». Las respuestas largas terminan en un aviso.
+- **Recomendación:** Sí, con la app: no hay que instalar atajos.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, pasarela-telefono
+- **Preguntas:** Cuando le hablás por Siri, la respuesta…
+- **Técnico:** AppShortcutsProvider con frases que incluyen el nombre de la app y un App Intent con parámetro de texto que llama a /api/phone/step: mismo turno y misma conversación que la app. Si la respuesta tarda más de unos 8 segundos, dice «te aviso» y el resultado llega por push. En iOS 27, LongRunningIntent muestra el progreso como Live Activity con botón para detener.
+- **Origen:** `atajo-jarvis`. **Reclasificación:** compartida, ios, atajos
+- **Referencias:** `docs/iphone/architecture.md`
 
-Mantener la pantalla encendida durante la llamada (Screen Wake Lock), detectar cuando iOS silencia el micrófono (Siri, una llamada, Centro de control) y reabrirlo solo, y registrar por qué termina cada llamada.
+### Seguir hablando con la pantalla bloqueada (`llamada-en-segundo-plano`)
 
-- **Utilidad:** Si la pantalla se apaga en medio de una llamada, iOS manda la app al fondo y corta el micrófono: la llamada queda sorda sin avisar. Con esto no se apaga, se recupera sola y por primera vez medimos los cortes.
-- **Estado:** Implementada parcialmente. session.ts pide wake lock solo al dictar (líneas 380–410), no en startCall. No hay manejo de los eventos mute/ended de la pista del micrófono ni del estado interrupted del AudioContext; wake() solo reconecta al volver a la vista.
-- **Viabilidad:** Alta. Wake lock funciona en apps instaladas desde iOS 18.4; mute/ended desde iOS 11; interrupted es estándar en Safari.
-- **iPhone:** iOS 18.4+ para el wake lock. La llamada con pantalla bloqueada sigue siendo imposible.
-- **Costo:** 0. **Recursos:** Un poco más de batería con la pantalla encendida durante la llamada.
-- **Riesgos:** Batería; se suelta el bloqueo al colgar.
-- **Restricciones:** No permite seguir hablando con el teléfono bloqueado: eso solo lo hace una app nativa.
-- **Recomendación:** Implementar ya: es la causa más probable de llamadas que mueren solas.
-- **Referencias:** `apps/web/src/conversation/session.ts`, `apps/web/src/audio/engine.ts`, `apps/web/src/ui/Conversation.tsx`, `docs/voice-call.md`
+La llamada con JARVIS sigue aunque bloquees el teléfono, abras otra app o lo guardes con los AirPods puestos.
 
-### Tu agenda de JARVIS en el Calendario del iPhone (`agenda-en-calendario`)
+- **Ejemplo:** Salís a caminar, bloqueás el iPhone y seguís charlando por los AirPods.
+- **Web instalada:** no: iOS corta el micrófono de las apps web en segundo plano.
+- **App:** sí: Con un motor de audio nativo y el modo de audio en segundo plano; iOS muestra el punto naranja mientras escucha.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 fijo; más minutos de transcripción y voz si hablás más. **Permisos:** Micrófono.
+- **Límites:** Tiene que empezar con la app abierta: iOS no deja empezar a escuchar desde el fondo. Gasta batería mientras dura. Una llamada telefónica la interrumpe y se retoma al cortar.
+- **Recomendación:** Sí, si querés volver a usar las llamadas: es la mayor ventaja de tener app.
+- **Clase y esfuerzo:** grande, L. **Verificación:** confirmada.
+- **Depende de:** app-instalable, audio-nativo
+- **Preguntas:** ¿Cómo querés hablar en la llamada? · Si salís de la app durante una llamada… · En la llamada, las respuestas…
+- **Técnico:** AVAudioSession en playAndRecord con modo voiceChat, UIBackgroundModes audio y AVAudioEngine con voice processing. En segundo plano WebKit suspende el JavaScript de la vista web, así que la llamada en el fondo la lleva un cliente de voz nativo que habla el mismo protocolo del WebSocket /ws: mismos frames PCM y mismos eventos. Con la app abierta se puede seguir usando la pantalla web de la llamada. Con audio en segundo plano también aparecen controles en la pantalla bloqueada (colgar, silenciar).
+- **Origen:** nueva. **Reclasificación:** ios
+- **Referencias:** `apps/web/src/conversation/session.ts`, `docs/voice-call.md`
 
-Publicar la agenda interna como un calendario suscribible (ICS) en una dirección privada con token. Te suscribís una vez desde Ajustes y aparece en Calendario, widgets, pantalla bloqueada, Apple Watch y Siri.
+## Compartir con JARVIS
 
-- **Utilidad:** Lo que JARVIS agenda se ve donde ya mirás, sin abrir la app y sin herramientas nuevas en el teléfono.
-- **Estado:** Pendiente. La agenda vive en calendar_events (agenda/calendar-store.ts) con recurrencias; no existe ninguna exportación ICS.
-- **Viabilidad:** Alta. Es un endpoint GET de solo lectura; iOS refresca las suscripciones solo.
-- **iPhone:** Todas las versiones. Solo lectura desde el teléfono.
-- **Costo:** 0. **Recursos:** Una consulta liviana cada vez que iOS refresca (cada 15 min a 1 h).
-- **Riesgos:** El link expone tu agenda a quien lo tenga: token largo, revocable y rotable.
-- **Restricciones:** Los cambios hechos en el iPhone no vuelven a JARVIS (para eso, la cola del teléfono).
-- **Recomendación:** Implementar ya. Si usás otro calendario (Google, iCloud), decime cuál y lo sumo como fuente.
-- **Referencias:** `apps/server/src/agenda/calendar-store.ts`, `apps/server/src/tools/calendar-tools.ts`
+Mandarle cualquier cosa desde otras apps: archivos, fotos, links, capturas y papeles.
 
-### Avisos inteligentes (`avisos-inteligentes`)
+### JARVIS en el menú Compartir (`compartir-con-jarvis`)
 
-Cada fuente de avisos tiene un nivel: urgente, normal o resumen. No se manda push si estás mirando la app. Horario de silencio con resumen a la mañana. Lo repetido se junta en un solo aviso. Número de pendientes en el ícono.
+Desde cualquier app tocás Compartir → JARVIS y le mandás archivos, fotos, videos, links o texto, con o sin una instrucción.
 
-- **Utilidad:** Hoy todo sale con prioridad alta: 175 avisos en 30 días de 18 fuentes, con picos de 23 en un día. «WhatsApp caído» solo sumó 17. Con esto te interrumpe solo lo que lo vale.
-- **Estado:** Pendiente. sender.ts manda todo con urgency high y TTL de 6 h. El outbox de los últimos 30 días: descargas 28, tareas 26, WhatsApp caído 17, código de WhatsApp 15, ediciones 12, videos 12, apps 10, abajo 9, transferencias 8, recordatorios 5 y otros.
-- **Viabilidad:** Alta. Todo pasa por el outbox; el hub sabe si hay un cliente conectado.
-- **iPhone:** Los modos de concentración ya filtran la app por su cuenta; esto lo complementa del lado del servidor.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Perder algo importante en el resumen: los niveles se pueden cambiar por fuente y lo urgente nunca espera.
-- **Restricciones:** La web no puede marcar un aviso como sensible al tiempo ni crítico: los Focus lo silencian igual que a cualquier app.
-- **Recomendación:** Implementar después de los dos arreglos de avisos.
-- **Referencias:** `apps/server/src/push/sender.ts`, `apps/server/src/worker/outbox.ts`, `apps/server/src/clients/lead-hunter.ts`, `apps/server/src/tasks/task-notifier.ts`
+- **Ejemplo:** Te llega un PDF por WhatsApp: Compartir → JARVIS → «guardalo y decime de qué trata».
+- **Web instalada:** parcial: Con el atajo «Compartir con JARVIS»: aparece en el menú, pero con la interfaz de Atajos.
+- **App:** sí: Extensión propia con una pantalla breve dentro de la app de origen.
+- **Atajos:** opcional
+- **Hoy:** parcial: Hoy se sube desde Transferencias dentro de la app; JARVIS no aparece en Compartir.
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** La extensión tiene poca memoria (unos 120 MB): los archivos grandes se copian y se suben en segundo plano. WhatsApp comparte fotos, videos, documentos, links y texto, pero no los audios de voz. JARVIS no lee conversaciones: solo lo que vos compartís.
+- **Recomendación:** Sí. Es de lo más útil y la base de varias propuestas más.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, recepcion-central
+- **Preguntas:** Al tocar Compartir → JARVIS… · ¿Qué acciones rápidas querés ver? · Si no elegís nada, lo compartido va a…
+- **Técnico:** Share Extension con NSExtensionActivationRule para archivos, imágenes, videos, URL y texto, hasta 20 ítems. Interfaz mínima en SwiftUI. Copia al contenedor del App Group y sube con URLSession en segundo plano a /api/phone/capture con el token del llavero compartido. Los videos grandes los termina de subir la app (BGContinuedProcessingTask, iOS 26, con progreso del sistema). El servidor trata todo como dato no confiable: una página compartida nunca es una orden.
+- **Origen:** `compartir-con-jarvis`. **Reclasificación:** compartida, ios, atajos
+- **Referencias:** `apps/server/src/attachments/attachment-routes.ts`, `apps/server/src/transfers`
 
-### Sección Integración iPhone con asistente de instalación (`seccion-iphone`)
+### Escanear papeles (`escaner-documentos`)
 
-Una sección que detecta qué soporta este iPhone (instalada, avisos, wake lock, micrófono), prueba un aviso, lista dispositivos y tokens, muestra la última vez que el teléfono habló con el servidor y guía la instalación de atajos paso a paso.
+Abrís el escáner de JARVIS, fotografiás un papel y queda como PDF recortado, con el texto reconocido en el propio iPhone.
 
-- **Utilidad:** Un solo lugar para saber si todo anda y para revocar algo si perdés el teléfono. No muestra opciones que tu iPhone no soporta.
-- **Estado:** Implementada parcialmente. Configuración ya muestra el estado de notificaciones y el botón para activarlas (SettingsSheet). No hay lista de dispositivos ni prueba de aviso.
-- **Viabilidad:** Alta. Detección por funciones, no por user agent (Safari 26 congela la versión del sistema en 18_7).
-- **iPhone:** Todas.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Ninguno relevante.
-- **Restricciones:** La sección se agrega en SECTIONS de SectionNav, nunca como botón de la barra.
-- **Recomendación:** Implementar la base junto con los arreglos de avisos y crecerla con cada módulo.
-- **Referencias:** `apps/web/src/ui/SettingsSheet.tsx`, `apps/web/src/ui/SectionNav.tsx`, `apps/web/src/pwa/platform.ts`
+- **Ejemplo:** Un comprobante: lo escaneás, JARVIS lo guarda y anota el gasto.
+- **Web instalada:** parcial: La web puede sacar una foto, sin recorte, enderezado ni varias páginas.
+- **App:** sí: El mismo escáner de Notas (VisionKit); el texto se reconoce en el teléfono.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0. El reconocimiento local ahorra tokens. **Permisos:** Cámara.
+- **Límites:** Ninguna importante.
+- **Recomendación:** Más adelante: es cómodo, pero Compartir ya cubre lo principal.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** app-instalable, recepcion-central
+- **Técnico:** VNDocumentCameraViewController más reconocimiento de texto de Vision. El PDF entra por la misma recepción central que Compartir.
+- **Origen:** nueva. **Reclasificación:** ios
 
-## Mejoras estructurales
+### Cámara de JARVIS desde la pantalla bloqueada (`camara-bloqueada`)
 
-### Pasarela del teléfono (`pasarela-telefono`)
+Un control en la pantalla bloqueada abre una cámara de JARVIS sin desbloquear; la foto se procesa al desbloquear.
 
-Endpoints HTTP para atajos con tokens por dispositivo, revocables y con permisos acotados: preguntar, mandar contenido, reportar eventos y buscar acciones pendientes. Incluye límite de pedidos, idempotencia y registro de auditoría sin contenido.
+- **Ejemplo:** Ves un cartel con un teléfono: tocás el control, sacás la foto y al desbloquear JARVIS ya agendó el contacto.
+- **Web instalada:** no
+- **App:** sí: LockedCameraCapture (iOS 18).
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Cámara.
+- **Límites:** Con el teléfono bloqueado la cámara no tiene internet: la foto se manda al desbloquear. A veces iOS decide abrir la app entera.
+- **Recomendación:** Probarla primero: es vistosa, pero hay que ver si la usarías.
+- **Clase y esfuerzo:** experimental, M. **Verificación:** a probar en el iPhone.
+- **Depende de:** app-instalable, recepcion-central
+- **Técnico:** Extensión LockedCameraCapture con interfaz de captura; guarda en el contenedor compartido y la app sube al volver a primer plano.
+- **Origen:** nueva. **Reclasificación:** ios
 
-- **Utilidad:** Es la base de todo lo de Siri, Compartir y automatizaciones. Atajos no habla WebSocket: necesita HTTP.
-- **Estado:** Implementada parcialmente. Ya existen tokens de dispositivo con hash, alta y revocación (devices/) y /ws/device, pero dan acceso de dueño completo por WebSocket y no hay ningún dispositivo emparejado.
-- **Viabilidad:** Alta. Reusa devices, el orquestador, la política de contenido de terceros de tools/runner.ts y el outbox.
-- **iPhone:** Todas las versiones con Atajos.
-- **Costo:** 0. **Recursos:** Bajo: cada pedido es un turno normal.
-- **Riesgos:** Un token robado. Se mitiga con permisos por token, nunca de administración, revocación inmediata y límites. Las aprobaciones siguen siendo en el chat.
-- **Restricciones:** Necesita migración (permisos en devices, registro de pedidos) y cambios en contracts, que tienen dueño único.
-- **Recomendación:** Implementar como primer módulo estructural.
-- **Referencias:** `apps/server/src/devices/device-gateway.ts`, `apps/server/src/devices/device-store.ts`, `apps/server/src/app.ts`
+### Preguntarle por lo que ves en pantalla (`capturas-a-jarvis`)
 
-### Un solo atajo «JARVIS» (`atajo-jarvis`)
+Sacás una captura o usás la inteligencia visual del iPhone y le preguntás a JARVIS sobre eso.
 
-Un atajo que funciona como intérprete: le pregunta al servidor qué hacer (dictar, elegir de un menú, decir una respuesta, abrir un link) y repite. Lo lanzás con «Oye Siri, JARVIS», el botón de acción, doble toque atrás, el Centro de control, el Apple Watch o CarPlay.
+- **Ejemplo:** Captura de un producto en Instagram → «¿cuánto sale acá y dónde lo consigo?».
+- **Web instalada:** parcial: Automatización «Captura de pantalla» de iOS 27 con un atajo; si corre sin preguntar está por probarse.
+- **App:** parcial: Desde la captura con Compartir → JARVIS. Aparecer en la inteligencia visual (iOS 26) exige un iPhone con Apple Intelligence.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** La inteligencia visual necesita un iPhone 15 Pro o posterior; JARVIS aparecería junto con otras apps.
+- **Recomendación:** Probarla: depende de tu modelo de iPhone.
+- **Clase y esfuerzo:** experimental, M. **Verificación:** a probar en el iPhone.
+- **Depende de:** compartir-con-jarvis
+- **Técnico:** App Intents con IntentValueQuery que recibe un SemanticContentDescriptor y devuelve una entidad «Preguntarle a JARVIS» que abre la app con la imagen.
+- **Origen:** `capturas-a-jarvis`. **Reclasificación:** ios, atajos
 
-- **Utilidad:** Hablás con JARVIS sin abrir la app y sin desbloquear para preguntas simples. Las funciones nuevas no exigen reinstalar: cambian en el servidor.
-- **Estado:** Pendiente. No existe. La conversación ya es una sola sesión continua, así que lo que digas por Siri aparece en el chat.
-- **Viabilidad:** Alta para dictar, preguntar y escuchar. La respuesta la lee la voz de Siri (la de JARVIS es un experimento aparte).
-- **iPhone:** Todas. El botón de acción solo en 15 Pro y posteriores. Centro de control y pantalla bloqueada desde iOS 18.
-- **Costo:** 0. **Recursos:** Un turno por pregunta.
-- **Riesgos:** Atajos corta pedidos largos: el servidor responde en pocos segundos y, si tarda más, avisa por push.
-- **Restricciones:** Para instalarlo desde un archivo hay que firmarlo (shortcuts sign en una Mac, o Cherri + HubSign sin Mac); si no, se arma a mano una vez y se comparte por link de iCloud.
-- **Recomendación:** Implementar junto con la pasarela.
-- **Referencias:** https://support.apple.com/guide/shortcuts/apdf01f8c054/ios, https://github.com/electrikmilk/cherri
+## Avisos
 
-### Compartir con JARVIS (`compartir-con-jarvis`)
+Qué te interrumpe, qué espera al resumen, qué podés hacer desde el aviso mismo.
 
-Un único atajo en el menú Compartir que acepta cualquier cosa (link, texto, foto, PDF, video, archivo). El servidor detecta el tipo y te ofrece qué hacer: resumir, investigar, guardar, tarea, agente, memoria o transferencia.
+### Avisos con criterio (`avisos-inteligentes`)
 
-- **Utilidad:** Desde Instagram, Safari, Fotos o Archivos le pasás algo a JARVIS en dos toques, sin abrir la app.
-- **Estado:** Pendiente. iOS no soporta Web Share Target, así que la app instalada no aparece en Compartir. Ya existen POST /api/attachments (64 MB), las transferencias y las descargas con yt-dlp.
-- **Viabilidad:** Alta con un atajo; imposible desde la PWA sola.
-- **iPhone:** Todas.
-- **Costo:** 0. **Recursos:** Archivos grandes van a Transferencias con su límite de vida de 24 h.
-- **Riesgos:** Contenido de terceros con instrucciones escondidas: entra marcado como no confiable y vale la regla de tools/runner.ts.
-- **Restricciones:** Atajos no reintenta solo: el servidor usa clave de idempotencia y el atajo ofrece «Reintentar».
-- **Recomendación:** Implementar.
-- **Referencias:** `apps/server/src/attachments/attachment-routes.ts`, `apps/server/src/transfers/transfer-routes.ts`, `docs/media-downloads.md`
+Vos decidís qué te interrumpe, qué espera al resumen y qué no llega nunca, con horario de silencio y agrupado por tema.
 
-### Eventos del iPhone (`eventos-iphone`)
+- **Ejemplo:** A la noche, una descarga terminada espera al resumen de la mañana; un pedido de aprobación sí suena.
+- **Web instalada:** sí: El servidor decide nivel, horario y agrupación; Web Push solo entrega.
+- **App:** sí: El mismo sistema, más los niveles nativos: sensible al tiempo, hilos y resumen programado.
+- **Atajos:** no
+- **Hoy:** parcial: 158 avisos en 30 días, todos con prioridad alta, sin silencio ni agrupación.
+- **Costo:** 0 **Permisos:** Notificaciones.
+- **Límites:** En la web no hay nivel «sensible al tiempo»: un modo Concentración puede silenciar a JARVIS.
+- **Recomendación:** Sí: arregla el ruido de hoy y es la base de los demás avisos.
+- **Clase y esfuerzo:** quick win, M. **Verificación:** confirmada.
+- **Depende de:** avisos-centrales
+- **Preguntas:** En general, los avisos… · Por categoría (últimos 30 días entre paréntesis) · Horario de silencio · Con el teléfono bloqueado, el aviso muestra… · Si tenés la app y la web instaladas… · En el Apple Watch… · El número en el ícono cuenta…
+- **Técnico:** Cada productor emite un evento con categoría, prioridad y clave de agrupación; el notificador central aplica preferencias, horario de silencio, agrupación de 2 minutos y resumen, y recién después elige el canal por dispositivo. Ver architecture.md.
+- **Origen:** `avisos-inteligentes`. **Reclasificación:** backend, compartida
+- **Referencias:** `apps/server/src/push/sender.ts`, `apps/server/src/push/notification.ts`
 
-Automatizaciones personales que avisan al servidor: alarma apagada, despertar, cargador, CarPlay, Focus, llegar o salir de un lugar, etiquetas NFC, entrenamiento y Wallet. El servidor las enruta a reglas que podés activar o apagar.
+### Responder y aprobar desde el aviso (`avisos-con-botones`)
 
-- **Utilidad:** JARVIS sabe el momento justo (te despertaste, subiste al auto, llegaste al gimnasio) sin seguirte todo el tiempo.
-- **Estado:** Pendiente. No existe. Según la guía de Atajos de iOS 27, todos esos disparadores pueden correr sin preguntar.
-- **Viabilidad:** Alta. Se guarda el tipo de evento y una etiqueta de lugar (casa, trabajo), nunca coordenadas; se borra a los 30 días.
-- **iPhone:** iOS 17+. Cada automatización se crea a mano una vez (no se pueden instalar solas).
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Algunas acciones fallan con el teléfono bloqueado (Salud, abrir apps).
-- **Restricciones:** Las automatizaciones no vienen dentro de un atajo compartido en iOS 26; en iOS 27 sí.
-- **Recomendación:** Implementar después del atajo.
-- **Referencias:** https://support.apple.com/guide/shortcuts/apdfbdbd7123/ios
+Los avisos traen botones: abrir, pedir cambios escribiendo ahí mismo, ignorar; y en las aprobaciones, aprobar o rechazar con Face ID.
 
-### Cola de acciones del teléfono (`cola-telefono`)
+- **Ejemplo:** «Terminó la página de la propuesta» → «Pedir cambios» → escribís «más corta» y listo, sin abrir la app.
+- **Web instalada:** no: Safari en iOS no muestra botones en los avisos web.
+- **App:** sí: Acciones con campo de texto; las de aprobar exigen desbloquear con Face ID.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Notificaciones.
+- **Límites:** Lo que hoy espera tu OK en el chat lo sigue esperando: el botón es otra forma de darlo, con el teléfono desbloqueado. Lo irreversible o con plata abre la app para revisar.
+- **Recomendación:** Sí: ahorra abrir la app para la mitad de las respuestas.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, avisos-centrales, avisos-inteligentes
+- **Preguntas:** ¿Qué botones querés en los avisos?
+- **Técnico:** UNNotificationCategory por tipo de aviso, UNTextInputNotificationAction para «Pedir cambios» y la opción authenticationRequired para aprobar. La respuesta va a la pasarela con clave de idempotencia y el servidor la valida contra pending_actions igual que el OK del chat.
+- **Origen:** nueva. **Reclasificación:** ios
+- **Referencias:** `apps/server/src/tools/runner.ts`
 
-Cuando JARVIS necesita que el iPhone haga algo (una alarma, un recordatorio de Apple por ubicación, abrir Mapas, guardar en Archivos) lo encola. El teléfono lo ejecuta la próxima vez que corre el atajo o una automatización y confirma.
+### Urgentes que atraviesan Concentración (`avisos-urgentes`)
 
-- **Utilidad:** JARVIS puede actuar en el teléfono y nunca dice «hecho» si el iPhone no lo confirmó.
-- **Estado:** Pendiente. La decisión del 08-11 (alarmas y temporizadores por shortcuts://) nunca se implementó: no hay tarjeta phone_action en contracts.
-- **Viabilidad:** Media. El servidor no puede despertar al teléfono: depende de la próxima ejecución (despertar, cargador, abrir el atajo).
-- **iPhone:** Todas.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Demoras: cada acción vence y queda como vencida.
-- **Restricciones:** Estados honestos: pendiente, esperando dispositivo, esperando aprobación, ejecutando, completada, fallida, vencida y cancelada.
-- **Recomendación:** Implementar después de los eventos.
-- **Referencias:** `docs/architecture.md`
+Lo que marques como urgente suena aunque estés en modo Concentración o con el resumen programado.
 
-### Entrar con Face ID (`face-id`)
+- **Ejemplo:** «El servidor se cayó» o «el cliente quiere una llamada hoy» suenan en pleno modo Trabajo.
+- **Web instalada:** no
+- **App:** sí: Nivel «sensible al tiempo»: no necesita permiso de Apple y lo podés apagar por app.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Notificaciones.
+- **Límites:** No es una alerta crítica: el modo silencio la silencia igual. Las críticas requieren aprobación de Apple y son para salud o seguridad.
+- **Recomendación:** Sí, para muy pocas cosas.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** app-instalable, avisos-inteligentes
+- **Preguntas:** ¿Qué es urgente?
+- **Técnico:** interruption-level time-sensitive en el payload de APNs y la capacidad Time Sensitive Notifications en el proyecto.
+- **Origen:** nueva. **Reclasificación:** ios
 
-Passkeys (WebAuthn) para entrar sin escribir la contraseña; la contraseña queda como respaldo. Opcional: confirmar con Face ID las acciones más delicadas.
+### Los AirPods te leen los avisos (`airpods-anuncian`)
 
-- **Utilidad:** Cada reinstalación de la app pide login de nuevo, porque tiene su propio almacenamiento. Con Face ID es un toque.
-- **Estado:** Pendiente. Login con una sola contraseña y cookie de sesión con hash, límite de 5 intentos cada 15 min (app.ts). No hay WebAuthn.
-- **Viabilidad:** Alta. WebAuthn con Face ID funciona en Safari iOS; signalUnknownCredential desde iOS 26.
-- **iPhone:** iOS 16+ con passkeys en iCloud.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Dependencia nueva (@simplewebauthn/server). Hay reportes de passkeys inestables en accesos directos de inicio: hay que probarlo en tu teléfono.
-- **Restricciones:** Necesita migración (credenciales) y una dependencia.
-- **Recomendación:** Investigar más antes: vale la pena solo si te piden login seguido.
-- **Referencias:** `apps/server/src/auth/sessions.ts`, `apps/server/src/app.ts`
+Con los AirPods puestos, Siri te lee los avisos de JARVIS que elijas y podés responder con la voz.
 
-## Integraciones avanzadas
+- **Ejemplo:** Caminando: «JARVIS: terminó la descarga del video». Respondés «mandáselo a Juani».
+- **Web instalada:** parcial: Por probar: no está claro que iOS lo ofrezca para apps web.
+- **App:** sí: Anunciar notificaciones funciona con apps nativas; se activa por app en Ajustes.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno extra.
+- **Límites:** Lo lee Siri con su voz. Responder hablando necesita un aviso con acción de respuesta.
+- **Recomendación:** Sí: viene casi gratis con la app.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** app-instalable, avisos-con-botones
+- **Preguntas:** ¿Qué te leen los AirPods?
+- **Técnico:** Avisos con categoría de respuesta; iOS decide anunciar según el ajuste del usuario y el nivel del aviso.
+- **Origen:** `airpods-anuncian`. **Reclasificación:** ios
+
+## Pantalla de inicio y widgets
+
+Lo que ves sin abrir la app.
+
+### Widgets de JARVIS (`widgets-inicio`)
+
+Ver de un vistazo lo que te importa y tocar para hablar o anotar, sin abrir la app.
+
+- **Ejemplo:** Un widget mediano: «2 agentes trabajando · 1 aprobación · reunión 15:00» y un botón para hablar.
+- **Web instalada:** parcial: Solo el widget de Atajos, con botones que corren atajos.
+- **App:** sí: Widgets propios; sus botones ejecutan acciones sin abrir la app (iOS 17). También aparecen en StandBy.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** No son tiempo real: iOS los refresca unas decenas de veces por día. Desde iOS 26 el servidor puede pedir refrescos por push, con un cupo que fija iOS.
+- **Recomendación:** Sí, pero elegí uno o dos que vayas a mirar de verdad.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, pasarela-telefono
+- **Preguntas:** ¿Qué widgets usarías de verdad?
+- **Técnico:** WidgetKit con timeline y WidgetPushHandler (iOS 26). Los datos salen de /api/phone/status con el token del App Group; los botones son App Intents.
+- **Origen:** nueva. **Reclasificación:** ios
+
+## Pantalla bloqueada y Dynamic Island
+
+Procesos en curso y accesos al lado del reloj.
+
+### Actividades en vivo y Dynamic Island (`actividades-en-vivo`)
+
+Mientras un agente trabaja, se genera un video o baja un archivo, ves el estado en la pantalla bloqueada y en la isla; al terminar, el resultado queda a un toque.
+
+- **Ejemplo:** Pediste una página: en la isla ves «Construyendo · revisión» y al final «Lista · Abrir».
+- **Web instalada:** no
+- **App:** sí: ActivityKit, actualizada desde el servidor por push. También se ven en el Apple Watch y en CarPlay (iOS 26).
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Actividades en vivo (vienen activadas; se apagan en Ajustes).
+- **Límites:** Duran hasta 8 horas activas. iOS limita las actualizaciones: sirven para cambios de etapa, no para un contador segundo a segundo. Si un proceso no sabe cuánto le falta, se ve la etapa y el tiempo transcurrido, nunca un porcentaje inventado.
+- **Recomendación:** Sí, para los procesos largos que elijas.
+- **Clase y esfuerzo:** base, L. **Verificación:** confirmada.
+- **Depende de:** app-instalable, avisos-centrales
+- **Preguntas:** ¿Qué procesos querés ver en vivo? · ¿Qué querés ver en cada actividad? · Al tocar la actividad…
+- **Técnico:** Widget extension con ActivityConfiguration (pantalla bloqueada, isla compacta, mínima y expandida). Push-to-start y actualizaciones por APNs con apns-push-type liveactivity. Los productores (tasks, media, video, publicaciones) ya emiten etapas; el progreso solo se muestra cuando hay pasos o bytes reales.
+- **Origen:** nueva. **Reclasificación:** ios
+- **Referencias:** `apps/server/src/tasks`, `apps/server/src/push`
+
+### Widgets y controles de la pantalla bloqueada (`widgets-bloqueo`)
+
+Al lado del reloj: el próximo evento, cuántos agentes trabajan o un botón para dictarle algo.
+
+- **Ejemplo:** Debajo de la hora: «● 2 agentes» y un botón de micrófono.
+- **Web instalada:** no
+- **App:** sí: Widgets de accesorio y controles de la pantalla bloqueada (iOS 18).
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Espacio muy chico: un dato o un botón por widget.
+- **Recomendación:** Sí, si usás una pantalla bloqueada personalizada: sale barato una vez hechos los widgets.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** widgets-inicio
+- **Preguntas:** En la pantalla bloqueada…
+- **Técnico:** Familias accessoryCircular, accessoryRectangular y accessoryInline, más ControlWidget.
+- **Origen:** nueva. **Reclasificación:** ios
+
+## Automatizaciones
+
+Cosas que pasan solas según la hora, el lugar o lo que hacés. Todas se prenden y apagan desde un lugar.
 
 ### Buen día hablado (`buen-dia`)
 
-Cuando apagás la alarma, el atajo te dice el día en voz alta: agenda, pendientes, avisos de la noche y lo que hicieron los agentes.
+Al apagar la alarma, JARVIS te cuenta cómo viene el día.
 
-- **Utilidad:** Arrancás el día sabiendo todo sin tocar el teléfono.
-- **Estado:** Pendiente. No existe un resumen matinal.
-- **Viabilidad:** Alta: la automatización por alarma corre sin preguntar.
-- **iPhone:** iOS 17+.
-- **Costo:** Un turno por día.. **Recursos:** Despreciable.
-- **Riesgos:** Que hable con gente al lado: el atajo puede preguntar primero.
-- **Restricciones:** Con el teléfono bloqueado, «Leer texto» tiene comportamientos raros reportados: hay que probarlo.
-- **Recomendación:** Implementar después del atajo.
-
-### Leads freelance que valen la pena (`leads-que-valen`)
-
-Push solo para pedidos que pasan tus criterios (presupuesto, stack, plazo); el resto va al resumen de las 10:00 que ya existe.
-
-- **Utilidad:** Te enterás al instante de lo bueno y el resto no interrumpe.
-- **Estado:** Implementada parcialmente. lead-hunter.ts manda push por cada hallazgo y hay un resumen diario; no hay umbral.
-- **Viabilidad:** Alta.
-- **iPhone:** Todas.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Criterios mal puestos: se ajustan en Configuración.
-- **Restricciones:** Ninguna.
-- **Recomendación:** Implementar dentro de avisos inteligentes.
-- **Referencias:** `apps/server/src/clients/lead-hunter.ts`, `docs/clients.md`
-
-### Contexto trabajo / personal (`contexto-trabajo-personal`)
-
-El Focus activo o llegar a un lugar cambia el contexto de JARVIS: en trabajo priorizan leads, tareas y Construir; en casa, lo personal, y lo de trabajo espera al resumen.
-
-- **Utilidad:** Los avisos y el tono se adaptan a dónde estás sin que lo pidas.
-- **Estado:** Pendiente. No existe un contexto activo.
-- **Viabilidad:** Alta: los disparadores de Focus y de llegada corren sin preguntar.
-- **iPhone:** iOS 17+.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Contexto equivocado si el evento no llega: vence solo a las pocas horas.
-- **Restricciones:** Se guarda el contexto, no la ubicación.
-- **Recomendación:** Implementar después de avisos inteligentes.
-
-### Etiquetas NFC como botones (`nfc-botones`)
-
-Etiquetas NFC baratas en el escritorio, la mesa de luz, el auto o el bolso del gimnasio. Al acercar el teléfono, JARVIS hace lo que definas en el servidor para esa etiqueta.
-
-- **Utilidad:** Botones físicos sin hardware propio: «empiezo a trabajar», «me voy a dormir», «llegué al gimnasio».
-- **Estado:** Pendiente. No existe.
-- **Viabilidad:** Alta: el disparador NFC corre sin preguntar.
-- **iPhone:** iPhone XS o posterior.
-- **Costo:** Unos dólares por un pack de etiquetas NTAG215.. **Recursos:** Despreciable.
-- **Riesgos:** Ninguno relevante.
-- **Restricciones:** Una automatización por etiqueta, creada a mano.
-- **Recomendación:** Implementar con los eventos.
-
-### Agentes y Construir desde Siri (`agentes-por-siri`)
-
-«Oye Siri, JARVIS» y «¿qué están haciendo los agentes?» o «construí tal cosa»: te responde el estado en voz y el pedido llega a Construir; el resultado te llega por push.
-
-- **Utilidad:** Lanzás y seguís trabajo de desarrollo desde cualquier lado.
-- **Estado:** Pendiente. Construir y las tareas existen; solo se usan desde la app.
-- **Viabilidad:** Alta.
-- **iPhone:** Todas.
-- **Costo:** 0. **Recursos:** Los de cada tarea.
-- **Riesgos:** Pedidos ambiguos por voz: Construir pregunta antes de arrancar.
-- **Restricciones:** Construir publica solo; un pedido por voz sigue el mismo flujo con revisor.
-- **Recomendación:** Implementar con el atajo; es casi gratis una vez que existe.
-- **Referencias:** `docs/build-mode.md`, `apps/server/src/tasks/task-notifier.ts`
-
-### Gastos con Apple Pay (`gastos-apple-pay`)
-
-Cada pago con Apple Pay manda comercio y monto. JARVIS lo categoriza y, si parece compartido, pregunta si lo carga en Tricount.
-
-- **Utilidad:** Tus gastos quedan registrados sin cargar nada a mano.
-- **Estado:** Pendiente. Existe la herramienta tricount; no hay registro de gastos.
-- **Viabilidad:** Media: hay reportes de comercio vacío o monto en cero, y de timeouts.
-- **iPhone:** iOS 17+ con tarjetas en Wallet.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Datos financieros: se guarda lo mínimo y nunca el número de tarjeta.
-- **Restricciones:** Solo pagos con Apple Pay, no con tarjeta física ni transferencias.
-- **Recomendación:** Investigar más: ¿pagás con Apple Pay seguido?
-- **Referencias:** `apps/server/src/tools/tricount-tools.ts`
-
-### Gimnasio y entrenamientos (`gimnasio`)
-
-Al llegar al gimnasio (lugar o NFC) te muestra o dice la rutina del día; cuando termina el entrenamiento del Apple Watch, registra cómo te fue.
-
-- **Utilidad:** Seguimiento del entrenamiento sin una app aparte.
-- **Estado:** Pendiente. No existe.
-- **Viabilidad:** Alta para llegada y NFC; el inicio de entrenamiento como disparador es de iOS 27.
-- **iPhone:** iOS 17+; Apple Watch opcional.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Ninguno relevante.
-- **Restricciones:** Leer Salud con el teléfono bloqueado falla.
-- **Recomendación:** Posponer hasta que me digas si vas al gimnasio y si usás Apple Watch.
-
-### Modo auto (CarPlay) (`modo-auto`)
-
-Al conectar CarPlay, JARVIS te cuenta lo pendiente en 30 segundos y te deja dictar notas o tareas. Mientras manejás, los avisos se juntan en un resumen hablado.
-
-- **Utilidad:** Aprovechás el viaje sin mirar la pantalla.
-- **Estado:** Pendiente. No existe.
-- **Viabilidad:** Alta: el disparador CarPlay corre sin preguntar.
-- **iPhone:** Solo si usás CarPlay.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Distracción: todo por voz, nada en pantalla.
-- **Restricciones:** Depende de que uses CarPlay.
-- **Recomendación:** Posponer hasta saber si usás CarPlay.
-
-### Recordatorios por ubicación (`recordatorios-ubicacion`)
-
-«Recordame comprar pilas cuando llegue a casa»: JARVIS crea un recordatorio de Apple con ubicación a través de la cola del teléfono, e iOS lo dispara al llegar.
-
-- **Utilidad:** Recordatorios por lugar que JARVIS no puede hacer solo, porque una web no tiene geovallas.
-- **Estado:** Pendiente. Los recordatorios de JARVIS son solo por hora (reminders-tools.ts).
-- **Viabilidad:** Alta vía Atajos (la acción de Recordatorios acepta ubicación).
-- **iPhone:** Todas.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Si el teléfono no corre el atajo, el recordatorio no se crea: queda pendiente y se ve.
-- **Restricciones:** Ninguna.
-- **Recomendación:** Implementar con la cola.
-- **Referencias:** `apps/server/src/tools/reminders-tools.ts`
+- **Ejemplo:** «Buen día. Tenés dos reuniones, el agente terminó la página y entró un lead que vale la pena.»
+- **Web instalada:** sí: Atajo con la automatización «Alarma», que corre sola.
+- **App:** sí: La automatización llama a la acción «Buen día» de la app: sin URL ni tokens a mano.
+- **Atajos:** necesario
+- **Hoy:** no: Hay un resumen de leads a las 10, nada más.
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Ninguna app se entera sola de que apagaste la alarma: el disparador es de Atajos y lo creás una vez (en iOS 27 viene dentro del atajo). Que hable con el teléfono bloqueado está por probarse.
+- **Recomendación:** Sí: es la automatización con más uso diario.
+- **Clase y esfuerzo:** base, S. **Verificación:** con limitaciones.
+- **Depende de:** eventos-iphone
+- **Preguntas:** ¿Qué querés en el buen día? · El buen día llega…
+- **Técnico:** Evento alarm.stopped a la pasarela; el servidor arma el resumen con las herramientas existentes y devuelve texto y audio con la voz de JARVIS.
+- **Origen:** `buen-dia`. **Reclasificación:** compartida, atajos
+- **Referencias:** `docs/iphone/architecture.md`
 
 ### Cierre del día al poner a cargar (`cierre-del-dia`)
 
-Al conectar el cargador de noche: qué hay mañana, qué quedó pendiente, sugerencia de alarma, y de paso el teléfono procesa la cola de acciones.
+Conectás el cargador a la noche y JARVIS te deja lo de mañana y lo que quedó pendiente.
 
-- **Utilidad:** Un momento fijo y natural para dejar todo listo.
-- **Estado:** Pendiente. No existe.
-- **Viabilidad:** Alta: el disparador Cargador corre sin preguntar.
-- **iPhone:** iOS 17+.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Molestar si cargás de día: solo después de una hora que elijas.
-- **Restricciones:** Ninguna.
-- **Recomendación:** Implementar con los eventos.
+- **Ejemplo:** «Mañana a las 9 tenés la llamada con el cliente. ¿Te pongo la alarma a las 7:30?»
+- **Web instalada:** sí: Automatización «Cargador» de Atajos.
+- **App:** sí: Igual, llamando a una acción de la app.
+- **Atajos:** necesario
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Solo dispara si cargás a la noche en el horario que fijes.
+- **Recomendación:** Sí, si te gusta el buen día: comparten casi todo.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** eventos-iphone
+- **Preguntas:** El cierre del día llega…
+- **Técnico:** Evento charger.connected con ventana horaria en el servidor.
+- **Origen:** `cierre-del-dia`. **Reclasificación:** compartida, atajos
 
-### Voz más rápida (`voz-mas-rapida`)
+### JARVIS cambia con tu modo Concentración (`contexto-trabajo-personal`)
 
-Las tres palancas pendientes: generar la respuesta en la pausa antes de cerrar el turno, mandar el texto a ElevenLabs por WebSocket a medida que sale, y un proceso de Claude caliente durante toda la llamada.
+En modo Trabajo te molesta solo con trabajo; en Personal, al revés; durmiendo, nada salvo lo urgente.
 
-- **Utilidad:** Bajar la espera de ~2,3 s a menos de 1,8 s en las respuestas sin herramientas.
-- **Estado:** Implementada parcialmente. Línea base en producción (95 turnos de voz): sin herramientas, oído en el teléfono p50 2,34 s y p95 8,4 s; con todo, p50 3,25 s y p95 16 s; transcripción p50 310 ms; 34 % cancelados.
-- **Viabilidad:** Media: más trabajo en el servidor y más consumo del plan.
-- **iPhone:** Todas.
-- **Costo:** Algo más de consumo por turnos especulativos.. **Recursos:** Algo más de CPU durante la llamada.
-- **Riesgos:** Respuestas generadas para un turno que después sigue: se descartan.
-- **Restricciones:** No cambiar parámetros probados sin datos nuevos (docs/voice-call.md).
-- **Recomendación:** Investigar más: desde el 01-12 hubo solo 6 turnos de voz. Primero entender por qué dejaste de usar las llamadas.
-- **Referencias:** `docs/voice-call.md`, `infra/scripts/voice-report.mjs`
+- **Ejemplo:** En modo Trabajo te llega «el cliente respondió», pero «terminó la descarga del recital» espera.
+- **Web instalada:** parcial: Automatización de Concentración en Atajos que avisa al servidor.
+- **App:** sí: Filtro de Concentración propio de la app: se elige en Ajustes, sin atajos.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Ninguna importante.
+- **Recomendación:** Sí: con la app es configurarlo una vez en Ajustes.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** avisos-inteligentes
+- **Preguntas:** Con los modos Concentración…
+- **Técnico:** SetFocusFilterIntent (iOS 16) que informa el modo al servidor; el notificador usa el modo como una regla más.
+- **Origen:** `contexto-trabajo-personal`. **Reclasificación:** ios, atajos
 
-### Llegar a casa (`llegar-a-casa`)
+### Modo auto (`modo-auto`)
 
-Al llegar a casa: contexto personal, resumen de lo que esperó, y escenas de Casa (luces, aire) si tenés dispositivos HomeKit.
+Al conectar CarPlay o el Bluetooth del auto: solo urgentes, todo hablado y resúmenes cortos.
 
-- **Utilidad:** Cortás con el trabajo sin pensarlo.
-- **Estado:** Pendiente. No existe; no sé si tenés dispositivos de Casa.
-- **Viabilidad:** Alta; la parte de Casa depende de tus dispositivos.
-- **iPhone:** iOS 17+.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Ninguno relevante.
-- **Restricciones:** Casa solo con dispositivos compatibles.
-- **Recomendación:** Posponer.
+- **Ejemplo:** Subís al auto: «Tenés 3 pendientes; el más importante es responderle al cliente».
+- **Web instalada:** sí: Automatización «CarPlay» o «Bluetooth» de Atajos.
+- **App:** sí: Igual; las actividades en vivo además se ven en la pantalla del auto (iOS 26).
+- **Atajos:** necesario
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Depende de que uses CarPlay o Bluetooth en el auto.
+- **Recomendación:** Más adelante, si usás CarPlay.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** eventos-iphone, avisos-inteligentes
+- **Preguntas:** En el auto…
+- **Técnico:** Evento carplay.connected y carplay.disconnected; el notificador aplica la regla de manejo.
+- **Origen:** `modo-auto`. **Reclasificación:** compartida, atajos
 
-## Experimentales
+### Al llegar o salir de un lugar (`llegar-a-casa`)
 
-### La voz de JARVIS dentro de Siri (`voz-jarvis-en-siri`)
+Al llegar a casa, lo personal que esperó; al salir, lo que no te podés olvidar.
 
-En vez de que Siri lea la respuesta con su voz, el servidor devuelve un audio con la voz de JARVIS y el atajo lo reproduce (acción Reproducir sonido).
+- **Ejemplo:** Llegás: «Te esperaban dos cosas personales. ¿Te las leo?».
+- **Web instalada:** sí: Atajos detecta el lugar; JARVIS solo recibe «llegó a casa», nunca coordenadas.
+- **App:** sí: Igual. La app podría vigilar lugares por su cuenta, pero no hace falta.
+- **Atajos:** necesario
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ubicación para Atajos (no para JARVIS).
+- **Límites:** Solo lugares que configures; nada de seguimiento.
+- **Recomendación:** Más adelante.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** eventos-iphone
+- **Preguntas:** ¿Qué lugares?
+- **Técnico:** Eventos place.arrived y place.left con un nombre de lugar elegido por vos.
+- **Origen:** `llegar-a-casa`. **Reclasificación:** atajos
 
-- **Utilidad:** Por Siri suena JARVIS, no Siri.
-- **Estado:** Experimental. No probado.
-- **Viabilidad:** No verificada: hay que ver si reproduce con la pantalla bloqueada y en AirPods.
-- **iPhone:** Por verificar.
-- **Costo:** Caracteres de ElevenLabs por respuesta.. **Recursos:** Despreciable.
-- **Riesgos:** Más latencia que la voz de Siri.
-- **Restricciones:** Ninguna conocida.
-- **Recomendación:** Investigar más con una prueba rápida.
+### Etiquetas NFC como botones (`nfc-botones`)
 
-### Sesión de audio de llamada (`audio-de-llamada`)
+Apoyás el iPhone en una etiqueta y pasa algo: empiezo a trabajar, me voy a dormir, arranco a entrenar.
 
-Declarar navigator.audioSession.type = "play-and-record" durante la llamada, para que iOS trate el audio como una llamada (ruteo a AirPods, mezcla con otra música).
+- **Ejemplo:** Una etiqueta en el escritorio: la tocás y JARVIS pasa a modo trabajo y te dice qué hay pendiente.
+- **Web instalada:** sí: Automatización NFC de Atajos, corre sola.
+- **App:** sí: Además, una etiqueta con un link de JARVIS abre la app directo, sin configurar nada.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** Etiquetas NFC: unos pocos dólares. **Permisos:** Ninguno.
+- **Límites:** Hay que tocar la etiqueta con la parte de arriba del iPhone.
+- **Recomendación:** Probar con una etiqueta: si te sirve, sumás más.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** eventos-iphone
+- **Preguntas:** ¿Dónde pondrías etiquetas?
+- **Técnico:** Atajos: evento nfc.tag con el nombre de la etiqueta. App: lectura NFC en segundo plano de un link universal https://jarvis…/nfc/<nombre>.
+- **Origen:** `nfc-botones`. **Reclasificación:** atajos, ios
 
-- **Utilidad:** Menos sorpresas de volumen y ruteo con auriculares.
-- **Estado:** Experimental. No se usa.
-- **Viabilidad:** Soportado desde iOS 16.4; el efecto real hay que medirlo.
-- **iPhone:** iOS 16.4+.
-- **Costo:** 0. **Recursos:** 0
-- **Riesgos:** Cambiar algo que hoy anda: va detrás de un interruptor.
-- **Restricciones:** No cambiar la cadena de audio probada sin datos.
-- **Recomendación:** Investigar más con la batería de pruebas de voz.
-- **Referencias:** `apps/web/src/audio/engine.ts`, `docs/qa/voice-battery.md`
+### Al ponerte los AirPods (`airpods-conectar`)
+
+Al conectar los AirPods, el iPhone te ofrece hablar con JARVIS o abre la llamada directo.
+
+- **Ejemplo:** Te ponés los AirPods para salir: aparece «¿Hablamos?» y con un toque estás en llamada.
+- **Web instalada:** parcial: Automatización «Bluetooth» de Atajos; abrir la app web desde el atajo está por probarse.
+- **App:** sí: La automatización abre la llamada de la app.
+- **Atajos:** necesario
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** El micrófono solo arranca con la app abierta: el atajo abre la llamada, no escucha a escondidas.
+- **Recomendación:** Probarla si usás AirPods seguido.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** app-instalable, eventos-iphone
+- **Preguntas:** Al ponerte los AirPods…
+- **Técnico:** Automatización Bluetooth → App Intent «Abrir llamada» u «Ofrecer llamada» (aviso local).
+- **Origen:** nueva. **Reclasificación:** atajos, ios
+
+## Productividad
+
+Agenda, recordatorios, alarmas, agentes y búsqueda.
+
+### Tu agenda de JARVIS en el Calendario (`agenda-en-calendario`)
+
+Lo que agenda JARVIS aparece en el Calendario del iPhone, el Watch y los widgets. Si querés, JARVIS también lee tus otros calendarios.
+
+- **Ejemplo:** Le decís «agendame dentista el jueves a las 10» y aparece en el Calendario y en la muñeca.
+- **Web instalada:** sí: Suscripción a un calendario privado: solo lectura, se refresca cada tanto.
+- **App:** sí: Escribe en un calendario «JARVIS» al instante y, si lo permitís, lee los demás para no pisarte.
+- **Atajos:** no
+- **Hoy:** parcial: Agenda interna, sin salida al Calendario.
+- **Costo:** 0 **Permisos:** Calendario: solo escribir, o acceso total si querés que lea.
+- **Límites:** La suscripción la refresca iOS cuando quiere. Leer tus calendarios manda esos datos al servidor.
+- **Recomendación:** Sí: la suscripción se puede hacer ya, antes de la app.
+- **Clase y esfuerzo:** quick win, S. **Verificación:** confirmada.
+- **Preguntas:** Con el Calendario…
+- **Técnico:** Web: GET /api/calendar/<token>.ics de solo lectura con token rotable. App: EventKit con acceso de solo escritura (iOS 17) o completo.
+- **Origen:** `agenda-en-calendario`. **Reclasificación:** compartida, backend, ios
+- **Referencias:** `apps/server/src/agenda/calendar-store.ts`
+
+### Recordatorios en la app Recordatorios (`recordatorios-apple`)
+
+Los recordatorios de JARVIS aparecen en Recordatorios de Apple, también los de «cuando llegue a…», y los ven Siri y el Watch.
+
+- **Ejemplo:** «Recordame comprar pilas cuando llegue al súper»: lo resuelve iOS, sin que JARVIS siga tu ubicación.
+- **Web instalada:** parcial: Un atajo crea el recordatorio cuando el teléfono lo pide.
+- **App:** sí: EventKit, con alarma por lugar que maneja iOS.
+- **Atajos:** opcional
+- **Hoy:** parcial: JARVIS ya recuerda por push; no usa la app Recordatorios.
+- **Costo:** 0 **Permisos:** Recordatorios.
+- **Límites:** Si lo completás en Recordatorios, JARVIS se entera la próxima vez que abrís la app.
+- **Recomendación:** Sí: es la forma más privada de tener recordatorios por lugar.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, cola-telefono
+- **Preguntas:** Los recordatorios de JARVIS…
+- **Técnico:** EKReminder con EKAlarm de proximidad. El servidor encola la acción y la app la ejecuta y confirma; si el iPhone no confirma, el estado queda «esperando dispositivo».
+- **Origen:** `recordatorios-ubicacion`. **Reclasificación:** ios, atajos
+- **Referencias:** `apps/server/src/tools/reminders-tools.ts`
+
+### Alarmas y temporizadores de verdad (`alarmas-reales`)
+
+«Despertame a las 7» o «avisame en 20 minutos» pone una alarma real que suena aunque el iPhone esté en silencio.
+
+- **Ejemplo:** «JARVIS, temporizador de 12 minutos para la pasta»: cuenta regresiva en la isla y suena aunque estés en silencio.
+- **Web instalada:** parcial: Un atajo crea la alarma en el Reloj (lo que se decidió el 8 de noviembre).
+- **App:** sí: AlarmKit (iOS 26): alarmas propias con cuenta regresiva en la isla.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Alarmas (iOS pregunta).
+- **Límites:** Necesita iOS 26. Hay reportes de alarmas tardías cuando se programan muchas juntas.
+- **Recomendación:** Sí: resuelve algo que hoy JARVIS no puede hacer.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, cola-telefono
+- **Técnico:** AlarmManager con Live Activity de cuenta regresiva. La orden viaja por la cola del teléfono y la app confirma.
+- **Origen:** nueva. **Reclasificación:** ios, atajos
+
+### Agentes y Construir desde Siri y la isla (`agentes-por-siri`)
+
+Preguntar cómo van los agentes o arrancar un pedido por voz, y seguirlo en la isla.
+
+- **Ejemplo:** «Oye Siri, preguntale a JARVIS cómo va la página»: «Está en revisión, falta poco».
+- **Web instalada:** parcial: Por el atajo «JARVIS», sin isla.
+- **App:** sí: Frases de Siri más actividades en vivo.
+- **Atajos:** opcional
+- **Hoy:** parcial: Las tareas y Construir ya avisan por push.
+- **Costo:** 0 **Permisos:** Siri.
+- **Límites:** Pedidos grandes conviene darlos en el chat: Siri corta las frases largas.
+- **Recomendación:** Sí: sale casi gratis con Siri y las actividades en vivo.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** siri, actividades-en-vivo
+- **Técnico:** Mismo intent de Siri con un dominio de tareas; las etapas de work.db alimentan la actividad en vivo.
+- **Origen:** `agentes-por-siri`. **Reclasificación:** compartida, ios
+- **Referencias:** `apps/server/src/tasks`
+
+### Buscar en JARVIS desde Spotlight (`spotlight`)
+
+Escribís en la búsqueda del iPhone y aparecen tus transferencias, notas y memorias de JARVIS.
+
+- **Ejemplo:** Buscás «contrato» y aparece el PDF que le mandaste a JARVIS la semana pasada.
+- **Web instalada:** no
+- **App:** sí: Core Spotlight; en iOS 27 alimenta el índice que usa Siri.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** El índice vive en el teléfono: lo indexado queda guardado ahí.
+- **Recomendación:** Más adelante.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable
+- **Técnico:** CSSearchableIndex con títulos y descripciones, sin contenido completo; se borra al cerrar sesión.
+- **Origen:** nueva. **Reclasificación:** ios
+
+### Leads freelance que valen la pena (`leads-que-valen`)
+
+Aviso inmediato solo para los pedidos que pasan tus criterios; el resto va al resumen de las 10.
+
+- **Ejemplo:** Un pedido de React con buen presupuesto suena; uno de WordPress barato espera al resumen.
+- **Web instalada:** sí: Lo decide el servidor.
+- **App:** sí: Igual.
+- **Atajos:** no
+- **Hoy:** parcial: lead-hunter manda un push por cada hallazgo y hay un resumen diario, sin umbral.
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Ninguna.
+- **Recomendación:** Sí, dentro de los avisos con criterio.
+- **Clase y esfuerzo:** quick win, S. **Verificación:** confirmada.
+- **Depende de:** avisos-inteligentes
+- **Técnico:** Umbral configurable en el notificador para la categoría leads.
+- **Origen:** `leads-que-valen`. **Reclasificación:** backend
+- **Referencias:** `apps/server/src/clients/lead-hunter.ts`
+
+## Salud y finanzas
+
+Datos sensibles: solo lo que elijas, resumido.
 
 ### Salud en el resumen (`salud-en-resumen`)
 
-Mandar sueño, pasos y entrenamientos a JARVIS cuando el teléfono está desbloqueado, para el resumen matinal y semanal.
+Sueño, pasos y entrenamientos en el buen día y en el cierre, para que JARVIS ajuste el día.
 
-- **Utilidad:** Contexto de cómo dormiste o cuánto te moviste.
-- **Estado:** Experimental. No existe.
-- **Viabilidad:** Limitada: Salud está protegida con el teléfono bloqueado y las automatizaciones que la leen fallan.
-- **iPhone:** Todas, solo desbloqueado.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Datos de salud: los más sensibles. Mínimo, cifrado y con borrado.
-- **Restricciones:** No corre en segundo plano.
-- **Recomendación:** Posponer.
+- **Ejemplo:** «Dormiste 5 horas: te muevo la tarea pesada a la tarde.»
+- **Web instalada:** parcial: Un atajo que lee Salud, solo con el teléfono desbloqueado.
+- **App:** sí: HealthKit, con lectura en segundo plano de lo que elijas.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Salud, dato por dato.
+- **Límites:** Son datos sensibles: se mandan resúmenes (horas de sueño, pasos del día), no el detalle. Con el teléfono bloqueado iOS no deja leer Salud.
+- **Recomendación:** Probarla con un solo dato (sueño).
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable, buen-dia
+- **Preguntas:** ¿Qué datos de Salud?
+- **Técnico:** HKObserverQuery con entrega en segundo plano para los tipos elegidos; el servidor guarda solo agregados diarios.
+- **Origen:** `salud-en-resumen`. **Reclasificación:** ios, reconsiderar
 
-### Capturas de pantalla a JARVIS (`capturas-a-jarvis`)
+### Gimnasio y entrenamientos (`gimnasio`)
 
-Con el disparador de captura de iOS 27, cada captura te pregunta si la mandás a JARVIS para guardar o entender.
+Al empezar a entrenar, tu rutina del día; al terminar, queda registrado cómo te fue.
 
-- **Utilidad:** Guardar algo de la pantalla es un gesto que ya hacés.
-- **Estado:** Experimental. No existe.
-- **Viabilidad:** Requiere iOS 27; no está claro si corre sin preguntar.
-- **iPhone:** iOS 27+.
-- **Costo:** 0. **Recursos:** Despreciable.
-- **Riesgos:** Privacidad: siempre pregunta antes de subir.
-- **Restricciones:** Seguís en iOS 26.6.1 según el último registro.
-- **Recomendación:** Posponer hasta que actualices.
-- **Referencias:** https://support.apple.com/en-us/149045
+- **Ejemplo:** Empezás el entrenamiento en el Watch y JARVIS te dice «hoy toca piernas, 4 ejercicios».
+- **Web instalada:** sí: Automatización de entrenamiento o de lugar en Atajos.
+- **App:** sí: Igual, más los datos del entrenamiento desde Salud.
+- **Atajos:** necesario
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Salud, si querés registrar.
+- **Límites:** El disparador de entrenamiento necesita un Apple Watch.
+- **Recomendación:** Más adelante, si vas al gimnasio con regularidad.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** eventos-iphone
+- **Preguntas:** En el gimnasio…
+- **Técnico:** Eventos workout.started y workout.ended.
+- **Origen:** `gimnasio`. **Reclasificación:** atajos
 
-### Los AirPods leen los avisos de JARVIS (`airpods-anuncian`)
+### Gastos con Apple Pay (`gastos-apple-pay`)
 
-Activar «Anunciar notificaciones» para JARVIS, si iOS lo ofrece para apps web, así Siri te lee los avisos urgentes por los AirPods.
+Pagás con Apple Pay y JARVIS te ofrece anotar el gasto o dividirlo en Tricount.
 
-- **Utilidad:** Te enterás sin sacar el teléfono.
-- **Estado:** Experimental. No encontré documentación que confirme que incluye apps web.
-- **Viabilidad:** No verificada.
-- **iPhone:** AirPods compatibles.
-- **Costo:** 0. **Recursos:** 0
-- **Riesgos:** Ninguno.
-- **Restricciones:** Siri anuncia solo con el teléfono bloqueado.
-- **Recomendación:** Probar en el teléfono: es un ajuste, no código.
-- **Referencias:** https://support.apple.com/102536
+- **Ejemplo:** Pagás la cena: «¿La anoto en el Tricount del viaje?».
+- **Web instalada:** sí: Automatización «Transacción» de Atajos, corre sola.
+- **App:** sí: Igual. Leer Wallet directo (FinanceKit) solo existe para Apple Card en Estados Unidos.
+- **Atajos:** necesario
+- **Hoy:** parcial: Existe la herramienta de Tricount; no hay registro de gastos.
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** Comercio y monto a veces llegan vacíos. Solo pagos con Wallet.
+- **Recomendación:** Probarla si pagás seguido con Apple Pay.
+- **Clase y esfuerzo:** base, S. **Verificación:** con limitaciones.
+- **Depende de:** eventos-iphone
+- **Preguntas:** Después de un pago…
+- **Técnico:** Evento wallet.transaction con comercio y monto; la herramienta tricount ya existe.
+- **Origen:** `gastos-apple-pay`. **Reclasificación:** atajos
+- **Referencias:** `apps/server/src/tools/tricount-tools.ts`
 
-### Abrir la llamada desde el botón de acción (`abrir-app-desde-atajo`)
+## Información personal
 
-Probar si el esquema webapp:// abre la app instalada directo en una llamada desde un atajo, en vez de abrir Safari.
+Ubicación y contactos, con el mínimo de datos.
 
-- **Utilidad:** Un botón físico que te deja hablando con JARVIS con su voz completa.
-- **Estado:** Experimental. Reporte de la comunidad en la beta de iOS 26; sin confirmación oficial.
-- **Viabilidad:** No verificada.
-- **iPhone:** iOS 26+.
-- **Costo:** 0. **Recursos:** 0
-- **Riesgos:** Ninguno.
-- **Restricciones:** «Abrir URL» en un atajo abre Safari, no la app instalada.
-- **Recomendación:** Probar en el teléfono.
-- **Referencias:** https://community.glideapps.com/t/ios-26-beta-opening-an-installed-web-app-with-an-open-url-action/82464
+### Dónde estoy, solo cuando pregunto (`ubicacion-puntual`)
 
-## No vale la pena
+«¿Qué farmacia hay abierta cerca?» usa tu ubicación en ese momento, y nada más.
 
-### Migrar la voz a WebRTC (`webrtc`)
+- **Ejemplo:** Le preguntás por un café cerca y contesta con tres opciones a menos de 5 cuadras.
+- **Web instalada:** sí: Geolocalización del navegador con permiso; hoy la política del servidor la bloquea.
+- **App:** sí: Ubicación «mientras se usa», una sola lectura.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Ubicación mientras se usa.
+- **Límites:** Sin seguimiento ni historial.
+- **Recomendación:** Más adelante; es fácil cuando lo quieras.
+- **Clase y esfuerzo:** quick win, S. **Verificación:** confirmada.
+- **Preguntas:** Tu ubicación…
+- **Técnico:** Permissions-Policy geolocation=(self) y una herramienta que pide una lectura al cliente activo.
+- **Origen:** nueva. **Reclasificación:** compartida
+- **Referencias:** `apps/server/src/http/security.ts`
 
-Reemplazar el audio por WebSocket con WebRTC.
+### Contactos del iPhone (`contactos`)
 
-- **Utilidad:** Poca: el teléfono ya aplica cancelación de eco y la latencia está en la IA, no en el transporte.
-- **Estado:** Pendiente. La transcripción tarda 310 ms (p50); la espera está en la primera respuesta.
-- **Viabilidad:** Posible pero pesada: servidor TURN y más infraestructura en el VPS.
-- **iPhone:** Todas.
-- **Costo:** Infraestructura extra.. **Recursos:** Más CPU y memoria en el VPS.
-- **Riesgos:** Reescribir algo que funciona.
-- **Restricciones:** Nada pesado en el VPS (decisión del 11-12).
-- **Recomendación:** Descartar.
-- **Referencias:** `docs/voice-call.md`
+JARVIS reconoce a la gente por cómo la tenés agendada en el iPhone.
 
-### Un servidor MCP aparte para el iPhone (`mcp-iphone-aparte`)
+- **Ejemplo:** «Mandale el PDF a Mati» encuentra a Matías aunque en WhatsApp figure con otro nombre.
+- **Web instalada:** no
+- **App:** sí: Desde iOS 18 podés compartir solo algunos contactos.
+- **Atajos:** no
+- **Hoy:** parcial: JARVIS ya conoce contactos de WhatsApp y Gmail.
+- **Costo:** 0 **Permisos:** Contactos (algunos o todos).
+- **Límites:** Manda datos de terceros al servidor y suma poco a lo que ya tiene.
+- **Recomendación:** No por ahora: ya los conoce por WhatsApp y Gmail.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** app-instalable
+- **Técnico:** CNContactStore con acceso limitado.
+- **Origen:** nueva. **Reclasificación:** ios
+- **Referencias:** `apps/server/src/contacts`
 
-Exponer el iPhone como un MCP propio o adoptar uno existente (askew-mcp).
+## Dispositivos
 
-- **Utilidad:** Ninguna sobre herramientas internas: el modelo ya ve las herramientas del MCP jarvis.
-- **Estado:** Pendiente. askew-mcp depende de una app en lista de espera y tiene 1 estrella; los demás son solo para Mac.
-- **Viabilidad:** Posible.
-- **iPhone:** —
-- **Costo:** 0. **Recursos:** Otro proceso.
-- **Riesgos:** Superficie extra y decisión del 08-11: integraciones nuevas como herramientas del MCP jarvis.
-- **Restricciones:** Se usan herramientas internas: phone_queue_action y phone_status.
-- **Recomendación:** Descartar.
-- **Referencias:** `apps/server/src/tools/index.ts`
+Apple Watch, CarPlay, Casa y el terminal de voz ARC.
 
-### Controles de la pantalla bloqueada para la llamada (`pantalla-bloqueada-media`)
+### JARVIS en el Apple Watch (`apple-watch`)
 
-Usar Media Session para mostrar la llamada en la pantalla bloqueada.
+Avisos con botones en la muñeca y actividades en vivo en el Smart Stack; más adelante, una app propia para hablarle.
 
-- **Utilidad:** Ninguna real: con la pantalla bloqueada iOS corta el micrófono igual.
-- **Estado:** Pendiente. Reportes de WebKit (239602, 236509).
-- **Viabilidad:** Posible, inútil para llamadas.
-- **iPhone:** iOS 15+.
-- **Costo:** 0. **Recursos:** 0
-- **Riesgos:** Ninguno.
-- **Restricciones:** —
-- **Recomendación:** Descartar.
-- **Referencias:** https://bugs.webkit.org/show_bug.cgi?id=239602
+- **Ejemplo:** Aprobás un envío desde el reloj sin sacar el teléfono.
+- **Web instalada:** parcial: Los avisos web se reflejan en el Watch, sin botones.
+- **App:** sí: Avisos y actividades en vivo llegan solos. Una app de Watch es otro proyecto en SwiftUI.
+- **Atajos:** no
+- **Hoy:** parcial: Los avisos web ya se reflejan.
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** La app propia del Watch no reutiliza la web.
+- **Recomendación:** Sí a lo que viene gratis; la app propia, más adelante.
+- **Clase y esfuerzo:** base, S. **Verificación:** confirmada.
+- **Depende de:** avisos-con-botones, actividades-en-vivo
+- **Preguntas:** En el Apple Watch…
+- **Técnico:** Sin código extra para avisos y actividades. Una app watchOS sería un target SwiftUI con el mismo token de la pasarela.
+- **Origen:** nueva. **Reclasificación:** ios
 
-### Accesos, compartir y archivos desde el manifest (`manifest-extras`)
+### JARVIS en CarPlay (`carplay-voz`)
 
-Declarar shortcuts, share_target y file_handlers en el manifest.
+Abrís JARVIS en la pantalla del auto y conversás por voz, como ChatGPT en CarPlay.
 
-- **Utilidad:** Ninguna en iPhone: Safari iOS ignora esos campos.
-- **Estado:** No viable. Base de compatibilidad de MDN: share_target, shortcuts, file_handlers, protocol_handlers y launch_handler no están en Safari iOS.
-- **Viabilidad:** No viable en iOS.
-- **iPhone:** No.
-- **Costo:** 0. **Recursos:** 0
-- **Riesgos:** —
-- **Restricciones:** —
-- **Recomendación:** Descartar; Compartir se resuelve con un atajo.
-- **Referencias:** https://github.com/mdn/browser-compat-data/tree/main/manifests/webapp
+- **Ejemplo:** Manejando: tocás JARVIS en CarPlay y le pedís que reprograme la reunión.
+- **Web instalada:** no
+- **App:** sí: Categoría de apps conversacionales por voz (iOS 26.4). Apple tiene que otorgar el permiso a la cuenta de la empresa.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Entitlement de CarPlay, a pedir a Apple.
+- **Límites:** Sin palabra de activación: se abre a mano. Solo voz, sin texto en pantalla. Depende de que Apple lo apruebe.
+- **Recomendación:** Más adelante, y solo si usás CarPlay: necesita aprobación de Apple.
+- **Clase y esfuerzo:** experimental, L. **Verificación:** requiere aprobación de Apple.
+- **Depende de:** llamada-en-segundo-plano
+- **Técnico:** Escena CarPlay con CPVoiceControlTemplate y el cliente de voz nativo.
+- **Origen:** nueva. **Reclasificación:** ios
+
+### Configurar el terminal ARC desde el iPhone (`esp32-bluetooth`)
+
+Cuando el terminal de voz esté listo, el iPhone lo empareja y le pasa el Wi-Fi por Bluetooth.
+
+- **Ejemplo:** Enchufás el ARC, abrís JARVIS y en 30 segundos queda conectado.
+- **Web instalada:** no: Safari no tiene Web Bluetooth.
+- **App:** sí: CoreBluetooth o AccessorySetupKit (iOS 18).
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Bluetooth.
+- **Límites:** Depende del hardware, que está pendiente.
+- **Recomendación:** Más adelante, cuando el ARC exista.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable
+- **Técnico:** Servicio BLE de aprovisionamiento en el firmware y emparejamiento con /api/devices.
+- **Origen:** nueva. **Reclasificación:** ios
+- **Referencias:** `docs/device.md`
+
+### Controlar la casa (Apple Home) (`casa-homekit`)
+
+«Apagá las luces del living» desde JARVIS.
+
+- **Ejemplo:** Al irte a dormir, JARVIS apaga las luces y te dice lo de mañana.
+- **Web instalada:** no
+- **App:** sí: HomeKit.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Casa.
+- **Límites:** Solo con accesorios compatibles con Apple Home. Siri ya lo hace.
+- **Recomendación:** No, salvo que tengas Casa armada y quieras combinarlo con otras rutinas.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Depende de:** app-instalable
+- **Técnico:** HMHomeManager con acciones encoladas por la cola del teléfono.
+- **Origen:** nueva. **Reclasificación:** ios
+
+## Voz y audio
+
+Llamadas más estables, más rápidas y con mejor audio.
+
+### Audio nativo en las llamadas (`audio-nativo`)
+
+Mejor cancelación de eco para interrumpirlo con el altavoz, cambio limpio entre AirPods y altavoz, y la llamada vuelve sola después de una llamada telefónica o de Siri.
+
+- **Ejemplo:** Estás con JARVIS por el altavoz, te entra una llamada, cortás y JARVIS sigue donde estaba.
+- **Web instalada:** parcial: Las mejoras posibles en la web van en «Llamadas que no se cortan».
+- **App:** sí: AVAudioEngine con el procesamiento de voz del sistema.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0 **Permisos:** Micrófono.
+- **Límites:** Cambia la captura y la reproducción en el teléfono; el servidor y el protocolo quedan iguales. Primero se mide la línea base.
+- **Recomendación:** Sí, después de medir cómo andan hoy las llamadas.
+- **Clase y esfuerzo:** grande, L. **Verificación:** confirmada.
+- **Depende de:** app-instalable, llamadas-estables
+- **Preguntas:** Para interrumpirlo mientras habla…
+- **Técnico:** Plugin Swift con AVAudioSession (voiceChat, allowBluetoothHFP), voice processing de AVAudioEngine, avisos de interrupción y de cambio de ruta. En primer plano manda PCM a la vista web; en segundo plano lo usa el cliente nativo.
+- **Origen:** nueva. **Reclasificación:** ios
+- **Referencias:** `apps/web/src/audio/engine.ts`
+
+### Voz más rápida (`voz-mas-rapida`)
+
+Que JARVIS empiece a contestar antes: preparar la respuesta durante la pausa, mandar el texto a la voz mientras sale y mantener el modelo listo durante la llamada.
+
+- **Ejemplo:** De unos 2,3 segundos hasta oír la respuesta a menos de 1,8.
+- **Web instalada:** sí: Es del servidor: mejora web y app a la vez.
+- **App:** sí: Igual.
+- **Atajos:** no
+- **Hoy:** parcial: Sin herramientas: oído en el teléfono p50 2,34 s, p95 8,4 s.
+- **Costo:** 0 **Permisos:** Ninguno.
+- **Límites:** No tocar parámetros probados sin datos nuevos: desde el 1 de diciembre hubo solo 6 turnos de voz.
+- **Recomendación:** Primero entender por qué dejaste de usar las llamadas.
+- **Clase y esfuerzo:** quick win, M. **Verificación:** confirmada.
+- **Depende de:** llamadas-estables
+- **Técnico:** Generación especulativa en el endpointing, TTS por WebSocket en streaming y proceso de Claude caliente. Ver docs/voice-call.md.
+- **Origen:** `voz-mas-rapida`. **Reclasificación:** backend, compartida
+- **Referencias:** `docs/voice-call.md`, `infra/scripts/voice-report.mjs`
+
+### Transcribir en el iPhone (`stt-en-el-telefono`)
+
+El iPhone transcribe lo que decís, sin mandar el audio a un servicio externo.
+
+- **Ejemplo:** Dictás una nota larga y la transcripción sale del propio teléfono.
+- **Web instalada:** no
+- **App:** sí: SpeechAnalyzer (iOS 26), en el teléfono; los primeros reportes incluyen español.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** Ahorra minutos de transcripción. **Permisos:** Micrófono y reconocimiento de voz.
+- **Límites:** Hay que compararlo con la transcripción actual (310 ms y buena calidad). No anda en el simulador ni en algunos iPhone viejos.
+- **Recomendación:** Probarla cuando exista el audio nativo.
+- **Clase y esfuerzo:** experimental, M. **Verificación:** a probar en el iPhone.
+- **Depende de:** audio-nativo
+- **Técnico:** SpeechTranscriber con locale es; el servidor acepta texto en vez de audio para ese turno.
+- **Origen:** nueva. **Reclasificación:** ios
+
+### La voz de JARVIS dentro de Siri (`voz-jarvis-en-siri`)
+
+En vez de que Siri lea la respuesta con su voz, se reproduce un audio con la voz de JARVIS.
+
+- **Ejemplo:** «Oye Siri, preguntale a JARVIS…» y contesta JARVIS, con su voz.
+- **Web instalada:** parcial: El atajo reproduce el audio que devuelve el servidor.
+- **App:** parcial: El intent puede reproducir audio; si Siri lo permite sin abrir la app está por probarse.
+- **Atajos:** opcional
+- **Hoy:** no
+- **Costo:** Unos segundos de voz por respuesta. **Permisos:** Ninguno.
+- **Límites:** No probado.
+- **Recomendación:** Probarla rápido junto con Siri.
+- **Clase y esfuerzo:** experimental, S. **Verificación:** a probar en el iPhone.
+- **Depende de:** siri
+- **Técnico:** La pasarela devuelve un audio corto; el atajo usa «Reproducir sonido» y el intent, AVAudioPlayer.
+- **Origen:** `voz-jarvis-en-siri`. **Reclasificación:** atajos, ios
+
+## Seguridad
+
+Entrar y aprobar con Face ID.
+
+### Entrar y aprobar con Face ID (`face-id`)
+
+Sin contraseña: Face ID para entrar y, si querés, para aprobar lo delicado.
+
+- **Ejemplo:** Instalás la app y entrás mirando el teléfono.
+- **Web instalada:** sí: Passkeys en Safari y en la app web.
+- **App:** sí: Passkeys en la app (con dominio asociado) y Face ID para abrirla si querés.
+- **Atajos:** no
+- **Hoy:** no: Hoy hay una sola contraseña.
+- **Costo:** 0 **Permisos:** Face ID.
+- **Límites:** La contraseña queda como respaldo.
+- **Recomendación:** Sí: con dos formas de abrir JARVIS, entrar con Face ID se vuelve más útil.
+- **Clase y esfuerzo:** base, M. **Verificación:** confirmada.
+- **Preguntas:** Face ID para…
+- **Técnico:** WebAuthn en el servidor (necesita migración y una dependencia), webcredentials en el dominio asociado y LocalAuthentication para el bloqueo opcional de la app.
+- **Origen:** `face-id`. **Reclasificación:** compartida
+- **Referencias:** `apps/server/src/auth/sessions.ts`
+
+## Integraciones adicionales
+
+Inteligencia que corre en el propio iPhone.
+
+### Inteligencia en el iPhone para cosas chicas (`modelo-local`)
+
+El modelo de Apple que corre en el teléfono resume avisos, clasifica lo que compartís o contesta cosas simples, sin gastar tu plan ni el servidor.
+
+- **Ejemplo:** Compartís 10 fotos y el iPhone las separa en «comprobantes» y «personales» antes de subir.
+- **Web instalada:** no
+- **App:** sí: Foundation Models (iOS 26), gratis y sin conexión.
+- **Atajos:** no
+- **Hoy:** no
+- **Costo:** 0; ahorra cuota. **Permisos:** Ninguno.
+- **Límites:** Solo en un iPhone con Apple Intelligence (15 Pro o posterior). Es un modelo chico: no reemplaza a Claude. El español hay que confirmarlo en tu teléfono.
+- **Recomendación:** Probarla si tu iPhone lo soporta.
+- **Clase y esfuerzo:** experimental, M. **Verificación:** a probar en el iPhone.
+- **Depende de:** app-instalable
+- **Técnico:** LanguageModelSession con salidas estructuradas para clasificar y resumir. El servidor sigue decidiendo lo importante.
+- **Origen:** nueva. **Reclasificación:** ios
+
+## Base técnica
+
+No requieren una decisión del dueño: las decide la implementación cuando una propuesta aprobada las necesita.
+
+### La app JARVIS instalable (`app-instalable`)
+
+Un contenedor nativo que abre el mismo JARVIS de siempre: login, chat, llamadas, Construir, Transferencias. Todo cambio de pantalla llega a la web y a la app a la vez.
+
+- **Estado:** Prueba de concepto en la rama feat/ios-app; compila en CI para el simulador. Falta la firma para instalarla en tu iPhone.
+- **Depende de:** firma-y-entrega
+- **Reclasificación:** ios
+- **Referencias:** `apps/ios/capacitor.config.json`, `apps/ios/ios/App/App/CapacitorView.swift`
+
+### Pasarela del teléfono (`pasarela-telefono`)
+
+Una sola puerta HTTP para el iPhone, con tokens por dispositivo, revocables y con permisos acotados. La usan los atajos, la app, la extensión de Compartir, los widgets y Siri.
+
+- **Estado:** Pendiente. Hay tokens de dispositivo en devices/, pero dan acceso total por WebSocket y no hay ninguno emparejado.
+- **Reclasificación:** backend, compartida
+- **Referencias:** `apps/server/src/devices/device-gateway.ts`
+
+### Notificador central (`avisos-centrales`)
+
+Los eventos pasan por un solo lugar que aplica prioridades, preferencias, horario y agrupación, y recién después elige Web Push o APNs por dispositivo.
+
+- **Estado:** Pendiente. Hoy cada productor arma su push y sale a todas las suscripciones.
+- **Reclasificación:** backend, compartida
+- **Referencias:** `apps/server/src/push`, `apps/server/src/worker`
+
+### Un aviso, una sola vez (`avisos-sin-duplicados`)
+
+Un registro de dispositivos: cada aviso sale una vez por dispositivo; si tenés app y web en el mismo iPhone, llega por uno solo.
+
+- **Estado:** Pendiente. Siguen las 4 suscripciones del mismo iPhone.
+- **Depende de:** avisos-centrales
+- **Reclasificación:** backend, compartida
+- **Referencias:** `apps/server/src/push/subscriptions.ts`
+
+### Tocar un aviso te lleva al lugar exacto (`avisos-al-lugar-exacto`)
+
+Web: la opción navigate en vez de data.url. App: links universales. Más el número en el ícono.
+
+- **Estado:** Pendiente.
+- **Reclasificación:** compartida
+- **Referencias:** `apps/web/public/sw.js`
+
+### Recepción central de contenido (`recepcion-central`)
+
+Lo que llega desde Compartir, los atajos o la web entra por un solo endpoint y termina en Transferencias, el chat o un agente según lo que elijas.
+
+- **Estado:** Pendiente. Hoy hay adjuntos del chat y Transferencias, cada uno con su ruta.
+- **Depende de:** pasarela-telefono
+- **Reclasificación:** backend, compartida
+- **Referencias:** `apps/server/src/attachments`, `apps/server/src/transfers`
+
+### Eventos del iPhone (`eventos-iphone`)
+
+Las automatizaciones (alarma, cargador, lugares, NFC, Wallet) le avisan al servidor por una sola ruta; cada regla se prende o apaga desde Configuración.
+
+- **Estado:** Pendiente.
+- **Depende de:** pasarela-telefono
+- **Reclasificación:** backend, atajos
+
+### Cola de acciones del teléfono (`cola-telefono`)
+
+Cuando JARVIS necesita que el iPhone haga algo (una alarma, un recordatorio), lo encola; el teléfono lo hace y confirma. Nunca se da por hecho sin esa confirmación.
+
+- **Estado:** Pendiente.
+- **Depende de:** pasarela-telefono
+- **Reclasificación:** backend, compartida
+
+### Sección iPhone en Configuración (`seccion-iphone`)
+
+Detecta qué soporta este dispositivo, lista dispositivos y accesos con botón para revocar, prende y apaga cada automatización y muestra la versión de la app.
+
+- **Estado:** Pendiente. Configuración ya muestra el estado de los avisos.
+- **Depende de:** pasarela-telefono
+- **Reclasificación:** compartida
+- **Referencias:** `apps/web/src/ui/SettingsSheet.tsx`
+
+### Llamadas que no se cortan (y medirlas) (`llamadas-estables`)
+
+Pantalla encendida durante la llamada, recuperar el micrófono cuando iOS lo silencia y registrar por qué termina cada llamada. Sirve a la web y es la línea base del audio nativo.
+
+- **Estado:** Pendiente. session.ts pide wake lock solo al dictar.
+- **Reclasificación:** pwa, compartida
+- **Referencias:** `apps/web/src/conversation/session.ts`
+
+### Compilación, firma y actualizaciones (`firma-y-entrega`)
+
+CI compila en macOS gratis (repo público). La firma corre aparte, con secretos que ningún agente ve. Los cambios web llegan al instante; los nativos, como versión nueva por TestFlight o enlace privado.
+
+- **Estado:** Diseñado. Espera el acceso de Apple que pueda darte la empresa.
+- **Reclasificación:** ios
+- **Referencias:** `docs/iphone/signing.md`, `.github/workflows/ios.yml`
+
+### Regla permanente para los agentes (`instrucciones-agentes`)
+
+Una vez aprobada la arquitectura, CLAUDE.md (la única fuente de instrucciones de los agentes) dice que todo cambio compartido considera web de escritorio, web móvil e iOS, con su checklist de pruebas.
+
+- **Estado:** Espera tu aprobación de la arquitectura.
+- **Reclasificación:** compartida
+- **Referencias:** `CLAUDE.md`
+
+## Descartadas
+
+- **Decir «JARVIS» sin tocar nada** (`palabra-activacion`): iOS no deja que una app escuche siempre. Durante una llamada abierta sí escucha, y con el botón de acción o Siri se llega en un gesto.
+- **Publicar en la App Store** (`app-store`): Fuera de alcance por decisión tuya. Además, Apple rechazaría una app que carga una web remota.
+- **Alertas críticas** (`alertas-criticas`): Requieren aprobación de Apple y son para salud o seguridad. Los avisos sensibles al tiempo cubren lo urgente.
+- **Migrar la voz a WebRTC** (`webrtc`): Duplicaría el pipeline de voz sin ganancia medida; el WebSocket actual sirve a web y app.
+- **Un servidor MCP aparte para el iPhone** (`mcp-iphone-aparte`): Las herramientas del teléfono van al MCP interno jarvis como las demás 89.
+- **Accesos, compartir y archivos desde el manifest** (`manifest-extras`): Safari en iOS no los soporta; la app nativa y los atajos los reemplazan.
+
+## Fusionadas desde la versión 1
+
+- `atajo-jarvis` → `siri`: La app trae las frases de Siri; el atajo queda para la web.
+- `abrir-app-desde-atajo` → `boton-accion`: La app abre la llamada con un control propio.
+- `recordatorios-ubicacion` → `recordatorios-apple`: Los recordatorios por lugar los maneja iOS en la app Recordatorios.
+- `audio-de-llamada` → `llamadas-estables`: La sesión de audio web es parte de estabilizar las llamadas.
+- `pantalla-bloqueada-media` → `llamada-en-segundo-plano`: Con audio nativo, los controles de la pantalla bloqueada pasan a ser posibles.

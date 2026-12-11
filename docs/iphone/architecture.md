@@ -1,10 +1,13 @@
 # Arquitectura propuesta: JARVIS en el iPhone
 
-Propuesta pendiente de aprobación del dueño (`decisions.md`). Nada de esto está implementado.
+Propuesta pendiente de aprobación del dueño (`decisions.md`). Nada de esto está implementado, salvo la prueba de concepto del contenedor nativo (`native.md`).
+
+Una sola JARVIS con tres puertas en el iPhone: la web instalada, la app nativa y los atajos. Comparten servidor, interfaz y estado; cada función tiene un núcleo y adaptadores finos por plataforma (`roadmap.md`).
 
 ## Principios
 
-- **El teléfono es delgado.** Los atajos solo transportan: preguntan al servidor qué hacer y lo hacen. Una función nueva no exige reinstalar nada.
+- **El teléfono es delgado.** Los atajos y las extensiones nativas solo transportan: preguntan al servidor qué hacer y lo hacen. La interfaz de la app es la web cargada en remoto, así que un cambio de pantalla no exige versión nueva.
+- **Una implementación por función.** Avisos, contenido compartido, acciones del teléfono y automatizaciones tienen un solo núcleo en el servidor; Web Push, APNs, la extensión y los atajos son adaptadores.
 - **Se reusa lo que hay.** Tokens de `devices/`, el orquestador y la sesión continua, la política de contenido de terceros de `tools/runner.ts`, el outbox, adjuntos, transferencias y la agenda.
 - **Estados honestos.** El servidor nunca da por hecha una acción que el iPhone no confirmó.
 - **Nada pesado en el VPS.** Endpoints HTTP, un ICS y reglas; ninguna dependencia de infraestructura nueva.
@@ -14,13 +17,18 @@ Propuesta pendiente de aprobación del dueño (`decisions.md`). Nada de esto est
 
 ```
 iPhone
-├─ App instalada (PWA) ── /ws ──────────────────┐
-├─ Atajo «JARVIS» (Siri, botón, Watch, CarPlay)  │
-├─ Atajo «Compartir con JARVIS» (menú Compartir) ├─ Caddy ─ server
-├─ Automatizaciones (alarma, cargador, NFC, …)   │          ├─ /api/phone/*  (Bearer token de dispositivo)
-└─ Calendario (suscripción ICS) ─────────────────┘          ├─ /api/calendar/<token>.ics
-                                                            ├─ orquestador, herramientas, outbox
-Servicio de push de Apple ◄── outbox (niveles, agrupación) ─┘
+├─ Web instalada (PWA) ─────────── cookie, /ws, /api ───────────┐
+├─ App JARVIS (Capacitor remoto)                                │
+│   ├─ vista web: la misma web ── cookie, /ws, /api ────────────┤
+│   └─ Swift: Compartir, widgets, actividades en vivo,          │
+│      App Intents, controles, audio ── token del llavero ──────┤
+├─ Atajos «JARVIS» y «Compartir con JARVIS» ── token ───────────┼─ Caddy ─ server
+├─ Automatizaciones (alarma, cargador, NFC, …) ── token ────────┤          ├─ /api/phone/*  (token de dispositivo)
+└─ Calendario (suscripción ICS) ────────────────────────────────┘          ├─ /api/calendar/<token>.ics
+                                                                           ├─ orquestador, herramientas
+                                                                           └─ notificador central
+Web Push (Apple) ◄──── adaptador web ────┐                                     │
+APNs ◄──── adaptador APNs ───────────────┴──── registro de dispositivos ◄──────┘
 ```
 
 ## Pasarela del teléfono (`/api/phone/*`)
@@ -39,6 +47,7 @@ Servicio de push de Apple ◄── outbox (niveles, agrupación) ─┘
 | `events` | reportar eventos del teléfono |
 | `queue` | leer y confirmar acciones pendientes |
 | `status` | leer estado de tareas, agentes y servidor |
+| `push` | registrar los tokens APNs de la app |
 
 **Endpoints.**
 
@@ -49,6 +58,9 @@ Servicio de push de Apple ◄── outbox (niveles, agrupación) ─┘
 | `POST /api/phone/events` | `{ type, label?, data? }` → reglas |
 | `GET /api/phone/queue` | Acciones pendientes para este dispositivo |
 | `POST /api/phone/queue/:id` | `{ status: completed \| failed, result?, error? }` |
+| `GET /api/phone/status` | Resumen para widgets y actividades: agentes, aprobaciones, próximo evento |
+| `POST /api/phone/push-token` | `{ kind: alert \| liveactivity \| pushtostart \| widgets, token, env }` de la app |
+| `POST /api/phone/respond` | Respuesta a un botón de aviso: `{ action, notification, text?, idempotencyKey }` |
 
 **Protección.**
 - Límite por token: 30 pedidos por minuto.
@@ -56,6 +68,8 @@ Servicio de push de Apple ◄── outbox (niveles, agrupación) ─┘
 - Ventana de 5 minutos sobre `X-Phone-Time` contra repeticiones.
 - Cuerpo máximo por ruta.
 - Auditoría en `phone_requests`: dispositivo, ruta, estado, duración; nunca contenido.
+
+**Quién la usa.** Los atajos, la extensión de Compartir, los widgets, las App Intents y las acciones de los avisos. La vista web de la app no: usa la cookie como la web. La app obtiene su token al iniciar sesión: la web, ya autenticada, se lo pide al servidor y se lo pasa al código nativo por el puente filtrado (`native.md`), que lo guarda en el llavero compartido con las extensiones.
 
 **Política.**
 - Un pedido del teléfono es un turno del dueño.
@@ -112,6 +126,25 @@ respuesta: { "session": "…", "step": "dictate" | "choose" | "speak" | "open" |
   - `phone_status`: última comunicación, contexto y pendientes.
 - El chat muestra una tarjeta con el estado real.
 
+## Notificador central
+
+Hoy cada productor arma su push y el outbox lo manda a todas las suscripciones (`apps/server/src/push`, `worker/outbox.ts`). La propuesta pone un solo paso en el medio:
+
+```
+productor ─► evento { categoría, prioridad, agrupación, destino, texto }
+             └─► preferencias del dueño (categoría, silencio, Concentración, modo auto)
+                 └─► agrupación de 2 minutos y resumen
+                     └─► registro de dispositivos: a qué dispositivo y por qué canal
+                         ├─► adaptador Web Push (PWA)
+                         └─► adaptador APNs (avisos, actividades en vivo, widgets)
+```
+
+- **Registro de dispositivos.** Un dispositivo puede tener una suscripción Web Push, tokens APNs o ambos. Si la web y la app están en el mismo iPhone, el aviso sale por el canal que elija el dueño (pregunta `avisos-dispositivo`); nunca por los dos.
+- **Sin duplicados.** Clave de idempotencia por evento y dispositivo en el outbox, y `apns-collapse-id` en APNs.
+- **Registro de entrega** por dispositivo y canal, sin cuerpos, para ver en Configuración qué salió y qué falló.
+- **Actividades en vivo.** Los productores que ya reportan etapas (tareas, Construir, videos, descargas) publican eventos de etapa; el adaptador APNs los manda como `liveactivity` y respeta el cupo de iOS. El progreso solo se muestra cuando hay pasos o bytes reales.
+- **Acciones de los avisos.** La categoría del evento define los botones. «Aprobar» pasa por `pending_actions` igual que el OK del chat y exige el teléfono desbloqueado.
+
 ## Política de avisos
 
 | Nivel | Cuándo | Ejemplos actuales |
@@ -122,7 +155,7 @@ respuesta: { "session": "…", "step": "dictate" | "choose" | "speak" | "open" |
 
 - **App abierta.** No se manda push si un cliente está conectado y visible. Hace falta que el cliente informe su visibilidad: es un cambio en contracts.
 - **Agrupación.** Una ventana de 2 minutos por fuente: «3 descargas listas». En iOS los `tag` no reemplazan avisos.
-- **Destino.** Va con `navigate` o Declarative Web Push, y el número de pendientes con `setAppBadge` o `app_badge`.
+- **Destino.** Web: `navigate` o Declarative Web Push, y el número de pendientes con `setAppBadge` o `app_badge`. App: un link universal a la misma ruta y `badge` en APNs.
 - **Suscripciones.** Una por dispositivo, atada a la sesión que la creó; la reinstalación reemplaza la anterior.
 
 ## ICS de la agenda
@@ -138,6 +171,8 @@ Pedirlos al responsable de integración antes de implementar:
   - permisos y tipo en `devices`;
   - tablas `phone_requests`, `phone_events` y `phone_actions`;
   - origen del turno (`turns.input_mode` hoy acepta solo `text` y `voice`);
+  - registro de dispositivos: plataforma (`web`, `ios-app`), tokens APNs por tipo y entorno, canal preferido;
+  - preferencias de avisos y registro de entregas;
   - credenciales WebAuthn si se aprueba Face ID.
 - **Contracts.**
   - visibilidad del cliente;
@@ -148,4 +183,5 @@ Pedirlos al responsable de integración antes de implementar:
 
 - Cada módulo va detrás de su configuración y se apaga sin tocar el resto.
 - Las migraciones solo agregan columnas o tablas.
-- Revocar los tokens desconecta todos los atajos al instante.
+- Revocar los tokens desconecta todos los atajos y las extensiones al instante.
+- La app es reversible: borrarla del iPhone no afecta a la web, y el registro de dispositivos la da de baja al fallar APNs.

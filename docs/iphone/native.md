@@ -1,0 +1,93 @@
+# App nativa de JARVIS para iPhone (investigado 2026-12-11)
+
+El dueño puede firmar una app privada con la cuenta Apple Developer de su empresa, con autorización. No va a la App Store. La web instalada sigue existiendo y la app la complementa: una sola interfaz, un solo backend.
+
+**Estado:** prueba de concepto en la rama `feat/ios-app`. En el simulador de CI abre la pantalla de entrada real de producción; no está instalada en el iPhone.
+
+## Recomendación
+
+**Capacitor 9 en modo remoto, más extensiones nativas en Swift.**
+
+- La app es un contenedor que abre `https://jarvis.lminervino18.com` en un `WKWebView`. La interfaz es la misma web: un cambio de pantalla se publica con el deploy de siempre y llega a la web y a la app a la vez, sin versión nueva de la app.
+- Lo que la web no puede hacer va en Swift, alrededor de la vista web: extensión de Compartir, widgets, actividades en vivo, acciones en los avisos, App Intents y controles, audio nativo.
+- Las extensiones no ejecutan JavaScript: hablan con el servidor por la pasarela del teléfono (`architecture.md`) con un token de dispositivo guardado en el llavero compartido. La misma pasarela sirve a los atajos.
+
+La hipótesis del dueño era Capacitor. Se confirma, con dos matices: modo remoto en lugar de empaquetar la web, y un filtro de seguridad propio sobre el puente (abajo).
+
+## Comparación
+
+| Enfoque | Reusa la interfaz | Cambios de pantalla | Capacidades nativas | Trabajo inicial | Riesgo |
+| --- | --- | --- | --- | --- | --- |
+| **Capacitor remoto** (elegido) | toda | al instante, con el deploy web | todas, vía Swift y plugins | bajo | el puente expone APIs nativas a la web cargada: se filtra por origen |
+| Capacitor con la web empaquetada | toda | requieren versión nueva de la app | todas | bajo | cookies y WebSocket pasan a otro origen (`capacitor://localhost`): hay que cambiar auth, CORS y la verificación de origen |
+| WKWebView propio sin Capacitor | toda | al instante | todas, escribiendo cada puente a mano | medio | mantener lo que Capacitor ya resuelve (ciclo de vida, permisos, plugins) |
+| SwiftUI completo | nada | versión nueva | todas | muy alto | dos interfaces que divergen; contradice «una sola JARVIS» |
+| React Native o Expo | lógica y tipos, no la pantalla | versión nueva u OTA de Expo | casi todas | alto | reescribir la interfaz en otros componentes; las actualizaciones OTA de código no son para eludir a Apple |
+| Tauri 2 móvil | toda | versión nueva | pocas, plugins en Rust | medio | ecosistema iOS chico; sin ventaja frente a Capacitor |
+
+**Por qué remoto y no empaquetado.** El servidor exige que las mutaciones y el WebSocket vengan del origen `https://jarvis.lminervino18.com` y la cookie es `sameSite: strict` (`apps/server/src/http/security.ts`, `apps/server/src/app.ts`). En remoto, el origen es el mismo y no cambia nada del servidor. Además, la interfaz se actualiza sola, que es lo que pide «una sola JARVIS». Lo que se pierde es la carga sin conexión: la app muestra `offline.html` con un botón para reintentar, igual que hoy la web sin red. El equipo de Capacitor presenta `server.url` como opción de desarrollo pensando en la App Store; con distribución privada no hay revisión de Apple y cargar el sitio propio está permitido.
+
+## Qué se comparte
+
+| Capa | Web | App |
+| --- | --- | --- |
+| Backend, base de datos, herramientas, agentes, memoria, integraciones | igual | igual |
+| Interfaz (React), estado, componentes, diseño | `apps/web` | la misma, cargada en la vista web |
+| Contratos | `packages/contracts` | los mismos; las extensiones Swift usan los endpoints de la pasarela |
+| Auth | cookie | la misma cookie dentro de la app; token de dispositivo para extensiones |
+| Avisos | Web Push | APNs; ambos salen del mismo notificador |
+| Voz | WebSocket `/ws` | el mismo, con captura web o nativa |
+| Compartir | atajo | extensión nativa; ambos a la misma recepción central |
+| Configuración | sección iPhone | la misma sección; la app agrega lo nativo (versión, permisos) |
+
+La web detecta si corre dentro de la app (`JARVIS-iOS` en el user agent, o `Capacitor.isNativePlatform()`) en un solo lugar, `apps/web/src/pwa/platform.ts`, y elige el adaptador: Web Push o APNs, captura web o nativa, `navigator.share` o la hoja nativa.
+
+## Lo que cambia para la web dentro de la app
+
+Revisado en el código de `apps/web` y de Capacitor 9.1.1:
+
+| Uso actual | Archivos | Dentro de la app |
+| --- | --- | --- |
+| Links `target=_blank` y `window.open` | `Cards.tsx`, `markdown.tsx`, `WorkScreen.tsx:112`, `TransferViewer.tsx`, `PublicationsScreen.tsx`, `AIGroup.tsx`, `YoutubeCard.tsx`, `VideoCard.tsx:41`, `TransfersScreen.tsx:465` | Capacitor los abre en Safari, sin la cookie: un adjunto del propio JARVIS da 401. Los del mismo origen se abren dentro de la app; los externos, en una hoja de Safari (`SFSafariViewController`). |
+| Descargas con `download` | `TransfersScreen.tsx:299/476`, `TransferViewer.tsx:320`, `PublicPages.tsx:104`, `PublicationsScreen.tsx:127`, `EditCard.tsx:59` | `WKWebView` no descarga solo: hace falta `WKDownload` y la hoja de compartir o guardar en Archivos. |
+| `navigator.share` | `TransferViewer.tsx:291`, `TransfersScreen.tsx:351`, `VideoCard.tsx:44` | A probar en `WKWebView`; si falla, plugin de compartir nativo. |
+| Web Push y service worker | `hooks.ts:221`, `Conversation.tsx:85`, `public/sw.js` | No hay Web Push en `WKWebView`, y los service workers solo con App-Bound Domains. Los avisos van por APNs; la web no intenta suscribirse dentro de la app. |
+| Detección de modo instalado | `hooks.ts:91`, `welcome.ts:29`, `pwa/platform.ts:17` | La app no es «standalone» para la web: se trata como un modo más. |
+| Micrófono | `audio/engine.ts:201` | `getUserMedia` funciona en `WKWebView` desde iOS 14.3; el permiso lo concede el filtro solo al marco principal. |
+| Wake lock | `conversation/session.ts` | A probar en `WKWebView`; si no está, `isIdleTimerDisabled` nativo durante la llamada. |
+| Hápticos | `haptics.ts` | Mejor con el plugin nativo de hápticos. |
+| Área segura arriba | pantalla de entrada (visto en el simulador) | El logo queda debajo de la Dynamic Island: en la PWA lo tapa la barra de estado opaca, en la app no. La web tiene que respetar `env(safe-area-inset-top)` cuando corre en la app. |
+| Teclado | campos de texto (visto en el simulador) | `WKWebView` agrega la barra de formulario (anterior, siguiente, listo) sobre el teclado; se oculta desde el código nativo. |
+
+## Seguridad del contenedor
+
+Hallazgos en el código de Capacitor 9.1.1 (`node_modules/@capacitor/ios/Sources/Capacitor`):
+
+- **El puente acepta mensajes de cualquier marco.** `WebViewDelegationHandler.userContentController(_:didReceive:)` no mira de qué marco viene el mensaje. El JavaScript del puente se inyecta solo en el marco principal (`JSExport.swift`, `forMainFrameOnly: true`), pero el canal `bridge` queda abierto para los iframes. JARVIS muestra iframes de YouTube y de las apps que construyen los agentes (`p.lminervino18.com/a/…`): sin filtro, podrían llamar plugins nativos.
+- **El micrófono se concede a cualquier origen.** `requestMediaCapturePermissionFor` responde `.grant` siempre.
+- **`CapacitorCookies` y `CapacitorHttp`** exponen cookies y pedidos nativos a la web. JARVIS no los necesita.
+
+Medidas en la prueba de concepto:
+
+- `apps/ios/ios/App/App/CapacitorView.swift`: `TrustedFrameGuard` reemplaza el manejador del canal `bridge` y el delegado de interfaz. Solo deja pasar mensajes del marco principal con origen `https://jarvis.lminervino18.com`, y concede el micrófono solo a ese marco. El resto lo delega en Capacitor.
+- `apps/ios/capacitor.config.json`: `CapacitorCookies` y `CapacitorHttp` apagados; sin vista previa de links.
+- Pendiente con la app instalable: abrir lo externo fuera de la vista web del puente y lista de navegación permitida.
+
+Además, la app no guarda secretos de firma ni del servidor: solo el token de dispositivo propio, en el llavero, revocable desde Configuración.
+
+## Prueba de concepto (`feat/ios-app`)
+
+- `apps/ios`: paquete `@jarvis/ios` con Capacitor 9.1.1, proyecto Xcode generado en Linux con Swift Package Manager (sin CocoaPods), bundle `com.lminervino18.jarvis`, iOS 16 o posterior, español, solo vertical, ícono y splash de JARVIS.
+- `.github/workflows/ios.yml`: en un runner `macos-26` (gratis porque el repositorio es público) instala, sincroniza, compila para el simulador sin firmar, abre la app, saca una captura y la sube como artefacto.
+- Reversión: borrar `apps/ios` y el workflow; nada más depende de ellos.
+
+Probado (CI, run 48810302941, 2026-12-11): compila, se instala en el simulador de iPhone y carga `https://jarvis.lminervino18.com` hasta la pantalla de entrada, con el autocompletado de contraseñas de iOS. Encontrado: el área segura de arriba y la barra del teclado (tabla de arriba). No probado: nada en un iPhone real; entrar, llamada y avisos dentro de la app.
+
+## Fuentes
+
+- Capacitor, configuración: https://capacitorjs.com/docs/config
+- Capacitor, iOS: https://capacitorjs.com/docs/ios
+- Código de `@capacitor/ios` 9.1.1: `WebViewDelegationHandler.swift`, `JSExport.swift`, `CAPBridgeViewController.swift`
+- WebKit, App-Bound Domains: https://webkit.org/blog/10882/app-bound-domains/
+- Apple, `WKDownload`: https://developer.apple.com/documentation/webkit/wkdownload
+- Apple, `WKUIDelegate` y el permiso de captura por marco (iOS 15): https://developer.apple.com/documentation/webkit/wkuidelegate

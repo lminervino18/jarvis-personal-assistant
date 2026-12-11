@@ -19,7 +19,7 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
   | voz | voz | 95 |
 
   Se escribe y se escucha. Las llamadas casi desaparecieron: hubo 6 turnos de voz desde el 01-12.
-- **Avisos en 30 días** (outbox, `kind = push`): 175 enviados, 0 muertos, unos 6 por día con picos de 23.
+- **Avisos en 30 días** (outbox, `kind = push`): 158 enviados, 0 muertos, unos 5 por día con picos de 23. La primera versión decía 175 por un error de suma; la consulta del 2026-12-11 confirma 158.
 
   | Fuente | Avisos | Fuente | Avisos |
   | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
   | whatsapp-code | 15 | chat-study | 3 |
   | edit | 12 | lead | 3 |
   | video | 12 | lead-digest | 2 |
-  | app | 10 | otros cinco | 1 cada uno |
+  | app | 10 | otros cuatro | 1 cada uno |
   | abajo | 9 | | |
 
 - **Suscripciones push:** 4, todas iPhone, creadas el 22-11, 24-11, 25-11 y 04-12. Las 4 tuvieron un envío correcto el 11-12 a las 11:50 y ninguna falla.
@@ -69,7 +69,7 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
   - Guardia SSRF sobre el endpoint.
   - Cuerpo genérico para recordatorios sensibles.
   - Estado en Configuración (`PushStatusSource`).
-- **Evidencia.** 175 entregas en 30 días sin muertos.
+- **Evidencia.** 158 entregas en 30 días sin muertos.
 - **Parcial.**
   - Todo sale con `urgency: high` y TTL de 6 h (`sender.ts`).
   - No hay niveles, horario de silencio, resumen ni agrupación.
@@ -183,6 +183,16 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
 
 - **Implementado.** Vitest en server y web. Hay pruebas de PWA (`pwa.test.ts`, `sw.test.ts`), de la sesión de voz y del push del servidor.
 - **No hay pruebas sobre el iPhone real.** Este documento las reemplaza con un procedimiento manual (`testing.md`).
+
+## Reverificación para la app nativa (2026-12-11, tarde)
+
+Antes de diseñar la app se volvió a consultar producción y el repositorio:
+
+- Sin commits nuevos en `main` después de `f605113`, sin otras sesiones de trabajo y sin decisiones guardadas en la página: la investigación anterior sigue vigente.
+- 4 suscripciones push, todas con envío correcto el 11-12 y ninguna falla; 0 dispositivos emparejados.
+- 158 avisos en 30 días; 6 turnos de voz desde el 01-12 (5 completos y 1 cancelado). El último turno de voz fue el 08-12.
+- Lo que la web tiene que adaptar dentro de la app (links `_blank`, descargas, Web Push, micrófono, wake lock) está en `native.md`, con archivo y línea.
+- Lo que el servidor reusa sin cambios: cookie y verificación de origen (la app carga el mismo origen), WebSocket y protocolo de voz, herramientas, outbox, adjuntos y Transferencias.
 
 ## Lo más importante
 

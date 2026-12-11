@@ -1,4 +1,4 @@
-# Qué permite el iPhone sin app nativa (investigado 2026-12-11)
+# Qué permite el iPhone: web, Atajos y app nativa (investigado 2026-12-11)
 
 Verificado contra fuentes oficiales: WebKit, Apple Support y la base de compatibilidad de MDN (`mdn/browser-compat-data`, leída el 2026-12-11). Donde las fuentes no alcanzan, se marca *no verificado* y se prueba en el teléfono (`testing.md`).
 
@@ -77,7 +77,7 @@ Estados de la tabla: **confirmado**, **limitado** (anda con condiciones), **no v
 
 ## Imposible sin app nativa
 
-Esto queda documentado pero fuera del proyecto. Sería la lista de una app nativa futura:
+Con la app privada firmada por la empresa (`native.md`), todo esto pasa a ser posible, con los límites de la sección siguiente:
 
 - palabra de activación propia («JARVIS») sin pasar por Siri;
 - llamada con la pantalla bloqueada o en segundo plano (CallKit, audio en background);
@@ -90,6 +90,33 @@ Esto queda documentado pero fuera del proyecto. Sería la lista de una app nativ
 - app de Apple Watch;
 - extensión de Compartir con interfaz propia;
 - App Intents, es decir frases de Siri sin decir el nombre del atajo.
+
+## Con la app nativa
+
+Investigado el 2026-12-11 sobre la documentación de Apple, WWDC25 y WWDC26. «A probar» quiere decir que se confirma en el iPhone del dueño.
+
+| Función | iOS mín. | Límites reales | Estado |
+| --- | --- | --- | --- |
+| Micrófono en segundo plano (llamada) | 16 | Con `AVAudioSession` nativa y modo de audio en segundo plano; tiene que empezar con la app abierta. La vista web no sirve: WebKit suspende el JavaScript y corta la captura en segundo plano (WebKit 233419, 241480; foros 689182, 698961) | confirmado |
+| Extensión de Compartir | 8 | Unos 120 MB de memoria: los archivos grandes se copian al App Group y se suben con `URLSession` en segundo plano | confirmado |
+| Subida larga con progreso del sistema (`BGContinuedProcessingTask`) | 26 | La empieza el usuario; iOS muestra el progreso | confirmado |
+| Widgets | 14 (botones 17) | Refresco con cupo; desde iOS 26, push de widgets (`apns-push-type: widgets`) también con cupo | confirmado |
+| Actividades en vivo y Dynamic Island | 16.1 | 8 h activas y hasta 12 h en la pantalla bloqueada; cupo de actualizaciones de prioridad 10 y de push-to-start | confirmado |
+| Controles del Centro de control, pantalla bloqueada y botón de acción | 18 | El botón de acción, desde iPhone 15 Pro | confirmado |
+| App Intents y frases de Siri | 16 | La Siri nueva con IA está en beta y en inglés; en español, frases fijas | confirmado |
+| Intents largos con progreso (`LongRunningIntent`) | 27 | Progreso como actividad en vivo con botón para detener | confirmado (WWDC26) |
+| Botones y respuesta en los avisos | 10 | `authenticationRequired` para aprobar | confirmado |
+| Avisos sensibles al tiempo | 15 | No necesitan permiso de Apple; los críticos sí y son para salud o seguridad | confirmado |
+| Alarmas propias (AlarmKit) | 26 | Necesita `NSAlarmKitUsageDescription`; reportes de alarmas tardías con el teléfono bloqueado en 26.x | limitado |
+| Cámara desde la pantalla bloqueada (`LockedCameraCapture`) | 18 | Sin red dentro de la extensión | a probar |
+| Inteligencia visual (`IntentValueQuery`) | 26 | Solo iPhone con Apple Intelligence | a probar |
+| Transcripción en el teléfono (`SpeechAnalyzer`) | 26 | Español según reportes de terceros; no en el simulador ni en algunos modelos | a probar |
+| Modelo en el teléfono (Foundation Models) | 26 | Solo con Apple Intelligence; idioma a confirmar | a probar |
+| CarPlay para apps de voz conversacional | 26.4 | Permiso de Apple; sin palabra de activación y sin texto | requiere Apple |
+| Passkeys dentro de la app | 16 | Dominio asociado `webcredentials` | confirmado |
+| Palabra de activación propia siempre escuchando | — | iOS no la permite a terceros | imposible |
+| Leer mensajes o avisos de otras apps | — | iOS no lo permite; solo lo que el dueño comparte | imposible |
+| Audios de voz de WhatsApp por Compartir | — | WhatsApp no los exporta; fotos, videos y documentos sí | imposible |
 
 ## Fuentes
 
@@ -107,4 +134,18 @@ Esto queda documentado pero fuera del proyecto. Sería la lista de una app nativ
 - Apple, Apple Intelligence en Atajos: https://support.apple.com/guide/shortcuts/tpg3vrvwmclv
 - Apple, Anunciar notificaciones: https://support.apple.com/102536
 - Cherri: https://github.com/electrikmilk/cherri
+- Apple, ActivityKit: https://developer.apple.com/documentation/activitykit
+- Apple, WidgetKit: https://developer.apple.com/documentation/widgetkit
+- Apple, App Intents: https://developer.apple.com/documentation/appintents
+- Apple, AlarmKit: https://developer.apple.com/documentation/alarmkit
+- Apple, LockedCameraCapture: https://developer.apple.com/documentation/lockedcameracapture
+- Apple, BGContinuedProcessingTask: https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask
+- Apple, SpeechAnalyzer: https://developer.apple.com/documentation/speech/speechanalyzer
+- Apple, Foundation Models: https://developer.apple.com/documentation/foundationmodels
+- Apple, UserNotifications: https://developer.apple.com/documentation/usernotifications
+- Apple, CarPlay: https://developer.apple.com/carplay/
+- Apple, sesiones de WWDC26 sobre App Intents (LongRunningIntent, CancellableIntent): https://developer.apple.com/videos/
+- WebKit bugs de audio en segundo plano: https://bugs.webkit.org/show_bug.cgi?id=233419, https://bugs.webkit.org/show_bug.cgi?id=241480
+- Apple Developer Forums 689182 y 698961 (micrófono de `WKWebView` en segundo plano)
+- WhatsApp, compartir archivos: https://faq.whatsapp.com/
 - Reportes de comunidad citados: Apple Developer Forums 726793, 762582, 765516 y 797233; Apple Discussions 256072200; talk.automators.fm («Get Workouts from Health Not Working When iPhone Locked»); community.glideapps.com («iOS 26 beta: Opening an installed web-app»).
