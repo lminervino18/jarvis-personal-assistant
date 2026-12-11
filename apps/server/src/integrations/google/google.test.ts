@@ -15,7 +15,7 @@ async function expectConnectFailure(promise: Promise<unknown>, reason: string) {
 }
 
 describe("google oauth", () => {
-  it("builds a PKCE authorization URL for offline Gmail and Drive access", () => {
+  it("builds a PKCE authorization URL for offline Gmail, Drive and Calendar access", () => {
     const { verifier, challenge } = createPkcePair();
     expect(challenge).toBe(createHash("sha256").update(verifier).digest("base64url"));
 
@@ -23,7 +23,7 @@ describe("google oauth", () => {
     const url = new URL(connector.authorizationUrl("personal"));
     expect(url.origin + url.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
     expect(url.searchParams.get("scope")).toBe(
-      "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive",
+      "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.app.created",
     );
     expect(url.searchParams.get("access_type")).toBe("offline");
     expect(url.searchParams.get("prompt")).toBe("consent");

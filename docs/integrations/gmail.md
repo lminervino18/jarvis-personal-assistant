@@ -4,7 +4,7 @@ Reading, sending, labeling, organizing and trashing mail in the owner's Gmail th
 
 ## Behavior
 
-- Scopes: `openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive`. Reading (`gmail_search`, `gmail_get_thread`, `gmail_labels`) only issues `GET` requests to `users.messages.list`, `users.messages.get` (metadata), `users.threads.get` and `users.labels.list`; reading never modifies labels or marks as read.
+- Scopes: `openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.app.created` (Calendar: `docs/integrations/calendar.md`). Reading (`gmail_search`, `gmail_get_thread`, `gmail_labels`) only issues `GET` requests to `users.messages.list`, `users.messages.get` (metadata), `users.threads.get` and `users.labels.list`; reading never modifies labels or marks as read.
 - Organizing and cleaning (`gmail.modify`):
   - `gmail_labels` lists user and system labels (`personal`, `work`, or `all`).
   - `gmail_create_label` and `gmail_update_label` create (supporting nested `Parent/Child` names), rename and delete user-created labels; system labels cannot be renamed or deleted.

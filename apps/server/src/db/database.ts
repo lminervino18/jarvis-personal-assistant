@@ -39,6 +39,7 @@ import { sql as leadsPipelineSql } from "./migrations/035-leads-pipeline.js";
 import { sql as leadEmailsSql } from "./migrations/036-lead-emails.js";
 import { sql as leadConversationsSql } from "./migrations/037-lead-conversations.js";
 import { sql as voiceCallsSql } from "./migrations/038-voice-calls.js";
+import { sql as calendarGoogleSql } from "./migrations/039-calendar-google.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -98,6 +99,7 @@ export const migrations: Migration[] = [
   { version: 36, name: "lead-emails", sql: leadEmailsSql },
   { version: 37, name: "lead-conversations", sql: leadConversationsSql },
   { version: 38, name: "voice-calls", sql: voiceCallsSql },
+  { version: 39, name: "calendar-google", sql: calendarGoogleSql },
 ];
 
 /**

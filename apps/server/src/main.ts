@@ -18,6 +18,7 @@ import { saveBuildFiles } from "./build-chat/build-files.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { CallLog } from "./voice/call-log.js";
+import { GoogleCalendarSync } from "./agenda/google-calendar-sync.js";
 import { ImageService } from "./images/image-service.js";
 import { CodexImages } from "./images/codex-image.js";
 import { AiVideoService } from "./ai-videos/ai-video-service.js";
@@ -144,6 +145,12 @@ const gmail = createGmailIntegration({
   timezone: config.timezone,
 });
 
+const CALENDAR_SYNC_MS = 60_000;
+if (gmail.calendar) {
+  const calendarSync = new GoogleCalendarSync({ db, ...gmail.calendar, timezone: config.timezone, log: logger });
+  setInterval(() => void calendarSync.runOnce(new Date()), CALENDAR_SYNC_MS).unref();
+}
+
 const whatsapp = new WhatsAppStatusSource(db, config.timezone, tokenCipher ? new PairingStore(db, tokenCipher) : undefined);
 const connections = createConnections({ db, env: process.env, cipher: tokenCipher, publicOrigin: config.publicOrigin, gmailAccounts: gmail.accounts, whatsapp });
 const youtube = new YoutubeService({ apiKey: process.env.YOUTUBE_API_KEY });
@@ -200,7 +207,7 @@ const services: ToolServices = {
   timezone: config.timezone,
   backupRetentionDays: Number(process.env.BACKUP_RETENTION_DAYS ?? 30),
   answeringChats: new Set<string>(),
-  statusSources: [gmail.statusSource, whatsapp, youtube, connections.statusSource, ...(gmail.driveStatus ? [gmail.driveStatus] : [])],
+  statusSources: [gmail.statusSource, whatsapp, youtube, connections.statusSource, ...(gmail.driveStatus ? [gmail.driveStatus] : []), ...(gmail.calendarStatus ? [gmail.calendarStatus] : [])],
   drive: gmail.drive ? { ...gmail.drive, ...(driveUploads ? { uploads: driveUploads } : {}) } : undefined,
   gmail: gmail.service,
   youtube,

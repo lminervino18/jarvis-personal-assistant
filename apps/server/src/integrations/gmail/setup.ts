@@ -7,7 +7,8 @@ import type { IntegrationStatusSource } from "../../tools/types.js";
 import { GoogleAccessTokens } from "../google/access-tokens.js";
 import { GoogleAccountStore } from "../google/account-store.js";
 import { GoogleConnector } from "../google/connector.js";
-import { DRIVE_SCOPE, GMAIL_MODIFY_SCOPE, GoogleOAuthClient } from "../google/oauth-client.js";
+import { CALENDAR_APP_SCOPE, DRIVE_SCOPE, GMAIL_MODIFY_SCOPE, GoogleOAuthClient } from "../google/oauth-client.js";
+import { GoogleCalendarClient } from "../calendar/calendar-client.js";
 import { DriveClient } from "../drive/drive-client.js";
 import type { DriveServices } from "../../tools/drive-tools.js";
 import { OAuthStateStore } from "../oauth-states.js";
@@ -42,6 +43,9 @@ export interface GmailIntegration {
   /** Google Drive through the same accounts; undefined when Google is not configured. */
   drive?: DriveServices;
   driveStatus?: IntegrationStatusSource;
+  /** The «JARVIS» calendar in the personal account; undefined when Google is not configured. */
+  calendar?: { client: GoogleCalendarClient; ready(): boolean };
+  calendarStatus?: IntegrationStatusSource;
   registerRoutes(app: FastifyInstance, helpers: RouteHelpers): void;
 }
 
@@ -81,6 +85,10 @@ export function createGmailIntegration(deps: GmailIntegrationDeps): GmailIntegra
     const account = accounts.get(label);
     return account?.status === "connected" && account.scopes.includes(DRIVE_SCOPE);
   };
+  const calendarReady = () => {
+    const account = accounts.get("personal");
+    return account?.status === "connected" && account.scopes.includes(CALENDAR_APP_SCOPE);
+  };
   const manageReady = (label: GmailAccountLabel) => {
     const account = accounts.get(label);
     return account?.status === "connected" && account.scopes.includes(GMAIL_MODIFY_SCOPE);
@@ -93,6 +101,14 @@ export function createGmailIntegration(deps: GmailIntegrationDeps): GmailIntegra
         driveReady("personal")
           ? { provider: "drive", account: accounts.get("personal")?.email, status: "connected", detail: "Manejo el Drive del dueño; lo que guardo va a la carpeta Jarvis." }
           : { provider: "drive", status: "disconnected", detail: "Se conecta reconectando la cuenta de Google personal desde Configuración." },
+      ],
+    },
+    calendar: { client: new GoogleCalendarClient(tokens, deps.fetchFn), ready: calendarReady },
+    calendarStatus: {
+      status: async () => [
+        calendarReady()
+          ? { provider: "calendar", account: accounts.get("personal")?.email, status: "connected", detail: "Tu agenda se copia al calendario «JARVIS» de tu Google, y lo que cambies ahí vuelve a JARVIS." }
+          : { provider: "calendar", status: "disconnected", detail: "Se conecta reconectando la cuenta de Google personal desde Configuración." },
       ],
     },
     accounts: () => accounts.list().map(({ label, email, status }) => ({ label, email, status, drive: driveReady(label), manage: manageReady(label) })),

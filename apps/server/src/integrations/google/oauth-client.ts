@@ -8,7 +8,9 @@ export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 export const GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
 /** Full access to the owner's Drive: organize, upload, share and read files others shared with them. */
 export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
-const SCOPES = ["openid", "email", GMAIL_READONLY_SCOPE, GMAIL_SEND_SCOPE, GMAIL_MODIFY_SCOPE, DRIVE_SCOPE];
+/** Lets JARVIS create its own calendars and manage their events; it cannot see the owner's other calendars. */
+export const CALENDAR_APP_SCOPE = "https://www.googleapis.com/auth/calendar.app.created";
+const SCOPES = ["openid", "email", GMAIL_READONLY_SCOPE, GMAIL_SEND_SCOPE, GMAIL_MODIFY_SCOPE, DRIVE_SCOPE, CALENDAR_APP_SCOPE];
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
