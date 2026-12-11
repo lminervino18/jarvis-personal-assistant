@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "publish/**"]
   pull_request:
 
 permissions:
@@ -82,6 +82,32 @@ jobs:
           docker run --rm --volume "$PWD:/repo"
           --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/repo
           "$GITLEAKS_IMAGE" git --redact --no-banner --verbose /repo
+
+  images:
+    if: github.event_name == 'push'
+    needs: [check, docker, secrets, workflows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to the GitHub registry
+        run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push the images the server pulls
+        run: infra/scripts/push-images.sh "$GITHUB_SHA"
+        env:
+          JARVIS_REGISTRY: ghcr.io/${{ github.repository_owner }}
+      - name: Remove old images from the registry
+        continue-on-error: true
+        run: infra/scripts/prune-registry.sh "$GITHUB_REPOSITORY_OWNER"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   workflows:
     runs-on: ubuntu-24.04
