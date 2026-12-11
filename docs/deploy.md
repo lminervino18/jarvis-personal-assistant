@@ -124,11 +124,7 @@ Local voice also needs `STT_PROVIDER=faster-whisper`, `FASTER_WHISPER_URL=http:/
 
 Since 2026-12-11 (owner's decision) nothing heavy runs on the server. Every push to `main` or to a `publish/` branch runs the `ci` workflow, and once lint, typecheck, tests and the image checks pass, its `images` job builds the five images (`jarvis`, `jarvis-video`, `jarvis-agent-runner`, `jarvis-warp`, `jarvis-backup`) and pushes them to GitHub's registry tagged with the commit. Layers are cached in the registry (`jarvis-cache`), so a deploy downloads only what changed. The same job keeps the newest 20 versions of each image and removes the rest (`infra/scripts/prune-registry.sh`). GitHub does not charge for its container registry today and promises a month's notice before it does.
 
-The images are private: they carry third-party binaries (Claude Code, Antigravity) that must not be redistributed. The host logs in once, as `deploy`, with a classic GitHub token that has only `read:packages`:
-
-```bash
-docker login ghcr.io --username <owner> --password-stdin   # paste the token, then Ctrl-D
-```
+The packages are public, like the repository, so the server pulls them with no login (owner's decision, 2026-12-11). They hold nothing secret: the code is the repository's and the bundled tools (Claude Code, Antigravity, Codex, yt-dlp) are their vendors' public downloads. To make them private, change each package's visibility on GitHub and log the host in once, as `deploy`, with a classic token that has only `read:packages`: `docker login ghcr.io --username <owner> --password-stdin`.
 
 ## 5. Check it works
 
