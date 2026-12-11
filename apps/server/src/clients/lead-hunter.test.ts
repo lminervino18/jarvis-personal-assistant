@@ -130,8 +130,11 @@ describe("LeadHunter", () => {
       ["Bakery landing", "https://www.upwork.com/jobs/~01abc?utm=x"],
       ["React dashboard", "https://news.ycombinator.com/item?id=1"],
     ]);
-    expect(env.sent.map((entry) => entry.kind)).toEqual(["chat_message", "push"]);
-    expect(env.sent[0]?.payload.text).toMatch(/^Te invitaron en Contra: Dashboard invite/);
+    const chats = env.sent.filter((entry) => entry.kind === "chat_message").map((entry) => entry.payload.text);
+    expect(chats).toHaveLength(2);
+    expect(env.sent.filter((entry) => entry.kind === "push")).toHaveLength(2);
+    expect(chats.find((text) => text?.startsWith("Te invitaron en Contra: Dashboard invite"))).toBeDefined();
+    expect(chats.find((text) => text?.startsWith("Pedido que vale la pena en Upwork: Bakery landing · USD 400 · 82/100."))).toBeDefined();
 
     await env.hunter.tick(at("2026-12-09T10:05:00Z"));
     expect(env.calls.filter((call) => call.role === "fast")).toHaveLength(fast.length);
@@ -143,7 +146,9 @@ describe("LeadHunter", () => {
       items: () => [job("gmail:m1", "Landing", 90, "https://www.workana.com/job/landing"), job("gmail:m1", "App", 75, "https://www.workana.com/job/app"), job("gmail:m1", "Logo", 30, "https://www.workana.com/job/logo")],
     });
     await env.hunter.tick(at("2026-12-09T12:00:00Z"));
-    expect(env.sent).toEqual([]);
+    expect(env.sent.map((entry) => entry.kind)).toEqual(["chat_message", "push"]);
+    expect(env.sent[0]?.payload.text).toMatch(/^Pedido que vale la pena en Workana: Landing/);
+    env.sent.length = 0;
 
     await env.hunter.tick(at("2026-12-09T13:00:00Z"));
 
@@ -164,7 +169,7 @@ describe("LeadHunter", () => {
     let fail = true;
     const env = setup({
       mails: [{ id: "m1", from: "jobs@workana.com", subject: "Proyectos", body: "uno" }],
-      items: () => [job("gmail:m1", "Landing", 90, "https://www.workana.com/job/landing")],
+      items: () => [job("gmail:m1", "Landing", 75, "https://www.workana.com/job/landing")],
       proposal: () => { if (fail) throw new Error("quota"); return "Hola, lo armo."; },
     });
     await env.hunter.tick(at("2026-12-09T13:00:00Z"));
@@ -265,7 +270,7 @@ describe("LeadHunter platform messages", () => {
 
 describe("LeadHunter applications by mail", () => {
   const request = (id: number, contact: string): Post => ({ id, text: `SEEKING FREELANCER | Acme ${id} | React dashboard | Remote<p>Email ${contact} with HN in the subject.`, created_at: "2026-12-08T10:00:00Z" });
-  const mailJob = (id: number, email: string, score = 80): Item => ({ ...job(`hn:${id}`, `Acme ${id} full stack`, score), email });
+  const mailJob = (id: number, email: string, score = 75): Item => ({ ...job(`hn:${id}`, `Acme ${id} full stack`, score), email });
   const mail = (body: string) => JSON.stringify({ subject: "HN: React contract", body });
 
   it("emails a request that asks for applications by mail once, from the configured account, and moves it to sent", async () => {
@@ -294,7 +299,7 @@ describe("LeadHunter applications by mail", () => {
   it("leaves an application as a proposal when its mail carries a foreign link or cannot go out", async () => {
     const env = setup({
       posts: [request(4, "jobs@acme.io"), request(5, "hiring@beta.dev")],
-      items: (prompt) => [...(prompt.includes("hn:4") ? [mailJob(4, "jobs@acme.io", 90)] : []), ...(prompt.includes("hn:5") ? [mailJob(5, "hiring@beta.dev", 80)] : [])],
+      items: (prompt) => [...(prompt.includes("hn:4") ? [mailJob(4, "jobs@acme.io", 78)] : []), ...(prompt.includes("hn:5") ? [mailJob(5, "hiring@beta.dev", 75)] : [])],
       proposal: (prompt) => mail(prompt.includes("Acme 4") ? "See https://evil.example.com/cv" : "Hi, see https://lminervino18.com/projects"),
       failSend: (to) => to === "hiring@beta.dev",
     });

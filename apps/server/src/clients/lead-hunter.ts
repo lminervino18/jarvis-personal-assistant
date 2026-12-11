@@ -15,6 +15,7 @@ const BATCH_SIZE = 6;
 const DIGEST_HOUR = 10;
 const MAX_PROPOSALS = 5;
 const MIN_SCORE = 60;
+const ALERT_SCORE = 80;
 const PENDING_WINDOW_MS = 3 * 24 * 3_600_000;
 const CALL_TIMEOUT_MS = 3 * 60_000;
 const DETAILS_LIMIT = 3_000;
@@ -108,7 +109,7 @@ export function linksAllowed(text: string, profile: string): boolean {
 /** Leaves a message in the chat and a notification that opens Trabajo, once per key. */
 export function notifyOwner(outbox: Pick<Outbox, "enqueue">, key: string, text: string, cards: Card[], now: Date, push = text): void {
   outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
-  outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, body: push.slice(0, 180), tag: key, url: "/trabajo" } }, now);
+  outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "leads", body: push.slice(0, 180), tag: key, url: "/trabajo" } }, now);
 }
 
 function dedupeKey(item: FoundItem, input: LeadInput, link: string | null): string {
@@ -290,6 +291,7 @@ export class LeadHunter {
         if (!lead || lead.status === "skipped") continue;
         found += 1;
         if (lead.kind !== "job") await this.answer(lead, added ? undefined : previous, input.key, profile, now);
+        else if (added && lead.score >= ALERT_SCORE) this.alertJob(lead, now);
       }
     }
     if (inputs.length) this.deps.log.info({ read: inputs.length, found }, "lead hunt collected");
@@ -324,6 +326,15 @@ export class LeadHunter {
       this.deps.log.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "lead reply draft failed");
       return undefined;
     }
+  }
+
+  /** A request good enough not to wait for the digest: the owner hears about it now, the proposal still comes at 10. */
+  private alertJob(lead: Lead, now: Date): void {
+    const source = sourceLabel(lead.source);
+    const head = `Pedido que vale la pena en ${source}: ${lead.title}${lead.budget ? ` · ${lead.budget}` : ""} · ${lead.score}/100.`;
+    const text = `${head} ${lead.reason}\nLa propuesta va en el resumen de las ${DIGEST_HOUR}; si la querés antes, pedímela.`;
+    const cards: Card[] = lead.url ? [{ kind: "link", url: lead.url, title: lead.title, description: `Abrir en ${source}` }] : [];
+    this.notify(`lead-alert:${lead.id}`, text, cards, now, head);
   }
 
   private alert(lead: Lead, reply: string | undefined, inputKey: string, now: Date): void {
