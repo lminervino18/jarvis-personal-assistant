@@ -14,6 +14,7 @@ import { SectionNav, type Section } from "./SectionNav.js";
 import { Settings, SettingsSheet } from "./SettingsSheet.js";
 import { PublicationsScreen } from "./PublicationsScreen.js";
 import { WorkScreen } from "./WorkScreen.js";
+import { AgendaScreen } from "./AgendaScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
 import { attachTransfer } from "../transfers/api.js";
@@ -25,7 +26,7 @@ interface Props {
   demo?: boolean;
 }
 
-type Panel = "jarvis" | "build" | "settings" | "voice" | "transfers" | "publications" | "work";
+type Panel = "jarvis" | "agenda" | "build" | "settings" | "voice" | "transfers" | "publications" | "work";
 
 const PANEL_PATHS: Record<string, Panel> = {
   "/voz": "voice",
@@ -34,6 +35,7 @@ const PANEL_PATHS: Record<string, Panel> = {
   "/creaciones": "publications",
   "/publicaciones": "publications",
   "/trabajo": "work",
+  "/agenda": "agenda",
 };
 
 const WIDE_QUERY = "(min-width: 900px)";
@@ -172,6 +174,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const transfers = (embedded: boolean) => <TransfersScreen embedded={embedded} onClose={closePanel} />;
   const publications = (embedded: boolean) => <PublicationsScreen embedded={embedded} onClose={closePanel} />;
   const work = (embedded: boolean) => <WorkScreen embedded={embedded} onClose={closePanel} />;
+  const agenda = (embedded: boolean) => <AgendaScreen embedded={embedded} onClose={closePanel} />;
 
   const chat = (
     <ChatView
@@ -216,6 +219,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
           {panel === "transfers" && transfers(true)}
           {panel === "publications" && publications(true)}
           {panel === "work" && work(true)}
+          {panel === "agenda" && agenda(true)}
           {panel === "settings" && (
             <section className="settings-page" aria-labelledby="settings-page-title">
               <h2 id="settings-page-title">Configuración</h2>
@@ -267,6 +271,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {panel === "transfers" && transfers(false)}
       {panel === "publications" && publications(false)}
       {panel === "work" && work(false)}
+      {panel === "agenda" && agenda(false)}
       <SectionDrawer enabled={!snapshot.callActive} open={drawer && !snapshot.callActive} onOpenChange={setDrawer}>
         {sections}
       </SectionDrawer>

@@ -2,11 +2,12 @@ import type { CSSProperties, ReactNode } from "react";
 import type { AssistantState } from "@jarvis/contracts";
 import { Core } from "../core/Core.js";
 import type { LevelReading } from "../core/core-style.js";
-import { BriefcaseIcon, GearIcon, GlobeIcon, HammerIcon, TransferIcon } from "./icons.js";
+import { BriefcaseIcon, CalendarIcon, GearIcon, GlobeIcon, HammerIcon, TransferIcon } from "./icons.js";
 
-export type Section = "jarvis" | "transfers" | "publications" | "work" | "build" | "settings";
+export type Section = "jarvis" | "agenda" | "transfers" | "publications" | "work" | "build" | "settings";
 
 const SECTIONS: { id: Exclude<Section, "jarvis">; label: string; icon: ReactNode }[] = [
+  { id: "agenda", label: "Agenda", icon: <CalendarIcon /> },
   { id: "transfers", label: "Archivos", icon: <TransferIcon /> },
   { id: "publications", label: "Creaciones", icon: <GlobeIcon /> },
   { id: "work", label: "Trabajo", icon: <BriefcaseIcon /> },

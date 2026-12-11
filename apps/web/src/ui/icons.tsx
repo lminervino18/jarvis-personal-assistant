@@ -72,6 +72,10 @@ export function MenuIcon({ size = 20 }: { size?: number }) {
   return <Icon size={size} d="M4 7h16v2H4V7Zm0 8h10v2H4v-2Z" />;
 }
 
+export function CalendarIcon({ size = 20 }: { size?: number }) {
+  return <Icon size={size} d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2ZM5 10v10h14V10H5Zm2 2h4v4H7v-4Z" />;
+}
+
 export function BriefcaseIcon({ size = 20 }: { size?: number }) {
   return <Icon size={size} d="M20 6h-4V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2Zm-6 0h-4V4h4v2Z" />;
 }

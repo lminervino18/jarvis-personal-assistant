@@ -2,33 +2,24 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { copyText } from "../cards/DocumentCard.js";
 import { useDialogFocus } from "../hooks.js";
 import {
-  addDays,
   byColumn,
   cardMeta,
   COLUMNS,
   fetchBoard,
-  fetchCalendar,
-  formatTime,
   formatUsd,
   formatWhen,
   MOVE_LABELS,
   moveCard,
   movesFor,
   upcomingMeetings,
-  weekDays,
-  weekLabel,
-  weekStart,
   type Board,
   type BoardCard,
-  type CalendarEntry,
   type MoveTarget,
 } from "../work/api.js";
 
 const BOARD_REFRESH_MS = 20_000;
-const CALENDAR_REFRESH_MS = 60_000;
 const COPIED_MS = 2_000;
 
-type View = "board" | "calendar";
 
 function Moves({ card, onMoved }: { card: BoardCard; onMoved(): void }) {
   const [asking, setAsking] = useState<"meeting" | "paid" | null>(null);
@@ -209,75 +200,16 @@ function BoardView() {
   );
 }
 
-function CalendarView() {
-  const [start, setStart] = useState(() => weekStart(new Date()));
-  const [events, setEvents] = useState<CalendarEntry[] | "loading" | "failed">("loading");
-  const refresh = useCallback(() => void fetchCalendar(start, addDays(start, 7)).then((next) => setEvents(next ?? "failed")), [start]);
-  useEffect(() => {
-    setEvents("loading");
-    refresh();
-    const timer = setInterval(refresh, CALENDAR_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
-
-  const today = new Date().toDateString();
-  return (
-    <>
-      <div className="work-week">
-        <button type="button" className="work-chip" aria-label="Semana anterior" onClick={() => setStart(addDays(start, -7))}>
-          ‹
-        </button>
-        <strong>{weekLabel(start)}</strong>
-        <button type="button" className="work-chip" aria-label="Semana siguiente" onClick={() => setStart(addDays(start, 7))}>
-          ›
-        </button>
-        <button type="button" className="work-chip" onClick={() => setStart(weekStart(new Date()))}>
-          Hoy
-        </button>
-      </div>
-      {events === "loading" && <p className="transfer-message">Cargando…</p>}
-      {events === "failed" && <p className="transfer-message">No pude traer la agenda. Probá de nuevo en un rato.</p>}
-      {Array.isArray(events) && (
-        <ol className="work-days">
-          {weekDays(start, events).map(({ date, events: day }) => (
-            <li key={date.toISOString()} className="work-day" data-today={date.toDateString() === today}>
-              <h3>{date.toLocaleDateString("es-AR", { weekday: "long", day: "numeric" })}</h3>
-              {day.length === 0 ? (
-                <p className="work-empty">Libre</p>
-              ) : (
-                <ul>
-                  {day.map((event) => (
-                    <li key={`${event.id}:${event.startUtc}`} className="work-event" data-work={event.work}>
-                      <span className="work-event-time">{event.allDay ? "Todo el día" : formatTime(event.startUtc)}</span>
-                      <span className="work-event-title">{event.title}</span>
-                      {event.location?.startsWith("https://") && (
-                        <a href={event.location} target="_blank" rel="noreferrer noopener">
-                          Entrar
-                        </a>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-    </>
-  );
-}
-
 interface Props {
   onClose(): void;
   embedded?: boolean;
 }
 
 /**
- * Trabajo: the freelance clients board, from the requests JARVIS finds to the ones paid, and the
- * agenda with the client meetings. The owner moves the clients; it refreshes on its own.
+ * Trabajo: the freelance clients board, from the requests JARVIS finds to the ones paid. The owner
+ * moves the clients; it refreshes on its own. Client meetings show in the Agenda.
  */
 export function WorkScreen({ onClose, embedded }: Props) {
-  const [view, setView] = useState<View>("board");
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
 
@@ -298,7 +230,7 @@ export function WorkScreen({ onClose, embedded }: Props) {
       <header className="build-header">
         <div>
           <h2 id="work-title">Trabajo</h2>
-          <p>Tus clientes freelance, desde los pedidos que encuentra JARVIS hasta los cobrados, y tu agenda.</p>
+          <p>Tus clientes freelance, desde los pedidos que encuentra JARVIS hasta los cobrados.</p>
         </div>
         {!embedded && (
           <button type="button" className="build-done" onClick={onClose}>
@@ -306,15 +238,9 @@ export function WorkScreen({ onClose, embedded }: Props) {
           </button>
         )}
       </header>
-      <div className="publication-tabs" role="tablist" aria-label="Vista">
-        <button type="button" role="tab" aria-selected={view === "board"} className="publication-tab" onClick={() => setView("board")}>
-          Tablero
-        </button>
-        <button type="button" role="tab" aria-selected={view === "calendar"} className="publication-tab" onClick={() => setView("calendar")}>
-          Calendario
-        </button>
+      <div className="build-list work-list">
+        <BoardView />
       </div>
-      <div className="build-list work-list">{view === "board" ? <BoardView /> : <CalendarView />}</div>
     </section>
   );
 }
