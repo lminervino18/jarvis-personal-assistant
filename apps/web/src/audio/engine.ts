@@ -26,6 +26,8 @@ export interface AudioEngine {
   outputLevel(): number;
   startMicrophone(onFrame: (pcm: Int16Array) => void): Promise<void>;
   stopMicrophone(): void;
+  /** Whether the open microphone still delivers audio: iOS ends or mutes it when the app goes away or another app takes it. */
+  microphoneLive?(): boolean;
   /** Gives up an opening that is taking too long: whatever it opens later is closed by itself. */
   abandonMicrophone?(): void;
   /** Frees the audio of an engine that is being replaced. */
@@ -164,6 +166,10 @@ export class WebAudioEngine implements AudioEngine {
     node.connect(sink);
     sink.connect(this.context.destination);
     this.microphone = { stream, source, node, sink };
+  }
+
+  microphoneLive(): boolean {
+    return this.microphone?.stream.getAudioTracks().some((track) => track.readyState === "live" && !track.muted) ?? false;
   }
 
   captureReport(): CaptureReport | null {

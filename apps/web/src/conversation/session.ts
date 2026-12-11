@@ -245,6 +245,17 @@ export class Session {
   wake(): void {
     this.client.retryNow();
     void this.engine?.resume().catch(() => undefined);
+    this.recoverCallMicrophone();
+  }
+
+  /** Back in a call after iOS cut the microphone (screen locked, another app, a phone call): opens it again. */
+  private recoverCallMicrophone(): void {
+    if (!this.callActive || this.callMuted || this.micStarting) return;
+    if (this.micOpen && this.engine?.microphoneLive?.() !== false) return;
+    if (this.captureTurn) this.interruptAssistant("superseded", this.captureTurn);
+    this.captureTurn = null;
+    this.closeMicrophone();
+    void this.openMicrophone(CALL_LISTEN_MS);
   }
 
   /** Sends a typed message, optionally with attachments already uploaded with `POST /api/attachments`. */
@@ -299,6 +310,7 @@ export class Session {
     if (!this.micOpen) await this.openMicrophone(CALL_LISTEN_MS);
     if (!this.micOpen) this.callActive = false;
     this.client.send({ type: "call.state", active: this.callActive });
+    if (this.callActive) this.holdScreen();
     this.emit();
   }
 
@@ -307,6 +319,7 @@ export class Session {
     this.callActive = false;
     this.callMuted = false;
     this.client.send({ type: "call.state", active: false });
+    if (this.dictation !== "recording") this.letScreenSleep();
     this.stopAll();
   }
 
@@ -378,10 +391,14 @@ export class Session {
     this.emit();
   }
 
+  private screenWanted(): boolean {
+    return this.dictation === "recording" || this.callActive;
+  }
+
   private readonly reacquireScreen = (): void => {
-    if (document.visibilityState === "visible" && this.dictation === "recording") {
+    if (document.visibilityState === "visible" && this.screenWanted()) {
       this.wakeLock = null;
-      this.keepScreenOn();
+      this.holdScreen();
     }
   };
 
@@ -390,12 +407,17 @@ export class Session {
       this.setNotice("info", "Llegaste al máximo de 12 minutos: transcribo lo que grabaste.");
       this.stopDictation(this.dictationSend);
     }, DICTATION_LIMIT_MS);
+    this.holdScreen();
+  }
+
+  /** Keeps the screen on while dictating or in a call: if it locks, iOS sends the app away and cuts the microphone. */
+  private holdScreen(): void {
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.reacquireScreen);
     if (this.wakeLock || typeof navigator === "undefined" || !navigator.wakeLock) return;
     navigator.wakeLock
       .request("screen")
       .then((lock) => {
-        if (this.dictation === "recording") this.wakeLock = lock;
+        if (this.screenWanted()) this.wakeLock = lock;
         else void lock.release();
       })
       .catch(() => undefined);
@@ -404,6 +426,10 @@ export class Session {
   private releaseScreen(): void {
     clearTimeout(this.dictationLimitTimer);
     this.dictationLimitTimer = undefined;
+    if (!this.callActive) this.letScreenSleep();
+  }
+
+  private letScreenSleep(): void {
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.reacquireScreen);
     void this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
@@ -860,6 +886,7 @@ export class Session {
         if (this.callActive) this.client.send({ type: "call.state", active: false });
         this.callActive = false;
         this.callMuted = false;
+        if (this.dictation !== "recording") this.letScreenSleep();
         this.closeMicrophone();
         break;
       case "notice":

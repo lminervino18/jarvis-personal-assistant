@@ -93,10 +93,19 @@ class FakeEngine implements AudioEngine {
     this.abandoned++;
   }
 
+  micStarts = 0;
+  micLive = true;
+
   async startMicrophone(onFrame: (pcm: Int16Array) => void): Promise<void> {
     if (this.hangMic) return new Promise<void>(() => {});
     if (this.micError) throw this.micError;
+    this.micStarts++;
+    this.micLive = true;
     this.frames = onFrame;
+  }
+
+  microphoneLive(): boolean {
+    return this.frames !== null && this.micLive;
   }
 
   stopMicrophone(): void {
@@ -694,6 +703,35 @@ describe("speaker, voice notes and calls", () => {
     expect(socket().last("call.state")).toEqual({ type: "call.state", active: true });
     session.endCall();
     expect(socket().last("call.state")).toEqual({ type: "call.state", active: false });
+  });
+
+  it("keeps the screen on for the whole call, so iOS does not lock it and cut the microphone", async () => {
+    const release = vi.fn(async () => {});
+    const request = vi.fn(async () => ({ release }));
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    try {
+      const { session, connect } = setup();
+      connect(true);
+      await session.startCall();
+      await vi.waitFor(() => expect(request).toHaveBeenCalledWith("screen"));
+      session.endCall();
+      await vi.waitFor(() => expect(release).toHaveBeenCalled());
+    } finally {
+      Reflect.deleteProperty(navigator, "wakeLock");
+    }
+  });
+
+  it("opens the microphone again when the owner comes back to a call whose microphone iOS cut", async () => {
+    const { session, engine, connect } = setup();
+    connect(true);
+    await session.startCall();
+    expect(engine().micStarts).toBe(1);
+    session.wake();
+    expect(engine().micStarts).toBe(1);
+    engine().micLive = false;
+    session.wake();
+    await vi.waitFor(() => expect(engine().micStarts).toBe(2));
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, micOpen: true });
   });
 
   it("keeps a call listening past the follow-up window until hang-up, and mutes on demand", async () => {
