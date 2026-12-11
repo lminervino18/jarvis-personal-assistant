@@ -26,13 +26,13 @@ Ordenadas por la selección del dueño del 2026-12-11 (`decisions.md`): sus tres
 - `avisos-inteligentes` con sus categorías y `leads-que-valen`
 - `llamadas-estables`: medir por qué termina cada llamada y cuántos turnos dispara el ruido, como línea base del audio nativo
 
-Estado al 2026-12-11 (implementado y probado con tests; falta desplegar):
+Estado al 2026-12-11 (implementado, probado con tests y desplegado; falta validarlo en el iPhone):
 - Cada aviso lleva su categoría y el despachador aplica la tabla del dueño (`CATEGORY_LEVELS` en `push/notification.ts`): los estudios de chats no suenan; urgente y al instante se distinguen recién con APNs.
 - Una suscripción por tipo de teléfono: la app reenvía la suya al conectarse y el servidor borra las viejas del mismo iPhone.
 - El número del ícono cuenta las aprobaciones pendientes y se limpia al abrir la app.
 - Pedidos de 80 puntos o más avisan al momento; el resto sigue en el resumen de las 10.
 - Llamadas: pantalla encendida toda la llamada y micrófono reabierto si iOS lo cortó.
-- Pendiente con aprobación del dueño: la tabla `voice_calls` (migración) para registrar por qué termina cada llamada.
+- Cada llamada queda en `voice_calls`: por qué terminó y cuántos turnos fueron ruido, otras voces o sin verificar (`docs/voice-call.md`).
 
 **Fase 1. App instalable (MVP).** Espera los pasos del titular de la cuenta de Apple (`signing.md`).
 - `firma-y-entrega`, `app-instalable`
