@@ -15,6 +15,42 @@
   - Alarmas y temporizadores por Atajos, y llamadas por `tel:` con un toque del dueño.
   - Integraciones nuevas como herramientas del MCP `jarvis`, nunca un MCP de terceros.
 
+## Selección del dueño (2026-12-11)
+
+Exportada desde la página de decisiones; el detalle completo vive en su base (`decisions`, `prefs`, `answers`).
+
+**Contexto.**
+- iPhone 15, no Pro, con iOS 27: tiene Dynamic Island, pero no botón de acción ni Apple Intelligence.
+- Auriculares que no son AirPods; reloj Android; sin Apple Watch, CarPlay ni Mac.
+- Prioridades: hablarle desde cualquier lado, compartirle cosas y ver lo que hacen los agentes.
+- Llamadas: «se corta, escucha mucho el fondo y piensa que le estoy hablando».
+- Versiones nativas de la app: se firman solas cuando el revisor aprueba.
+
+**Sí.**
+- Hablar: `boton-accion` (abre la llamada), `llamada-en-segundo-plano` (conversación continua, sigue en el fondo, respuestas habladas y escritas).
+- Compartir: `compartir-con-jarvis` (modo C con resumir, analizar, guardar en Transferencias, adjuntar a la conversación y convertir; destino por defecto Transferencias), `escaner-documentos`, `camara-bloqueada`.
+- Avisos: `avisos-inteligentes`, `avisos-con-botones` (abrir, responder, ignorar), `avisos-urgentes` (solo servidor caído).
+  - Por categoría: aprobaciones, recordatorios, leads y WhatsApp urgentes; agentes, creaciones, descargas y servidor al instante; estudios de chats nunca.
+  - Contenido completo con el teléfono bloqueado; solo por la app del iPhone; número del ícono = aprobaciones pendientes; sin horario de silencio.
+- Pantallas: `widgets-inicio` (hablar, agentes, guardar una idea), `widgets-bloqueo` (agentes, llamada), `actividades-en-vivo` (Construir y agentes, creaciones y la llamada; etapa, progreso medible, tiempo y detener; tocar abre la tarea).
+- Automatizaciones: `buen-dia` (agentes de la noche, pendientes y noticias; hablado y escrito), `cierre-del-dia` (hablado), `airpods-conectar` (opcional).
+- Productividad: `alarmas-reales`, `recordatorios-apple`, `spotlight`, `leads-que-valen`, `agenda-en-calendario` (un calendario propio, conectado del todo y agendado hablando).
+- Personal y dispositivos: `ubicacion-puntual`, `contactos`, `salud-en-resumen`, `esp32-bluetooth`.
+- Voz: `audio-nativo` (interrumpirlo hablándole encima), `voz-mas-rapida`, `stt-en-el-telefono`.
+- Seguridad: `face-id` para entrar.
+
+**No.** `siri`, `contexto-trabajo-personal`, `modo-auto`, `llegar-a-casa`, `nfc-botones`, `gimnasio`, `gastos-apple-pay`, `apple-watch`, `carplay-voz`, `casa-homekit`.
+
+**Interpretaciones** (el dueño puede corregirlas):
+- `boton-accion`: el iPhone 15 no tiene botón de acción. La llamada se abre desde un control del Centro de control, de la pantalla bloqueada y con «Tocar atrás» (Accesibilidad), que corre una acción de la app.
+- `modelo-local`: Foundation Models necesita Apple Intelligence; el iPhone 15 no lo tiene. Fuera del plan.
+- `capturas-a-jarvis`: la inteligencia visual también necesita Apple Intelligence. Queda la captura compartida con JARVIS, que ya cubre `compartir-con-jarvis`.
+- `airpods-anuncian`: no usa AirPods y eligió que no le lean nada. Fuera del plan.
+- `agentes-por-siri` y `voz-jarvis-en-siri`: dijo que no a Siri. Queda la parte de la isla, cubierta por `actividades-en-vivo`.
+- `llegar-a-casa`: marcó «No me interesa» e «Imprescindible»; vale la decisión.
+- `widgets-inicio` y `agenda-en-calendario` no tienen decisión, pero sí preferencias: se toman como sí.
+- Urgentes: las categorías urgentes llegan siempre al instante; solo «servidor caído» atraviesa los modos Concentración.
+
 ## Decisiones técnicas
 
 Se pueden cambiar si el dueño lo pide.
@@ -39,7 +75,9 @@ Se pueden cambiar si el dueño lo pide.
 
 **En la página de decisiones** (slug en `README.md`): decisión, plataforma y prioridad por propuesta, las preferencias de cada experiencia y las preguntas de base (modelo de iPhone, iOS, AirPods, Watch, CarPlay, Mac, por qué dejó las llamadas, cómo salen las versiones nuevas de la app).
 
-**Con la empresa** (`signing.md`): tipo de cuenta, App ID, acceso a TestFlight limitado a la app y una clave APNs limitada a la app.
+**Con la empresa** (`signing.md`): la cuenta es individual, así que los pasos de identificadores, certificado y claves los hace su titular.
+
+**Preguntas abiertas:** qué calendario usa hoy (para el calendario propio «conectado del todo») y qué reloj tiene (avisos y sueño en Salud).
 
 ## Registro
 
@@ -48,3 +86,4 @@ Se pueden cambiar si el dueño lo pide.
 | 2026-12-11 | Investigación y propuestas publicadas | Pedido del dueño | — |
 | 2026-12-11 | Corrección: 158 avisos en 30 días, no 175 | Error de suma en la primera versión; confirmado con producción | — |
 | 2026-12-11 | App privada con Capacitor remoto; propuestas v2 unificadas para web, app y Atajos | Pedido del dueño: una sola JARVIS con app nativa | SwiftUI completo, React Native o Expo, `WKWebView` propio, Tauri, web empaquetada |
+| 2026-12-11 | Selección del dueño registrada; fases reordenadas por sus prioridades | Página de decisiones completa | — |

@@ -3,7 +3,8 @@
 Plan para llevar JARVIS al iPhone por tres puertas que comparten todo: la web instalada (PWA), una app privada firmada con la cuenta Apple Developer de la empresa del dueño y los atajos. Sin App Store.
 
 **Estado (2026-12-11):**
-- Investigación y propuestas publicadas, esperando la selección del dueño.
+- Selección del dueño registrada en `decisions.md`; las fases de `roadmap.md` siguen su orden.
+- La firma espera los pasos del titular de la cuenta de Apple de la empresa, que es individual (`signing.md`).
 - Prueba de concepto de la app en la rama `feat/ios-app`: compila y abre en el simulador en CI. No está instalada en un iPhone.
 - Nada más implementado.
 

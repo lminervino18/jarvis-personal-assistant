@@ -17,6 +17,24 @@ Nada de esto está configurado. Espera dos cosas del dueño: saber qué cuenta t
 | Apple Developer Program de organización | sí | TestFlight interno y Ad Hoc para hasta 100 iPhone por año |
 | Apple Developer Enterprise Program | no | Sus términos la limitan a apps internas del negocio para empleados; JARVIS es personal |
 
+## La cuenta de la empresa es individual (2026-12-11)
+
+La empresa tiene un Apple Developer Program individual: el titular es una persona, y en el mismo equipo hay otra app publicada. Lo que cambia:
+
+- **Identificadores, certificados, perfiles y claves** (Certificates, Identifiers & Profiles) solo los maneja el titular. No se puede sumar al dueño a esa parte.
+- **App Store Connect** admite hasta 50 usuarios más. El dueño entra con rol Developer, limitado a la app de JARVIS, y como tester interno de TestFlight.
+- **Las claves de API de equipo** ven todas las apps de la cuenta, también la otra. Las individuales heredan el acceso limitado del usuario, pero no pueden crear perfiles ni certificados, y no está confirmado que una cuenta individual tenga acceso a la API.
+- **Firma administrada por Apple** no está al alcance del dueño en una cuenta individual.
+- **La solución de fondo** es pasar la membresía a organización (necesita un número D-U-N-S); es decisión de la empresa y no hace falta para empezar.
+
+**Plan para esta cuenta:**
+1. El titular registra los App IDs y el App Group, y crea la clave APNs limitada a JARVIS.
+2. **Certificado sin compartir claves privadas.** El dueño genera la clave privada y un CSR en su máquina; el titular sube el CSR, crea un certificado Apple Distribution propio de JARVIS y devuelve el `.cer`, que es público. La clave privada nunca sale del dueño y queda solo en el entorno de firma. Se puede revocar sin tocar la otra app.
+3. El titular crea los perfiles App Store de cada App ID y los renueva cada año, igual que el certificado.
+4. El titular crea la app en App Store Connect y suma al dueño como Developer limitado a JARVIS y tester interno.
+5. Subir a TestFlight: con la clave individual del dueño si la cuenta la permite (limitada a JARVIS); si no, una clave de equipo con rol Developer, guardada solo en el entorno de firma. Se verifica el alcance real de la clave antes de usarla.
+6. Firmar sale solo cuando el revisor aprueba (decisión del dueño del 2026-12-11): el entorno de firma no pide un toque, pero sigue sin ejecutar código del repositorio y fuera del alcance de los agentes.
+
 ## Distribución
 
 | | TestFlight interno (recomendado) | Ad Hoc con enlace privado |
@@ -94,5 +112,9 @@ push a main con apps/ios/** ─► CI compila sin firmar
 - Apple, claves de App Store Connect API: https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api
 - Apple, claves APNs por tema y entorno (novedad del 2025-02-17): https://developer.apple.com/news/
 - Apple, Enterprise Program: https://developer.apple.com/programs/enterprise/
+- Apple, roles y cuentas individuales: https://developer.apple.com/help/account/access/roles/
+- Apple, sumar usuarios en App Store Connect: https://developer.apple.com/help/app-store-connect/manage-your-team/add-and-edit-users/
+- Apple, acceso limitado por app: https://developer.apple.com/help/app-store-connect/create-an-app-record/edit-access-to-an-app/
+- Apple, claves de App Store Connect API: https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/
 - Apple, Xcode Cloud: https://developer.apple.com/xcode-cloud/
 - GitHub, entornos protegidos: https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment

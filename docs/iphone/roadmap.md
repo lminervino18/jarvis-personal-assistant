@@ -19,33 +19,36 @@ Cada función tiene un único núcleo en el servidor o en `apps/web`, y adaptado
 
 ## Fases
 
-**Fase 0. Arreglos compartidos, sin firma.** Sirven hoy a la web y después a la app.
+Ordenadas por la selección del dueño del 2026-12-11 (`decisions.md`): sus tres prioridades son hablarle desde cualquier lado, compartirle cosas y ver lo que hacen los agentes. Hoy las llamadas no le sirven: se cortan y toman el ruido de fondo como si le hablara.
+
+**Fase 0. Sin app, ya.** Sirve hoy a la web y después a la app.
 - `avisos-centrales`, `avisos-sin-duplicados`, `avisos-al-lugar-exacto`
-- `llamadas-estables` (y empezar a medir por qué terminan las llamadas)
-- si se aprueban: `avisos-inteligentes`, `leads-que-valen`, `agenda-en-calendario` por suscripción
+- `avisos-inteligentes` con sus categorías y `leads-que-valen`
+- `llamadas-estables`: medir por qué termina cada llamada y cuántos turnos dispara el ruido, como línea base del audio nativo
 
-**Fase 1. App instalable (MVP).** Sin funciones personales nuevas.
-- `firma-y-entrega`: cuenta de la empresa, TestFlight, entorno de firma (`signing.md`)
-- `app-instalable`: login y sesión persistente, conversaciones, agentes, Construir, respuestas en streaming, configuración, llamada con la app abierta, Transferencias con links y descargas que funcionen dentro de la app, versión visible
-- Checklist de prueba en el iPhone (`testing.md`)
+**Fase 1. App instalable (MVP).** Espera los pasos del titular de la cuenta de Apple (`signing.md`).
+- `firma-y-entrega`, `app-instalable`
+- Corregir lo visto en el simulador: área segura de arriba y barra del teclado
 
-**Fase 2. La puerta del teléfono.**
-- `pasarela-telefono`, `recepcion-central`, `seccion-iphone`, adaptador APNs
-- Habilita: `compartir-con-jarvis`, `siri`, `boton-accion`, `avisos-con-botones`, `avisos-urgentes`, `airpods-anuncian`, `face-id`
+**Fase 2. Hablarle desde cualquier lado.**
+- `audio-nativo` con el procesamiento de voz del sistema (cancelación de eco y de ruido, que Safari no tiene) y `llamada-en-segundo-plano`
+- Abrir la llamada desde el Centro de control, la pantalla bloqueada y «Tocar atrás» (el iPhone 15 no tiene botón de acción): `boton-accion`, `widgets-bloqueo`
+- La llamada como actividad en vivo en la isla
+- `voz-mas-rapida`, `stt-en-el-telefono` (a probar en el iPhone 15)
 
-**Fase 3. Lo que se ve sin abrir la app y lo que pasa solo.**
-- `widgets-inicio`, `widgets-bloqueo`, `actividades-en-vivo`, `agentes-por-siri`
-- `cola-telefono` → `alarmas-reales`, `recordatorios-apple`
-- `eventos-iphone` → `buen-dia`, `cierre-del-dia`, `contexto-trabajo-personal`, `nfc-botones`, `airpods-conectar`, `modo-auto`, `llegar-a-casa`
+**Fase 3. Compartirle cosas.**
+- `pasarela-telefono`, `recepcion-central`, `seccion-iphone`
+- `compartir-con-jarvis` (modo C, destino Transferencias), `escaner-documentos`, `camara-bloqueada`
 
-**Fase 4. Voz nativa.** Después de medir la línea base de la fase 0.
-- `audio-nativo`, `llamada-en-segundo-plano`, `voz-mas-rapida`
-- Pruebas: `stt-en-el-telefono`, `voz-jarvis-en-siri`
+**Fase 4. Ver lo que hacen los agentes.**
+- `actividades-en-vivo` para Construir, agentes y creaciones; `widgets-inicio`
+- `avisos-con-botones` (abrir, responder, ignorar), `avisos-urgentes` (servidor caído), `face-id` para entrar
 
-**Fase 5. Experimentales y dispositivos.** Solo lo que el dueño marque.
-- `camara-bloqueada`, `capturas-a-jarvis`, `escaner-documentos`, `spotlight`, `modelo-local`
-- `apple-watch`, `carplay-voz` (pedir el permiso a Apple), `esp32-bluetooth` (cuando exista el ARC)
-- `salud-en-resumen`, `gimnasio`, `gastos-apple-pay`, `ubicacion-puntual`
+**Fase 5. El resto de lo elegido.**
+- `buen-dia`, `cierre-del-dia`, `alarmas-reales`, `recordatorios-apple`, `agenda-en-calendario`
+- `spotlight`, `contactos`, `ubicacion-puntual`, `salud-en-resumen`, `airpods-conectar`, `esp32-bluetooth` (cuando exista el ARC)
+
+Fuera del plan por decisión o por el modelo de iPhone: ver `decisions.md`.
 
 ## Reclasificación del plan anterior
 
