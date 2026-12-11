@@ -17,6 +17,7 @@ import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { saveBuildFiles } from "./build-chat/build-files.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
+import { CallLog } from "./voice/call-log.js";
 import { ImageService } from "./images/image-service.js";
 import { CodexImages } from "./images/codex-image.js";
 import { AiVideoService } from "./ai-videos/ai-video-service.js";
@@ -653,6 +654,7 @@ const app = await buildApp({
     return card;
   },
   speaker,
+  calls: new CallLog(db),
   build: buildChat
     ? {
         view: () => buildChat.view(),

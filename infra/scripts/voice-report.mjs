@@ -45,3 +45,12 @@ console.log(`spoken acknowledgments: ${acknowledged.length} of ${completed.lengt
 console.log(`  acknowledgment p50 / p95: ${column(acknowledged, "ack_ms")}`);
 console.log(`  useful audio after an acknowledgment p50 / p95: ${column(acknowledged, "first_text_ms")} (first text; the acknowledgment does not shorten it)`);
 console.log(`heard before interrupting p50 / p95: ${column(voice.filter((turn) => turn.heard_ms !== null), "heard_ms")}`);
+
+const calls = db
+  .prepare("SELECT started_at, ended_at, end_reason, utterances, turns, other_voices, filler, unverified FROM voice_calls WHERE started_at >= ? ORDER BY started_at")
+  .all(since)
+  .map((call) => ({ ...call, seconds: Math.round((Date.parse(call.ended_at) - Date.parse(call.started_at)) / 1000) }));
+const total = (key) => calls.reduce((sum, call) => sum + call[key], 0);
+console.log(`calls: ${calls.length}, ended by ${counted(calls, "end_reason")}`);
+console.log(`  length p50 / p95: ${percentile(calls.map((call) => call.seconds), 0.5)} / ${percentile(calls.map((call) => call.seconds), 0.95)} s`);
+console.log(`  utterances ${total("utterances")}: turns ${total("turns")} (unverified ${total("unverified")}), other voices ${total("other_voices")}, filler ${total("filler")}`);

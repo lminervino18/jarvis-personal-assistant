@@ -1,3 +1,4 @@
+import type { CallEndReason, CallLog, CallSummary } from "../voice/call-log.js";
 import type { SpeakerCheck, SpeakerVerdict } from "../voice/speaker-check.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -81,6 +82,8 @@ export interface ConnectionDeps {
   build?: BuildHandlers;
   /** The owner's voiceprint: in a call, speech from anyone else is dropped like noise. */
   speaker?: Pick<SpeakerCheck, "matches" | "enrolled">;
+  /** Keeps a count of what each call heard and why it ended. */
+  calls?: Pick<CallLog, "record">;
 }
 
 interface Capture {
@@ -150,6 +153,7 @@ export class ClientConnection implements Subscriber {
   private outputFormat: AudioFormat | null = null;
   private sendHistory = true;
   private inCall = false;
+  private call?: Omit<CallSummary, "endedAt" | "endReason">;
   private readonly captures = new Map<string, Capture>();
   private readonly helloTimer: NodeJS.Timeout;
   private readonly reauthTimer: NodeJS.Timeout;
@@ -170,6 +174,7 @@ export class ClientConnection implements Subscriber {
   }
 
   send(message: OutgoingServerMessage): void {
+    if (message.type === "conversation.end") this.finishCall("farewell");
     if (this.socket.readyState !== this.socket.OPEN) return;
     if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
       this.socket.close(1013, "client too slow");
@@ -180,6 +185,7 @@ export class ClientConnection implements Subscriber {
   }
 
   private dispose(): void {
+    this.finishCall("disconnected");
     clearTimeout(this.helloTimer);
     clearInterval(this.reauthTimer);
     clearInterval(this.buildWatch?.timer);
@@ -298,6 +304,8 @@ export class ClientConnection implements Subscriber {
         return this.onTaskAction(message);
       case "call.state":
         this.inCall = message.active;
+        if (message.active) this.call ??= { startedAt: new Date(), utterances: 0, turns: 0, otherVoices: 0, filler: 0, unverified: 0 };
+        else this.finishCall("hangup");
         return;
       case "warm":
         if (this.conversationId) this.deps.orchestrator.warm(this.conversationId);
@@ -323,6 +331,27 @@ export class ClientConnection implements Subscriber {
       case "ping":
         this.send({ type: "pong", t: message.t });
         return;
+    }
+  }
+
+  private countUtterance(outcome: "otherVoices" | "filler" | "turn", verified: boolean): void {
+    if (!this.call) return;
+    this.call.utterances += 1;
+    if (outcome !== "turn") this.call[outcome] += 1;
+    else {
+      this.call.turns += 1;
+      if (!verified) this.call.unverified += 1;
+    }
+  }
+
+  private finishCall(reason: CallEndReason): void {
+    const call = this.call;
+    if (!call) return;
+    this.call = undefined;
+    try {
+      this.deps.calls?.record({ ...call, endedAt: new Date(), endReason: reason });
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message : "unknown" }, "call log failed");
     }
   }
 
@@ -724,7 +753,9 @@ export class ClientConnection implements Subscriber {
     const running = this.deps.orchestrator.runningTurn(this.conversationId);
     const noise = running !== undefined && running.turnId !== turnId && isFillerTranscript(text);
     const backchannel = capture.provisional && (isFillerTranscript(text) || isBackchannel(text));
-    const stranger = (await voiceCheck)?.owner === false;
+    const verdict = await voiceCheck;
+    const stranger = verdict?.owner === false;
+    this.countUtterance(stranger ? "otherVoices" : noise || backchannel ? "filler" : "turn", verdict !== undefined);
     if (noise || backchannel || stranger) {
       this.deps.orchestrator.discardPrepared(turnId);
       if (backchannel) this.deps.log.info({ turnId, words: text.split(/\s+/).filter(Boolean).length }, "backchannel kept the reply playing");

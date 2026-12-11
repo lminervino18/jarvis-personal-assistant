@@ -64,6 +64,14 @@ Status: *implemented* and *tested with fixtures*; *pending owner* enrollment and
 - **Interruptions.** With a voiceprint, `ready.capabilities.speakerCheck` is true and the phone no longer stops the reply on its own after 600 ms of speech. It only lowers the volume, and the server's verdict at the first pause decides whether the reply is interrupted.
 - **Dictation** is never checked: the owner pressed the microphone.
 
+## Staying in the call (2026-12-11)
+
+The owner reported calls that cut off and background noise taken as speech.
+- **Screen.** The phone holds a screen wake lock for the whole call, not only while dictating: a locked screen sends the app to the background and iOS cuts the microphone.
+- **Microphone.** When the app comes back in a call and the track is ended or muted (lock, another app, a phone call), it closes the capture and opens the microphone again.
+- **Call log.** Each call leaves a row in `voice_calls`: when it started and ended, why (`hangup`, `farewell`, `disconnected`), and how many utterances became turns, were dropped as other voices or filler, and started without a voiceprint verdict. Counts only, no audio or words. `voice-report.mjs` prints them.
+- **Next.** Noise suppression only exists with native audio (`docs/iphone/roadmap.md`, phase 2); these counts are the baseline to compare against.
+
 ## Diagnosis (2026-12-01)
 
 The `turns` table since 2026-11-24 held 29 voice turns:

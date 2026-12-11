@@ -1,10 +1,11 @@
+import { CallLog } from "./call-log.js";
 import type { BuildHandlers, ConnectionDeps } from "../ws/client-connection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BinaryFrameKind, builtinTools, decodeAudioFrame, encodeAudioFrame, type AudioFormat, type ModelRuntime, type ServerMessage } from "@jarvis/contracts";
 import { pino } from "pino";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 import { buildApp } from "../app.js";
 import { hashPassword } from "../auth/password.js";
@@ -66,6 +67,7 @@ async function startServer(
         timezone: config.timezone,
       }),
     speaker: overrides.speaker,
+    calls: new CallLog(db),
     build: overrides.build,
     stt: overrides.stt ?? new FixtureStt({ transcript: "¿Qué hora es?", partials: ["¿Qué"] }),
     tts: new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: 0.15, ...(overrides.acks ? { acks: overrides.acks } : {}) }),
@@ -280,7 +282,7 @@ describe("voice over the WebSocket with fixture providers", () => {
   it("drops another voice in a call, like noise, once the owner's voice is enrolled", async () => {
     const scripted = new ScriptedRuntime(() => ({ text: "No debería correr." }));
     const speaker = { enrolled: () => true, matches: async () => ({ owner: false, score: 0.12 }) };
-    const { port } = await startServer({}, undefined, { runtime: scripted, speaker });
+    const { db, port } = await startServer({}, undefined, { runtime: scripted, speaker });
     const client = await VoiceClient.connect(port);
     const ready = await client.hello();
     expect(ready.capabilities.speakerCheck).toBe(true);
@@ -289,6 +291,26 @@ describe("voice over the WebSocket with fixture providers", () => {
     client.speak(ready.conversationId, turnId);
     expect(await client.waitFor("turn.end", (m) => m.turnId === turnId)).toMatchObject({ status: "cancelled" });
     expect(scripted.calls).toHaveLength(0);
+    client.send({ type: "call.state", active: false });
+    await vi.waitFor(() =>
+      expect(db.prepare("SELECT end_reason, utterances, turns, other_voices, filler, unverified FROM voice_calls").all()).toEqual([
+        { end_reason: "hangup", utterances: 1, turns: 0, other_voices: 1, filler: 0, unverified: 0 },
+      ]),
+    );
+  });
+
+  it("logs a call cut by a lost connection, with the turns that started without a voiceprint verdict", async () => {
+    const { db, port } = await startServer();
+    const client = await VoiceClient.connect(port);
+    const ready = await client.hello();
+    client.send({ type: "call.state", active: true });
+    const turnId = crypto.randomUUID();
+    client.speak(ready.conversationId, turnId);
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    client.socket.close();
+    await vi.waitFor(() =>
+      expect(db.prepare("SELECT end_reason, utterances, turns, unverified FROM voice_calls").all()).toEqual([{ end_reason: "disconnected", utterances: 1, turns: 1, unverified: 1 }]),
+    );
   });
 
   it("only transcribes a dictation: no turn, no state change, nothing stored", async () => {
