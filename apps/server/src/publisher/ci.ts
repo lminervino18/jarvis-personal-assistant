@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const API = "https://api.github.com";
 const WORKFLOW = "ci.yml";
-const POLL_MS = 30_000;
+const POLL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_DETAIL_LINES = 12;
 const MAX_LINE_CHARS = 200;

@@ -63,7 +63,7 @@ describe("GitHub Actions checks", () => {
   it("keeps waiting through rejected calls and stops at the deadline", async () => {
     const { actions, requested } = fakeGitHub({ "/workflows/ci.yml/runs": [403] });
     await expect(actions.wait(SHA, 2 * 60_000)).resolves.toEqual({ status: "timeout" });
-    expect(requested.length).toBeGreaterThanOrEqual(4);
+    expect(requested).toHaveLength(3);
   });
 
   it("reads the repository from its clone URL", () => {
