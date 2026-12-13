@@ -2,7 +2,7 @@
 
 FROM restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a AS restic
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache sqlite tini tzdata ca-certificates \
  && addgroup -g 10001 jarvis \
  && adduser -D -u 10001 -G jarvis -h /home/jarvis -s /sbin/nologin jarvis \
