@@ -35,7 +35,7 @@ describe("database", () => {
       db.prepare("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('other', 'c', 'assistant', 'Otro mensaje', ?)").run(now);
       db.prepare("UPDATE conversations SET summary = 'Pendiente de confirmación', summary_through_rid = 1 WHERE id = 'c'").run();
 
-      expect(migrate(db)).toEqual([41]);
+      expect(migrate(db, migrations.filter(({ version }) => version <= 41))).toEqual([41]);
       expect(db.prepare("SELECT * FROM pending_actions").all()).toEqual([]);
       expect(db.prepare("SELECT content, cards_json FROM messages WHERE id = 'm'").get()).toEqual({
         content: expect.stringContaining("quedó cerrada"),
