@@ -7,6 +7,7 @@ struct JarvisWidgets: WidgetBundle {
     var body: some Widget {
         TalkControl()
         BuildLiveActivity()
+        CallLiveActivity()
     }
 }
 

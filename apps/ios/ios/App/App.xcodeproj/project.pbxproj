@@ -37,6 +37,16 @@
 		7A10C0012F00000500000007 /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000006 /* ShareModel.swift */; };
 		7A10C0012F00000500000009 /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000008 /* ShareView.swift */; };
 		7A10C0012F0000050000000D /* JarvisShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A10C0012F0000050000000C /* JarvisShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7A10C0012F00000600000011 /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000001 /* CallAudio.swift */; };
+		7A10C0012F00000600000012 /* CallConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000002 /* CallConnection.swift */; };
+		7A10C0012F00000600000013 /* NativeCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000003 /* NativeCall.swift */; };
+		7A10C0012F00000600000014 /* CallActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000004 /* CallActivity.swift */; };
+		7A10C0012F00000600000015 /* CallActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000005 /* CallActivityAttributes.swift */; };
+		7A10C0012F00000600000016 /* CallActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000005 /* CallActivityAttributes.swift */; };
+		7A10C0012F00000600000017 /* CallIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000006 /* CallIntents.swift */; };
+		7A10C0012F00000600000018 /* CallIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000006 /* CallIntents.swift */; };
+		7A10C0012F00000600000019 /* CallLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000007 /* CallLiveActivity.swift */; };
+		7A10C0012F00000600000023 /* JarvisVoice in Frameworks */ = {isa = PBXBuildFile; productRef = 7A10C0012F00000600000022 /* JarvisVoice */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -111,6 +121,13 @@
 		7A10C0012F0000050000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7A10C0012F0000050000000B /* JarvisShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = JarvisShare.entitlements; sourceTree = "<group>"; };
 		7A10C0012F0000050000000C /* JarvisShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = JarvisShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A10C0012F00000600000001 /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
+		7A10C0012F00000600000002 /* CallConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallConnection.swift; sourceTree = "<group>"; };
+		7A10C0012F00000600000003 /* NativeCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCall.swift; sourceTree = "<group>"; };
+		7A10C0012F00000600000004 /* CallActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallActivity.swift; sourceTree = "<group>"; };
+		7A10C0012F00000600000005 /* CallActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallActivityAttributes.swift; sourceTree = "<group>"; };
+		7A10C0012F00000600000006 /* CallIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallIntents.swift; sourceTree = "<group>"; };
+		7A10C0012F00000600000007 /* CallLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLiveActivity.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -119,6 +136,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				7A10C0012F00000600000023 /* JarvisVoice in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -178,6 +196,12 @@
 				7A10C0012F00000400000001 /* BuildActivityAttributes.swift */,
 				7A10C0012F00000400000004 /* BuildActivities.swift */,
 				7A10C0012F00000500000001 /* GatewayCredentials.swift */,
+				7A10C0012F00000600000003 /* NativeCall.swift */,
+				7A10C0012F00000600000001 /* CallAudio.swift */,
+				7A10C0012F00000600000002 /* CallConnection.swift */,
+				7A10C0012F00000600000004 /* CallActivity.swift */,
+				7A10C0012F00000600000005 /* CallActivityAttributes.swift */,
+				7A10C0012F00000600000006 /* CallIntents.swift */,
 				7A10C0012F00000200000004 /* JarvisPlugin.swift */,
 				7A10C0012F00000200000002 /* PushCenter.swift */,
 				7A10C0012F00000200000005 /* App.entitlements */,
@@ -207,6 +231,7 @@
 			children = (
 				7A10C0012F00000300000009 /* JarvisWidgets.swift */,
 				7A10C0012F00000400000006 /* BuildLiveActivity.swift */,
+				7A10C0012F00000600000007 /* CallLiveActivity.swift */,
 				7A10C0012F0000030000000B /* Info.plist */,
 			);
 			path = JarvisWidgets;
@@ -245,6 +270,7 @@
 			name = App;
 			packageProductDependencies = (
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
+				7A10C0012F00000600000022 /* JarvisVoice */,
 			);
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
@@ -339,6 +365,7 @@
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
+				7A10C0012F00000600000021 /* XCLocalSwiftPackageReference "JarvisVoice" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
 			projectDirPath = "";
@@ -405,6 +432,12 @@
 				7A10C0012F00000400000002 /* BuildActivityAttributes.swift in Sources */,
 				7A10C0012F00000400000005 /* BuildActivities.swift in Sources */,
 				7A10C0012F00000500000002 /* GatewayCredentials.swift in Sources */,
+				7A10C0012F00000600000011 /* CallAudio.swift in Sources */,
+				7A10C0012F00000600000012 /* CallConnection.swift in Sources */,
+				7A10C0012F00000600000013 /* NativeCall.swift in Sources */,
+				7A10C0012F00000600000014 /* CallActivity.swift in Sources */,
+				7A10C0012F00000600000015 /* CallActivityAttributes.swift in Sources */,
+				7A10C0012F00000600000017 /* CallIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -425,6 +458,9 @@
 				7A10C0012F00000300000006 /* TalkIntent.swift in Sources */,
 				7A10C0012F00000400000003 /* BuildActivityAttributes.swift in Sources */,
 				7A10C0012F00000400000007 /* BuildLiveActivity.swift in Sources */,
+				7A10C0012F00000600000016 /* CallActivityAttributes.swift in Sources */,
+				7A10C0012F00000600000018 /* CallIntents.swift in Sources */,
+				7A10C0012F00000600000019 /* CallLiveActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -817,6 +853,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "CapApp-SPM";
 		};
+		7A10C0012F00000600000021 /* XCLocalSwiftPackageReference "JarvisVoice" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = JarvisVoice;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -824,6 +864,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
 			productName = "CapApp-SPM";
+		};
+		7A10C0012F00000600000022 /* JarvisVoice */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7A10C0012F00000600000021 /* XCLocalSwiftPackageReference "JarvisVoice" */;
+			productName = JarvisVoice;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

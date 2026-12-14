@@ -1,9 +1,11 @@
 import Capacitor
+import JarvisVoice
 import UserNotifications
 
 /// What the web app asks of the iPhone: the app's build, notifications, the number on the icon,
-/// Construir's Live Activity and the token of the share extension. It also hands the web app what the owner asked from outside it, such as
-/// a call from Siri or a control, and every token Apple gives that Live Activity.
+/// Construir's Live Activity, the token of the share extension and the call, which runs natively.
+/// It also hands the web app what the owner asked from outside it, such as a call from Siri or a
+/// control, every token Apple gives that Live Activity, and how the call goes.
 @objc(JarvisPlugin)
 final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "JarvisPlugin"
@@ -16,6 +18,12 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startBuildActivity", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shareReady", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "keepShareToken", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startCall", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "endCall", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setCallMuted", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finishUtterance", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopReply", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "callStatus", returnType: CAPPluginReturnPromise),
     ]
 
     private static var apnsEnvironment: String {
@@ -33,7 +41,16 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             let data = ["activityId": activityId, "token": token, "environment": Self.apnsEnvironment]
             self?.notifyListeners("activityToken", data: data, retainUntilConsumed: true)
         }
-        DispatchQueue.main.async { BuildActivities.shared.resume() }
+        DispatchQueue.main.async {
+            BuildActivities.shared.resume()
+            CallActivity.shared.endLeftovers()
+            NativeCall.shared.onStatus = { [weak self] status in
+                self?.notifyListeners("callState", data: Self.payload(status))
+            }
+            NativeCall.shared.onLevels = { [weak self] input, output in
+                self?.notifyListeners("callLevels", data: ["input": input, "output": output])
+            }
+        }
     }
 
     @objc func info(_ call: CAPPluginCall) {
@@ -42,6 +59,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
+            "features": ["call"],
         ])
     }
 
@@ -93,6 +111,61 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         } else {
             call.reject("No se pudo guardar en el llavero.", "keychain")
         }
+    }
+
+    /// Starts the call in the app on the chat's conversation; the web only shows what `callState` reports.
+    @objc func startCall(_ call: CAPPluginCall) {
+        guard let conversationId = call.getString("conversationId"), !conversationId.isEmpty, let origin = bridge?.config.serverURL else {
+            return call.reject("Falta la conversación.", "bad_request")
+        }
+        let server = URL(string: "/", relativeTo: origin)?.absoluteURL ?? origin
+        DispatchQueue.main.async {
+            NativeCall.shared.start(server: server, conversationId: conversationId) { result in
+                switch result {
+                case .success: call.resolve()
+                case .failure(let error): call.reject(error.message, error.code)
+                }
+            }
+        }
+    }
+
+    @objc func endCall(_ call: CAPPluginCall) {
+        NativeCall.shared.hangUp()
+        call.resolve()
+    }
+
+    @objc func setCallMuted(_ call: CAPPluginCall) {
+        NativeCall.shared.setMuted(call.getBool("muted") ?? false)
+        call.resolve()
+    }
+
+    @objc func finishUtterance(_ call: CAPPluginCall) {
+        NativeCall.shared.finishUtterance()
+        call.resolve()
+    }
+
+    @objc func stopReply(_ call: CAPPluginCall) {
+        NativeCall.shared.stopReply()
+        call.resolve()
+    }
+
+    /// The call as it is now, for a web view that loaded again while it ran.
+    @objc func callStatus(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(NativeCall.shared.status.map(Self.payload) ?? ["active": false])
+        }
+    }
+
+    private static func payload(_ status: CallStatus) -> [String: Any] {
+        var payload: [String: Any] = [
+            "active": status.ended == nil,
+            "state": status.state,
+            "muted": status.muted,
+            "capturing": status.phase == .hearing,
+        ]
+        if let hint = status.hint { payload["hint"] = hint }
+        if let ended = status.ended { payload["ended"] = ended.rawValue }
+        return payload
     }
 
     @objc func setBadge(_ call: CAPPluginCall) {
