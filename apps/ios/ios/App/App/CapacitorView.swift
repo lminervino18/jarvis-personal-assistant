@@ -15,6 +15,7 @@ final class JarvisViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(JarvisPlugin())
         hideFormAccessoryBar()
         guard let bridge = bridge as? CapacitorBridge,
               let webView = bridge.webView,
