@@ -14,7 +14,6 @@
   },
   "plugins": {
     "CapacitorCookies": { "disabled": true },
-    "CapacitorHttp": { "disabled": true },
-    "Keyboard": { "resize": "native", "style": "DARK" }
+    "CapacitorHttp": { "disabled": true }
   }
 }

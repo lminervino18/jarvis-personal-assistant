@@ -15,6 +15,7 @@ final class JarvisViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        hideFormAccessoryBar()
         guard let bridge = bridge as? CapacitorBridge,
               let webView = bridge.webView,
               let host = bridge.config.serverURL.host else { return }
@@ -25,6 +26,15 @@ final class JarvisViewController: CAPBridgeViewController {
         controller.add(guardHandler, name: "bridge")
         webView.uiDelegate = guardHandler
         frameGuard = guardHandler
+    }
+
+    private func hideFormAccessoryBar() {
+        let selector = #selector(getter: UIResponder.inputAccessoryView)
+        guard let contentView = NSClassFromString(["WK", "Content", "View"].joined()),
+              let method = class_getInstanceMethod(contentView, selector),
+              method != class_getInstanceMethod(UIResponder.self, selector) else { return }
+        let noBar: @convention(block) (AnyObject) -> UIView? = { _ in nil }
+        method_setImplementation(method, imp_implementationWithBlock(noBar))
     }
 }
 
