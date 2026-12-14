@@ -3,7 +3,7 @@ name: ios
 on:
   push:
     branches: [main, "feat/ios-*"]
-    paths: ["apps/ios/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "apps/web/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   simulator:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,31 +26,63 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @jarvis/ios
-      - run: pnpm --filter @jarvis/ios exec cap sync ios
-      - name: Build for the simulator
-        run: >
-          xcodebuild -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug
-          -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath build
-          CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build
-      - name: Open JARVIS in the simulator
+      - run: pnpm install --frozen-lockfile
+      - name: Build the server and the web app
+        run: pnpm --filter "@jarvis/server..." --filter "@jarvis/web..." build
+      - name: Point the app at the synthetic JARVIS
+        run: |
+          pnpm --filter @jarvis/ios exec cap sync ios
+          config=apps/ios/ios/App/App/capacitor.config.json
+          jq '.server.url = "https://localhost:8443"' "$config" > "$RUNNER_TEMP/config.json"
+          mv "$RUNNER_TEMP/config.json" "$config"
+      - name: Issue a certificate only the simulator trusts
+        run: |
+          echo "TLS_DIR=$RUNNER_TEMP/tls" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/tls" && cd "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=JARVIS test CA" -keyout ca.key -out ca.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" -keyout key.pem -out server.csr
+          printf "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n" > server.ext
+          openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile server.ext -out cert.pem
+      - name: Start the synthetic JARVIS
+        run: |
+          mkdir -p shots
+          node apps/ios/scripts/test-stack.mjs "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem" "$TLS_DIR/password" > shots/stack.log 2>&1 &
+          for _ in $(seq 1 60); do curl -sf --cacert "$TLS_DIR/ca.pem" https://localhost:8443/healthz > /dev/null && break; sleep 1; done
+          curl -sf --cacert "$TLS_DIR/ca.pem" https://localhost:8443/healthz
+          echo "::add-mask::$(cat "$TLS_DIR/password")"
+      - name: Boot an iPhone that trusts it
         run: |
           devices=$(xcrun simctl list devices available -j)
-          device=$(jq -r '[.devices[][] | select(.name == "iPhone 16" or .name == "iPhone 17")][0].udid // empty' <<<"$devices")
+          device=$(jq -r '[.devices[][] | select(.name == "iPhone 17" or .name == "iPhone 16")][0].udid // empty' <<<"$devices")
           [ -n "$device" ] || device=$(jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid' <<<"$devices")
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl ui "$device" appearance light
-          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/App.app
-          mkdir -p shots
-          xcrun simctl launch "$device" com.lminervino18.jarvis
-          sleep 2
-          xcrun simctl io "$device" screenshot shots/1-launch.png
-          sleep 28
-          xcrun simctl io "$device" screenshot shots/2-login.png
-          xcrun simctl spawn "$device" log show --last 2m --predicate 'process == "App"' --style compact | grep -E "Capacitor|WebView|KeyboardPlugin|⚡️" | tail -20 || true
+          xcrun simctl keychain "$device" add-root-cert "$TLS_DIR/ca.pem"
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+      - name: Walk through the app
+        run: |
+          xcrun simctl io "$DEVICE" recordVideo --codec h264 --force shots/walkthrough.mp4 &
+          recorder=$!
+          status=0
+          TEST_RUNNER_JARVIS_PASSWORD="$(cat "$TLS_DIR/password")" TEST_RUNNER_JARVIS_SHOTS="$PWD/shots" \
+            xcodebuild test -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath walkthrough.xcresult \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
+          kill -INT "$recorder" && wait "$recorder" || true
+          exit $status
+      - name: Keep the app's log
+        if: always()
+        run: xcrun simctl spawn "$DEVICE" log show --last 15m --predicate 'process == "App"' --style compact > shots/app.log 2>&1 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: ios-simulator
           path: shots
           retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-xcresult
+          path: walkthrough.xcresult
+          retention-days: 7
