@@ -14,7 +14,7 @@ import { providerCheckpoint } from "../runtime/provider-checkpoint.js";
 import { isProvider, PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import type { PendingTurnStore } from "./pending-turn-store.js";
 import { NarrationGuard } from "./narration-guard.js";
-import { authorizeOwnerWrite } from "./owner-write.js";
+import { authorizeOwnerWrite, ownerLinks } from "./owner-write.js";
 
 export interface Logger {
   info(data: object, message?: string): void;
@@ -541,7 +541,8 @@ export class ConversationOrchestrator {
     const previous = store.recentOwnerRequests(conversationId, turnId, new Date(this.now().getTime() - OWNER_CONTEXT_MS));
     const assistantReply = store.lastAssistantReply(conversationId, turnId);
     security.authorizeWrite = (tool, args) => authorizeOwnerWrite(this.deps.runtime, {
-      current: authenticatedText ?? "", previous, assistantReply, whatsappChatId: input.delivery?.chatJid, tool, args,
+      current: authenticatedText ?? "", previous, assistantReply, whatsappChatId: input.delivery?.chatJid,
+      ownerLinks: ownerLinks(args, (text) => store.ownerMessagesWith(text)), tool, args,
     }, signal);
     if (!prepared) this.deps.toolRegistry.register(turnId, toolset);
 

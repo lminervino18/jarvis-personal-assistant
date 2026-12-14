@@ -1,6 +1,8 @@
 import type { ModelRuntime, ToolName } from "@jarvis/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { authorizeOwnerWrite } from "./owner-write.js";
+import { openMigratedDatabase } from "../db/database.js";
+import { ConversationStore } from "./conversation-store.js";
+import { authorizeOwnerWrite, ownerLinks } from "./owner-write.js";
 
 function runtimeAnswering(answer: string | Error): ModelRuntime {
   return {
@@ -50,5 +52,21 @@ describe("authorizeOwnerWrite", () => {
     expect(call.system).toContain("«confirmá todo»");
     expect(call.system).toContain("«hacelo»");
     expect(call.system).not.toContain("no autoriza una escritura");
+  });
+});
+
+describe("ownerLinks", () => {
+  it("finds the owner's own link from any day and chat, whole, and never one a third party sent", () => {
+    const store = new ConversationStore(openMigratedDatabase(":memory:"));
+    const old = store.create();
+    const today = store.create();
+    store.appendMessage({ conversationId: old.id, turnId: null, role: "user", content: "https://beelup.com/player.php?id=38813224 bajalo entero.", ownerAuthenticated: true });
+    store.appendMessage({ conversationId: today.id, turnId: null, role: "system", content: "Ana: https://example.com/premio?id=1", ownerAuthenticated: false });
+    const lookup = (text: string) => store.ownerMessagesWith(text);
+
+    const found = ownerLinks({ url: "https://www.beelup.com/player.php?id=38813224", driveTo: { folderPath: "Beelup/Camba" } }, lookup);
+    expect(found).toEqual([{ link: "beelup.com/player.php?id=38813224", sentAt: expect.any(String) }]);
+    expect(ownerLinks({ url: "https://beelup.com/player.php?id=3881" }, lookup)).toEqual([]);
+    expect(ownerLinks({ url: "https://example.com/premio?id=1" }, lookup)).toEqual([]);
   });
 });

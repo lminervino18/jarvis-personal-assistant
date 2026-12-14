@@ -7,7 +7,7 @@ import type { GoogleAccessTokens } from "../google/access-tokens.js";
 
 const API = "https://www.googleapis.com/drive/v3/files";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
-const FIELDS = "id,name,mimeType,size,modifiedTime,webViewLink,parents,owners(displayName)";
+const FIELDS = "id,name,mimeType,size,modifiedTime,webViewLink,parents,owners(displayName),shared";
 const FOLDER = "application/vnd.google-apps.folder";
 const TIMEOUT_MS = 60_000;
 const STREAM_TIMEOUT_MS = 2 * 3_600_000;
@@ -31,6 +31,7 @@ export interface DriveFile {
   webViewLink?: string;
   parents?: string[];
   owners?: { displayName?: string }[];
+  shared?: boolean;
 }
 
 export type DriveFailure = "not_found" | "forbidden" | "not_connected" | "unavailable" | "rejected";

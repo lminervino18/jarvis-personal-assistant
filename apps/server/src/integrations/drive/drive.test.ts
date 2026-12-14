@@ -87,7 +87,7 @@ function setup(ready = true) {
     emitPlayerCommand: () => {},
   };
   const call = (name: string, input: object) => runTool(ctx, toolsByName.get(name as never) as AnyToolDefinition, input);
-  return { ...drive, attachments, transfers, transfersDir, call };
+  return { ...drive, ctx, attachments, transfers, transfersDir, call };
 }
 
 describe("Drive links", () => {
@@ -121,6 +121,25 @@ describe("Drive tools", () => {
     const shared = await call("drive_share", { fileId: folderId, anyone: true });
     expect(shared).toMatchObject({ ok: true });
     expect(files.get(folderId)?.permissions).toEqual([{ type: "anyone", role: "reader" }]);
+  });
+
+  it("tells the owner-write check what each Drive id is, and denies when Drive cannot say", async () => {
+    const { ctx, call } = setup();
+    const proposals: unknown[] = [];
+    ctx.security.tainted = true;
+    ctx.security.authorizeWrite = async (_tool, proposal) => {
+      proposals.push(proposal);
+      return true;
+    };
+    expect(await call("drive_create_folder", { name: "Playa", parentId: "FOLDERshared1" })).toMatchObject({ ok: true });
+    expect(await call("drive_share", { fileId: "PHOTO1aaaaaa", anyone: true })).toMatchObject({ ok: true });
+    expect(proposals).toMatchObject([
+      { evidence: { parent: { id: "FOLDERshared1", name: "Fotos de Gero", kind: "folder", in: "", shared: false } } },
+      { evidence: { file: { name: "playa.jpg", kind: "image/jpeg", in: "Fotos de Gero" } } },
+    ]);
+
+    expect(await call("drive_trash", { fileId: "MISSINGxxxxx" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(proposals).toHaveLength(2);
   });
 
   it("downloads every file of a shared folder link into the chat, exporting Google Docs as PDF", async () => {

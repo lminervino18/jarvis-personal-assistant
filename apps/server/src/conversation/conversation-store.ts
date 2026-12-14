@@ -161,6 +161,13 @@ export class ConversationStore {
     return rows.reverse().map(({ content }) => content);
   }
 
+  /** The owner's own messages, newest first, from any chat and any date, that contain this text. */
+  ownerMessagesWith(text: string): { content: string; createdAt: string }[] {
+    return this.db.prepare(`SELECT content, created_at AS createdAt FROM messages
+      WHERE role = 'user' AND owner_authenticated = 1 AND instr(content, ?) > 0
+      ORDER BY rid DESC LIMIT 20`).all(text) as { content: string; createdAt: string }[];
+  }
+
   lastAssistantReply(conversationId: string, turnId: string): string | undefined {
     const text = this.db.prepare(`SELECT content FROM messages
       WHERE conversation_id = ? AND role = 'assistant' AND turn_id IS NOT ?

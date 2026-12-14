@@ -16,6 +16,7 @@ const isVideo = (mediaType: string) => mediaType.startsWith("video/");
 const MAX_TRANSFER_BYTES = 8 * 1024 ** 3;
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+const MAX_EVIDENCE_DEPTH = 4;
 
 export interface DriveServices {
   client: DriveClient;
@@ -53,6 +54,45 @@ async function target(client: DriveClient, label: GmailAccountLabel, input: stri
   return parsed.id;
 }
 
+async function folders(client: DriveClient, label: GmailAccountLabel, file: DriveFile): Promise<string> {
+  const names: string[] = [];
+  let parent = file.parents?.[0];
+  while (parent && names.length < MAX_EVIDENCE_DEPTH) {
+    const folder = await client.get(label, parent).catch(() => undefined);
+    if (!folder) break;
+    names.unshift(folder.name);
+    parent = folder.parents?.[0];
+  }
+  return names.join("/");
+}
+
+async function describe(client: DriveClient, label: GmailAccountLabel, input: string | undefined) {
+  if (!input) return { name: "Jarvis", kind: "folder", note: "carpeta Jarvis, la de siempre" };
+  const parsed = parseDriveLink(input);
+  if (!parsed) return { input, note: "no es un link ni un id de Drive" };
+  const file = await client.get(label, parsed.id, parsed.resourceKey);
+  return {
+    id: file.id,
+    name: file.name,
+    kind: client.isFolder(file) ? "folder" : file.mimeType,
+    in: await folders(client, label, file),
+    ...(file.owners?.[0]?.displayName ? { owner: file.owners[0].displayName } : {}),
+    shared: file.shared === true,
+  };
+}
+
+/** What each Drive id or link of a write is, so the owner-write check can match it to the owner's words; undefined when Drive cannot say. */
+async function evidence(ctx: ToolContext, account: GmailAccountLabel | undefined, targets: Record<string, string | undefined>, extra: Record<string, unknown> = {}) {
+  const { drive, label, error } = setup(ctx, account);
+  if (error) return undefined;
+  try {
+    const described = await Promise.all(Object.entries(targets).map(async ([role, input]) => [role, await describe(drive, label, input)] as const));
+    return { ...Object.fromEntries(described), ...extra };
+  } catch {
+    return undefined;
+  }
+}
+
 async function run<T>(action: () => Promise<T>) {
   try {
     return await action();
@@ -83,6 +123,9 @@ export const driveSearch = defineTool({
 export const driveCreateFolder = defineTool({
   name: "drive_create_folder",
   description: "Crea una carpeta en Drive, dentro de la carpeta Jarvis salvo que el dueño indique otra (id o link). Usala para ordenar lo que guardás.",
+  async writeEvidence(ctx, input) {
+    return evidence(ctx, input.account, { parent: input.parentId });
+  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -94,6 +137,13 @@ export const driveUpload = defineTool({
   name: "drive_upload",
   description:
     "Sube a Drive archivos del chat (attachmentIds: fotos o archivos del dueño, imágenes generadas, archivos de WhatsApp) o de Archivos (transferIds: videos bajados, partidos de Beelup, lo que subió el dueño), de cualquier tamaño. Van a la carpeta Jarvis o a folderId, y dentro a folderPath («Solares/Fecha 3»), creando las carpetas que falten. Lo de Archivos sube en segundo plano y el dueño recibe el link al terminar; si ya estaba en esa carpeta no se sube de nuevo.",
+  async writeEvidence(ctx, input) {
+    const files = [
+      ...(input.attachmentIds ?? []).map((id) => ctx.services.attachments?.get(id)?.name ?? id),
+      ...(input.transferIds ?? []).map((id) => ctx.services.transfers?.store.get(id, ctx.now())?.name ?? id),
+    ];
+    return evidence(ctx, input.account, { destination: input.folderId }, { files });
+  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -140,6 +190,9 @@ export const driveUploadStatus = defineTool({
 export const driveUpdate = defineTool({
   name: "drive_update",
   description: "Renombra y/o mueve un archivo o carpeta de Drive (id o link) a otra carpeta (id o link). Usala para ordenar.",
+  async writeEvidence(ctx, input) {
+    return evidence(ctx, input.account, { file: input.fileId, ...(input.folderId ? { destination: input.folderId } : {}) });
+  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -158,6 +211,9 @@ export const driveShare = defineTool({
   name: "drive_share",
   description:
     "Comparte un archivo o carpeta de Drive (id o link): con anyone, cualquiera con el link lo puede ver; con email, esa persona puede verlo (reader) o editarlo (writer). Devuelve el link para mandarlo, por ejemplo por WhatsApp.",
+  async writeEvidence(ctx, input) {
+    return evidence(ctx, input.account, { file: input.fileId });
+  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -174,6 +230,9 @@ export const driveDownload = defineTool({
   name: "drive_download",
   description:
     "Baja de Drive un archivo o una carpeta entera a partir de su link (por ejemplo uno que le mandaron al dueño). Lo chico queda como adjunto del chat (attachmentId: para mandarlo por WhatsApp usá whatsapp_send); lo grande (más de 50 MB, videos, carpetas pesadas) va a Archivos en calidad original (transferId: para mandarlo usá transfer_send). Los Docs y Slides llegan en PDF y las planillas en Excel. De los primeros archivos chicos devuelve también lo que tienen adentro (texto de PDF, Word y CSV, valores y fórmulas guardadas de Excel (.xlsx y .xlsm), fotos, transcripción de audios), así que no hace falta otra herramienta para leerlos y analizarlos.",
+  async writeEvidence(ctx, input) {
+    return evidence(ctx, input.account, { file: input.link });
+  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -241,6 +300,9 @@ export const driveDownload = defineTool({
 export const driveTrash = defineTool({
   name: "drive_trash",
   description: "Manda a la papelera de Drive un archivo o carpeta (id o link). Se puede recuperar desde la papelera durante 30 días.",
+  async writeEvidence(ctx, input) {
+    return evidence(ctx, input.account, { file: input.fileId });
+  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
