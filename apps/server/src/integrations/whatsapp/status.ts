@@ -71,7 +71,7 @@ export class WhatsAppStatusSource implements IntegrationStatusSource {
     }
     switch (row.status) {
       case "connected":
-        return this.isStale(row) ? { ...base, status: "disconnected", detail: "El puente no da señales de vida." } : { ...base, status: "connected", detail: "Sincronizando en vivo (solo lectura)." };
+        return this.isStale(row) ? { ...base, status: "disconnected", detail: "El puente no da señales de vida." } : { ...base, status: "connected", detail: "Conectado en vivo: recibe y envía." };
       case "pairing":
         return { ...base, status: "needs_action", detail: row.detail ?? "Esperando que vincules desde WhatsApp > Dispositivos vinculados." };
       case "logged_out":
