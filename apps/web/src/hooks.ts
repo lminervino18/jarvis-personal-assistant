@@ -1,7 +1,7 @@
 import type { ViewportReport } from "@jarvis/contracts";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ThreadMessage } from "./conversation/thread.js";
-import { nativeApp } from "./native/app.js";
+import { onNotificationTap } from "./native/app.js";
 import type { Session, SessionSnapshot } from "./conversation/session.js";
 import { useSyncExternalStore } from "react";
 
@@ -224,11 +224,11 @@ export function useFreshStart(busy: boolean): FreshStart {
     };
     document.addEventListener("visibilitychange", onVisibility);
     navigator.serviceWorker?.addEventListener("message", onMessage);
-    const appListener = nativeApp()?.addListener("pushOpened", openedFromApp);
+    const stopTaps = onNotificationTap(openedFromApp);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       navigator.serviceWorker?.removeEventListener("message", onMessage);
-      void appListener?.then((handle) => handle.remove());
+      stopTaps();
     };
   }, []);
 

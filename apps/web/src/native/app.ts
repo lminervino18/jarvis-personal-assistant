@@ -29,6 +29,8 @@ const PLUGIN = "Jarvis";
 
 const BLOCKED = "Las bloqueaste antes. Habilitalas en Ajustes del iPhone › Notificaciones › JARVIS.";
 let plugin: JarvisApp | undefined;
+const tapListeners = new Set<(url: string) => void>();
+let pendingTap: string | undefined;
 
 /** True inside the iPhone app, which marks its user agent; the browser and the installed web app say false. */
 export function isNativeApp(userAgent = navigator.userAgent): boolean {
@@ -82,4 +84,25 @@ export async function currentNativeDevice(app: JarvisApp): Promise<NativeDevice 
 export async function nativePushStatus(app: JarvisApp): Promise<"on" | "blocked" | "off"> {
   const { status } = await app.pushStatus().catch(() => ({ status: "prompt" as const }));
   return status === "granted" ? "on" : status === "denied" ? "blocked" : "off";
+}
+
+/** Listens for notification taps once, before the app renders, so the tap that opened the app is kept for it. */
+export function listenForNotificationTaps(app: JarvisApp): void {
+  void app.addListener("pushOpened", ({ url }) => {
+    if (tapListeners.size === 0) pendingTap = url;
+    for (const listener of tapListeners) listener(url);
+  });
+}
+
+/** Calls back on every notification tap; one that opened the app reaches everyone who subscribes in that first render. */
+export function onNotificationTap(listener: (url: string) => void): () => void {
+  tapListeners.add(listener);
+  if (pendingTap !== undefined) setTimeout(deliverPendingTap, 0);
+  return () => tapListeners.delete(listener);
+}
+
+function deliverPendingTap(): void {
+  const url = pendingTap;
+  pendingTap = undefined;
+  if (url !== undefined) for (const listener of tapListeners) listener(url);
 }

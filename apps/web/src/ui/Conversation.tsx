@@ -18,6 +18,7 @@ import { AgendaScreen } from "./AgendaScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
 import { attachTransfer } from "../transfers/api.js";
+import { onNotificationTap } from "../native/app.js";
 import { ownerUploads, TRANSFER_ARRIVED } from "../transfers/uploads.js";
 
 interface Props {
@@ -80,12 +81,14 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const [drawer, setDrawer] = useState(false);
   const refreshBuild = useCallback(() => session.refreshBuild(), [session]);
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const url = (event.data as { type?: unknown; url?: unknown } | null)?.url;
-      if (typeof url === "string" && PANEL_PATHS[url]) setPanel(PANEL_PATHS[url]);
-    };
+    const open = (url: unknown) => typeof url === "string" && PANEL_PATHS[url] && setPanel(PANEL_PATHS[url]);
+    const onMessage = (event: MessageEvent) => open((event.data as { url?: unknown } | null)?.url);
     navigator.serviceWorker?.addEventListener("message", onMessage);
-    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+    const stopTaps = onNotificationTap(open);
+    return () => {
+      navigator.serviceWorker?.removeEventListener("message", onMessage);
+      stopTaps();
+    };
   }, []);
   const closePanel = useCallback(() => {
     setPanel("jarvis");

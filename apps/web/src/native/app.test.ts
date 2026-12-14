@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { currentNativeDevice, isNativeApp, nativeApp, nativePushStatus, registerNativeDevice, type JarvisApp } from "./app.js";
+import { currentNativeDevice, isNativeApp, listenForNotificationTaps, nativeApp, nativePushStatus, onNotificationTap, registerNativeDevice, type JarvisApp } from "./app.js";
 
 const TOKEN = "ab".repeat(32);
 
@@ -45,6 +45,27 @@ describe("the iPhone app bridge", () => {
     await expect(nativePushStatus(fakeApp())).resolves.toBe("on");
     await expect(nativePushStatus(fakeApp({ pushStatus: async () => ({ status: "denied" }) }))).resolves.toBe("blocked");
     await expect(nativePushStatus(fakeApp({ pushStatus: async () => ({ status: "prompt" }) }))).resolves.toBe("off");
+  });
+});
+
+describe("notification taps in the app", () => {
+  it("keeps the tap that opened the app for everyone who subscribes in the first render, then delivers live", async () => {
+    vi.useFakeTimers();
+    let emit: (data: { url: string }) => void = () => {};
+    listenForNotificationTaps(fakeApp({ addListener: async (_event, listener) => ((emit = listener), { remove: async () => {} }) }));
+    await Promise.resolve();
+    emit({ url: "/agenda" });
+    const first: string[] = [];
+    const second: string[] = [];
+    const stopFirst = onNotificationTap((url) => first.push(url));
+    const stopSecond = onNotificationTap((url) => second.push(url));
+    vi.runAllTimers();
+    expect([first, second]).toEqual([["/agenda"], ["/agenda"]]);
+    stopSecond();
+    emit({ url: "/trabajo" });
+    expect([first, second]).toEqual([["/agenda", "/trabajo"], ["/agenda"]]);
+    stopFirst();
+    vi.useRealTimers();
   });
 });
 

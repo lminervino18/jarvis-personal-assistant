@@ -12,7 +12,7 @@ import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
 import { clearBadgeWhenOpen, currentPushSubscription, subscribeToPush } from "./pwa/push.js";
-import { currentNativeDevice, nativeApp, registerNativeDevice } from "./native/app.js";
+import { currentNativeDevice, listenForNotificationTaps, nativeApp, registerNativeDevice } from "./native/app.js";
 import "./styles.css";
 
 preventZoom(document);
@@ -24,6 +24,7 @@ const demo = params.has("demo");
 
 function createSession(): Session {
   const app = nativeApp();
+  if (app) listenForNotificationTaps(app);
   const push = app
     ? { registerDevice: () => registerNativeDevice(app), currentDevice: () => currentNativeDevice(app) }
     : { subscribePush: subscribeToPush, currentPushSubscription };
