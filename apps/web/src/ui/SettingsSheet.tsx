@@ -8,6 +8,7 @@ import { useDialogFocus } from "../hooks.js";
 import type { PushResult } from "../conversation/session.js";
 import { readPushStatus, type PushStatus } from "../pwa/push.js";
 import { sendTestNotification } from "../notifications/api.js";
+import { nativeApp } from "../native/app.js";
 
 interface Props {
   speech: boolean;
@@ -69,9 +70,26 @@ function usePushStatus(): [PushStatus | null, () => void] {
   return [status, () => setVersion((current) => current + 1)];
 }
 
+/** The iPhone app's version and build, or null outside the app. */
+function useAppVersion(): string | null {
+  const [version, setVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void nativeApp()
+      ?.info()
+      .then((info) => alive && setVersion(`${info.version} (${info.build})`))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return version;
+}
+
 /** The settings themselves: voice, notifications and the account. */
 export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onEnablePush, onLogout, onTrainVoice }: Props) {
   const [push, refreshPush] = usePushStatus();
+  const appVersion = useAppVersion();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -153,6 +171,15 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       {onLogout && (
         <SettingsSection title="Cuenta">
           <div className="group">
+            {appVersion && (
+              <div className="row">
+                <span className="row-lead">
+                  <RowIcon glyph="phone" tone="green" />
+                  <span>App para iPhone</span>
+                </span>
+                <span className="row-value">{appVersion}</span>
+              </div>
+            )}
             <button type="button" className="row row-action row-danger" onClick={onLogout}>
               <span className="row-lead">
                 <RowIcon glyph="exit" tone="red" />
