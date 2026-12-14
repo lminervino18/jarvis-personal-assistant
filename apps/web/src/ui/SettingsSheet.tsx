@@ -216,7 +216,9 @@ export function SettingsSheet({ onClose, ...settings }: Props & { onClose(): voi
             </button>
           </header>
         </div>
-        <Settings {...settings} />
+        <div className="sheet-body">
+          <Settings {...settings} />
+        </div>
       </section>
     </div>
   );
