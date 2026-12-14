@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wordsFromCharacters, type TimedWord } from "@jarvis/video/timeline";
 import { DEFAULT_ROBOTIC_INTENSITY } from "../voice/engine-tts.js";
+import { elevenLabsFailure } from "../voice/elevenlabs-tts.js";
 import { encodeWav, toBytes, toSamples } from "../voice/pcm.js";
 import { RoboticEffect } from "../voice/robotic-effect.js";
 import { sanitizeForSpeech } from "../voice/sanitizer.js";
@@ -112,7 +113,7 @@ export class Narrator {
       body: JSON.stringify({ text, model_id: model, language_code: languageCode, seed: SEED }),
       signal: AbortSignal.any(signals),
     });
-    if (!response.ok) throw new Error(`elevenlabs with-timestamps failed with status ${response.status}`);
+    if (!response.ok) throw await elevenLabsFailure(response, "elevenlabs with-timestamps failed");
     return (await response.json()) as TimestampsResponse;
   }
 }

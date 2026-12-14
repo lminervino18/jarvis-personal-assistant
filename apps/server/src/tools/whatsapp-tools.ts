@@ -9,6 +9,7 @@ import { fail, ok } from "./envelope.js";
 import { VOICE_NOTE_TYPE } from "../voice/voice-note.js";
 import { jarvisSpokeTo, VOICE_NOTE_NAME } from "../integrations/whatsapp/introductions.js";
 import { defineTool, type ToolContext } from "./types.js";
+import { SpeechUnavailableError } from "../voice/types.js";
 
 const SOURCE = { provider: "whatsapp" };
 const DEFAULT_SEARCH_LIMIT = 10;
@@ -251,7 +252,8 @@ export const whatsappVoiceNote = defineTool({
     let note: { data: Buffer; seconds: number };
     try {
       note = await voiceNotes.make(input.text);
-    } catch {
+    } catch (error) {
+      if (error instanceof SpeechUnavailableError) return fail("upstream_error", `No pude grabar la nota de voz: ${error.message}. Vuelve cuando Lorenzo cargue créditos o se renueve el plan.`);
       return fail("upstream_error", "No pude grabar la nota de voz; probá de nuevo en un rato.", true);
     }
     const quote = input.replyTo ? quoteOf(ctx, chat.jid, input.replyTo) : undefined;

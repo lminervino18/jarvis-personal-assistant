@@ -58,6 +58,7 @@ export interface FixtureEngineOptions {
   chunkDelayMs?: number;
   firstChunkDelayMs?: number;
   failWhen?: (text: string) => boolean;
+  failure?: Error;
 }
 
 /** Deterministic text-to-speech that synthesizes a quiet tone per sentence. */
@@ -72,7 +73,7 @@ export class FixtureSpeechEngine implements SpeechEngine {
   async *synthesize(text: string, request: SynthesisRequest): AsyncIterable<Uint8Array> {
     const { msPerChar = 20, chunkMs = 100, chunkDelayMs = 0, firstChunkDelayMs = 0, failWhen } = this.options;
     this.spoken.push(text);
-    if (failWhen?.(text)) throw new Error("fixture synthesis failure");
+    if (failWhen?.(text)) throw this.options.failure ?? new Error("fixture synthesis failure");
     const totalSamples = Math.round((text.length * msPerChar * this.sampleRate) / 1000);
     const chunkSamples = Math.max(1, Math.round((chunkMs * this.sampleRate) / 1000));
     const frequency = 200 + (text.charCodeAt(0) % 40) * 10;

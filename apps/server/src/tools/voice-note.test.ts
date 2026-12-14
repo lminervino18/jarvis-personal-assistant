@@ -7,6 +7,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import type { Narration } from "../videos/narrator.js";
 import { VOICE_NOTE_TYPE, VoiceNoteMaker } from "../voice/voice-note.js";
+import { SpeechUnavailableError } from "../voice/types.js";
 import { toolsByName } from "./index.js";
 import { decidePendingAction, runTool } from "./runner.js";
 import type { AnyToolDefinition, ToolContext } from "./types.js";
@@ -119,5 +120,20 @@ describe("whatsapp voice notes", () => {
     const note = await maker.make("Hola, soy Jarvis.");
     expect(note).toEqual({ data: Buffer.from("OggS"), seconds: 5 });
     expect(calls[0]).toEqual(expect.arrayContaining(["ffmpeg", narration.path, "-ac", "1", "-ar", "48000", "-c:a", "libopus"]));
+  });
+});
+
+describe("whatsapp voice notes without credits", () => {
+  it("says the voice ran out of credits instead of asking to try again", async () => {
+    const { db, ctx, call } = setup();
+    ctx.services.voiceNotes = {
+      make: async () => {
+        throw new SpeechUnavailableError("ElevenLabs se quedó sin créditos");
+      },
+    };
+    const result = await call({ chatId: "Carme", text: "Hola Carme, soy Jarvis, el asistente de Loren. Me dijo que te avise que llega a las nueve." });
+    expect(result).toMatchObject({ ok: false, error: { code: "upstream_error", retryable: false } });
+    expect(JSON.stringify(result)).toContain("ElevenLabs se quedó sin créditos");
+    expect(db.prepare("SELECT count(*) AS n FROM wa_outbox").get()).toEqual({ n: 0 });
   });
 });

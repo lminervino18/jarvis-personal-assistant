@@ -5,7 +5,7 @@ import type { TurnToolset } from "../runtime/claude-runtime.js";
 import { createCodexTurnTools, createTurnToolServer, qualifiedToolName } from "../tools/mcp-server.js";
 import { decidePendingAction, type PendingActionOutcome } from "../tools/runner.js";
 import type { AnyToolDefinition, ToolContext, ToolServices, TurnSecurityState } from "../tools/types.js";
-import type { ReplySpeaker } from "../voice/types.js";
+import { SpeechUnavailableError, type ReplySpeaker } from "../voice/types.js";
 import type { ConversationStore, PendingMessage } from "./conversation-store.js";
 import { TurnActivity } from "./turn-activity.js";
 import type { ConversationHub } from "./hub.js";
@@ -764,7 +764,8 @@ export class ConversationOrchestrator {
         } catch (error) {
           this.deps.log.warn({ turnId, err: error instanceof Error ? error.message : "unknown" }, "speech synthesis failed");
           if (!signal.aborted) {
-            emit({ type: "error", code: "tts_failed", message: "La voz falló; la respuesta quedó por escrito.", turnId, retryable: true });
+            const why = error instanceof SpeechUnavailableError ? `La voz no está disponible: ${error.message}.` : "La voz falló;";
+            emit({ type: "error", code: "tts_failed", message: `${why} La respuesta quedó por escrito.`, turnId, retryable: !(error instanceof SpeechUnavailableError) });
           }
         }
         if (signal.aborted) {

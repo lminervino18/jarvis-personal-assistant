@@ -25,7 +25,7 @@ import { AckLibrary } from "./acknowledgment.js";
 import { EngineTextToSpeech } from "./engine-tts.js";
 import { FixtureSpeechEngine, FixtureStt, type FixtureEngineOptions } from "./fixture-providers.js";
 import { toBytes } from "./pcm.js";
-import type { SpeechToTextService } from "./types.js";
+import { SpeechUnavailableError, type SpeechToTextService } from "./types.js";
 
 const PASSWORD = "correct horse battery staple";
 const passwordHash = await hashPassword(PASSWORD);
@@ -410,6 +410,16 @@ describe("voice over the WebSocket with fixture providers", () => {
     const error = await client.waitFor("error", (m) => m.turnId === turnId);
     expect(error.code).toBe("tts_failed");
     expect(client.messages.some((m) => m.type === "audio.begin")).toBe(false);
+  });
+
+  it("says why the voice is out when the provider ran out of credits, instead of a plain failure", async () => {
+    const { port } = await startServer({ failWhen: () => true, failure: new SpeechUnavailableError("ElevenLabs se quedó sin créditos") });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    const error = await client.waitFor("error", (m) => m.turnId === turnId);
+    expect(error).toMatchObject({ code: "tts_failed", message: "La voz no está disponible: ElevenLabs se quedó sin créditos. La respuesta quedó por escrito.", retryable: false });
   });
 
   it("says a fixed phrase in JARVIS's voice when a tool runs long, before the reply and once", async () => {

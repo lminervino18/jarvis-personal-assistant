@@ -48,6 +48,8 @@ Only assistant text deltas reach the speaker. Tool payloads, JSON and reasoning 
 
 A provider that is selected but misses a setting does not stop the server: it logs a warning and the channel stays unavailable.
 
+When ElevenLabs runs out of credits (`quota_exceeded`, by request or over the stream socket), the engine throws `SpeechUnavailableError` with «ElevenLabs se quedó sin créditos». A call then says that the voice is not available and why, instead of «La voz falló», and a WhatsApp voice note fails with the same reason and no retry. There is no other voice to fall back on: the owner decided on 2026-12-14 to add credits when it happens rather than pay for a second provider.
+
 ## Robotic effect
 
 `RoboticEffect` mixes a 2.2 ms feed-forward comb with a faint 80 Hz ring modulation and normalizes the level (tested on noise: level stays within 15%). It is applied once, in the speaker, after resampling; when intensity is above zero the server announces `processed: true` in `audio.begin` so clients never add their own processing. Intensity 0 returns the samples untouched and reports `processed: false`.

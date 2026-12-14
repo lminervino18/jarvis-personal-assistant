@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import type { SpeechStream, StreamingSpeechEngine, SynthesisRequest } from "./reply-speaker.js";
+import { SpeechUnavailableError } from "./types.js";
 
 const PCM_RATES = [16000, 22050, 24000, 44100] as const;
 
@@ -65,6 +66,14 @@ class AudioQueue {
   }
 }
 
+const NO_CREDITS = "ElevenLabs se quedó sin créditos";
+
+/** The error for a refused request; running out of credits is told apart because only the owner can fix it. */
+export async function elevenLabsFailure(response: Response, what: string): Promise<Error> {
+  const body = await response.text().catch(() => "");
+  return body.includes("quota_exceeded") ? new SpeechUnavailableError(NO_CREDITS) : new Error(`${what} with status ${response.status}`);
+}
+
 export function isElevenLabsRate(rate: number): rate is ElevenLabsRate {
   return (PCM_RATES as readonly number[]).includes(rate);
 }
@@ -98,7 +107,7 @@ export class ElevenLabsEngine implements StreamingSpeechEngine {
       }),
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]),
     });
-    if (!response.ok || !response.body) throw new Error(`elevenlabs synthesis failed with status ${response.status}`);
+    if (!response.ok || !response.body) throw await elevenLabsFailure(response, "elevenlabs synthesis failed");
     for await (const chunk of response.body) yield chunk;
   }
 
@@ -120,7 +129,7 @@ export class ElevenLabsEngine implements StreamingSpeechEngine {
     socket.on("message", (data) => {
       const message = JSON.parse(String(data)) as { audio?: unknown; isFinal?: unknown; error?: unknown };
       if (typeof message.audio === "string" && message.audio) audio.push(Buffer.from(message.audio, "base64"));
-      if (message.error) audio.fail(new Error(`elevenlabs stream error: ${String(message.error).slice(0, 200)}`));
+      if (message.error) audio.fail(message.error === "quota_exceeded" ? new SpeechUnavailableError(NO_CREDITS) : new Error(`elevenlabs stream error: ${String(message.error).slice(0, 200)}`));
       if (message.isFinal === true) {
         audio.end();
         socket.close();

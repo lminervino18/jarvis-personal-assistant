@@ -1,6 +1,9 @@
 import type { AudioFormat } from "@jarvis/contracts";
 import type { AckKind } from "./acknowledgment.js";
 
+/** The voice provider refused for a reason only the owner can fix, such as running out of credits; the message is worded for the owner. */
+export class SpeechUnavailableError extends Error {}
+
 export interface TranscriptResult {
   text: string;
   provider: string;

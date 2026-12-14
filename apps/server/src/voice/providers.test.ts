@@ -6,6 +6,7 @@ import { OpenAiCompatibleStt } from "./openai-stt.js";
 import { decodeWav, encodeWav, toBytes, toSamples } from "./pcm.js";
 import { PiperEngine } from "./piper-tts.js";
 import { createVoiceServices } from "./providers.js";
+import { SpeechUnavailableError } from "./types.js";
 
 const FORMAT_16K = { encoding: "pcm_s16le", sampleRate: 16000, channels: 1 } as const;
 const idle = new AbortController();
@@ -181,6 +182,27 @@ describe("ElevenLabsEngine", () => {
     const fetcher = (async () => new Response("quota", { status: 429 })) as unknown as typeof fetch;
     const engine = new ElevenLabsEngine({ apiKey: "k", voiceId: "v", fetch: fetcher });
     await expect(collect(engine.synthesize("Hola.", { signal: idle.signal, previousText: undefined }))).rejects.toThrow("status 429");
+  });
+
+  it("tells an exhausted quota apart, by request and over the socket, since only the owner can fix it", async () => {
+    const body = JSON.stringify({ detail: { type: "invalid_request", code: "quota_exceeded", status: "quota_exceeded" } });
+    const fetcher = (async () => new Response(body, { status: 401 })) as unknown as typeof fetch;
+    const engine = new ElevenLabsEngine({ apiKey: "k", voiceId: "v", fetch: fetcher });
+    const byRequest = collect(engine.synthesize("Hola.", { signal: idle.signal, previousText: undefined }));
+    await expect(byRequest).rejects.toBeInstanceOf(SpeechUnavailableError);
+    await expect(byRequest).rejects.toThrow("ElevenLabs se quedó sin créditos");
+
+    const server = new WebSocketServer({ port: 0 });
+    server.on("connection", (socket) => {
+      socket.send(JSON.stringify({ message: "This request exceeds your quota.", error: "quota_exceeded", code: 1008 }));
+      socket.close(1008, "quota");
+    });
+    await new Promise((resolve) => server.once("listening", resolve));
+    const socketUrl = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stream = new ElevenLabsEngine({ apiKey: "k", voiceId: "v", socketUrl }).openStream(idle.signal);
+    stream.send("Hola.");
+    await expect(collect(stream.audio)).rejects.toBeInstanceOf(SpeechUnavailableError);
+    server.close();
   });
 });
 
