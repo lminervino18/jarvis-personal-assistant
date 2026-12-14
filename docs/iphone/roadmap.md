@@ -50,11 +50,15 @@ Estado al 2026-12-14:
 - La llamada como actividad en vivo en la isla
 
 Estado al 2026-12-14: «Hablar con JARVIS» abre la app directo en una llamada desde Siri («Hablar con JARVIS», «Llamar a JARVIS»), Atajos, «Tocar atrás» (se elige en Ajustes › Accesibilidad › Tocar › Tocar atrás) y un control para el Centro de control, la pantalla bloqueada y el botón de acción. Si la app todavía no conectó, la llamada arranca apenas conecta. Implementado y probado con tests; la pasada del simulador lo prueba con un arranque equivalente al del control, y el control y Siri se prueban solo en el iPhone.
+
+Estado al 2026-12-14, rama `feat/ios-call`: llamada nativa (`native.md`). Swift hace el micrófono con el procesamiento de voz de iOS, la voz de JARVIS y su propio socket, así que la llamada sigue en segundo plano y con la pantalla bloqueada; su actividad en vivo muestra si escucha, piensa o habla, con «Silenciar» y «Colgar». Implementado y probado con tests (`swift test` y Vitest); la pasada del simulador la prueba con una voz sintética. Falta probarla en el iPhone: el micrófono real, la cancelación de eco y los AirPods.
 - `voz-mas-rapida`, `stt-en-el-telefono` (a probar en el iPhone 15)
 
 **Fase 3. Compartirle cosas.**
 - `pasarela-telefono`, `recepcion-central`, `seccion-iphone`
 - `compartir-con-jarvis` (modo C, destino Transferencias), `escaner-documentos`, `camara-bloqueada`
+
+Estado al 2026-12-14, rama `feat/ios-share`: «Compartir con JARVIS» desde la hoja de compartir (`native.md`), con migración 043 (`devices.scopes`) y las rutas `/api/phone/*`. Implementado y probado con tests; la pasada del simulador comparte una foto sintética desde Fotos. Falta el escáner y la cámara con el teléfono bloqueado.
 
 **Fase 4. Ver lo que hacen los agentes.**
 - `actividades-en-vivo` para Construir, agentes y creaciones; `widgets-inicio`

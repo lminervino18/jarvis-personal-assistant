@@ -54,7 +54,7 @@ La empresa tiene un Apple Developer Program individual: el titular es una person
 El mínimo, en este orden:
 
 1. **El tipo de cuenta** (tabla de arriba).
-2. **Un App ID** `com.lminervino18.jarvis` (o con el prefijo que use la empresa), más uno por extensión cuando se aprueben: `.share`, `.widgets`. Capacidades: notificaciones push, App Group `group.com.lminervino18.jarvis`, dominios asociados y avisos sensibles al tiempo. HealthKit o CarPlay solo si el dueño los aprueba.
+2. **Un App ID** `com.lminervino18.jarvis` (o con el prefijo que use la empresa), más uno por extensión: `.share` (con el App Group) y `.widgets`. Capacidades: notificaciones push, App Group `group.com.lminervino18.jarvis` en la app y en `.share`, dominios asociados y avisos sensibles al tiempo. La app declara el modo de fondo `audio` para la llamada. HealthKit o CarPlay solo si el dueño los aprueba.
 3. **Para TestFlight:** la app creada en su App Store Connect, y el dueño como usuario con rol Developer, acceso limitado a esa app y permiso para usar el certificado de distribución administrado por Apple.
 4. **Una clave APNs** limitada al tema `com.lminervino18.jarvis` y al entorno de producción (Apple permite ambas restricciones desde febrero de 2025). La usa solo el servidor para mandar avisos.
 
@@ -83,7 +83,7 @@ push a main con apps/ios/** ─► CI compila sin firmar
 - **La clave APNs** va al `.env` del servidor por el mismo camino que los demás secretos (`docs/deploy.md`), nunca por el chat ni por Git.
 - **Alternativa: Xcode Cloud de la empresa.** Ningún secreto sale de Apple y trae 25 horas de compilación por mes con la membresía. La empresa tendría que conectar el repositorio a su cuenta y la configuración inicial puede requerir una Mac. Queda como opción si la empresa prefiere que la firma no salga de su cuenta.
 
-**A verificar en la etapa E:** que firmar un archivo compilado sin firma conserve los permisos (push, App Group). Si no los conserva, el entorno de firma compila desde el mismo commit después de comprobar que el proyecto no tiene fases de script ni paquetes con plugins de compilación.
+**A verificar en la etapa E:** que firmar un archivo compilado sin firma conserve los permisos (push, App Group). Si no los conserva, el entorno de firma compila desde el mismo commit después de comprobar que el proyecto no tiene fases de script ni paquetes con plugins de compilación, y genera antes los pesos del detector de voz con `apps/ios/scripts/silero-weights.mjs`.
 
 ## Tipos de cambio
 

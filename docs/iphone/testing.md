@@ -79,7 +79,8 @@ Los pasos 5 a 7 no requieren código; los resultados deciden las propuestas expe
 | Herramienta | Qué demuestra | Qué no demuestra |
 | --- | --- | --- |
 | Vitest (server y web) | la lógica compartida: notificador, pasarela, cola, adaptadores | nada del iPhone |
-| CI `ios.yml` en el simulador | contra un JARVIS sintético por HTTPS: entrar, chatear, cada sección y Configuración, el permiso de avisos, un aviso simulado tocado desde el banner, la versión de la app, una llamada pedida desde afuera y la actividad en vivo de Construir (arranque, token en el servidor, una actualización con el JSON del servidor y abrirla desde el Centro de notificaciones); capturas y video como artefacto | APNs real (las actualizaciones de la actividad por push), el micrófono y el audio de verdad, el control y Siri, segundo plano |
+| CI `ios.yml` en el simulador | contra un JARVIS sintético por HTTPS: entrar, chatear, cada sección y Configuración, el permiso de avisos, un aviso simulado tocado desde el banner, la versión de la app, compartir una foto sintética desde Fotos y encontrarla en Archivos, la llamada nativa pedida desde afuera (oye una voz sintética de `say` por un micrófono de prueba, contesta, sigue oyendo y contestando desde la pantalla bloqueada con la app en segundo plano, y cuelga desde su actividad en vivo) y la actividad en vivo de Construir (arranque, token en el servidor, una actualización con el JSON del servidor y abrirla desde el Centro de notificaciones); capturas y video como artefacto | APNs real (las actualizaciones de la actividad por push), el micrófono y el parlante de verdad con su cancelación de eco, AirPods, el control y Siri |
+| `swift test` de `JarvisVoice` (en `ios.yml`) | Silero en Swift contra 64 ventanas de referencia de onnxruntime (tolerancia 1e-4), el detector de habla, el bucle de voz y la lógica de la llamada (interrupciones, silencio, colgar, reconexión) con un socket y un parlante falsos | el audio del iPhone |
 | XCUITest (solo si hace falta) | flujos nativos propios: la extensión de Compartir, los controles | comportamiento real de iOS con el teléfono bloqueado |
 | iPhone del dueño con TestFlight | todo lo anterior en el uso real | — |
 
@@ -88,10 +89,12 @@ Los pasos 5 a 7 no requieren código; los resultados deciden las propuestas expe
 1. **Instalar y entrar.** Instalar desde TestFlight, abrir y entrar. Cerrar la app del todo y volver a abrirla: ¿sigue la sesión?
 2. **Chat.** Mandar un mensaje y ver la respuesta en streaming. Bloquear y desbloquear: ¿se reconecta solo?
 3. **Llamada con la app abierta.** Empezar una llamada, hablar dos turnos e interrumpirlo una vez.
-4. **Links y archivos.** Abrir un adjunto propio, una transferencia y un link externo. ¿Se ven sin pedir login? ¿El externo abre en una hoja de Safari?
-5. **Descargar.** Descargar una transferencia: ¿aparece la hoja para guardar en Archivos?
-6. **Sin conexión.** Modo avión, abrir la app: ¿aparece «Sin conexión con JARVIS» y Reintentar vuelve?
-7. **Iframes.** Abrir una app de Creaciones y un video de YouTube: se ven y no piden el micrófono.
-8. **Versión.** Configuración muestra la versión y build instaladas.
+4. **Llamada con la pantalla bloqueada.** Bloquear en medio de la llamada y hablarle: contesta, la actividad en vivo muestra el estado y la isla también. Silenciar y colgar desde la actividad. Repetir con los AirPods.
+5. **Compartir.** Desde Fotos y desde Safari, «Compartir con JARVIS»: guardar una foto en Archivos y pedir el resumen de un link.
+6. **Links y archivos.** Abrir un adjunto propio, una transferencia y un link externo. ¿Se ven sin pedir login? ¿El externo abre en una hoja de Safari?
+7. **Descargar.** Descargar una transferencia: ¿aparece la hoja para guardar en Archivos?
+8. **Sin conexión.** Modo avión, abrir la app: ¿aparece «Sin conexión con JARVIS» y Reintentar vuelve?
+9. **Iframes.** Abrir una app de Creaciones y un video de YouTube: se ven y no piden el micrófono.
+10. **Versión.** Configuración muestra la versión y build instaladas.
 
-Cada fase nueva suma sus pasos: avisos y sus botones (fase 2), widgets y actividades en vivo (fase 3), llamada con la pantalla bloqueada y con AirPods (fase 4).
+Cada fase nueva suma sus pasos: avisos y sus botones, widgets y actividades en vivo.
