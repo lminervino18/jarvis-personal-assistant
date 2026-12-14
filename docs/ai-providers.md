@@ -55,6 +55,7 @@ Cada elección en Codex y Antigravity se valida dinámicamente contra el catálo
   4. Política `permissions.deny` en `--settings` + hook `PreToolUse` por turno que bloquea `run_command`, `write_file`, `edit_file`, `read_file` (salvo adjuntos del turno), navegador, subagentes nativos y servidores MCP globales externos (como `engram`). Permite `finish` únicamente cuando `--json-schema` está activo en fases de agente, y `search_web` únicamente cuando el rol lo autoriza.
   5. Verificación en el stream de eventos: cualquier intento de herramienta fuera de política aborta el subproceso inmediatamente con error `internal` (sin failover).
 - **Agentes de desarrollo (`AntigravityAgentBackend`):** reutiliza las mismas herramientas acotadas y Bubblewrap que Codex (`jarvis_dev`), aplica `--json-schema` sobre archivo temporal y valida con Zod. Funciona en `TaskRunner`, `BuildSession` (Construir) y `AppBuilder`.
+  - Antigravity pasa a un archivo cualquier salida de herramienta de más de unos 10 KB, y su modelo lo abre con su `read_file` o `run_command` propios, que la política corta. Por eso las salidas de `jarvis_dev` se recortan a 9.000 bytes, con un aviso para pedir el resto en partes (desde 2026-12-14; antes cada revisión que corría `git diff` o `pnpm check` moría así).
 
 ## Orden por tipo de trabajo (2026-12-09)
 

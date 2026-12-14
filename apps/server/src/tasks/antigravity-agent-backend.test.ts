@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { AntigravityAgentBackend } from "./antigravity-agent-backend.js";
+import { AntigravityAgentBackend, withinOutputLimit } from "./antigravity-agent-backend.js";
 import type { AgentRunRequest } from "./agent-backend.js";
 
 const dirs: string[] = [];
@@ -118,6 +118,15 @@ function makeRequest(cwd: string, role: AgentRunRequest["role"] = "executor", re
 }
 
 describe("AntigravityAgentBackend", () => {
+  it("keeps tool outputs below the size Antigravity moves to a file its model cannot open", async () => {
+    const tool = (text: string) => withinOutputLimit({ name: "run_command", description: "", inputSchema: {}, invoke: async () => ({ success: true, contentItems: [{ type: "inputText", text }] }) });
+    const [long] = (await tool("á".repeat(8_000)).invoke({})).contentItems;
+    expect(long?.type === "inputText" && Buffer.byteLength(long.text)).toBeLessThan(10_240);
+    expect(long).toMatchObject({ text: expect.stringContaining("Salida recortada: tenía 16000 bytes") });
+    expect((await tool("corto").invoke({})).contentItems).toEqual([{ type: "inputText", text: "corto" }]);
+  });
+
+
   it("runs scoped file mutations through jarvis_dev MCP without polluting the task workspace", async () => {
     const fake = fakeAgentAgy({ writeFixture: true });
     const backend = new AntigravityAgentBackend({ binary: fake.binary, timeoutMs: 30_000 });

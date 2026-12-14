@@ -40,6 +40,30 @@ function unexplainedFailure(code: AgentErrorCode, resumed: boolean, mutated: boo
   return resumed && !mutated ? "resume_failed" : "internal";
 }
 
+/**
+ * Antigravity moves a tool output over about 10 KB to a file and its model then opens that file with
+ * its own read_file or run_command, which JARVIS's policy stops. Outputs stay below that size instead.
+ */
+const MAX_OUTPUT_BYTES = 9_000;
+
+type DevTool = ReturnType<typeof createCodexAgentTools>[number];
+
+export function withinOutputLimit(tool: DevTool): DevTool {
+  return {
+    ...tool,
+    async invoke(args) {
+      const result = await tool.invoke(args);
+      return { ...result, contentItems: result.contentItems.map((item) => {
+        if (item.type !== "inputText") return item;
+        const bytes = Buffer.from(item.text, "utf8");
+        if (bytes.length <= MAX_OUTPUT_BYTES) return item;
+        const kept = bytes.subarray(0, MAX_OUTPUT_BYTES).toString("utf8");
+        return { type: "inputText", text: `${kept}\n[Salida recortada: tenía ${bytes.length} bytes y se ven los primeros ${MAX_OUTPUT_BYTES}. Pedí el resto en partes chicas con jarvis_dev, por ejemplo con sed -n, head, tail o grep.]` };
+      }) };
+    },
+  };
+}
+
 function isAllowedAgentTool(toolName: string, webSearch: boolean): boolean {
   if (toolName.startsWith("mcp_jarvis_dev_")) return true;
   if (toolName === "call_mcp_tool") return true;
@@ -75,7 +99,7 @@ export class AntigravityAgentBackend implements AgentBackend {
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
-    const tools = [...createCodexAgentTools(request), ...(request.dynamicTools ?? [])];
+    const tools = [...createCodexAgentTools(request), ...(request.dynamicTools ?? [])].map(withinOutputLimit);
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       return failure("internal", "Duplicate JARVIS tool name");
     }
@@ -164,6 +188,7 @@ export class AntigravityAgentBackend implements AgentBackend {
       const instruction = [
         `Trabajás como agente de desarrollo de JARVIS (rol: ${request.role}).`,
         "Usá exclusivamente las herramientas autorizadas del servidor MCP jarvis_dev (read_file, view_image, list_files, search_text, git_status y, cuando estén disponibles, write_file, edit_file, run_command y herramientas de flujo). Las rutas relativas apuntan al repositorio de trabajo autorizado.",
+        "Nunca uses las herramientas propias de Antigravity, las que no vienen de jarvis_dev: cortan el trabajo. Si una salida viene recortada, pedí partes más chicas con las de jarvis_dev.",
         request.prompt,
       ].join("\n\n");
 
