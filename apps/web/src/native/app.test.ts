@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { currentNativeDevice, isNativeApp, listenForAppActions, listenForNotificationTaps, nativeApp, nativePushStatus, onNotificationTap, registerNativeDevice, type JarvisApp } from "./app.js";
+import {
+  currentNativeDevice,
+  followBuildActivities,
+  isNativeApp,
+  listenForAppActions,
+  listenForNotificationTaps,
+  nativeApp,
+  nativePushStatus,
+  onNotificationTap,
+  registerNativeDevice,
+  startBuildActivity,
+  type JarvisApp,
+} from "./app.js";
 
 const TOKEN = "ab".repeat(32);
 
@@ -9,6 +21,7 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     pushStatus: async () => ({ status: "granted" }),
     enablePush: async () => ({ token: TOKEN }),
     setBadge: async () => {},
+    startBuildActivity: async () => ({ activityId: "A1" }),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -109,5 +122,27 @@ describe("actions the owner starts outside the app", () => {
     expect(requestCall).not.toHaveBeenCalled();
     emit({ action: "call" });
     expect(requestCall).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Construir's Live Activity", () => {
+  it("starts with the first words of the request and ignores an iPhone that has them turned off", async () => {
+    const start = vi.fn(async () => Promise.reject(new Error("disabled")));
+    startBuildActivity(fakeApp({ startBuildActivity: start }), "x".repeat(200));
+    expect(start).toHaveBeenCalledWith({ request: "x".repeat(80) });
+    await Promise.resolve();
+  });
+
+  it("hands every token Apple gives it to the session as a build activity", async () => {
+    let emit: (data: { activityId: string; token: string; environment: string }) => void = () => {};
+    const registerActivity = vi.fn();
+    followBuildActivities(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }), { registerActivity });
+    await Promise.resolve();
+    emit({ activityId: "A1", token: TOKEN, environment: "sandbox" });
+    emit({ activityId: "A1", token: TOKEN, environment: "anything" });
+    expect(registerActivity.mock.calls).toEqual([
+      [{ activityId: "A1", kind: "build", token: TOKEN, environment: "sandbox" }],
+      [{ activityId: "A1", kind: "build", token: TOKEN, environment: "production" }],
+    ]);
   });
 });

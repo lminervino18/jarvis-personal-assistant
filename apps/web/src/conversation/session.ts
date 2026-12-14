@@ -14,7 +14,7 @@ import {
   type ViewportReport,
 } from "@jarvis/contracts";
 import type { AttachmentCard } from "../attachments/upload.js";
-import type { NativeDevice } from "../native/app.js";
+import type { ActivityRegistration, NativeDevice } from "../native/app.js";
 import { ActivityStore } from "../activity/activity-store.js";
 import { MicError, type AudioEngine } from "../audio/engine.js";
 import { levelFromDbfs, pcm16ToBytes, rmsDbfs } from "../audio/pcm.js";
@@ -102,6 +102,8 @@ export interface SessionDeps {
   currentDevice?(): Promise<NativeDevice | undefined>;
   /** Offers notifications in the chat the first time something that finishes later starts on a device without them. */
   pushOffer?: { status(): Promise<string>; asked(): boolean; markAsked(): void };
+  /** The iPhone app's Live Activity for Construir, started with every request sent. */
+  buildActivity?(request: string): void;
   newId?(): string;
   now?(): number;
   /** Loads the Silero speech detector; without it the volume fallback is used. */
@@ -167,6 +169,7 @@ export class Session {
   private speakerOn = readSpeakerPreference();
   private callActive = false;
   private callRequested = false;
+  private pendingLiveActivity: ActivityRegistration | undefined;
   private callMuted = false;
   private dictationWanted = false;
   private dictation: SessionSnapshot["dictation"] = "idle";
@@ -694,7 +697,13 @@ export class Session {
     if (trimmed.length > MAX_TEXT_CHARS) return this.refuse(tooLong(trimmed));
     const attachmentIds = attachments.map((item) => item.attachmentId);
     if (!this.client.send({ type: "build.request", text: trimmed, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) })) return this.refuse("No hay conexión: el pedido no se envió.");
+    this.deps.buildActivity?.(trimmed);
     return true;
+  }
+
+  /** Hands the server the token of a Live Activity the iPhone app started; sent once the connection is back if it is down. */
+  registerActivity(activity: ActivityRegistration): void {
+    this.pendingLiveActivity = this.client.send({ type: "activity.register", ...activity }) ? undefined : activity;
   }
 
   /** Stops what the Construir agent is doing. */
@@ -891,6 +900,7 @@ export class Session {
         if (this.dictationResendOnReady) this.resendDictation();
         void this.syncPush();
         if (this.callRequested) this.startRequestedCall();
+        if (this.pendingLiveActivity) this.registerActivity(this.pendingLiveActivity);
         break;
       case "state":
         if (message.state === "transcribing" && message.turnId) this.onUtteranceClosed(message.turnId);

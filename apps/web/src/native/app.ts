@@ -1,5 +1,12 @@
 import type { PushResult } from "../conversation/session.js";
 
+export interface ActivityRegistration {
+  activityId: string;
+  kind: "build";
+  token: string;
+  environment: "sandbox" | "production";
+}
+
 export interface NativeDevice {
   token: string;
   environment: "sandbox" | "production";
@@ -16,8 +23,10 @@ export interface JarvisApp {
   pushStatus(): Promise<{ status: "granted" | "denied" | "prompt" }>;
   enablePush(): Promise<{ token: string }>;
   setBadge(options: { count: number }): Promise<void>;
+  startBuildActivity(options: { request: string }): Promise<{ activityId: string }>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
+  addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
 }
 
 interface CapacitorBridge {
@@ -54,6 +63,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     pushStatus: () => invoke("pushStatus"),
     enablePush: () => invoke("enablePush"),
     setBadge: (options) => invoke("setBadge", options),
+    startBuildActivity: (options) => invoke("startBuildActivity", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -112,5 +122,17 @@ function deliverPendingTap(): void {
 export function listenForAppActions(app: JarvisApp, session: { requestCall(): void }): void {
   void app.addListener("appAction", ({ action }) => {
     if (action === "call") session.requestCall();
+  });
+}
+
+/** Shows Construir on the Lock Screen and the Dynamic Island; the iPhone keeps a single one while requests follow. */
+export function startBuildActivity(app: JarvisApp, request: string): void {
+  void app.startBuildActivity({ request: request.slice(0, 80) }).catch(() => undefined);
+}
+
+/** Hands the server every token Apple gives Construir's Live Activity, so it can move it while the app sleeps. */
+export function followBuildActivities(app: JarvisApp, session: { registerActivity(activity: ActivityRegistration): void }): void {
+  void app.addListener("activityToken", ({ activityId, token, environment }) => {
+    session.registerActivity({ activityId, kind: "build", token, environment: environment === "sandbox" ? "sandbox" : "production" });
   });
 }

@@ -12,7 +12,15 @@ import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
 import { clearBadgeWhenOpen, currentPushSubscription, readPushStatus, subscribeToPush } from "./pwa/push.js";
-import { currentNativeDevice, listenForAppActions, listenForNotificationTaps, nativeApp, registerNativeDevice } from "./native/app.js";
+import {
+  currentNativeDevice,
+  followBuildActivities,
+  listenForAppActions,
+  listenForNotificationTaps,
+  nativeApp,
+  registerNativeDevice,
+  startBuildActivity,
+} from "./native/app.js";
 
 const PUSH_OFFER_KEY = "jarvis.push-offer";
 
@@ -48,8 +56,12 @@ function createSession(): Session {
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
     pushOffer,
+    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request) } : {}),
   });
-  if (app) listenForAppActions(app, session);
+  if (app) {
+    listenForAppActions(app, session);
+    followBuildActivities(app, session);
+  }
   const result = parseIntegrationResult(window.location.search);
   if (result) {
     session.showIntegrationResult(result);

@@ -198,6 +198,27 @@ describe("Session call asked from outside the app", () => {
   });
 });
 
+describe("Session Live Activity for Construir", () => {
+  const activity = { activityId: "A1", kind: "build" as const, token: "cd".repeat(32), environment: "sandbox" as const };
+
+  it("starts the activity with every request sent", () => {
+    const buildActivity = vi.fn();
+    const { session, connect } = setup({ buildActivity });
+    connect();
+    expect(session.requestBuild("  Cambiá el color del botón  ")).toBe(true);
+    expect(buildActivity).toHaveBeenCalledWith("Cambiá el color del botón");
+  });
+
+  it("sends the activity's token now, or once the connection is back", () => {
+    const { session, socket, connect } = setup();
+    session.registerActivity(activity);
+    connect();
+    expect(socket().json().filter((message) => message.type === "activity.register")).toEqual([{ type: "activity.register", ...activity }]);
+    session.registerActivity({ ...activity, token: "ef".repeat(32) });
+    expect(socket().last("activity.register")).toEqual({ type: "activity.register", ...activity, token: "ef".repeat(32) });
+  });
+});
+
 describe("Session notifications in the iPhone app", () => {
   const device = { token: "ab".repeat(32), environment: "sandbox" as const, appVersion: "1.0 (7)" };
   const registrations = (socket: FakeSocket) => socket.json().filter((message) => message.type === "device.register");

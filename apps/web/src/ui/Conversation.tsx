@@ -42,6 +42,7 @@ const PANEL_PATHS: Record<string, Panel> = {
   "/publicaciones": "publications",
   "/trabajo": "work",
   "/agenda": "agenda",
+  "/construir": "build",
 };
 
 const WIDE_QUERY = "(min-width: 900px)";
