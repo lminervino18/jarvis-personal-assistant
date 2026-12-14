@@ -12,13 +12,14 @@ export class PushSendError extends Error {
   constructor(
     readonly code: string,
     readonly statusCode?: number,
+    private readonly gone?: boolean,
   ) {
     super(code);
   }
 
   /** The push service says this subscription no longer exists. */
   get isGone(): boolean {
-    return this.statusCode !== undefined && GONE_STATUS_CODES.includes(this.statusCode);
+    return this.gone ?? (this.statusCode !== undefined && GONE_STATUS_CODES.includes(this.statusCode));
   }
 }
 

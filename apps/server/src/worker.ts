@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { createLogger } from "./logger.js";
+import { createApnsSender } from "./push/apns.js";
 import { createWebPushSender } from "./push/sender.js";
 import { loadWorkerConfig } from "./worker/config.js";
 import { OutboxDispatcher } from "./worker/dispatcher.js";
@@ -57,10 +58,12 @@ const dispatcher = new OutboxDispatcher({
   db,
   log: logger,
   sender: config.vapid ? createWebPushSender(config.vapid) : undefined,
+  apns: config.apns ? createApnsSender(config.apns) : undefined,
   pendingApprovals: (now) => countPendingApprovals(db, workDb, now),
 });
 
 if (!config.vapid) logger.warn("VAPID keys are not configured; reminders reach the chat only");
+if (!config.apns) logger.info("APNs is not configured; the native iPhone app gets no notifications");
 
 let stopping = false;
 let timer: NodeJS.Timeout | undefined;

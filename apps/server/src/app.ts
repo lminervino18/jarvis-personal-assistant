@@ -17,7 +17,7 @@ import type { Db } from "./db/database.js";
 import { allowedOrigins, applySecurityHeaders, isAllowedOrigin } from "./http/security.js";
 import type { AssistantContext } from "./runtime/system-prompt.js";
 import type { SpeechToTextService, TextToSpeechService } from "./voice/types.js";
-import { ClientConnection, type ConnectionDeps, type BuildHandlers, type PlayerState, type PushSubscription, type TaskAction, type TaskActionOutcome } from "./ws/client-connection.js";
+import { ClientConnection, type ConnectionDeps, type BuildHandlers, type DeviceRegistration, type PlayerState, type PushSubscription, type TaskAction, type TaskActionOutcome } from "./ws/client-connection.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -31,6 +31,7 @@ export interface AppDeps {
   tts: TextToSpeechService;
   pushPublicKey?: string | null;
   onPushSubscribe?(subscription: PushSubscription, userAgent: string | undefined): Promise<boolean>;
+  onDeviceRegister?(device: DeviceRegistration): boolean;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
   refreshCard?(card: Card): Card;
@@ -144,6 +145,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         onPushSubscribe: deps.onPushSubscribe
           ? (subscription) => deps.onPushSubscribe!(subscription, request.headers["user-agent"])
           : undefined,
+        onDeviceRegister: deps.onDeviceRegister,
         onPlayerState: deps.onPlayerState,
         onTaskAction: deps.onTaskAction,
         refreshCard: deps.refreshCard,

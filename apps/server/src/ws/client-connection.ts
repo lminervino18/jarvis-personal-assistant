@@ -41,6 +41,7 @@ const REAUTH_INTERVAL_MS = 5 * 60 * 1000;
 const HISTORY_PAGE = 40;
 
 export type PushSubscription = Extract<ClientMessage, { type: "push.subscribe" }>["subscription"];
+export type DeviceRegistration = Omit<Extract<ClientMessage, { type: "device.register" }>, "type" | "platform">;
 export type PlayerState = Extract<ClientMessage, { type: "player.state" }>;
 export type TaskAction = Extract<ClientMessage, { type: "task.action" }>;
 
@@ -75,6 +76,8 @@ export interface ConnectionDeps {
   isStillAuthorized(): boolean;
   /** Stores the subscription; resolves true when this device was not subscribed yet. */
   onPushSubscribe?(subscription: PushSubscription): Promise<boolean>;
+  /** Stores the native app's APNs token; returns true when this device was not registered yet. */
+  onDeviceRegister?(device: DeviceRegistration): boolean;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
   /** The current state of a card stored in history (a task that moved on, a confirmation already decided). */
@@ -300,6 +303,8 @@ export class ClientConnection implements Subscriber {
       }
       case "push.subscribe":
         return this.onPushSubscribe(message.subscription);
+      case "device.register":
+        return this.onDeviceRegister({ token: message.token, environment: message.environment, ...(message.appVersion ? { appVersion: message.appVersion } : {}) });
       case "task.action":
         return this.onTaskAction(message);
       case "call.state":
@@ -367,6 +372,16 @@ export class ClientConnection implements Subscriber {
     } catch (error) {
       this.deps.log.warn({ err: error instanceof Error ? error.message : "unknown" }, "push subscription rejected");
       this.send({ type: "error", code: "bad_request", message: "Ese dispositivo no puede recibir notificaciones.", retryable: false });
+    }
+  }
+
+  private onDeviceRegister(device: DeviceRegistration): void {
+    if (!this.deps.onDeviceRegister) {
+      this.send({ type: "notice", level: "warning", code: "push_unavailable", message: "Las notificaciones no están configuradas." });
+      return;
+    }
+    if (this.deps.onDeviceRegister(device)) {
+      this.send({ type: "notice", level: "info", code: "push_subscribed", message: "Notificaciones activadas en este iPhone." });
     }
   }
 

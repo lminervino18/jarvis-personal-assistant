@@ -5,6 +5,8 @@ import { build } from "esbuild";
 import { afterEach, describe, expect, it } from "vitest";
 import { ReminderStore } from "../agenda/reminders-store.js";
 import { openDatabase, openMigratedDatabase, type Db } from "../db/database.js";
+import type { ApnsSender } from "../push/apns.js";
+import { ApnsDeviceStore, type StoredApnsDevice } from "../push/apns-devices.js";
 import type { PushNotification } from "../push/notification.js";
 import { PushSendError, type PushSender } from "../push/sender.js";
 import { PushSubscriptionStore, type StoredSubscription } from "../push/subscriptions.js";
@@ -54,6 +56,25 @@ class FakeSender implements PushSender {
     if (failure) throw failure;
     this.sent.push({ endpoint: subscription.endpoint, notification });
   }
+}
+
+class FakeApns implements ApnsSender {
+  readonly sent: string[] = [];
+  failure?: PushSendError;
+
+  async send(device: StoredApnsDevice): Promise<void> {
+    if (this.failure) throw this.failure;
+    this.sent.push(device.token);
+  }
+
+  close(): void {}
+}
+
+const IPHONE_AGENT = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15";
+const MAC_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_6) AppleWebKit/605.1.15";
+
+function subscribeFrom(db: Db, host: string, userAgent: string): void {
+  new PushSubscriptionStore(db).save({ endpoint: `https://${host}/send/abc`, keys: { p256dh: "p256dh-fixture", auth: "auth-fixture" } }, userAgent, NOW);
 }
 
 function addReminder(db: Db, input: { text: string; due: Date; rrule?: string; sensitive?: boolean; timezone?: string }) {
@@ -308,6 +329,34 @@ describe("outbox dispatcher", () => {
       { dedupe_key: "study", status: "sent", last_error: "muted_by_owner" },
       { dedupe_key: "task", status: "sent", last_error: null },
     ]);
+  });
+
+  it("reaches the owner only through the iPhone app once it is installed, as the owner chose", async () => {
+    const db = openMigratedDatabase(":memory:");
+    subscribeFrom(db, "iphone.example.test", IPHONE_AGENT);
+    subscribeFrom(db, "mac.example.test", MAC_AGENT);
+    new ApnsDeviceStore(db).save({ token: "a".repeat(64), environment: "production" }, NOW);
+    pendingPush(db);
+    const sender = new FakeSender();
+    const apns = new FakeApns();
+    await new OutboxDispatcher({ db, log: silent, sender, apns }).runOnce(NOW);
+    expect(apns.sent).toEqual(["a".repeat(64)]);
+    expect(sender.sent).toEqual([]);
+    expect(entry(db)).toMatchObject({ status: "sent" });
+  });
+
+  it("falls back to the web apps when the native app was uninstalled", async () => {
+    const db = openMigratedDatabase(":memory:");
+    subscribeFrom(db, "iphone.example.test", IPHONE_AGENT);
+    new ApnsDeviceStore(db).save({ token: "a".repeat(64), environment: "production" }, NOW);
+    pendingPush(db);
+    const sender = new FakeSender();
+    const apns = new FakeApns();
+    apns.failure = new PushSendError("apns_410_Unregistered", 410, true);
+    await new OutboxDispatcher({ db, log: silent, sender, apns }).runOnce(NOW);
+    expect(sender.sent.map((item) => item.endpoint)).toEqual(["https://iphone.example.test/send/abc"]);
+    expect(new ApnsDeviceStore(db).list()).toEqual([]);
+    expect(entry(db)).toMatchObject({ status: "sent" });
   });
 
   it("retries with exponential backoff and buries the entry after the last attempt", async () => {

@@ -13,6 +13,7 @@ import { ConversationHub } from "./conversation/hub.js";
 import { ConversationOrchestrator } from "./conversation/orchestrator.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase } from "./db/database.js";
+import { ApnsDeviceStore } from "./push/apns-devices.js";
 import { ScriptedRuntime, type ScriptedReply } from "./runtime/scripted-runtime.js";
 import { loadAssistantContext } from "./runtime/system-prompt.js";
 import { allTools } from "./tools/index.js";
@@ -58,6 +59,7 @@ async function startServer(dataDir: string, runtime: ScriptedRuntime, webDistDir
       }),
     stt: unavailableStt,
     tts: unavailableTts,
+    onDeviceRegister: (device) => new ApnsDeviceStore(db).save(device),
     orchestrator: new ConversationOrchestrator({
       store,
       hub,
@@ -321,6 +323,22 @@ describe("server", () => {
     const route = await fetch(`${base}/conversacion?x=1`);
     expect(route.status).toBe(200);
     expect(await route.text()).toContain("shell");
+  });
+
+  it("registers the iPhone app's notification token once and refuses malformed tokens", async () => {
+    const server = await startServer(tempDir(), new ScriptedRuntime());
+    cleanups.push(server.stop);
+    const client = await TestClient.connect(server.port, await login(server.port));
+    cleanups.push(() => client.close());
+    await client.hello();
+    const token = "0f".repeat(32);
+    client.send({ type: "device.register", platform: "ios", token, environment: "production", appVersion: "1.0 (7)" });
+    await client.waitFor("notice", (m) => m.code === "push_subscribed");
+    client.send({ type: "device.register", platform: "ios", token, environment: "production" });
+    client.send({ type: "device.register", platform: "ios", token: "not-a-token", environment: "production" });
+    await client.waitFor("error", (m) => m.code === "bad_request");
+    expect(client.messages.filter((m) => m.type === "notice" && m.code === "push_subscribed")).toHaveLength(1);
+    expect(new ApnsDeviceStore(server.db).list()).toEqual([{ id: expect.any(String), token, environment: "production" }]);
   });
 
   it("skips the history page for clients that opt out in hello", async () => {

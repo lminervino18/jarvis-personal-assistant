@@ -121,6 +121,7 @@ Migration involved (the new version changed the schema and the old one cannot op
 | `server` unhealthy at start | `docker compose logs server`; in production `OWNER_PASSWORD_HASH` is required, `PUBLIC_ORIGIN` must be a valid URL. |
 | Turns fail right away | Token expired or revoked: renew it. Plan limit reached: the runtime reports it; wait or raise the plan. |
 | No reminders push | `VAPID_*` set on both server and worker? Browser resubscribed? Reminders still reach the chat. |
+| The iPhone app gets nothing | `APNS_*` set on the worker? Is there a row in `apns_devices` (the app registers after notifications are allowed)? The outbox `last_error` carries Apple's reason, such as `apns_403_InvalidProviderToken`. While the app is installed and reachable, the web gets no pushes: that is the owner's choice. |
 | Backup unhealthy | `docker compose logs backup`: bad bucket key, wrong `RESTIC_PASSWORD` for an existing repository, or the bucket is unreachable. |
 | YouTube downloads fail with «bloquea las descargas» | Run `/usr/local/sbin/jarvis-warp-check`. It renews the WARP identity if YouTube blocks it; see `docs/media-downloads.md`. |
 | Deploy builds on the server | `deploy.sh` printed `no CI images`: the `ci` run of that commit has not finished or failed. Check the run with `gh run list --commit <sha>` and, as `deploy`, `docker pull ghcr.io/<owner>/jarvis:<full sha>`. If the packages were made private, `deploy` needs a registry login (`docs/deploy.md`, "Images from CI"). |

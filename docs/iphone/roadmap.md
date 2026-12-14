@@ -38,6 +38,10 @@ Estado al 2026-12-11 (implementado, probado con tests y desplegado; falta valida
 - `firma-y-entrega`, `app-instalable`
 - Corregir lo visto en el simulador: área segura de arriba y barra del teclado
 
+Estado al 2026-12-14:
+- Pantalla completa en la app (rama `feat/ios-native`, probado en el simulador del CI): el fondo pasa debajo de la isla y del indicador de inicio, la app fuerza el modo oscuro (también el teclado), la barra de formulario se oculta desde el código nativo y la entrada sigue al área visible con el teclado abierto, igual que la conversación.
+- Canal APNs en el servidor (probado con un APNs falso por HTTP/2): tabla `apns_devices`, mensaje `device.register`, token ES256 renovado antes de los 50 minutos, `apns-collapse-id` desde la etiqueta del aviso, hilos por categoría y relevancia mayor para las urgentes. Con la app instalada los avisos van solo a la app, como eligió el dueño; si la app no está o Apple dice que se desinstaló, vuelven a la web. Falta la clave `.p8` de la cuenta de Apple.
+
 **Fase 2. Hablarle desde cualquier lado.**
 - `audio-nativo` con el procesamiento de voz del sistema (cancelación de eco y de ruido, que Safari no tiene) y `llamada-en-segundo-plano`
 - Abrir la llamada desde el Centro de control, la pantalla bloqueada y «Tocar atrás» (el iPhone 15 no tiene botón de acción): `boton-accion`, `widgets-bloqueo`
@@ -76,7 +80,7 @@ Fusionadas desde la versión 1: `atajo-jarvis` → `siri`, `abrir-app-desde-ataj
 
 ## Coordinación
 
-- La app vive en `apps/ios` y en la rama `feat/ios-app`; las fases 0 y 2 tocan `apps/server` y `apps/web` en ramas propias.
+- La app vive en `apps/ios` y en la rama `feat/ios-native`; las fases 0 y 2 tocan `apps/server` y `apps/web` en ramas propias.
 - Migraciones y `packages/contracts` tienen un solo dueño: los cambios de la fase 0 y 2 se le piden antes (`architecture.md`, «Cambios con dueño único»).
 - Dos agentes no tocan a la vez el notificador, la pasarela o `apps/ios`: cada uno toma su rama y se integra por rebase.
 - Después de aprobada la arquitectura, `CLAUDE.md` (la única fuente de instrucciones; no hay `AGENTS.md`) suma la regla de considerar web de escritorio, web móvil e iOS en todo cambio compartido, con el checklist de `testing.md` como parte de la definición de terminado (`instrucciones-agentes`). Construir y las tareas de desarrollo la leen del mismo archivo.

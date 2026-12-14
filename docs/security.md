@@ -54,6 +54,7 @@ Caddy is the one container that runs as root inside its namespace (with every ca
 | Google client secret, Gmail refresh tokens | client secret in `jarvis.env`; tokens encrypted in the database | Revoke the grant at `myaccount.google.com/permissions`, rotate the client secret. |
 | WhatsApp session | encrypted in the database (`wa_auth_state`) | Unlink the device on the phone, wipe the session. |
 | `VAPID_PRIVATE_KEY` | `jarvis.env` | Regenerate, resubscribe the browser. |
+| APNs key (`.p8`) | file mounted into the worker, password manager | Revoke the key in the Apple developer account, create another restricted to the app, replace the file. Someone with it can send notifications to the app. |
 | `YOUTUBE_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY` | `jarvis.env` | Delete the key at the vendor, create another. Check the vendor usage page for abuse. |
 | `RESTIC_PASSWORD`, bucket key | `backup.env`, password manager | Rotate both; a leaked bucket key without the password only allows deleting or overwriting backups, so also check the repository with `restic check`. |
 | SSH keys | owner machines | Remove from `authorized_keys`. |
@@ -66,7 +67,7 @@ If a secret leaks (pasted in chat, committed, shown in a screenshot): revoke or 
 - Gmail: `POST /api/integrations/google/revoke` (owner session) revokes at Google and wipes the stored token; or revoke from the Google account page.
 - WhatsApp: unlink the device on the phone; the bridge stops on logout and wipes the stored session.
 - Claude: revoke the token in the Claude account, then issue a new one.
-- Push: unsubscribe in the browser or rotate the VAPID keys.
+- Push: unsubscribe in the browser or rotate the VAPID keys. The iPhone app: delete it (APNs answers 410 and its token is dropped) or revoke the APNs key.
 
 ## Log policy
 

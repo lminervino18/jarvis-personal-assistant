@@ -80,6 +80,9 @@ TOKEN_ENCRYPTION_KEY=<output of: openssl rand -base64 32>
 VAPID_PUBLIC_KEY=...        # pnpm --filter @jarvis/server vapid:generate
 VAPID_PRIVATE_KEY=...
 VAPID_SUBJECT=mailto:owner@example.com
+APNS_KEY_ID=...             # the iPhone app's notifications; see docs/iphone/signing.md
+APNS_TEAM_ID=...
+APNS_KEY_FILE=/run/secrets/apns.p8
 ```
 
 Rules that matter:
@@ -89,6 +92,7 @@ Rules that matter:
 - Keep a copy of `TOKEN_ENCRYPTION_KEY` and of the restic password in your password manager, outside the server and outside the backups. Without the key the stored Google and WhatsApp credentials are unreadable after a restore (you reconnect the accounts); without the restic password the backups cannot be opened at all.
 - Delete variables you do not set instead of leaving them empty: an empty `PORT=` is read as an empty string.
 - `VAPID_*` are all or none; the subject is `mailto:` or `https://`.
+- `APNS_KEY_ID`, `APNS_TEAM_ID` and `APNS_KEY_FILE` are all or none, and only the worker reads them. The `.p8` file is mounted read-only into the worker, never copied into the data volume or the repository. `APNS_BUNDLE_ID` defaults to the app's identifier.
 
 `/etc/jarvis/backup.env` (backup sidecar only):
 

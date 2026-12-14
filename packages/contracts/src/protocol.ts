@@ -115,6 +115,15 @@ export const PushSubscribeMessage = z.object({
   }),
 });
 
+/** The native iPhone app's APNs token, sent once the owner allows notifications. */
+export const DeviceRegisterMessage = z.object({
+  type: z.literal("device.register"),
+  platform: z.literal("ios"),
+  token: z.string().regex(/^[0-9a-f]{64,200}$/),
+  environment: z.enum(["sandbox", "production"]),
+  appVersion: z.string().max(40).optional(),
+});
+
 /** An owner decision on a task card. It never goes through the model. */
 export const TaskActionMessage = z.object({
   type: z.literal("task.action"),
@@ -212,6 +221,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ConversationNewMessage,
   HistoryFetchMessage,
   PushSubscribeMessage,
+  DeviceRegisterMessage,
   TaskActionMessage,
   BuildListMessage,
   BuildRequestMessage,
