@@ -91,4 +91,6 @@ Se pueden cambiar si el dueño lo pide.
 | 2026-12-11 | La agenda pasa a su propia sección | El dueño quiere ver su calendario dentro de JARVIS; estaba escondida en Trabajo | Dejarla como pestaña de Trabajo |
 | 2026-12-11 | Sin sueño en Salud por ahora | La Galaxy Fit3 no funciona con iPhone (Samsung); queda el tiempo en cama | — |
 | 2026-12-14 | Con la app instalada, los avisos van solo a la app; la web los recibe si la app no está o Apple dice que se desinstaló | El dueño eligió «solo por la app del iPhone» | Mandar por los dos canales; elegir según el último dispositivo usado |
+| 2026-12-14 | La app pide iOS 18 o posterior | Los controles del Centro de control y la pantalla bloqueada necesitan iOS 18; el iPhone del dueño tiene iOS 26 | Mantener iOS 16 con dos versiones de cada intención |
+| 2026-12-14 | La web llama al plugin nativo con el puente que inyecta Capacitor, sin `@capacitor/core` | Son cinco métodos y un evento; no vale sumar la librería al bundle de todos | Agregar `@capacitor/core` a `apps/web` |
 | 2026-12-14 | Cada categoría de aviso se configura en Configuración › Notificaciones: «Suena», «En silencio» (llega sin sonido ni vibración) o «Nunca» | Pedido del dueño; los valores iniciales son los que eligió el 2026-12-11 | Niveles fijos en el código |

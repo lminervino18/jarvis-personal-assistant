@@ -2,7 +2,7 @@
 
 El dueño puede firmar una app privada con la cuenta Apple Developer de su empresa, con autorización. No va a la App Store. La web instalada sigue existiendo y la app la complementa: una sola interfaz, un solo backend.
 
-**Estado:** prueba de concepto en la rama `feat/ios-app`. En el simulador de CI abre la pantalla de entrada real de producción; no está instalada en el iPhone.
+**Estado:** app en `apps/ios`, en main desde el 2026-12-14. Probada en el simulador del CI con un JARVIS sintético (`testing.md`); falta firmarla e instalarla en el iPhone (`signing.md`).
 
 ## Recomendación
 
@@ -82,6 +82,14 @@ Además, la app no guarda secretos de firma ni del servidor: solo el token de di
 - Reversión: borrar `apps/ios` y el workflow; nada más depende de ellos.
 
 Probado (CI, run 48810302941, 2026-12-11): compila, se instala en el simulador de iPhone y carga `https://jarvis.lminervino18.com` hasta la pantalla de entrada, con el autocompletado de contraseñas de iOS. Encontrado: el área segura de arriba y la barra del teclado (tabla de arriba). No probado: nada en un iPhone real; entrar, llamada y avisos dentro de la app.
+
+## Puente entre la web y la app
+
+- **Plugin `Jarvis`** (`apps/ios/ios/App/App/JarvisPlugin.swift`): versión y build, permiso y token de avisos, número del ícono. Avisa a la web con dos eventos que se guardan hasta que la web escucha: `pushOpened` (se tocó un aviso, con su ruta) y `appAction` (Siri, un control o «Tocar atrás» pidieron una llamada).
+- **La web no usa `@capacitor/core`.** Capacitor inyecta en la página su puente con `nativePromise` y `nativeCallback`, pero no `registerPlugin`; `apps/web/src/native/app.ts` llama al plugin con esas dos funciones. Así el bundle de la web no suma la librería para cinco métodos y un evento.
+- **La vista web no scrollea** (`scrollEnabled: false`): la página ya es fija y cada panel scrollea por dentro, y así iOS no corre toda la página al abrir el teclado.
+- **iOS 18 como mínimo** (el iPhone del dueño tiene iOS 26): los controles del Centro de control existen desde iOS 18 y la intención que corren se comparte con la app.
+- **Extensión `JarvisWidgets`** (`com.lminervino18.jarvis.widgets`): el control «Hablar con JARVIS». Es el lugar de los widgets y las actividades en vivo que vienen.
 
 ## Fuentes
 

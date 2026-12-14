@@ -41,11 +41,15 @@ Estado al 2026-12-11 (implementado, probado con tests y desplegado; falta valida
 Estado al 2026-12-14:
 - Pantalla completa en la app (rama `feat/ios-native`, probado en el simulador del CI): el fondo pasa debajo de la isla y del indicador de inicio, la app fuerza el modo oscuro (también el teclado), la barra de formulario se oculta desde el código nativo y la entrada sigue al área visible con el teclado abierto, igual que la conversación.
 - Canal APNs en el servidor (probado con un APNs falso por HTTP/2): tabla `apns_devices`, mensaje `device.register`, token ES256 renovado antes de los 50 minutos, `apns-collapse-id` desde la etiqueta del aviso, hilos por categoría y relevancia mayor para las urgentes. Con la app instalada los avisos van solo a la app, como eligió el dueño; si la app no está o Apple dice que se desinstaló, vuelven a la web. Falta la clave `.p8` de la cuenta de Apple.
+- Avisos dentro de la app: la app pide el permiso, se registra en APNs y le pasa el token al servidor; tocar un aviso abre la sección a la que apunta y el número del ícono se limpia al abrir. La primera vez que arranca algo que termina después (un recordatorio, una tarea, una creación), el chat ofrece activar los avisos. Configuración tiene los niveles por categoría y «Mandarme un aviso de prueba».
+- Pasada automática en el simulador (`ios.yml`, `testing.md`): entrar, chatear, recorrer cada sección y Configuración, aceptar el permiso, recibir un aviso simulado y abrirlo desde el banner.
 
 **Fase 2. Hablarle desde cualquier lado.**
 - `audio-nativo` con el procesamiento de voz del sistema (cancelación de eco y de ruido, que Safari no tiene) y `llamada-en-segundo-plano`
 - Abrir la llamada desde el Centro de control, la pantalla bloqueada y «Tocar atrás» (el iPhone 15 no tiene botón de acción): `boton-accion`, `widgets-bloqueo`
 - La llamada como actividad en vivo en la isla
+
+Estado al 2026-12-14: «Hablar con JARVIS» abre la app directo en una llamada desde Siri («Hablar con JARVIS», «Llamar a JARVIS»), Atajos, «Tocar atrás» (se elige en Ajustes › Accesibilidad › Tocar › Tocar atrás) y un control para el Centro de control, la pantalla bloqueada y el botón de acción. Si la app todavía no conectó, la llamada arranca apenas conecta. Implementado y probado con tests; la pasada del simulador lo prueba con un arranque equivalente al del control, y el control y Siri se prueban solo en el iPhone.
 - `voz-mas-rapida`, `stt-en-el-telefono` (a probar en el iPhone 15)
 
 **Fase 3. Compartirle cosas.**
