@@ -200,6 +200,38 @@ describe("Session notifications in the iPhone app", () => {
   });
 });
 
+describe("Session notification offer", () => {
+  const reminder = { kind: "reminder", reminderId: "r1", text: "Pagar el alquiler", dueAt: "2026-12-15T12:00:00.000Z", timezone: "America/Argentina/Buenos_Aires", status: "scheduled" };
+
+  function offerSetup(status: string) {
+    let asked = false;
+    const harness = setup({ pushOffer: { status: async () => status, asked: () => asked, markAsked: () => void (asked = true) } });
+    harness.connect();
+    const offers = () => harness.session.getSnapshot().thread.messages.flatMap((message) => message.cards).filter((card) => card.kind === "push_permission");
+    return { ...harness, offers };
+  }
+
+  it("offers notifications once, when something that finishes later starts on a device without them", async () => {
+    const { socket, offers } = offerSetup("off");
+    socket().server({ type: "card", card: { kind: "link", url: "https://example.test/", title: "Link" } });
+    socket().server({ type: "card", card: reminder });
+    await vi.waitFor(() => expect(offers()).toEqual([{ kind: "push_permission", reason: expect.stringContaining("cuando sea la hora") }]));
+    socket().server({ type: "card", card: { ...reminder, reminderId: "r2" } });
+    await Promise.resolve();
+    expect(offers()).toHaveLength(1);
+  });
+
+  it("stays quiet where notifications are on, blocked or need installing first", async () => {
+    for (const status of ["on", "blocked", "install"]) {
+      const { socket, offers } = offerSetup(status);
+      socket().server({ type: "card", card: reminder });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(offers()).toEqual([]);
+    }
+  });
+});
+
 describe("Session text turns", () => {
   it("goes from connecting to idle with the owner's data", () => {
     const { session, connect } = setup();

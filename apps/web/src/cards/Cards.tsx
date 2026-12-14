@@ -158,7 +158,7 @@ function PushPermissionCard({ card, actions }: { card: Of<"push_permission">; ac
     setBusy(true);
     const result = await actions.enablePush();
     setBusy(false);
-    setMessage(result.ok ? "Pedido enviado." : result.message);
+    setMessage(result.ok ? "Listo, te aviso." : result.message);
   };
   return (
     <section className="card" aria-label="Notificaciones">

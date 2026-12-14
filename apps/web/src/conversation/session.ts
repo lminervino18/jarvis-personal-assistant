@@ -100,6 +100,8 @@ export interface SessionDeps {
   registerDevice?(): Promise<PushResult & { device?: NativeDevice }>;
   /** The app's registration when notifications are already allowed, sent on every connection so a new token is kept. */
   currentDevice?(): Promise<NativeDevice | undefined>;
+  /** Offers notifications in the chat the first time something that finishes later starts on a device without them. */
+  pushOffer?: { status(): Promise<string>; asked(): boolean; markAsked(): void };
   newId?(): string;
   now?(): number;
   /** Loads the Silero speech detector; without it the volume fallback is used. */
@@ -115,6 +117,9 @@ interface TurnTiming {
 }
 
 const MAX_VIEWPORT_REPORTS = 6;
+const FINISHES_LATER: ReadonlySet<Card["kind"]> = new Set(["reminder", "task", "video", "app", "edit"]);
+const REMINDER_OFFER = "¿Te aviso en el teléfono cuando sea la hora? Así te llega aunque no tengas JARVIS abierto.";
+const WORK_OFFER = "¿Te aviso cuando termine? Así no hace falta que tengas JARVIS abierto.";
 const MAX_DICTATION_RETRIES = 2;
 const DICTATION_LIMIT_MS = (12 * 60 - 3) * 1000;
 const DICTATION_RETRY_MS = 1500;
@@ -719,6 +724,16 @@ export class Session {
     return { ok: true };
   }
 
+  private async offerPush(card: Card): Promise<void> {
+    const offer = this.deps.pushOffer;
+    if (!offer || !FINISHES_LATER.has(card.kind) || offer.asked()) return;
+    if ((await offer.status()) !== "off" || offer.asked()) return;
+    offer.markAsked();
+    this.pendingCards.push({ kind: "push_permission", reason: card.kind === "reminder" ? REMINDER_OFFER : WORK_OFFER });
+    this.flushLocalCards();
+    this.emit();
+  }
+
   /** Shows the outcome of a connection flow in the thread once the conversation has loaded. */
   showIntegrationResult(result: IntegrationResult): void {
     this.pendingCards.push(integrationResultCard(result));
@@ -869,6 +884,9 @@ export class Session {
         if (message.state === "thinking" && message.turnId) this.activity.begin(message.turnId);
         if (message.state === "idle") this.activeTurn = null;
         if (message.state === "idle") this.rearm();
+        break;
+      case "card":
+        void this.offerPush(message.card);
         break;
       case "assistant.delta":
         this.activity.replying(message.turnId);

@@ -11,8 +11,22 @@ import { Conversation } from "./ui/Conversation.js";
 import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
-import { clearBadgeWhenOpen, currentPushSubscription, subscribeToPush } from "./pwa/push.js";
+import { clearBadgeWhenOpen, currentPushSubscription, readPushStatus, subscribeToPush } from "./pwa/push.js";
 import { currentNativeDevice, listenForNotificationTaps, nativeApp, registerNativeDevice } from "./native/app.js";
+
+const PUSH_OFFER_KEY = "jarvis.push-offer";
+
+const pushOffer = {
+  status: readPushStatus,
+  asked: () => localStorage.getItem(PUSH_OFFER_KEY) === "1",
+  markAsked: () => {
+    try {
+      localStorage.setItem(PUSH_OFFER_KEY, "1");
+    } catch {
+      return;
+    }
+  },
+};
 import "./styles.css";
 
 preventZoom(document);
@@ -33,6 +47,7 @@ function createSession(): Session {
     loadDetectors: () => import("./audio/silero.js").then((module) => module.loadSileroDetectors()),
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
+    pushOffer,
   });
   const result = parseIntegrationResult(window.location.search);
   if (result) {
