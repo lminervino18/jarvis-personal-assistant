@@ -83,6 +83,7 @@ self.addEventListener("push", (event) => {
     icon: "/icon-192.png",
     badge: "/icon-192.png",
     data: { url: sitePath(data.url) },
+    silent: data.silent === true,
     ...(tag ? { tag, renotify: true } : {}),
   };
   const title = typeof data.title === "string" && data.title ? data.title : DEFAULT_TITLE;

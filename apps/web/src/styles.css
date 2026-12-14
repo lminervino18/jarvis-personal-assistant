@@ -4959,3 +4959,55 @@ button.activity-head:focus-visible {
     padding: 14px;
   }
 }
+
+.notify-level {
+  cursor: pointer;
+}
+
+.notify-level-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px 0;
+}
+
+.notify-level-name > span {
+  font-size: 15px;
+}
+
+.notify-level-name > small {
+  overflow: hidden;
+  color: var(--secondary);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notify-level-value {
+  flex: none;
+  min-height: 44px;
+  padding: 0 18px 0 8px;
+  border: 0;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3' fill='none' stroke='%23ebebf5' stroke-opacity='.45' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right center;
+  color: var(--secondary);
+  font: inherit;
+  font-size: 15px;
+  text-align: right;
+  text-align-last: right;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.notify-level-value[data-level="off"] {
+  color: var(--tertiary);
+}
+
+.notify-level-value:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}

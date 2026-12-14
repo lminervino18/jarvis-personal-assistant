@@ -4,7 +4,7 @@ import type { Db } from "../db/database.js";
 import { ConversationStore } from "../conversation/conversation-store.js";
 import type { ApnsSender } from "../push/apns.js";
 import { ApnsDeviceStore } from "../push/apns-devices.js";
-import { CATEGORY_LEVELS, PushNotification } from "../push/notification.js";
+import { DEFAULT_NOTIFICATION_LEVELS, PushNotification, type NotificationCategory, type NotificationLevel, type PushDelivery } from "../push/notification.js";
 import { PushSendError, type PushSender } from "../push/sender.js";
 import { PushSubscriptionStore } from "../push/subscriptions.js";
 import { ChatPayload } from "./chat-messages.js";
@@ -13,7 +13,6 @@ import { Outbox, type ClaimedEntry } from "./outbox.js";
 const MAX_PER_RUN = 100;
 
 type Outcome = { status: "sent"; note?: string } | { status: "retry"; error: string } | { status: "dead"; error: string };
-type Delivery = PushNotification & { badge?: number };
 
 interface TargetStore {
   recordSuccess(id: string, now: Date): void;
@@ -36,6 +35,8 @@ export interface DispatcherDeps {
   apns?: ApnsSender;
   /** Approvals waiting for the owner, shown as the number on the app icon. */
   pendingApprovals?(now: Date): number;
+  /** How the owner wants each category to arrive (Configuración); the first choices when absent. */
+  notificationLevels?(): Record<NotificationCategory, NotificationLevel>;
 }
 
 /**
@@ -101,11 +102,17 @@ export class OutboxDispatcher {
   private async deliverPush(entry: ClaimedEntry, now: Date): Promise<Outcome> {
     const notification = parsePayload(entry.payloadJson, PushNotification);
     if (!notification) return { status: "dead", error: "invalid_payload" };
-    if (notification.category && CATEGORY_LEVELS[notification.category] === "never") return { status: "sent", note: "muted_by_owner" };
+    const levels = this.deps.notificationLevels?.() ?? DEFAULT_NOTIFICATION_LEVELS;
+    const level = notification.category ? levels[notification.category] : "sound";
+    if (level === "off") return { status: "sent", note: "muted_by_owner" };
     const { sender, apns, pendingApprovals } = this.deps;
     if (!sender && !apns) return { status: "sent", note: "push_disabled" };
 
-    const delivery: Delivery = pendingApprovals ? { ...notification, badge: pendingApprovals(now) } : notification;
+    const delivery: PushDelivery = {
+      ...notification,
+      ...(pendingApprovals ? { badge: pendingApprovals(now) } : {}),
+      ...(level === "quiet" ? { silent: true } : {}),
+    };
     const app = apns ? await this.deliverTo(this.devices.list(), this.devices, (device) => apns.send(device, delivery), now) : EMPTY_TALLY;
     const web =
       sender && app.delivered === 0 ? await this.deliverTo(this.subscriptions.list(), this.subscriptions, (subscription) => sender.send(subscription, delivery), now) : EMPTY_TALLY;

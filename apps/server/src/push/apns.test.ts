@@ -53,6 +53,7 @@ describe("apns payload", () => {
     });
     expect(apnsPayload({ ...alert, category: "approvals" })).toMatchObject({ aps: { "thread-id": "approvals", "relevance-score": 1 } });
     expect(apnsPayload({ title: "J.A.R.V.IS", body: "Hola", tag: "x", url: "/" })).toMatchObject({ aps: { "thread-id": "general", "relevance-score": 0.5 } });
+    expect((apnsPayload({ ...alert, silent: true }) as { aps: object }).aps).not.toHaveProperty("sound");
   });
 
   it("keeps short tags and hashes long ones to Apple's 64 bytes", () => {

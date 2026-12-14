@@ -7,7 +7,7 @@ import { ReminderStore } from "../agenda/reminders-store.js";
 import { openDatabase, openMigratedDatabase, type Db } from "../db/database.js";
 import type { ApnsSender } from "../push/apns.js";
 import { ApnsDeviceStore, type StoredApnsDevice } from "../push/apns-devices.js";
-import type { PushNotification } from "../push/notification.js";
+import { DEFAULT_NOTIFICATION_LEVELS, type PushDelivery } from "../push/notification.js";
 import { PushSendError, type PushSender } from "../push/sender.js";
 import { PushSubscriptionStore, type StoredSubscription } from "../push/subscriptions.js";
 import { OutboxDispatcher } from "./dispatcher.js";
@@ -48,10 +48,10 @@ function fixtureDb(): { db: Db; open(): Db } {
 }
 
 class FakeSender implements PushSender {
-  readonly sent: { endpoint: string; notification: PushNotification & { badge?: number } }[] = [];
+  readonly sent: { endpoint: string; notification: PushDelivery }[] = [];
   readonly failures = new Map<string, PushSendError>();
 
-  async send(subscription: StoredSubscription, notification: PushNotification & { badge?: number }): Promise<void> {
+  async send(subscription: StoredSubscription, notification: PushDelivery): Promise<void> {
     const failure = this.failures.get(subscription.endpoint);
     if (failure) throw failure;
     this.sent.push({ endpoint: subscription.endpoint, notification });
@@ -329,6 +329,23 @@ describe("outbox dispatcher", () => {
       { dedupe_key: "study", status: "sent", last_error: "muted_by_owner" },
       { dedupe_key: "task", status: "sent", last_error: null },
     ]);
+  });
+
+  it("follows the levels the owner set in Configuración: quiet arrives without sound, off never leaves", async () => {
+    const db = openMigratedDatabase(":memory:");
+    subscribe(db, "push.example.test");
+    const outbox = new Outbox(db);
+    for (const category of ["agents", "creations", "studies"] as const) {
+      outbox.enqueue({ kind: "push", dedupeKey: category, payload: { title: "J.A.R.V.IS", category, body: category, tag: category, url: "/" } }, NOW);
+    }
+    const sender = new FakeSender();
+    const levels = { ...DEFAULT_NOTIFICATION_LEVELS, agents: "quiet", creations: "off", studies: "sound" } as const;
+    await new OutboxDispatcher({ db, log: silent, sender, notificationLevels: () => levels }).runOnce(NOW);
+    expect(sender.sent.map((item) => item.notification).sort((a, b) => a.tag.localeCompare(b.tag))).toEqual([
+      { title: "J.A.R.V.IS", category: "agents", body: "agents", tag: "agents", url: "/", silent: true },
+      { title: "J.A.R.V.IS", category: "studies", body: "studies", tag: "studies", url: "/" },
+    ]);
+    expect(db.prepare("SELECT last_error FROM outbox WHERE dedupe_key = 'creations'").get()).toEqual({ last_error: "muted_by_owner" });
   });
 
   it("reaches the owner only through the iPhone app once it is installed, as the owner chose", async () => {

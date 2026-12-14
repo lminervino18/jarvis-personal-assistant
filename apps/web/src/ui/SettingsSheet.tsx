@@ -1,5 +1,6 @@
 import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
+import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { RowIcon, SettingsSection } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
@@ -122,6 +123,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
             {message ?? (push ? pushHelp[push] : "")}
           </p>
         </div>
+        {!demo && <NotificationLevelsGroup />}
       </SettingsSection>
 
       {!demo && (

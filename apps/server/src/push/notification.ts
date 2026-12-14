@@ -8,17 +8,24 @@ const MAX_BODY_LENGTH = 140;
 export const NotificationCategory = z.enum(["agents", "approvals", "creations", "downloads", "reminders", "leads", "whatsapp", "server", "studies"]);
 export type NotificationCategory = z.infer<typeof NotificationCategory>;
 
-/** Urgent and normal both ring now on the web; the native app adds the difference. Never is not sent at all. */
-export const CATEGORY_LEVELS: Record<NotificationCategory, "urgent" | "normal" | "never"> = {
-  agents: "normal",
-  approvals: "urgent",
-  creations: "normal",
-  downloads: "normal",
-  reminders: "urgent",
-  leads: "urgent",
-  whatsapp: "urgent",
-  server: "normal",
-  studies: "never",
+/** How a category reaches the owner: with sound, silently (no sound or vibration), or not at all. */
+export const NotificationLevel = z.enum(["sound", "quiet", "off"]);
+export type NotificationLevel = z.infer<typeof NotificationLevel>;
+
+/** Categories the owner marked urgent: they rank first in the iPhone's notification list. */
+export const URGENT_CATEGORIES: ReadonlySet<NotificationCategory> = new Set(["approvals", "reminders", "leads", "whatsapp"]);
+
+/** The owner's first choices (`docs/iphone/decisions.md`), until they change them in Configuración. */
+export const DEFAULT_NOTIFICATION_LEVELS: Record<NotificationCategory, NotificationLevel> = {
+  agents: "sound",
+  approvals: "sound",
+  creations: "sound",
+  downloads: "sound",
+  reminders: "sound",
+  leads: "sound",
+  whatsapp: "sound",
+  server: "sound",
+  studies: "off",
 };
 
 /** What the service worker receives. Built when the reminder fires, so private text never reaches the outbox. */
@@ -30,6 +37,9 @@ export const PushNotification = z.object({
   category: NotificationCategory.optional(),
 });
 export type PushNotification = z.infer<typeof PushNotification>;
+
+/** One alert as it leaves for a device: the app badge, and silent when the owner set its category to quiet. */
+export type PushDelivery = PushNotification & { badge?: number; silent?: boolean };
 
 export function reminderNotification(reminder: { id: string; text: string; sensitive: boolean }): PushNotification {
   const text = reminder.text.trim();

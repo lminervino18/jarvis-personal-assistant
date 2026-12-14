@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { connect, type ClientHttp2Session } from "node:http2";
 import { z } from "zod";
 import type { ApnsEnvironment, StoredApnsDevice } from "./apns-devices.js";
-import { CATEGORY_LEVELS, type PushNotification } from "./notification.js";
+import { URGENT_CATEGORIES, type PushDelivery } from "./notification.js";
 import { PushSendError } from "./sender.js";
 
 const TOKEN_TTL_MS = 50 * 60 * 1000;
@@ -53,16 +53,16 @@ export function providerToken(config: Pick<ApnsConfig, "keyId" | "teamId" | "pri
   return `${header}.${claims}.${signature.toString("base64url")}`;
 }
 
-/** The body of one alert: urgent categories rank first in the notification list and every category gets its own thread. */
-export function apnsPayload(notification: PushNotification & { badge?: number }): object {
-  const level = notification.category ? CATEGORY_LEVELS[notification.category] : "normal";
+/** The body of one alert: urgent categories rank first in the notification list, every category gets its own thread, and a quiet one plays no sound. */
+export function apnsPayload(notification: PushDelivery): object {
+  const urgent = notification.category !== undefined && URGENT_CATEGORIES.has(notification.category);
   return {
     aps: {
       alert: { title: notification.title, body: notification.body },
-      sound: "default",
+      ...(notification.silent ? {} : { sound: "default" }),
       "thread-id": notification.category ?? "general",
       "interruption-level": "active",
-      "relevance-score": level === "urgent" ? 1 : 0.5,
+      "relevance-score": urgent ? 1 : 0.5,
       ...(notification.badge === undefined ? {} : { badge: notification.badge }),
     },
     url: notification.url,
@@ -76,7 +76,7 @@ export function collapseId(tag: string): string {
 
 export interface ApnsSender {
   /** Delivers one alert to one device. Throws PushSendError on any failure. */
-  send(device: StoredApnsDevice, notification: PushNotification & { badge?: number }): Promise<void>;
+  send(device: StoredApnsDevice, notification: PushDelivery): Promise<void>;
   close(): void;
 }
 
@@ -110,7 +110,7 @@ export function createApnsSender(config: ApnsConfig, hosts: Record<ApnsEnvironme
     return created;
   };
 
-  const post = (device: StoredApnsDevice, notification: PushNotification & { badge?: number }, refresh: boolean): Promise<ApnsReply> => {
+  const post = (device: StoredApnsDevice, notification: PushDelivery, refresh: boolean): Promise<ApnsReply> => {
     const headers = {
       ":method": "POST",
       ":path": `/3/device/${device.token}`,

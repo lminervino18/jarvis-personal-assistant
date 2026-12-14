@@ -45,7 +45,13 @@ describe("service worker", () => {
     await sw.dispatch("push", pushEvent({ title: "J.A.R.V.IS", body: "Llamar al médico", tag: "reminder:1", url: "/" }));
     expect(sw.shown).toHaveLength(1);
     expect(sw.shown[0]?.title).toBe("J.A.R.V.IS");
-    expect(sw.shown[0]?.options).toMatchObject({ body: "Llamar al médico", tag: "reminder:1", renotify: true, data: { url: "/" } });
+    expect(sw.shown[0]?.options).toMatchObject({ body: "Llamar al médico", tag: "reminder:1", renotify: true, data: { url: "/" }, silent: false });
+  });
+
+  it("shows a category the owner set to quiet without sound or vibration", async () => {
+    const sw = loadServiceWorker();
+    await sw.dispatch("push", pushEvent({ title: "J.A.R.V.IS", body: "Lista la portada", tag: "image:1", url: "/", silent: true }));
+    expect(sw.shown[0]?.options).toMatchObject({ body: "Lista la portada", silent: true });
   });
 
   it("falls back to a generic title and ignores unusable payloads and external urls", async () => {

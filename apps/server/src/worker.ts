@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { createLogger } from "./logger.js";
 import { createApnsSender } from "./push/apns.js";
+import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore } from "./push/notification-settings.js";
 import { createWebPushSender } from "./push/sender.js";
 import { loadWorkerConfig } from "./worker/config.js";
 import { OutboxDispatcher } from "./worker/dispatcher.js";
@@ -54,12 +55,14 @@ const maintenance = new Maintenance({
   log: logger,
 });
 
+const notificationSettings = new NotificationSettingsStore(join(dirname(config.dbPath), NOTIFICATION_SETTINGS_FILE));
 const dispatcher = new OutboxDispatcher({
   db,
   log: logger,
   sender: config.vapid ? createWebPushSender(config.vapid) : undefined,
   apns: config.apns ? createApnsSender(config.apns) : undefined,
   pendingApprovals: (now) => countPendingApprovals(db, workDb, now),
+  notificationLevels: () => notificationSettings.read(),
 });
 
 if (!config.vapid) logger.warn("VAPID keys are not configured; reminders reach the chat only");

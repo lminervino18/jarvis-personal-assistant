@@ -13,6 +13,7 @@ import { AntigravityAccountMonitor, AntigravityRuntime, safeAntigravityEnv } fro
 import { ProviderRouter, type ProviderId } from "./runtime/provider-router.js";
 import { providerCheckpoint } from "./runtime/provider-checkpoint.js";
 import { CodexAccountMonitor, ProviderSettingsStore, ProviderStateStore, registerProviderRoutes } from "./runtime/provider-routes.js";
+import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore, registerNotificationSettingsRoutes } from "./push/notification-settings.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { saveBuildFiles } from "./build-chat/build-files.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
@@ -632,6 +633,7 @@ const app = await buildApp({
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
     registerUsageRoutes(instance, helpers, planUsage, claudeRuntime instanceof ClaudeAgentRuntime ? (signal) => claudeRuntime.planUsage(signal) : undefined);
+    registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (speaker) registerEnrollmentRoutes(instance, helpers, { dir: join(config.dataDir, "voice", "enrollment"), speaker });
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);

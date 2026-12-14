@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import type { PushNotification } from "./notification.js";
+import type { PushDelivery } from "./notification.js";
 import type { StoredSubscription } from "./subscriptions.js";
 import type { VapidConfig } from "./vapid.js";
 
@@ -25,7 +25,7 @@ export class PushSendError extends Error {
 
 export interface PushSender {
   /** Delivers one notification to one subscription. Throws PushSendError on any failure. */
-  send(subscription: StoredSubscription, notification: PushNotification & { badge?: number }): Promise<void>;
+  send(subscription: StoredSubscription, notification: PushDelivery): Promise<void>;
 }
 
 export function createWebPushSender(vapid: VapidConfig): PushSender {
