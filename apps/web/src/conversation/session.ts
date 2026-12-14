@@ -108,7 +108,36 @@ export interface SessionDeps {
   now?(): number;
   /** Loads the Silero speech detector; without it the volume fallback is used. */
   loadDetectors?(): Promise<DetectorFactory>;
+  /** The iPhone app's own call, which goes on with the screen locked; without it the call runs here. */
+  nativeCall?: NativeCall;
 }
+
+/** A call run by the iPhone app: its microphone, voice and socket live there, and the screen only shows it. */
+export interface NativeCall {
+  /** False when this version of the app cannot run the call. */
+  supported(): Promise<boolean>;
+  start(conversationId: string): Promise<void>;
+  end(): void;
+  setMuted(muted: boolean): void;
+  finishUtterance(): void;
+  stopReply(): void;
+}
+
+/** What the app reports of its call. */
+export interface NativeCallState {
+  active: boolean;
+  state: AssistantState;
+  muted: boolean;
+  capturing: boolean;
+  hint: string | null;
+  /** Why it ended, when it did by itself: the session expired or the iPhone's audio failed. */
+  ended?: "signedOut" | "unavailable";
+}
+
+const APP_CALL_ENDED: Record<NonNullable<NativeCallState["ended"]>, string> = {
+  signedOut: "La sesión venció y se cortó la llamada. Entrá de nuevo para seguir.",
+  unavailable: "Se cortó el audio del iPhone y terminé la llamada.",
+};
 
 interface TurnTiming {
   inputEndedAt: number;
@@ -171,6 +200,9 @@ export class Session {
   private callRequested = false;
   private pendingLiveActivity: ActivityRegistration | undefined;
   private callMuted = false;
+  private appCall: NativeCallState | null = null;
+  private appCallEnding = false;
+  private readonly appLevels: Levels = { input: 0, output: 0 };
   private dictationWanted = false;
   private dictation: SessionSnapshot["dictation"] = "idle";
   private dictationTurn: string | null = null;
@@ -239,6 +271,7 @@ export class Session {
   getSnapshot = (): SessionSnapshot => this.snapshot;
 
   getLevels = (): Levels => {
+    if (this.appCall) return this.appLevels;
     this.levels.input = this.micOpen || this.dictation === "recording" || this.sampling ? this.inputLevel : 0;
     this.levels.output = this.engine?.outputLevel() ?? 0;
     return this.levels;
@@ -264,7 +297,7 @@ export class Session {
 
   /** Back in a call after iOS cut the microphone (screen locked, another app, a phone call): opens it again. */
   private recoverCallMicrophone(): void {
-    if (!this.callActive || this.callMuted || this.micStarting) return;
+    if (!this.callActive || this.appCall || this.callMuted || this.micStarting) return;
     if (this.micOpen && this.engine?.microphoneLive?.() !== false) return;
     if (this.captureTurn) this.interruptAssistant("superseded", this.captureTurn);
     this.captureTurn = null;
@@ -317,6 +350,7 @@ export class Session {
   /** Hands-free conversation: the microphone stays open and every reply is spoken until the call ends. */
   async startCall(): Promise<void> {
     if (this.callActive) return;
+    if (this.deps.nativeCall && (await this.startAppCall(this.deps.nativeCall))) return;
     this.engine?.stopClip?.();
     this.callActive = true;
     this.callMuted = false;
@@ -341,8 +375,65 @@ export class Session {
     else this.setNotice("warning", "Las llamadas no están disponibles ahora.");
   }
 
+  /** Inside the iPhone app the call runs natively; answers false when this version of the app cannot. */
+  private async startAppCall(native: NativeCall): Promise<boolean> {
+    const conversationId = this.client.conversationId;
+    if (!conversationId || !(await native.supported().catch(() => false))) return false;
+    if (this.callActive) return true;
+    this.engine?.stopClip?.();
+    this.closeMicrophone();
+    this.appCallEnding = false;
+    this.appCallChanged({ active: true, state: "connecting", muted: false, capturing: false, hint: null });
+    try {
+      await native.start(conversationId);
+    } catch (error) {
+      this.leaveAppCall();
+      const message = (error as { message?: unknown } | null)?.message;
+      this.setNotice("warning", typeof message === "string" && message ? message : "No pude empezar la llamada.");
+    }
+    return true;
+  }
+
+  /** What the app's call reports: the call screen shows it as if the call ran here. */
+  appCallChanged(state: NativeCallState): void {
+    if (!state.active) {
+      this.appCallEnding = false;
+      if (!this.appCall) return;
+      this.leaveAppCall();
+      if (state.ended) this.setNotice("warning", APP_CALL_ENDED[state.ended]);
+      return;
+    }
+    if (this.appCallEnding) return;
+    this.appCall = state;
+    this.callActive = true;
+    this.callMuted = state.muted;
+    this.callHint = state.hint;
+    this.emit();
+  }
+
+  /** The app's microphone and reply levels, for the core. */
+  appCallLevels(input: number, output: number): void {
+    this.appLevels.input = input;
+    this.appLevels.output = output;
+  }
+
+  private leaveAppCall(): void {
+    this.appCall = null;
+    this.callActive = false;
+    this.callMuted = false;
+    this.callHint = null;
+    this.appCallLevels(0, 0);
+    this.emit();
+  }
+
   endCall(): void {
     if (!this.callActive) return;
+    if (this.appCall) {
+      this.appCallEnding = true;
+      this.deps.nativeCall?.end();
+      this.leaveAppCall();
+      return;
+    }
     this.callActive = false;
     this.callMuted = false;
     this.client.send({ type: "call.state", active: false });
@@ -366,6 +457,12 @@ export class Session {
 
   async toggleCallMute(): Promise<void> {
     if (!this.callActive) return;
+    if (this.appCall) {
+      this.callMuted = !this.callMuted;
+      this.deps.nativeCall?.setMuted(this.callMuted);
+      this.emit();
+      return;
+    }
     if (this.callMuted) {
       this.callMuted = false;
       await this.openMicrophone(CALL_LISTEN_MS);
@@ -895,7 +992,7 @@ export class Session {
         this.capabilities = message.capabilities;
         this.ownerName = message.owner.displayName;
         this.thread = reduceThread(this.thread, message, this.isoNow());
-        if (this.callActive) this.client.send({ type: "call.state", active: true });
+        if (this.callActive && !this.appCall) this.client.send({ type: "call.state", active: true });
         this.rearm();
         if (this.dictationResendOnReady) this.resendDictation();
         void this.syncPush();
@@ -939,6 +1036,7 @@ export class Session {
         this.runCommand(message);
         break;
       case "conversation.end":
+        if (this.appCall) break;
         if (this.callActive) this.client.send({ type: "call.state", active: false });
         this.callActive = false;
         this.callMuted = false;
@@ -1113,11 +1211,13 @@ export class Session {
 
   /** The owner tapped «Listo»: their turn ends now, without waiting for silence. */
   finishUtterance(): void {
+    if (this.appCall) return this.deps.nativeCall?.finishUtterance();
     this.endUtterance("manual");
   }
 
   /** Stops the reply that is playing and goes back to listening, without hanging up. */
   stopReply(): void {
+    if (this.appCall) return this.deps.nativeCall?.stopReply();
     if (!this.engine?.player.active && this.serverState !== "speaking") return;
     this.interruptAssistant("user_stop");
     this.rearm();
@@ -1147,6 +1247,7 @@ export class Session {
   }
 
   private replyMode(): ReplyMode {
+    if (this.appCall) return "text";
     return this.capabilities?.tts && (this.callActive || this.speakerOn) ? "voice" : "text";
   }
 
@@ -1191,17 +1292,20 @@ export class Session {
   }
 
   private buildSnapshot(): SessionSnapshot {
-    const state = deriveState({
-      connection: this.status,
-      server: this.serverState,
-      capturing: this.captureTurn !== null,
-      micOpen: this.micOpen,
-      playing: this.engine?.player.active === true || this.engine?.clipPlaying === true,
-    });
+    const capturing = this.appCall ? this.appCall.capturing : this.captureTurn !== null;
+    const state =
+      this.appCall?.state ??
+      deriveState({
+        connection: this.status,
+        server: this.serverState,
+        capturing,
+        micOpen: this.micOpen,
+        playing: this.engine?.player.active === true || this.engine?.clipPlaying === true,
+      });
     return {
       connection: this.status,
       state,
-      busy: isBusy(state, this.captureTurn !== null),
+      busy: isBusy(state, capturing),
       thread: this.thread,
       capabilities: this.capabilities,
       ownerName: this.ownerName,
@@ -1214,7 +1318,7 @@ export class Session {
       dictated: this.dictated,
       audioBlocked: this.audioWanted && this.engine !== null && !this.engine.running,
       notice: this.notice,
-      capturing: this.captureTurn !== null,
+      capturing,
       callHint: this.callHint,
       needsLogin: this.needsLogin,
       buildChat: this.buildChat,

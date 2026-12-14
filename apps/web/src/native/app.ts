@@ -1,4 +1,5 @@
-import type { PushResult } from "../conversation/session.js";
+import { AssistantState } from "@jarvis/contracts";
+import type { NativeCall, NativeCallState, PushResult } from "../conversation/session.js";
 
 export interface ActivityRegistration {
   activityId: string;
@@ -17,18 +18,36 @@ interface ListenerHandle {
   remove(): Promise<void>;
 }
 
+/** How the app's call goes (`JarvisPlugin.payload`): `state` is one of the web's assistant states. */
+export interface AppCallStatus {
+  active: boolean;
+  state?: string;
+  muted?: boolean;
+  capturing?: boolean;
+  hint?: string;
+  ended?: string;
+}
+
 /** The iPhone app's own plugin (`apps/ios/ios/App/App/JarvisPlugin.swift`). */
 export interface JarvisApp {
-  info(): Promise<{ apnsEnvironment: string; version: string; build: string }>;
+  info(): Promise<{ apnsEnvironment: string; version: string; build: string; features?: string[] }>;
   pushStatus(): Promise<{ status: "granted" | "denied" | "prompt" }>;
   enablePush(): Promise<{ token: string }>;
   setBadge(options: { count: number }): Promise<void>;
   startBuildActivity(options: { request: string }): Promise<{ activityId: string }>;
   shareReady(): Promise<{ ready: boolean }>;
   keepShareToken(options: { token: string }): Promise<void>;
+  startCall(options: { conversationId: string }): Promise<void>;
+  endCall(): Promise<void>;
+  setCallMuted(options: { muted: boolean }): Promise<void>;
+  finishUtterance(): Promise<void>;
+  stopReply(): Promise<void>;
+  callStatus(): Promise<AppCallStatus>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
+  addListener(event: "callState", listener: (data: AppCallStatus) => void): Promise<ListenerHandle>;
+  addListener(event: "callLevels", listener: (data: { input: number; output: number }) => void): Promise<ListenerHandle>;
 }
 
 interface CapacitorBridge {
@@ -68,6 +87,12 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     startBuildActivity: (options) => invoke("startBuildActivity", options),
     shareReady: () => invoke("shareReady"),
     keepShareToken: (options) => invoke("keepShareToken", options),
+    startCall: (options) => invoke("startCall", options),
+    endCall: () => invoke("endCall"),
+    setCallMuted: (options) => invoke("setCallMuted", options),
+    finishUtterance: () => invoke("finishUtterance"),
+    stopReply: () => invoke("stopReply"),
+    callStatus: () => invoke("callStatus"),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -153,4 +178,46 @@ export async function prepareSharing(app: JarvisApp, request: typeof fetch = fet
   } catch {
     return false;
   }
+}
+
+/** The call run by the app itself; versions of the app without it answer unsupported and the call runs in the web. */
+export function nativeCall(app: JarvisApp): NativeCall {
+  let supported: Promise<boolean> | undefined;
+  const ignore = () => undefined;
+  return {
+    supported: () => (supported ??= app.info().then((info) => info.features?.includes("call") === true, () => false)),
+    start: (conversationId) => app.startCall({ conversationId }),
+    end: () => void app.endCall().catch(ignore),
+    setMuted: (muted) => void app.setCallMuted({ muted }).catch(ignore),
+    finishUtterance: () => void app.finishUtterance().catch(ignore),
+    stopReply: () => void app.stopReply().catch(ignore),
+  };
+}
+
+/** Shows the app's call on screen: every change, the levels for the core, and a call that was already running when the page loaded. */
+export function followNativeCall(
+  app: JarvisApp,
+  session: { appCallChanged(state: NativeCallState): void; appCallLevels(input: number, output: number): void },
+  call = nativeCall(app),
+): void {
+  void app.addListener("callState", (status) => session.appCallChanged(appCallState(status)));
+  void app.addListener("callLevels", ({ input, output }) => session.appCallLevels(input, output));
+  void call
+    .supported()
+    .then((supported) => (supported ? app.callStatus() : undefined))
+    .then((status) => status?.active && session.appCallChanged(appCallState(status)))
+    .catch(() => undefined);
+}
+
+export function appCallState(status: AppCallStatus): NativeCallState {
+  const state = AssistantState.safeParse(status.state);
+  const ended = status.ended === "signedOut" || status.ended === "unavailable" ? status.ended : undefined;
+  return {
+    active: status.active,
+    state: state.success ? state.data : "listening",
+    muted: status.muted === true,
+    capturing: status.capturing === true,
+    hint: status.hint ?? null,
+    ...(ended ? { ended } : {}),
+  };
 }

@@ -15,9 +15,11 @@ import { clearBadgeWhenOpen, currentPushSubscription, readPushStatus, subscribeT
 import {
   currentNativeDevice,
   followBuildActivities,
+  followNativeCall,
   listenForAppActions,
   listenForNotificationTaps,
   nativeApp,
+  nativeCall,
   registerNativeDevice,
   startBuildActivity,
 } from "./native/app.js";
@@ -56,11 +58,12 @@ function createSession(): Session {
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
     pushOffer,
-    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request) } : {}),
+    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app) } : {}),
   });
   if (app) {
     listenForAppActions(app, session);
     followBuildActivities(app, session);
+    followNativeCall(app, session);
   }
   const result = parseIntegrationResult(window.location.search);
   if (result) {

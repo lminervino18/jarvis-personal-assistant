@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  appCallState,
   currentNativeDevice,
   followBuildActivities,
+  followNativeCall,
   isNativeApp,
   listenForAppActions,
   listenForNotificationTaps,
   nativeApp,
+  nativeCall,
   nativePushStatus,
   onNotificationTap,
   registerNativeDevice,
@@ -25,6 +28,12 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     startBuildActivity: async () => ({ activityId: "A1" }),
     shareReady: async () => ({ ready: true }),
     keepShareToken: async () => {},
+    startCall: async () => {},
+    endCall: async () => {},
+    setCallMuted: async () => {},
+    finishUtterance: async () => {},
+    stopReply: async () => {},
+    callStatus: async () => ({ active: false }),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -171,5 +180,58 @@ describe("the share sheet's token", () => {
     expect(keepShareToken).not.toHaveBeenCalled();
     const broken = fakeApp({ shareReady: async () => ({ ready: false }), keepShareToken: async () => Promise.reject(new Error("keychain")) });
     await expect(prepareSharing(broken, issued())).resolves.toBe(false);
+  });
+});
+
+describe("the call run by the app", () => {
+  const withCall = async () => ({ apnsEnvironment: "sandbox", version: "1.1", build: "50", features: ["call"] });
+
+  it("is only used by versions of the app that can run it, asking once", async () => {
+    const info = vi.fn(withCall);
+    const call = nativeCall(fakeApp({ info }));
+    await expect(call.supported()).resolves.toBe(true);
+    await expect(call.supported()).resolves.toBe(true);
+    expect(info).toHaveBeenCalledTimes(1);
+    await expect(nativeCall(fakeApp()).supported()).resolves.toBe(false);
+    await expect(nativeCall(fakeApp({ info: () => Promise.reject(new Error("gone")) })).supported()).resolves.toBe(false);
+  });
+
+  it("passes the controls to the app and never throws from them", async () => {
+    const setCallMuted = vi.fn(() => Promise.reject(new Error("bridge gone")));
+    const startCall = vi.fn(async () => {});
+    const call = nativeCall(fakeApp({ setCallMuted, startCall }));
+    await call.start("c-1");
+    expect(startCall).toHaveBeenCalledWith({ conversationId: "c-1" });
+    expect(() => call.setMuted(true)).not.toThrow();
+    expect(setCallMuted).toHaveBeenCalledWith({ muted: true });
+  });
+
+  it("shows every change and level, and a call that was already running when the page loaded", async () => {
+    const listeners = new Map<string, (data: never) => void>();
+    const app = fakeApp({
+      info: withCall,
+      callStatus: async () => ({ active: true, state: "speaking", muted: false, capturing: false }),
+      addListener: async (event: string, listener: (data: never) => void) => (listeners.set(event, listener), { remove: async () => {} }),
+    } as Partial<JarvisApp>);
+    const session = { appCallChanged: vi.fn(), appCallLevels: vi.fn() };
+    followNativeCall(app, session);
+    await vi.waitFor(() => expect(session.appCallChanged).toHaveBeenCalledWith({ active: true, state: "speaking", muted: false, capturing: false, hint: null }));
+    listeners.get("callState")?.({ active: true, state: "listening", muted: true, capturing: false, hint: "Tocá Listo" } as never);
+    listeners.get("callLevels")?.({ input: 0.4, output: 0.1 } as never);
+    expect(session.appCallChanged).toHaveBeenLastCalledWith({ active: true, state: "listening", muted: true, capturing: false, hint: "Tocá Listo" });
+    expect(session.appCallLevels).toHaveBeenCalledWith(0.4, 0.1);
+  });
+
+  it("never asks an older app for its call", async () => {
+    const callStatus = vi.fn(async () => ({ active: true }));
+    followNativeCall(fakeApp({ callStatus }), { appCallChanged: vi.fn(), appCallLevels: vi.fn() });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(callStatus).not.toHaveBeenCalled();
+  });
+
+  it("reads an unknown state as listening, and keeps only the endings the owner should hear about", () => {
+    expect(appCallState({ active: true, state: "dancing" })).toEqual({ active: true, state: "listening", muted: false, capturing: false, hint: null });
+    expect(appCallState({ active: false, ended: "signedOut" })).toMatchObject({ active: false, ended: "signedOut" });
+    expect(appCallState({ active: false, ended: "hangup" })).not.toHaveProperty("ended");
   });
 });

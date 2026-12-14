@@ -198,6 +198,118 @@ describe("Session call asked from outside the app", () => {
   });
 });
 
+describe("Session call run by the iPhone app", () => {
+  function appCall(supported = true) {
+    return {
+      supported: vi.fn(async () => supported),
+      start: vi.fn(async (_conversationId: string) => {}),
+      end: vi.fn(),
+      setMuted: vi.fn(),
+      finishUtterance: vi.fn(),
+      stopReply: vi.fn(),
+    };
+  }
+  const listening = { active: true, state: "listening" as const, muted: false, capturing: false, hint: null };
+
+  it("hands the call to the app on the chat's conversation and never opens the web's microphone", async () => {
+    const nativeCall = appCall();
+    const { session, socket, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    expect(nativeCall.start).toHaveBeenCalledWith(CONVERSATION);
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, micOpen: false, state: "connecting" });
+    expect(socket().last("call.state")).toBeUndefined();
+  });
+
+  it("shows what the app reports: state, levels, mute and the hint", async () => {
+    const nativeCall = appCall();
+    const { session, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    session.appCallChanged({ ...listening, state: "speaking" });
+    session.appCallLevels(0.2, 0.7);
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, state: "speaking", capturing: false });
+    expect(session.getLevels()).toEqual({ input: 0.2, output: 0.7 });
+    session.appCallChanged({ ...listening, capturing: true, muted: false, hint: "Hay ruido: tocá Listo" });
+    expect(session.getSnapshot()).toMatchObject({ state: "listening", capturing: true, busy: true, callHint: "Hay ruido: tocá Listo" });
+    session.appCallChanged({ ...listening, active: false });
+    expect(session.getSnapshot()).toMatchObject({ callActive: false, capturing: false, callHint: null });
+  });
+
+  it("passes the call's buttons to the app", async () => {
+    const nativeCall = appCall();
+    const { session, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    session.appCallChanged(listening);
+    await session.toggleCallMute();
+    expect(nativeCall.setMuted).toHaveBeenCalledWith(true);
+    expect(session.getSnapshot().callMuted).toBe(true);
+    session.finishUtterance();
+    session.stopReply();
+    expect(nativeCall.finishUtterance).toHaveBeenCalled();
+    expect(nativeCall.stopReply).toHaveBeenCalled();
+    session.endCall();
+    expect(nativeCall.end).toHaveBeenCalled();
+    expect(session.getSnapshot().callActive).toBe(false);
+    session.appCallChanged(listening);
+    expect(session.getSnapshot().callActive).toBe(false);
+    session.appCallChanged({ ...listening, active: false });
+    session.appCallChanged(listening);
+    expect(session.getSnapshot().callActive).toBe(true);
+  });
+
+  it("keeps the app's call when the web reconnects or hears the farewell", async () => {
+    const nativeCall = appCall();
+    const { session, socket, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    session.appCallChanged(listening);
+    socket().server(readyMessage(true));
+    socket().server({ type: "conversation.end", reason: "farewell" });
+    expect(socket().last("call.state")).toBeUndefined();
+    expect(session.getSnapshot().callActive).toBe(true);
+  });
+
+  it("types without the reply spoken here while the app is in a call", async () => {
+    const nativeCall = appCall();
+    const { session, socket, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    session.appCallChanged(listening);
+    session.say("Anotá esto");
+    expect(socket().last("user.text")).toMatchObject({ replyMode: "text" });
+  });
+
+  it("says why the app could not start the call", async () => {
+    const nativeCall = appCall();
+    nativeCall.start.mockRejectedValueOnce(Object.assign(new Error("No tengo permiso para usar el micrófono."), { code: "denied" }));
+    const { session, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    expect(session.getSnapshot()).toMatchObject({ callActive: false, notice: { level: "warning", text: "No tengo permiso para usar el micrófono." } });
+  });
+
+  it("says why the app's call ended by itself", async () => {
+    const nativeCall = appCall();
+    const { session, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    session.appCallChanged({ ...listening, active: false, ended: "unavailable" });
+    expect(session.getSnapshot()).toMatchObject({ callActive: false, notice: { level: "warning", text: "Se cortó el audio del iPhone y terminé la llamada." } });
+  });
+
+  it("runs the call in the web when this version of the app cannot", async () => {
+    const nativeCall = appCall(false);
+    const { session, socket, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    expect(nativeCall.start).not.toHaveBeenCalled();
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, micOpen: true });
+    expect(socket().last("call.state")).toEqual({ type: "call.state", active: true });
+  });
+});
+
 describe("Session Live Activity for Construir", () => {
   const activity = { activityId: "A1", kind: "build" as const, token: "cd".repeat(32), environment: "sandbox" as const };
 
