@@ -38,6 +38,7 @@ async function setup(freeBytes = 100 * 1024 ** 3, { shortVideos = false, reserve
     freeBytes: () => freeBytes,
     previews,
     now: () => clock.now,
+    phoneUploader: (request) => request.headers.authorization === "Bearer phone-token",
   });
   const base = await app.listen({ port: 0, host: "127.0.0.1" });
   cleanups.push(() => app.close(), () => rmSync(dir, { recursive: true, force: true }));
@@ -81,6 +82,17 @@ describe("the owner's own transfers", () => {
     await env.upload({ ...OWNER, "upload-device": "computer" }, "planilla.pdf", video);
     const push = env.outbox().find((entry) => entry.kind === "push");
     expect(JSON.parse(push!.payload)).toMatchObject({ body: "Llegó «planilla.pdf» desde la compu.", url: "/transferencias" });
+  });
+
+  it("take the share sheet's uploads with the phone's token, as quietly as the phone's own", async () => {
+    const env = await setup();
+    const shared = await env.upload({ authorization: "Bearer phone-token" }, "foto.jpg", video, "image/jpeg");
+    const fromComputer = await env.upload({ ...OWNER, "upload-device": "computer" }, "planilla.pdf", video);
+    const id = (sent: { location?: string }) => (sent.location as string).split("/").pop() as string;
+    expect(env.store.phoneUpload(id(shared), env.clock.now)).toMatchObject({ origin: "phone", name: "foto.jpg", mediaType: "image/jpeg" });
+    expect(env.store.phoneUpload(id(fromComputer), env.clock.now)).toBeUndefined();
+    expect(env.outbox().filter((entry) => JSON.parse(entry.payload).body?.includes("foto.jpg"))).toEqual([]);
+    expect((await env.upload({ authorization: "Bearer otro" }, "x.jpg", video)).status).toBe(401);
   });
 
   it("need a session: nothing gets in or out without it", async () => {

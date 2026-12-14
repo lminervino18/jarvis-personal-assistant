@@ -102,6 +102,12 @@ describe("GET /ws/device", () => {
     expect((await connect(server.wsUrl, { authorization: `Bearer ${token}` })).status).toBe(401);
   });
 
+  it("never opens the voice socket for a phone token limited to the share sheet", async () => {
+    const server = await start();
+    const { token } = server.devices.create("App del iPhone", new Date(), ["capture"]);
+    expect((await connect(server.wsUrl, { authorization: `Bearer ${token}` })).status).toBe(401);
+  });
+
   it("never accepts the owner session cookie as device authentication", async () => {
     const server = await start();
     const cookie = await server.ownerCookie();

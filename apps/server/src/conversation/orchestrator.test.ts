@@ -586,6 +586,17 @@ describe("direct tool execution", () => {
     expect(outbox()).toEqual([]);
   });
 
+  it("treats a turn with something shared from the phone as third-party content from the start", async () => {
+    const { orchestrator, db, conversationId } = sendingSetup();
+    const shared = { ...turn(conversationId, "Resumime lo que te comparto."), thirdParty: true };
+    const owner = turn(conversationId, "hola");
+    await orchestrator.startTurn(shared);
+    await orchestrator.startTurn(owner);
+    const tainted = (id: string) => (db.prepare("SELECT tainted FROM turns WHERE id = ?").get(id) as { tainted: number }).tainted;
+    expect(tainted(shared.turnId)).toBe(1);
+    expect(tainted(owner.turnId)).toBe(0);
+  });
+
   it("keeps generated follow-ups and WhatsApp chat metadata out of authenticated history", async () => {
     const { orchestrator, store, outbox, conversationId } = sendingSetup();
     const generated = { ...turn(conversationId, "mandale a Ana que llego en diez"), authenticatedText: undefined };

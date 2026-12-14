@@ -65,6 +65,8 @@ export interface StartTurnInput {
   text: string;
   /** Original text from an authenticated owner channel, before adding any context. */
   authenticatedText?: string;
+  /** The turn carries content from third parties (something shared from the phone), so its writes are verified from the start. */
+  thirdParty?: boolean;
   inputMode: ReplyMode;
   replyMode: ReplyMode;
   /** performance.now() when the owner's input ended (end of speech or text sent). */
@@ -537,7 +539,7 @@ export class ConversationOrchestrator {
 
     const prepared = this.takePrepared(conversationId, turnId);
     const { security, cards, toolset } = prepared ?? this.turnTools(conversationId, turnId);
-    if (authenticatedText === undefined) security.tainted = true;
+    if (authenticatedText === undefined || input.thirdParty) security.tainted = true;
     const previous = store.recentOwnerRequests(conversationId, turnId, new Date(this.now().getTime() - OWNER_CONTEXT_MS));
     const assistantReply = store.lastAssistantReply(conversationId, turnId);
     security.authorizeWrite = (tool, args) => authorizeOwnerWrite(this.deps.runtime, {

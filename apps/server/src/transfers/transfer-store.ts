@@ -100,6 +100,14 @@ export class TransferStore {
     return row ? toTransfer(row) : undefined;
   }
 
+  /** A file the owner's phone uploaded and that is still available, by its tus upload id. */
+  phoneUpload(uploadId: string, now: Date): Transfer | undefined {
+    const row = this.db
+      .prepare("SELECT * FROM transfers WHERE upload_id = ? AND origin = 'phone' AND deleted_at IS NULL AND expires_at > ?")
+      .get(uploadId, now.toISOString()) as TransferRow | undefined;
+    return row ? toTransfer(row) : undefined;
+  }
+
   /** Available files, newest first; `creation` keeps only what JARVIS made (true) or only what the owner brought (false). */
   list(now: Date, creation?: boolean): Transfer[] {
     const only = creation === undefined ? "" : ` AND creation = ${creation ? 1 : 0}`;

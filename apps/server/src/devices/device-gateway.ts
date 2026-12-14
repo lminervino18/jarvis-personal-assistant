@@ -14,7 +14,7 @@ export interface DeviceGatewayDeps {
   connection: Omit<ConnectionDeps, "kind" | "isStillAuthorized">;
 }
 
-function bearerToken(request: FastifyRequest): string | undefined {
+export function bearerToken(request: FastifyRequest): string | undefined {
   return /^Bearer\s+(\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
 }
 
@@ -55,7 +55,7 @@ export function registerDeviceRoutes(app: FastifyInstance, { requireOwner }: Rou
       config: { rateLimit: { max: 30, timeWindow: "1 minute" } },
       preValidation: async (request, reply) => {
         const device = devices.authenticate(bearerToken(request));
-        if (!device) return reply.code(401).send({ error: "unauthorized" });
+        if (!device || device.scopes) return reply.code(401).send({ error: "unauthorized" });
         authenticated.set(request, device);
       },
     },

@@ -22,6 +22,22 @@ describe("DeviceStore", () => {
     expect(JSON.stringify(store.list())).not.toContain(token);
   });
 
+  it("lets a phone token through only for its own scopes, and never a voice terminal", () => {
+    const phone = store.create("App del iPhone", new Date(), ["capture"]);
+    const terminal = store.create("ARC");
+    expect(store.authorize(phone.token, "capture")?.scopes).toEqual(["capture"]);
+    expect(store.authorize(terminal.token, "capture")).toBeUndefined();
+    expect(store.authenticate(terminal.token)?.scopes).toBeNull();
+  });
+
+  it("revokes every active device with a name, so a reinstalled app leaves no old token", () => {
+    const old = store.create("App del iPhone", new Date(), ["capture"]);
+    const other = store.create("ARC");
+    expect(store.revokeNamed("App del iPhone")).toBe(1);
+    expect(store.authorize(old.token, "capture")).toBeUndefined();
+    expect(store.authenticate(other.token)).toBeDefined();
+  });
+
   it("issues a distinct high-entropy token per device", () => {
     const first = store.create("Uno");
     const second = store.create("Dos");

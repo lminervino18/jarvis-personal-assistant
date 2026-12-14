@@ -55,7 +55,7 @@ import { PendingTurnStore } from "./conversation/pending-turn-store.js";
 import { PendingTurnRecovery } from "./conversation/pending-turn-recovery.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
-import { registerDeviceRoutes } from "./devices/device-gateway.js";
+import { bearerToken, registerDeviceRoutes } from "./devices/device-gateway.js";
 import { DeviceStore } from "./devices/device-store.js";
 import { createGmailIntegration } from "./integrations/gmail/setup.js";
 import { LeadHunter } from "./clients/lead-hunter.js";
@@ -100,6 +100,7 @@ import { AppStore } from "./apps/app-store.js";
 import { SystemMessageFeed } from "./push/live-feed.js";
 import { AgendaStatusSource, PushStatusSource } from "./push/status.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
+import { registerPhoneRoutes, type ShareTurn } from "./phone/phone-routes.js";
 import { LiveActivityStore } from "./push/live-activities.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
@@ -576,16 +577,28 @@ const orchestrator = new ConversationOrchestrator({
   ...(Number(process.env.VOICE_ACK_AFTER_MS) > 0 ? { acknowledgeAfterMs: Number(process.env.VOICE_ACK_AFTER_MS) } : {}),
   ...(Number(process.env.VOICE_TOOL_ACK_AFTER_MS) > 0 ? { toolAcknowledgeAfterMs: Number(process.env.VOICE_TOOL_ACK_AFTER_MS) } : {}),
 });
-followUpTurn.start = async (text) => {
+async function untilIdle(conversationId: string): Promise<void> {
   const deadline = Date.now() + 15 * 60_000;
+  while (orchestrator.runningTurn(conversationId) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10_000));
+}
+followUpTurn.start = async (text) => {
   try {
     const conversation = store.resolveOrCreate();
-    while (orchestrator.runningTurn(conversation.id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    await untilIdle(conversation.id);
     await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), text, inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "follow-up turn failed");
   }
 };
+async function shareTurn(turn: ShareTurn): Promise<void> {
+  try {
+    const conversation = store.resolveOrCreate();
+    await untilIdle(conversation.id);
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), ...turn, thirdParty: true, inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+  } catch (error) {
+    logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "share turn failed");
+  }
+}
 ownerMention.turn = async (request) => {
   const conversation = store.forChannel("whatsapp");
   const turnId = randomUUID();
@@ -651,7 +664,9 @@ const app = await buildApp({
       attachments,
       ...(media ? { media } : {}),
       ...(mediaChoices ? { choices: mediaChoices } : {}),
+      phoneUploader: (request) => devices.authorize(bearerToken(request), "capture") !== undefined,
     });
+    registerPhoneRoutes(instance, helpers, { devices, transfers, transfersDir, attachments, share: (turn) => void shareTurn(turn) });
     media?.resume();
     driveUploads?.start();
     setInterval(() => {

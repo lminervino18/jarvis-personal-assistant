@@ -61,6 +61,8 @@ export interface TransferRoutesDeps {
   choices?: MediaChoices;
   /** Turns an Archivos file into a chat/Construir attachment when the owner picks it from the composer. */
   attachments?: AttachmentStore;
+  /** Whether the request carries a phone token allowed to upload, as the share extension sends. */
+  phoneUploader?(request: FastifyRequest): boolean;
   now?(): Date;
 }
 
@@ -169,6 +171,7 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     const link = typeof linkToken === "string" ? store.uploadLink(linkToken, now()) : undefined;
     if (link) uploaders.set(request.raw, { origin: "link", link });
     else if (helpers.requireOwner(request)) uploaders.set(request.raw, { origin: request.headers["upload-device"] === "computer" ? "computer" : "phone" });
+    else if (deps.phoneUploader?.(request)) uploaders.set(request.raw, { origin: "phone" });
     reply.hijack();
     await tus.handle(request.raw, reply.raw);
   };
