@@ -79,7 +79,7 @@ Los pasos 5 a 7 no requieren código; los resultados deciden las propuestas expe
 | Herramienta | Qué demuestra | Qué no demuestra |
 | --- | --- | --- |
 | Vitest (server y web) | la lógica compartida: notificador, pasarela, cola, adaptadores | nada del iPhone |
-| CI `ios.yml` en el simulador | contra un JARVIS sintético por HTTPS: entrar, chatear, cada sección y Configuración, el permiso de avisos, un aviso simulado tocado desde el banner, la versión de la app y una llamada pedida desde afuera; capturas y video como artefacto | APNs real, el micrófono y el audio de verdad, el control y Siri, segundo plano |
+| CI `ios.yml` en el simulador | contra un JARVIS sintético por HTTPS: entrar, chatear, cada sección y Configuración, el permiso de avisos, un aviso simulado tocado desde el banner, la versión de la app, una llamada pedida desde afuera y la actividad en vivo de Construir (arranque, token en el servidor, una actualización con el JSON del servidor y abrirla desde el Centro de notificaciones); capturas y video como artefacto | APNs real (las actualizaciones de la actividad por push), el micrófono y el audio de verdad, el control y Siri, segundo plano |
 | XCUITest (solo si hace falta) | flujos nativos propios: la extensión de Compartir, los controles | comportamiento real de iOS con el teléfono bloqueado |
 | iPhone del dueño con TestFlight | todo lo anterior en el uso real | — |
 

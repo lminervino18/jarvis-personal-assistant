@@ -85,11 +85,12 @@ Probado (CI, run 48810302941, 2026-12-11): compila, se instala en el simulador d
 
 ## Puente entre la web y la app
 
-- **Plugin `Jarvis`** (`apps/ios/ios/App/App/JarvisPlugin.swift`): versión y build, permiso y token de avisos, número del ícono. Avisa a la web con dos eventos que se guardan hasta que la web escucha: `pushOpened` (se tocó un aviso, con su ruta) y `appAction` (Siri, un control o «Tocar atrás» pidieron una llamada).
-- **La web no usa `@capacitor/core`.** Capacitor inyecta en la página su puente con `nativePromise` y `nativeCallback`, pero no `registerPlugin`; `apps/web/src/native/app.ts` llama al plugin con esas dos funciones. Así el bundle de la web no suma la librería para cinco métodos y un evento.
+- **Plugin `Jarvis`** (`apps/ios/ios/App/App/JarvisPlugin.swift`): versión y build, permiso y token de avisos, número del ícono y la actividad en vivo de Construir (`startBuildActivity`). Avisa a la web con tres eventos que se guardan hasta que la web escucha: `pushOpened` (se tocó un aviso o la actividad, con su ruta), `appAction` (Siri, un control o «Tocar atrás» pidieron una llamada) y `activityToken` (el token que Apple le dio a la actividad, que la web le pasa al servidor).
+- **La web no usa `@capacitor/core`.** Capacitor inyecta en la página su puente con `nativePromise` y `nativeCallback`, pero no `registerPlugin`; `apps/web/src/native/app.ts` llama al plugin con esas dos funciones. Así el bundle de la web no suma la librería para seis métodos y tres eventos.
 - **La vista web no scrollea** (`scrollEnabled: false`): la página ya es fija y cada panel scrollea por dentro, y así iOS no corre toda la página al abrir el teclado.
 - **iOS 18 como mínimo** (el iPhone del dueño tiene iOS 26): los controles del Centro de control existen desde iOS 18 y la intención que corren se comparte con la app.
-- **Extensión `JarvisWidgets`** (`com.lminervino18.jarvis.widgets`): el control «Hablar con JARVIS». Es el lugar de los widgets y las actividades en vivo que vienen.
+- **Extensión `JarvisWidgets`** (`com.lminervino18.jarvis.widgets`): el control «Hablar con JARVIS» y la actividad en vivo de Construir. Los atributos de la actividad (`BuildActivityAttributes.swift`) se comparten con la app, y sus claves son las que manda el servidor (`push/live-activities.ts`). El fixture `apps/server/fixtures/synthetic/build-activity-working.json` lo prueban los dos lados.
+- **Esquema `jarvis://`**: solo abre una sección (`jarvis:///construir`), por el mismo camino que un aviso tocado; la web ignora las rutas que no conoce.
 
 ## Fuentes
 

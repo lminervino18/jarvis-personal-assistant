@@ -60,6 +60,8 @@ Estado al 2026-12-14: «Hablar con JARVIS» abre la app directo en una llamada d
 - `actividades-en-vivo` para Construir, agentes y creaciones; `widgets-inicio`
 - `avisos-con-botones` (abrir, responder, ignorar), `avisos-urgentes` (servidor caído), `face-id` para entrar
 
+Estado al 2026-12-14: actividad en vivo de Construir (en main). Cada pedido que sale desde la app la arranca, o sigue la que ya está, en la pantalla bloqueada y en la isla: qué está haciendo, los pasos hechos sobre el total, la espera del plan con la hora en que sigue y la publicación. Tocarla abre Construir. El worker la mueve por APNs con el token que Apple le da a cada actividad (tabla `live_activities`, mensaje `activity.register`) y la cierra cuando Construir queda quieto sin pedidos en cola y la publicación terminó. Si espera el plan o el runner se reconecta, la deja abierta. El servidor está probado con un APNs falso por HTTP/2. La pasada del simulador arranca la actividad, revisa que el token llegue al servidor, aplica una actualización con el mismo JSON que arma el servidor y la abre desde el Centro de notificaciones. Falta la clave `.p8` para que las actualizaciones viajen de verdad. Agentes y creaciones vienen después, sobre la misma tabla.
+
 **Fase 5. El resto de lo elegido.**
 - `buen-dia`, `cierre-del-dia`, `alarmas-reales`, `recordatorios-apple`, `agenda-en-calendario`
 - `spotlight`, `contactos`, `ubicacion-puntual`, `salud-en-resumen`, `airpods-conectar`, `esp32-bluetooth` (cuando exista el ARC)
