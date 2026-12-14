@@ -4,16 +4,33 @@ import XCTest
 /// saving a screenshot of every screen into `JARVIS_SHOTS` for review.
 final class JarvisUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let sections = ["Agenda", "Archivos", "Creaciones", "Trabajo", "Construir", "Configuración"]
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private let sections = ["Agenda", "Archivos", "Creaciones", "Trabajo", "Construir"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
+    override func record(_ issue: XCTIssue) {
+        save(app.debugDescription, as: "failure-tree.txt")
+        super.record(issue)
+    }
+
     func testWalkThroughTheApp() throws {
         app.launch()
         shot("01-launch", settle: 0.4)
+        try logIn()
+        chat()
+        for (index, section) in sections.enumerated() {
+            open(section)
+            shot(String(format: "%02d-%@", 8 + index, slug(section)))
+            close(section)
+        }
+        settings()
+        openFromNotification()
+    }
 
+    private func logIn() throws {
         let password = app.secureTextFields.firstMatch
         XCTAssertTrue(password.waitForExistence(timeout: 40), "the login never appeared")
         shot("02-login")
@@ -21,29 +38,55 @@ final class JarvisUITests: XCTestCase {
         password.typeText(try environment("JARVIS_PASSWORD"))
         shot("03-login-keyboard")
         app.buttons["Entrar"].tap()
-
-        let composer = app.textViews.firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 30), "the chat never opened")
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the chat never opened")
         shot("04-home")
+    }
 
+    private func chat() {
+        let composer = app.textViews.firstMatch
         composer.tap()
+        shot("05-composer-focus", settle: 0.3)
         composer.typeText("Hola JARVIS")
-        shot("05-composer-keyboard")
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 1) { tip.tap() }
+        shot("06-composer-keyboard")
         app.buttons["Enviar"].tap()
         let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Recibido: Hola JARVIS")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the reply never arrived")
-        shot("06-reply")
+        shot("07-reply")
+    }
 
-        for (index, section) in sections.enumerated() {
-            open(section)
-            shot(String(format: "%02d-%@", 7 + index, slug(section)))
-            if section == "Configuración" {
-                app.swipeUp()
-                shot("13-configuracion-abajo")
-            }
-            app.buttons["Listo"].firstMatch.tap()
+    private func settings() {
+        open("Configuración")
+        shot("13-configuracion")
+        let enable = app.buttons["Activar notificaciones"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 10), "notifications are not offered")
+        enable.tap()
+        let allow = springboard.alerts.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "iOS never asked for notifications")
+        shot("14-permiso", settle: 0.4)
+        allow.tap()
+        XCTAssertTrue(app.staticTexts["Activadas"].waitForExistence(timeout: 30), "notifications did not turn on")
+        shot("15-avisos-activados")
+        let logout = app.buttons["Cerrar sesión"]
+        for _ in 0..<6 where !logout.isHittable {
+            app.swipeUp()
         }
-        shot("14-back-home")
+        XCTAssertTrue(logout.isHittable, "the end of Configuración cannot be reached")
+        shot("16-configuracion-abajo")
+        close("Configuración")
+    }
+
+    private func openFromNotification() {
+        XCUIDevice.shared.press(.home)
+        markReadyForPush()
+        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "agenda de hoy")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 30), "the notification never showed")
+        shot("17-aviso", settle: 0.6)
+        banner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the notification did not open the app")
+        XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 10), "the notification did not open the agenda")
+        shot("18-agenda-desde-aviso")
     }
 
     private func open(_ section: String) {
@@ -55,6 +98,20 @@ final class JarvisUITests: XCTestCase {
         shot("drawer", settle: 0.5)
         entry.tap()
         XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 10), "\(section) did not open")
+    }
+
+    private func close(_ section: String) {
+        app.buttons["Listo"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForNonExistence(timeout: 5), "\(section) did not close")
+    }
+
+    private func markReadyForPush() {
+        save("", as: "push-ready")
+    }
+
+    private func save(_ text: String, as name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["JARVIS_SHOTS"] else { return }
+        try? Data(text.utf8).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
     }
 
     private func environment(_ name: String) throws -> String {

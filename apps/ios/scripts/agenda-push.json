@@ -1,0 +1,10 @@
+{
+  "aps": {
+    "alert": { "title": "Agenda", "body": "Tenés 2 cosas en la agenda de hoy" },
+    "sound": "default",
+    "thread-id": "reminders",
+    "interruption-level": "active",
+    "relevance-score": 1
+  },
+  "url": "/agenda"
+}

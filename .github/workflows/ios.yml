@@ -64,13 +64,28 @@ jobs:
         run: |
           xcrun simctl io "$DEVICE" recordVideo --codec h264 --force shots/walkthrough.mp4 &
           recorder=$!
+          (
+            for _ in $(seq 1 1200); do
+              if [ -f shots/push-ready ]; then
+                xcrun simctl push "$DEVICE" com.lminervino18.jarvis apps/ios/scripts/agenda-push.json
+                exit 0
+              fi
+              sleep 1
+            done
+          ) &
           status=0
           TEST_RUNNER_JARVIS_PASSWORD="$(cat "$TLS_DIR/password")" TEST_RUNNER_JARVIS_SHOTS="$PWD/shots" \
             xcodebuild test -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug \
             -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath walkthrough.xcresult \
-            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
           kill -INT "$recorder" && wait "$recorder" || true
           exit $status
+      - name: Check whether the iPhone registered for notifications
+        if: always()
+        run: |
+          data=$(sed -n 's/^JARVIS test data in //p' shots/stack.log)
+          node apps/ios/scripts/apns-devices.mjs "$data" 2>&1 | tee shots/apns-devices.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the app's log
         if: always()
         run: xcrun simctl spawn "$DEVICE" log show --last 15m --predicate 'process == "App"' --style compact > shots/app.log 2>&1 || true

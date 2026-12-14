@@ -107,9 +107,11 @@ start("main.js", {
   RUNTIME: "scripted",
   STT_PROVIDER: "fixture",
   TTS_PROVIDER: "fixture",
+  LOG_LEVEL: "info",
 });
 await waitForHealth();
 seed(dataDir);
 start("worker.js", { ...base, WORKER_POLL_SECONDS: "1", WORKER_HEARTBEAT_FILE: resolve(dir, "worker-heartbeat") });
 startTls();
 console.warn(`JARVIS test stack ready at ${ORIGIN}`);
+console.warn(`JARVIS test data in ${dataDir}`);
