@@ -1,8 +1,9 @@
 import Capacitor
 import UserNotifications
 
-/// What the web app asks of the iPhone: the app's build, notifications and the number on the icon.
-/// It also hands the web app what the owner asked from outside it, such as a call from Siri or a control.
+/// What the web app asks of the iPhone: the app's build, notifications, the number on the icon and
+/// Construir's Live Activity. It also hands the web app what the owner asked from outside it, such as
+/// a call from Siri or a control, and every token Apple gives that Live Activity.
 @objc(JarvisPlugin)
 final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "JarvisPlugin"
@@ -12,7 +13,12 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pushStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enablePush", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startBuildActivity", returnType: CAPPluginReturnPromise),
     ]
+
+    private static var apnsEnvironment: String {
+        Bundle.main.infoDictionary?["JarvisAPNsEnvironment"] as? String ?? "production"
+    }
 
     override func load() {
         PushCenter.shared.onOpen = { [weak self] url in
@@ -21,12 +27,17 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         AppActions.shared.onAction = { [weak self] action in
             self?.notifyListeners("appAction", data: ["action": action.rawValue], retainUntilConsumed: true)
         }
+        BuildActivities.shared.onToken = { [weak self] activityId, token in
+            let data = ["activityId": activityId, "token": token, "environment": Self.apnsEnvironment]
+            self?.notifyListeners("activityToken", data: data, retainUntilConsumed: true)
+        }
+        DispatchQueue.main.async { BuildActivities.shared.resume() }
     }
 
     @objc func info(_ call: CAPPluginCall) {
         let info = Bundle.main.infoDictionary ?? [:]
         call.resolve([
-            "apnsEnvironment": info["JarvisAPNsEnvironment"] as? String ?? "production",
+            "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
         ])
@@ -41,6 +52,18 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             switch result {
             case .success(let token): call.resolve(["token": token])
             case .failure(let error): call.reject(error.localizedDescription, (error as? PushError)?.code ?? "failed")
+            }
+        }
+    }
+
+    @objc func startBuildActivity(_ call: CAPPluginCall) {
+        let request = String((call.getString("request") ?? "").prefix(80))
+        DispatchQueue.main.async {
+            do {
+                let activityId = try BuildActivities.shared.start(request: request)
+                call.resolve(["activityId": activityId])
+            } catch {
+                call.reject("Las actividades en vivo están apagadas para JARVIS.", "disabled")
             }
         }
     }

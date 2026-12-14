@@ -94,8 +94,13 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     ) {
         let url = response.notification.request.content.userInfo["url"] as? String ?? "/"
         DispatchQueue.main.async {
-            if let onOpen = self.onOpen { onOpen(url) } else { self.pendingURL = url }
+            self.open(url)
             completionHandler()
         }
+    }
+
+    /// Opens a JARVIS path in the web app, now or as soon as it listens.
+    func open(_ url: String) {
+        if let onOpen { onOpen(url) } else { pendingURL = url }
     }
 }

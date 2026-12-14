@@ -9,6 +9,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         if let action = UserDefaults.standard.string(forKey: "JarvisLaunchAction").flatMap(AppActions.Action.init(rawValue:)) {
             AppActions.shared.request(action)
         }
+        if let update = ProcessInfo.processInfo.environment["JARVIS_BUILD_ACTIVITY_UPDATE"] {
+            BuildActivities.shared.apply(serverUpdate: update)
+        }
         #endif
         return true
     }

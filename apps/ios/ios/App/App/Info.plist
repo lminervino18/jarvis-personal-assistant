@@ -52,5 +52,20 @@
 	<string>$(JARVIS_APNS_ENVIRONMENT)</string>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.lminervino18.jarvis</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>jarvis</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
