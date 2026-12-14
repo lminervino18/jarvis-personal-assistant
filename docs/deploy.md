@@ -115,7 +115,7 @@ cd /opt/jarvis
 infra/scripts/deploy.sh "$(git rev-parse --short HEAD)"
 ```
 
-The script pulls the images CI built and checked for that commit (`ghcr.io/<owner>/<name>:<commit>`, see "Images from CI" below) and names them `jarvis:<tag>`, `jarvis-backup:<tag>` and so on. When they are missing (CI still running, or the host not logged in to the registry) it builds them on the server instead. It records the tag and the previous one in `/opt/jarvis/.env`, and runs `docker compose up -d --wait`. When a previous deployment exists it first runs a backup (`backup.sh`) and refuses to continue if that fails. Optional profiles:
+The script pulls the images CI built and checked for that commit (`ghcr.io/<owner>/<name>:<commit>`, see "Images from CI" below) and names them `jarvis:<tag>`, `jarvis-backup:<tag>` and so on. When they are missing (CI still running, or the host not logged in to the registry) it builds them on the server instead. Before switching it waits while Construir is in the middle of a turn (`build_state` in `work.db`), because the switch restarts the agent runner; after `JARVIS_BUILD_WAIT_MINUTES` (30 by default, under the publisher's 45-minute deploy limit) it goes ahead and Construir resumes the turn on restart. It records the tag and the previous one in `/opt/jarvis/.env`, and runs `docker compose up -d --wait`. When a previous deployment exists it first runs a backup (`backup.sh`) and refuses to continue if that fails. Optional profiles:
 
 ```bash
 echo 'COMPOSE_PROFILES=voice' >> .env        # local Piper and faster-whisper (needs 4 vCPU / 8 GB)

@@ -50,6 +50,30 @@ switch_tag() {
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
 
+# Construir's state as the server reads it from work.db; empty when the server or the database is not there.
+construir_status() {
+  docker compose exec -T server node -e '
+    const Database = require("better-sqlite3");
+    const db = new Database(require("node:path").join(process.env.WORK_DIR ?? "/work", "work.db"), { readonly: true, fileMustExist: true });
+    process.stdout.write(db.prepare("SELECT status FROM build_state WHERE id = 1").get()?.status ?? "");
+  ' 2>/dev/null || true
+}
+
+# A deploy restarts the agent runner, which would cut Construir in the middle of a turn. Waits for
+# it up to JARVIS_BUILD_WAIT_MINUTES, then deploys anyway: Construir resumes the turn on restart.
+wait_for_construir() {
+  local limit=$(( ${JARVIS_BUILD_WAIT_MINUTES:-30} * 60 )) waited=0
+  while [ "$(construir_status)" = working ]; do
+    if [ "$waited" -ge "$limit" ]; then
+      printf 'deploy: Construir still working after %s s; deploying anyway\n' "$waited" >&2
+      return
+    fi
+    if [ "$waited" -eq 0 ]; then printf 'deploy: waiting for Construir to finish its turn\n'; fi
+    sleep 15
+    waited=$((waited + 15))
+  done
+}
+
 # Takes the images CI built and checked for the tag's commit and names them as compose expects.
 # Fails when any is missing (CI still running, or no registry login), so the caller builds instead.
 pull_images() {
@@ -90,6 +114,7 @@ deploy() {
     printf 'deploy: no CI images for %s; building them here\n' "$tag" >&2
     build_images "$tag"
   fi
+  wait_for_construir
   switch_tag "$tag"
   prune
 }
