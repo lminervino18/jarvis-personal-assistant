@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "sync": "cap sync ios"
+    "sync": "cap sync ios && node scripts/silero-weights.mjs"
   },
   "dependencies": {
     "@capacitor/core": "9.1.1",

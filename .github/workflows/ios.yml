@@ -27,6 +27,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Make the voice detector's weights
+        run: node apps/ios/scripts/silero-weights.mjs
+      - name: Test the call's voice logic
+        run: swift test --package-path apps/ios/ios/App/JarvisVoice
       - name: Build the server and the web app
         run: pnpm --filter "@jarvis/server..." --filter "@jarvis/web..." build
       - name: Point the app at the synthetic JARVIS
