@@ -118,6 +118,18 @@ describe("apns sender", () => {
     expect(JSON.parse(request?.body ?? "")).toEqual(apnsPayload({ ...alert, badge: 1 }));
   });
 
+  it("moves a Live Activity on its own topic and push type, and ends it with a dismissal date", async () => {
+    const apple = await fakeApple([{ status: 200 }]);
+    const later = new Date(NOW.getTime() + 30 * 60_000);
+    await start(apple.host).sendLiveActivity({ token: TOKEN, environment: "sandbox" }, { event: "end", contentState: { status: "idle", done: 3 }, timestamp: NOW, dismissAt: later });
+    const [request] = apple.received;
+    expect(request?.headers).toMatchObject({ ":path": `/3/device/${TOKEN}`, "apns-topic": "com.example.jarvis.push-type.liveactivity", "apns-push-type": "liveactivity", "apns-priority": "10" });
+    expect(request?.headers["apns-collapse-id"]).toBeUndefined();
+    expect(JSON.parse(request?.body ?? "")).toEqual({
+      aps: { timestamp: NOW.getTime() / 1000, event: "end", "content-state": { status: "idle", done: 3 }, "dismissal-date": later.getTime() / 1000 },
+    });
+  });
+
   it("reuses one connection and one token for several alerts", async () => {
     const apple = await fakeApple([{ status: 200 }]);
     const apns = start(apple.host);

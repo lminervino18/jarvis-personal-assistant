@@ -42,6 +42,7 @@ const HISTORY_PAGE = 40;
 
 export type PushSubscription = Extract<ClientMessage, { type: "push.subscribe" }>["subscription"];
 export type DeviceRegistration = Omit<Extract<ClientMessage, { type: "device.register" }>, "type" | "platform">;
+export type ActivityRegistration = Omit<Extract<ClientMessage, { type: "activity.register" }>, "type">;
 export type PlayerState = Extract<ClientMessage, { type: "player.state" }>;
 export type TaskAction = Extract<ClientMessage, { type: "task.action" }>;
 
@@ -78,6 +79,7 @@ export interface ConnectionDeps {
   onPushSubscribe?(subscription: PushSubscription): Promise<boolean>;
   /** Stores the native app's APNs token; returns true when this device was not registered yet. */
   onDeviceRegister?(device: DeviceRegistration): boolean;
+  onActivityRegister?(activity: ActivityRegistration): void;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
   /** The current state of a card stored in history (a task that moved on, a video that finished). */
@@ -303,6 +305,11 @@ export class ClientConnection implements Subscriber {
         return this.onPushSubscribe(message.subscription);
       case "device.register":
         return this.onDeviceRegister({ token: message.token, environment: message.environment, ...(message.appVersion ? { appVersion: message.appVersion } : {}) });
+      case "activity.register": {
+        const { type: _type, ...activity } = message;
+        this.deps.onActivityRegister?.(activity);
+        return;
+      }
       case "task.action":
         return this.onTaskAction(message);
       case "call.state":

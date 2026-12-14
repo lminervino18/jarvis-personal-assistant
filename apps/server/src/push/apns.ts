@@ -74,10 +74,37 @@ export function collapseId(tag: string): string {
   return Buffer.byteLength(tag) <= MAX_COLLAPSE_ID_BYTES ? tag : createHash("sha256").update(tag).digest("hex");
 }
 
+/** One change of a Live Activity, pushed to the token Apple gave that activity. */
+export interface LiveActivityPush {
+  event: "update" | "end";
+  contentState: object;
+  timestamp: Date;
+  /** When an ended activity leaves the Lock Screen. */
+  dismissAt?: Date;
+}
+
+export interface ApnsTarget {
+  token: string;
+  environment: ApnsEnvironment;
+}
+
 export interface ApnsSender {
   /** Delivers one alert to one device. Throws PushSendError on any failure. */
   send(device: StoredApnsDevice, notification: PushDelivery): Promise<void>;
+  /** Updates or ends one Live Activity. Throws PushSendError on any failure. */
+  sendLiveActivity(target: ApnsTarget, update: LiveActivityPush): Promise<void>;
   close(): void;
+}
+
+export function liveActivityPayload(update: LiveActivityPush): object {
+  return {
+    aps: {
+      timestamp: Math.floor(update.timestamp.getTime() / 1000),
+      event: update.event,
+      "content-state": update.contentState,
+      ...(update.dismissAt ? { "dismissal-date": Math.floor(update.dismissAt.getTime() / 1000) } : {}),
+    },
+  };
 }
 
 interface ApnsReply {
@@ -110,27 +137,31 @@ export function createApnsSender(config: ApnsConfig, hosts: Record<ApnsEnvironme
     return created;
   };
 
-  const post = (device: StoredApnsDevice, notification: PushDelivery, refresh: boolean): Promise<ApnsReply> => {
-    const headers = {
-      ":method": "POST",
-      ":path": `/3/device/${device.token}`,
-      authorization: authorization(refresh),
-      "apns-topic": config.bundleId,
-      "apns-push-type": "alert",
-      "apns-priority": "10",
-      "apns-expiration": String(Math.floor(clock().getTime() / 1000) + EXPIRATION_SECONDS),
-      "apns-collapse-id": collapseId(notification.tag),
-    };
-    return request(session(hosts[device.environment]), headers, JSON.stringify(apnsPayload(notification)));
+  const post = (target: ApnsTarget, headers: Record<string, string>, body: object, refresh: boolean): Promise<ApnsReply> =>
+    request(session(hosts[target.environment]), { ":method": "POST", ":path": `/3/device/${target.token}`, authorization: authorization(refresh), ...headers }, JSON.stringify(body));
+
+  const deliver = async (target: ApnsTarget, headers: Record<string, string>, body: object): Promise<void> => {
+    let reply = await post(target, headers, body, false);
+    if (reply.status === 403 && reply.reason === "ExpiredProviderToken") reply = await post(target, headers, body, true);
+    if (reply.status === 200) return;
+    const gone = reply.status === 410 || (reply.reason !== undefined && GONE_REASONS.includes(reply.reason));
+    throw new PushSendError(reply.reason ? `apns_${reply.status}_${reply.reason}` : `apns_http_${reply.status}`, reply.status, gone);
   };
 
   return {
-    async send(device, notification) {
-      let reply = await post(device, notification, false);
-      if (reply.status === 403 && reply.reason === "ExpiredProviderToken") reply = await post(device, notification, true);
-      if (reply.status === 200) return;
-      const gone = reply.status === 410 || (reply.reason !== undefined && GONE_REASONS.includes(reply.reason));
-      throw new PushSendError(reply.reason ? `apns_${reply.status}_${reply.reason}` : `apns_http_${reply.status}`, reply.status, gone);
+    send(device, notification) {
+      const headers = {
+        "apns-topic": config.bundleId,
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+        "apns-expiration": String(Math.floor(clock().getTime() / 1000) + EXPIRATION_SECONDS),
+        "apns-collapse-id": collapseId(notification.tag),
+      };
+      return deliver(device, headers, apnsPayload(notification));
+    },
+    sendLiveActivity(target, update) {
+      const headers = { "apns-topic": `${config.bundleId}.push-type.liveactivity`, "apns-push-type": "liveactivity", "apns-priority": "10" };
+      return deliver(target, headers, liveActivityPayload(update));
     },
     close() {
       for (const open of sessions.values()) open.close();

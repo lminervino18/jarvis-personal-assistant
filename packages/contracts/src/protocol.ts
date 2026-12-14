@@ -118,6 +118,15 @@ export const DeviceRegisterMessage = z.object({
   appVersion: z.string().max(40).optional(),
 });
 
+/** A Live Activity the iPhone app started for Construir, with the token Apple gave it for updates. Sent again when the token changes. */
+export const ActivityRegisterMessage = z.object({
+  type: z.literal("activity.register"),
+  activityId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+  kind: z.literal("build"),
+  token: z.string().regex(/^[0-9a-f]{64,200}$/),
+  environment: z.enum(["sandbox", "production"]),
+});
+
 /** An owner decision on a task card. It never goes through the model. */
 export const TaskActionMessage = z.object({
   type: z.literal("task.action"),
@@ -215,6 +224,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   HistoryFetchMessage,
   PushSubscribeMessage,
   DeviceRegisterMessage,
+  ActivityRegisterMessage,
   TaskActionMessage,
   BuildListMessage,
   BuildRequestMessage,

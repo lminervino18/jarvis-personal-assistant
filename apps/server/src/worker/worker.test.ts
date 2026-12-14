@@ -58,7 +58,7 @@ class FakeSender implements PushSender {
   }
 }
 
-class FakeApns implements ApnsSender {
+class FakeApns implements Pick<ApnsSender, "send"> {
   readonly sent: string[] = [];
   failure?: PushSendError;
 

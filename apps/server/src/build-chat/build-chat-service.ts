@@ -46,7 +46,8 @@ export class BuildChatService {
     if (this.store.state().status === "working") this.store.update({ stopRequested: true }, this.now());
   }
 
-  private state(): BuildChatState {
+  /** What the owner sees of Construir right now: also what its Live Activity shows on the iPhone. */
+  state(): BuildChatState {
     const state = this.store.state();
     const beat = this.tasks.lastBeat();
     const alive = beat !== undefined && this.now().getTime() - Date.parse(beat) < RUNNER_STALE_MS;

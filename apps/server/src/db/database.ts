@@ -42,6 +42,7 @@ import { sql as voiceCallsSql } from "./migrations/038-voice-calls.js";
 import { sql as calendarGoogleSql } from "./migrations/039-calendar-google.js";
 import { sql as apnsDevicesSql } from "./migrations/040-apns-devices.js";
 import { sql as dropConfirmationsSql } from "./migrations/041-drop-confirmations.js";
+import { sql as liveActivitiesSql } from "./migrations/042-live-activities.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -104,6 +105,7 @@ export const migrations: Migration[] = [
   { version: 39, name: "calendar-google", sql: calendarGoogleSql },
   { version: 40, name: "apns-devices", sql: apnsDevicesSql },
   { version: 41, name: "drop-confirmations", sql: dropConfirmationsSql },
+  { version: 42, name: "live-activities", sql: liveActivitiesSql },
 ];
 
 /**

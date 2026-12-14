@@ -32,7 +32,7 @@ export interface DispatcherDeps {
   /** Absent when VAPID keys are not configured: push entries are closed without sending. */
   sender?: PushSender;
   /** Absent when APNs is not configured: the native app gets nothing and the web keeps every subscription. */
-  apns?: ApnsSender;
+  apns?: Pick<ApnsSender, "send">;
   /** Approvals waiting for the owner, shown as the number on the app icon. */
   pendingApprovals?(now: Date): number;
   /** How the owner wants each category to arrive (Configuración); the first choices when absent. */

@@ -1,9 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { openMigratedDatabase, workMigrations } from "./db/database.js";
+import { openMigratedDatabase, workMigrations, type Db } from "./db/database.js";
 import { createLogger } from "./logger.js";
-import { createApnsSender } from "./push/apns.js";
+import { createApnsSender, type ApnsSender } from "./push/apns.js";
+import { LiveActivityStore, LiveActivityUpdater } from "./push/live-activities.js";
+import { BuildChatService } from "./build-chat/build-chat-service.js";
+import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore } from "./push/notification-settings.js";
 import { createWebPushSender } from "./push/sender.js";
 import { loadWorkerConfig } from "./worker/config.js";
@@ -56,11 +59,13 @@ const maintenance = new Maintenance({
 });
 
 const notificationSettings = new NotificationSettingsStore(join(dirname(config.dbPath), NOTIFICATION_SETTINGS_FILE));
+const apns = config.apns ? createApnsSender(config.apns) : undefined;
+const liveActivities = apns && workDb ? buildActivityUpdater(apns, workDb) : undefined;
 const dispatcher = new OutboxDispatcher({
   db,
   log: logger,
   sender: config.vapid ? createWebPushSender(config.vapid) : undefined,
-  apns: config.apns ? createApnsSender(config.apns) : undefined,
+  apns,
   pendingApprovals: () => countPendingApprovals(workDb),
   notificationLevels: () => notificationSettings.read(),
 });
@@ -81,6 +86,12 @@ function checkDisk(now: Date): void {
   }
 }
 
+function buildActivityUpdater(apns: ApnsSender, workDb: Db): LiveActivityUpdater {
+  const builds = new BuildChatStore(workDb);
+  const chat = new BuildChatService(builds, new TaskStore(workDb));
+  return new LiveActivityUpdater(new LiveActivityStore(db), () => ({ state: chat.state(), queued: builds.pending().length > 0 }), apns);
+}
+
 async function runCycle(): Promise<void> {
   try {
     const now = new Date();
@@ -91,6 +102,8 @@ async function runCycle(): Promise<void> {
     checkDisk(now);
     maintenance.tick()?.catch((error: unknown) => logger.error({ err: error instanceof Error ? error.message : "unknown" }, "maintenance crashed"));
     await dispatcher.runOnce(now);
+    const activities = (await liveActivities?.runOnce(now)) ?? 0;
+    if (activities > 0) logger.info({ activities }, "live activities moved");
     writeFileSync(process.env.WORKER_HEARTBEAT_FILE ?? "/tmp/worker-heartbeat", String(Date.now()));
   } catch (error) {
     logger.error({ err: error instanceof Error ? error.message : "unknown" }, "worker cycle failed");

@@ -100,6 +100,7 @@ import { AppStore } from "./apps/app-store.js";
 import { SystemMessageFeed } from "./push/live-feed.js";
 import { AgendaStatusSource, PushStatusSource } from "./push/status.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
+import { LiveActivityStore } from "./push/live-activities.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
@@ -288,6 +289,7 @@ if (speaker?.enrolled()) setTimeout(() => void speaker.matches(Buffer.alloc(32_0
 const vapid = loadVapidConfig();
 const pushSubscriptions = new PushSubscriptionStore(db);
 const apnsDevices = new ApnsDeviceStore(db);
+const liveActivities = new LiveActivityStore(db);
 services.statusSources.push(new PushStatusSource(db, vapid), new AgendaStatusSource(db, config.timezone));
 
 const voice = createVoiceServices(process.env, { allowFixtures: config.env !== "production", ackDir: join(config.dataDir, "voice", "acks") });
@@ -708,6 +710,7 @@ const app = await buildApp({
   pushPublicKey: vapid?.publicKey ?? null,
   onPushSubscribe: async (subscription, userAgent) => pushSubscriptions.save(subscription, userAgent),
   onDeviceRegister: (device) => apnsDevices.save(device),
+  onActivityRegister: ({ activityId, ...activity }) => liveActivities.register({ id: activityId, ...activity }),
   orchestrator,
 });
 

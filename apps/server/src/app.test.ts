@@ -14,6 +14,7 @@ import { ConversationOrchestrator } from "./conversation/orchestrator.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase } from "./db/database.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
+import { LiveActivityStore } from "./push/live-activities.js";
 import { ScriptedRuntime, type ScriptedReply } from "./runtime/scripted-runtime.js";
 import { loadAssistantContext } from "./runtime/system-prompt.js";
 import { allTools } from "./tools/index.js";
@@ -60,6 +61,7 @@ async function startServer(dataDir: string, runtime: ScriptedRuntime, webDistDir
     stt: unavailableStt,
     tts: unavailableTts,
     onDeviceRegister: (device) => new ApnsDeviceStore(db).save(device),
+    onActivityRegister: ({ activityId, ...activity }) => new LiveActivityStore(db).register({ id: activityId, ...activity }),
     orchestrator: new ConversationOrchestrator({
       store,
       hub,
@@ -339,6 +341,22 @@ describe("server", () => {
     await client.waitFor("error", (m) => m.code === "bad_request");
     expect(client.messages.filter((m) => m.type === "notice" && m.code === "push_subscribed")).toHaveLength(1);
     expect(new ApnsDeviceStore(server.db).list()).toEqual([{ id: expect.any(String), token, environment: "production" }]);
+  });
+
+  it("keeps the token of Construir's Live Activity and its new token when Apple changes it", async () => {
+    const server = await startServer(tempDir(), new ScriptedRuntime());
+    cleanups.push(server.stop);
+    const client = await TestClient.connect(server.port, await login(server.port));
+    cleanups.push(() => client.close());
+    await client.hello();
+    const activity = { type: "activity.register", activityId: "4F2B-77", kind: "build", environment: "sandbox" } as const;
+    client.send({ ...activity, token: "1a".repeat(32) });
+    client.send({ ...activity, token: "2b".repeat(32) });
+    client.send({ ...activity, activityId: "../etc", token: "3c".repeat(32) });
+    await client.waitFor("error", (m) => m.code === "bad_request");
+    expect(new LiveActivityStore(server.db).open()).toEqual([
+      { id: "4F2B-77", kind: "build", token: "2b".repeat(32), environment: "sandbox", createdAt: expect.any(String), worked: false },
+    ]);
   });
 
   it("skips the history page for clients that opt out in hello", async () => {
