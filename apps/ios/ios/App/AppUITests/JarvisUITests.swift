@@ -30,8 +30,8 @@ final class JarvisUITests: XCTestCase {
         }
         settings()
         try shareFromPhotos()
+        try callInTheBackground()
         openFromNotification()
-        callFromOutside()
         try buildActivity()
     }
 
@@ -91,28 +91,78 @@ final class JarvisUITests: XCTestCase {
         markReadyForPush()
         let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "agenda de hoy")).firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 30), "the notification never showed")
-        shot("22-aviso", settle: 0.6)
+        shot("31-aviso", settle: 0.6)
         banner.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the notification did not open the app")
         XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 10), "the notification did not open the agenda")
-        shot("23-agenda-desde-aviso")
+        shot("32-agenda-desde-aviso")
     }
 
-    private func callFromOutside() {
+    /// A call asked for from outside the app runs in the app itself: it hears a synthetic voice on screen,
+    /// again from the Lock Screen's Live Activity with the app in the background, and hangs up from there.
+    private func callInTheBackground() throws {
+        let input = try callInput()
         app.terminate()
         app.launchArguments = ["-JarvisLaunchAction", "call"]
+        app.launchEnvironment["JARVIS_CALL_INPUT"] = input.path
         app.launch()
         let microphone = springboard.alerts.buttons["Allow"]
         if microphone.waitForExistence(timeout: 20) {
-            shot("24-permiso-microfono", settle: 0.3)
+            shot("22-permiso-microfono", settle: 0.3)
             microphone.tap()
         }
         let hangUp = app.buttons["Colgar"]
         XCTAssertTrue(hangUp.waitForExistence(timeout: 30), "the call did not open")
-        shot("25-llamada", settle: 3)
+        shot("23-llamada", settle: 3)
         XCTAssertTrue(hangUp.exists, "the call closed by itself")
-        hangUp.tap()
-        XCTAssertTrue(hangUp.waitForNonExistence(timeout: 5), "the call did not hang up")
+
+        try speak(into: input, as: "1")
+        let finish = app.buttons["Listo"].firstMatch
+        XCTAssertTrue(finish.waitForExistence(timeout: 15), "the call did not hear the owner")
+        shot("24-llamada-te-escucho", settle: 0.2)
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 20), "the owner's turn never ended")
+
+        XCUIDevice.shared.press(.home)
+        shot("25-isla-llamada", settle: 1.5)
+        XCTAssertTrue(liveActivity("JARVIS ·").waitForExistence(timeout: 10), "the call's Live Activity did not start")
+        shot("26-actividad-llamada", settle: 0.6)
+        try speak(into: input, as: "2")
+        XCTAssertTrue(springboardText("Te escucho").waitForExistence(timeout: 15), "the call did not hear the owner in the background")
+        shot("27-actividad-te-escucho", settle: 0.2)
+        XCTAssertTrue(springboardText("En llamada").waitForExistence(timeout: 30), "the call did not answer in the background")
+        shot("28-actividad-de-vuelta", settle: 0.2)
+        let activityHangUp = springboard.buttons["Colgar"].firstMatch
+        XCTAssertTrue(activityHangUp.waitForExistence(timeout: 5), "the Live Activity has no hang-up button")
+        activityHangUp.tap()
+        XCTAssertTrue(springboardText("JARVIS ·").waitForNonExistence(timeout: 10), "hanging up did not end the Live Activity")
+        shot("29-colgada", settle: 0.4)
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(hangUp.waitForNonExistence(timeout: 10), "the app still shows the call")
+        let replies = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Recibido: Hola, ¿me escuchás?"))
+        XCTAssertTrue(replies.element(boundBy: 1).waitForExistence(timeout: 15), "the chat does not have both turns of the call")
+        shot("30-chat-tras-llamada")
+    }
+
+    /// The folder the app hears as its microphone in the simulator (`CallAudio`'s scripted microphone).
+    private func callInput() throws -> URL {
+        let folder = URL(fileURLWithPath: try environment("JARVIS_SHOTS")).appendingPathComponent("call-input")
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// Says the synthetic sentence into the app's microphone, moved in whole so it is never read half written.
+    private func speak(into folder: URL, as name: String) throws {
+        let voice = URL(fileURLWithPath: try environment("JARVIS_VOICE"))
+        let partial = folder.appendingPathComponent("\(name).part")
+        try FileManager.default.copyItem(at: voice, to: partial)
+        try FileManager.default.moveItem(at: partial, to: folder.appendingPathComponent("\(name).aiff"))
+    }
+
+    private func springboardText(_ text: String) -> XCUIElement {
+        springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func buildActivity() throws {
@@ -129,11 +179,11 @@ final class JarvisUITests: XCTestCase {
         try XCTUnwrap(send, "Construir has no send button").tap()
         let request = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Quiero la agenda")).firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 15), "the request did not reach Construir")
-        shot("26-construir-pedido")
+        shot("33-construir-pedido")
         XCUIDevice.shared.press(.home)
-        shot("27-isla-en-cola", settle: 1.5)
+        shot("34-isla-en-cola", settle: 1.5)
         XCTAssertTrue(liveActivity("Quiero la agenda").waitForExistence(timeout: 10), "Construir's Live Activity did not start")
-        shot("28-actividad-en-cola", settle: 0.6)
+        shot("35-actividad-en-cola", settle: 0.6)
         XCUIDevice.shared.press(.home)
 
         app.terminate()
@@ -141,14 +191,14 @@ final class JarvisUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the app did not open again")
         XCUIDevice.shared.press(.home)
-        shot("29-isla-trabajando", settle: 1.5)
+        shot("36-isla-trabajando", settle: 1.5)
         let working = liveActivity("Probando el cambio")
         XCTAssertTrue(working.waitForExistence(timeout: 10), "the server's update did not reach the Live Activity")
-        shot("30-actividad-trabajando", settle: 0.6)
+        shot("37-actividad-trabajando", settle: 0.6)
         working.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the Live Activity did not open the app")
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "the Live Activity did not open Construir")
-        shot("31-construir-desde-actividad")
+        shot("38-construir-desde-actividad")
     }
 
     /// Shares the synthetic photo (`apps/ios/fixtures/share-photo.jpg`) from Photos to JARVIS and finds it in Archivos.

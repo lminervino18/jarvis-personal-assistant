@@ -31,6 +31,11 @@ jobs:
         run: node apps/ios/scripts/silero-weights.mjs
       - name: Test the call's voice logic
         run: swift test --package-path apps/ios/ios/App/JarvisVoice
+      - name: Record a synthetic voice for the call
+        run: |
+          mkdir -p "$RUNNER_TEMP/voice"
+          say -o "$RUNNER_TEMP/voice/hola.aiff" "Hello Jarvis, can you hear me? I am testing the call from the phone."
+          echo "VOICE=$RUNNER_TEMP/voice/hola.aiff" >> "$GITHUB_ENV"
       - name: Build the server and the web app
         run: pnpm --filter "@jarvis/server..." --filter "@jarvis/web..." build
       - name: Point the app at the synthetic JARVIS
@@ -79,7 +84,7 @@ jobs:
             done
           ) &
           status=0
-          TEST_RUNNER_JARVIS_PASSWORD="$(cat "$TLS_DIR/password")" TEST_RUNNER_JARVIS_SHOTS="$PWD/shots" \
+          TEST_RUNNER_JARVIS_PASSWORD="$(cat "$TLS_DIR/password")" TEST_RUNNER_JARVIS_SHOTS="$PWD/shots" TEST_RUNNER_JARVIS_VOICE="$VOICE" \
           TEST_RUNNER_JARVIS_BUILD_ACTIVITY="$(cat apps/server/fixtures/synthetic/build-activity-working.json)" \
             xcodebuild test -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug \
             -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath walkthrough.xcresult \
@@ -87,7 +92,7 @@ jobs:
             CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
           kill -INT "$recorder" && wait "$recorder" || true
           exit $status
-      - name: Check what the iPhone registered and shared
+      - name: Check what the iPhone registered, shared and said
         if: always()
         run: |
           data=$(sed -n 's/^JARVIS test data in //p' shots/stack.log)

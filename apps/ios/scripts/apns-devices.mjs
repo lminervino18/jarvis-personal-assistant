@@ -16,3 +16,5 @@ const tokens = db.prepare("SELECT COUNT(*) AS n FROM devices WHERE scopes IS NOT
 console.warn(`Share token: ${tokens.n ? "kept" : "none"}`);
 const shared = db.prepare("SELECT media_type, size FROM transfers WHERE origin = 'phone'").all();
 console.warn(shared.length ? shared.map((row) => `Shared from the phone: ${row.media_type}, ${row.size} bytes`).join("\n") : "Shared from the phone: nothing");
+const calls = db.prepare("SELECT end_reason, utterances, turns FROM voice_calls ORDER BY started_at").all();
+console.warn(calls.length ? calls.map((row) => `Call: ${row.end_reason}, ${row.utterances} utterances, ${row.turns} turns`).join("\n") : "Call: none");
