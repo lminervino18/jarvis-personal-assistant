@@ -180,6 +180,26 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("Session notifications in the iPhone app", () => {
+  const device = { token: "ab".repeat(32), environment: "sandbox" as const, appVersion: "1.0 (7)" };
+  const registrations = (socket: FakeSocket) => socket.json().filter((message) => message.type === "device.register");
+
+  it("registers the iPhone on every connection once notifications are allowed, even without Web Push keys", async () => {
+    const { socket, connect } = setup({ currentDevice: async () => device });
+    connect();
+    await vi.waitFor(() => expect(registrations(socket())).toEqual([{ type: "device.register", platform: "ios", ...device }]));
+  });
+
+  it("turns notifications on through the app and passes a refusal on", async () => {
+    const answers = [{ ok: true as const, device }, { ok: false as const, message: "Las bloqueaste antes." }];
+    const { session, socket, connect } = setup({ registerDevice: async () => answers.shift() ?? { ok: false, message: "" } });
+    connect();
+    await expect(session.enablePush()).resolves.toEqual({ ok: true });
+    await expect(session.enablePush()).resolves.toEqual({ ok: false, message: "Las bloqueaste antes." });
+    expect(registrations(socket())).toHaveLength(1);
+  });
+});
+
 describe("Session text turns", () => {
   it("goes from connecting to idle with the owner's data", () => {
     const { session, connect } = setup();

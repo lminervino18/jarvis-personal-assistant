@@ -14,6 +14,7 @@ import {
   type ViewportReport,
 } from "@jarvis/contracts";
 import type { AttachmentCard } from "../attachments/upload.js";
+import type { NativeDevice } from "../native/app.js";
 import { ActivityStore } from "../activity/activity-store.js";
 import { MicError, type AudioEngine } from "../audio/engine.js";
 import { levelFromDbfs, pcm16ToBytes, rmsDbfs } from "../audio/pcm.js";
@@ -95,6 +96,10 @@ export interface SessionDeps {
   subscribePush?(publicKey: string): Promise<PushResult & { subscription?: Extract<ClientMessage, { type: "push.subscribe" }>["subscription"] }>;
   /** This device's subscription when notifications are already on, so the server keeps only the live one. */
   currentPushSubscription?(): Promise<Extract<ClientMessage, { type: "push.subscribe" }>["subscription"] | undefined>;
+  /** Inside the iPhone app notifications go through APNs: turning them on answers the app's registration. */
+  registerDevice?(): Promise<PushResult & { device?: NativeDevice }>;
+  /** The app's registration when notifications are already allowed, sent on every connection so a new token is kept. */
+  currentDevice?(): Promise<NativeDevice | undefined>;
   newId?(): string;
   now?(): number;
   /** Loads the Silero speech detector; without it the volume fallback is used. */
@@ -688,12 +693,24 @@ export class Session {
   }
 
   private async syncPush(): Promise<void> {
-    if (this.pushSynced || !this.capabilities?.pushPublicKey) return;
+    if (this.pushSynced) return;
+    if (this.deps.currentDevice) {
+      const device = await this.deps.currentDevice();
+      if (device && this.client.send({ type: "device.register", platform: "ios", ...device })) this.pushSynced = true;
+      return;
+    }
+    if (!this.capabilities?.pushPublicKey) return;
     const subscription = await this.deps.currentPushSubscription?.();
     if (subscription && this.client.send({ type: "push.subscribe", subscription })) this.pushSynced = true;
   }
 
   async enablePush(): Promise<PushResult> {
+    if (this.deps.registerDevice) {
+      const result = await this.deps.registerDevice();
+      if (!result.ok || !result.device) return result.ok ? { ok: false, message: "No se pudo activar." } : result;
+      this.client.send({ type: "device.register", platform: "ios", ...result.device });
+      return { ok: true };
+    }
     const key = this.capabilities?.pushPublicKey;
     if (!key || !this.deps.subscribePush) return { ok: false, message: "Las notificaciones no están configuradas en el servidor." };
     const result = await this.deps.subscribePush(key);

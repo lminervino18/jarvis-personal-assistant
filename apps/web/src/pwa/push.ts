@@ -1,5 +1,6 @@
 import type { ClientMessage } from "@jarvis/contracts";
 import type { PushResult } from "../conversation/session.js";
+import { nativeApp, nativePushStatus } from "../native/app.js";
 import { isIos, readPlatform } from "./platform.js";
 
 type Subscription = Extract<ClientMessage, { type: "push.subscribe" }>["subscription"];
@@ -53,8 +54,10 @@ export async function currentPushSubscription(): Promise<Subscription | undefine
 
 /** The icon number counts approvals waiting since the last notification; opening the app shows them, so it clears. */
 export function clearBadgeWhenOpen(): void {
-  if (!("clearAppBadge" in navigator)) return;
-  const clear = () => document.visibilityState === "visible" && void navigator.clearAppBadge().catch(() => undefined);
+  const app = nativeApp();
+  if (!app && !("clearAppBadge" in navigator)) return;
+  const reset = () => (app ? app.setBadge({ count: 0 }) : navigator.clearAppBadge());
+  const clear = () => document.visibilityState === "visible" && void reset().catch(() => undefined);
   clear();
   document.addEventListener("visibilitychange", clear);
 }
@@ -63,6 +66,8 @@ export type PushStatus = "install" | "unsupported" | "blocked" | "off" | "on";
 
 /** Whether this device can and does receive notifications; never asks for permission. */
 export async function readPushStatus(): Promise<PushStatus> {
+  const app = nativeApp();
+  if (app) return nativePushStatus(app);
   const platform = readPlatform();
   if (isIos(platform) && !platform.standalone) return "install";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";

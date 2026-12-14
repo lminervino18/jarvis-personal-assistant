@@ -12,6 +12,7 @@ import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
 import { clearBadgeWhenOpen, currentPushSubscription, subscribeToPush } from "./pwa/push.js";
+import { currentNativeDevice, nativeApp, registerNativeDevice } from "./native/app.js";
 import "./styles.css";
 
 preventZoom(document);
@@ -22,12 +23,15 @@ const params = new URLSearchParams(window.location.search);
 const demo = params.has("demo");
 
 function createSession(): Session {
+  const app = nativeApp();
+  const push = app
+    ? { registerDevice: () => registerNativeDevice(app), currentDevice: () => currentNativeDevice(app) }
+    : { subscribePush: subscribeToPush, currentPushSubscription };
   const session = new Session({
     createEngine: (options) => new WebAudioEngine(options),
     loadDetectors: () => import("./audio/silero.js").then((module) => module.loadSileroDetectors()),
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
-    subscribePush: subscribeToPush,
-    currentPushSubscription,
+    ...push,
   });
   const result = parseIntegrationResult(window.location.search);
   if (result) {
@@ -53,7 +57,7 @@ if (shared) {
 } else {
   root.render(<StrictMode>{demo ? <Conversation session={createDemoSession()} demo /> : <App session={createSession()} />}</StrictMode>);
   if (!demo) {
-    registerServiceWorker();
+    if (!nativeApp()) registerServiceWorker();
     clearBadgeWhenOpen();
   }
 }

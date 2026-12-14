@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from "vitest";
+import { currentNativeDevice, isNativeApp, nativeApp, nativePushStatus, registerNativeDevice, type JarvisApp } from "./app.js";
+
+const TOKEN = "ab".repeat(32);
+
+function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
+  return {
+    info: async () => ({ apnsEnvironment: "sandbox", version: "1.0", build: "42" }),
+    pushStatus: async () => ({ status: "granted" }),
+    enablePush: async () => ({ token: TOKEN }),
+    setBadge: async () => {},
+    addListener: async () => ({ remove: async () => {} }),
+    ...overrides,
+  };
+}
+
+describe("the iPhone app bridge", () => {
+  it("only exists inside the app", () => {
+    expect(isNativeApp("Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 JARVIS-iOS")).toBe(true);
+    expect(isNativeApp("Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148")).toBe(false);
+    expect(nativeApp()).toBeUndefined();
+  });
+
+  it("registers the iPhone with its token, APNs environment and build", async () => {
+    await expect(registerNativeDevice(fakeApp())).resolves.toEqual({ ok: true, device: { token: TOKEN, environment: "sandbox", appVersion: "1.0 (42)" } });
+    const release = fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "43" }) });
+    await expect(registerNativeDevice(release)).resolves.toMatchObject({ device: { environment: "production" } });
+  });
+
+  it("tells the owner where to allow notifications after a refusal", async () => {
+    const refused = fakeApp({ enablePush: () => Promise.reject(Object.assign(new Error("Notifications are not allowed"), { code: "denied" })) });
+    await expect(registerNativeDevice(refused)).resolves.toEqual({ ok: false, message: expect.stringContaining("Ajustes del iPhone") });
+    const timedOut = fakeApp({ enablePush: () => Promise.reject(Object.assign(new Error("APNs did not answer"), { code: "timeout" })) });
+    await expect(registerNativeDevice(timedOut)).resolves.toEqual({ ok: false, message: "No se pudo activar en este iPhone." });
+  });
+
+  it("never shows Apple's prompt on its own", async () => {
+    const enablePush = vi.fn(async () => ({ token: TOKEN }));
+    await expect(currentNativeDevice(fakeApp({ pushStatus: async () => ({ status: "prompt" }), enablePush }))).resolves.toBeUndefined();
+    expect(enablePush).not.toHaveBeenCalled();
+    await expect(currentNativeDevice(fakeApp({ enablePush }))).resolves.toMatchObject({ token: TOKEN });
+  });
+
+  it("shows Apple's permission as the notification status", async () => {
+    await expect(nativePushStatus(fakeApp())).resolves.toBe("on");
+    await expect(nativePushStatus(fakeApp({ pushStatus: async () => ({ status: "denied" }) }))).resolves.toBe("blocked");
+    await expect(nativePushStatus(fakeApp({ pushStatus: async () => ({ status: "prompt" }) }))).resolves.toBe("off");
+  });
+});

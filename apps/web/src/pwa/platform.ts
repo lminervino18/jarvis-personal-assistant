@@ -1,3 +1,5 @@
+import { isNativeApp } from "../native/app.js";
+
 export interface PlatformInfo {
   userAgent: string;
   maxTouchPoints: number;
@@ -18,6 +20,6 @@ export function readPlatform(): PlatformInfo {
   return {
     userAgent: navigator.userAgent,
     maxTouchPoints: navigator.maxTouchPoints,
-    standalone: iosStandalone || window.matchMedia("(display-mode: standalone)").matches,
+    standalone: isNativeApp() || iosStandalone || window.matchMedia("(display-mode: standalone)").matches,
   };
 }
