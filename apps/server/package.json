@@ -40,7 +40,7 @@
     "@remotion/renderer": "4.0.541",
     "@tus/file-store": "2.1.2",
     "@tus/server": "2.4.7",
-    "baileys": "7.0.0-rc14",
+    "baileys": "7.0.2",
     "better-sqlite3": "13.2.0",
     "fastify": "5.12.8",
     "fflate": "0.8.3",
