@@ -39,7 +39,10 @@ rl.on('line', (line) => {
       send({id:101,method:'item/tool/call',params:{threadId:'thread-1',turnId:'turn-1',callId:'call-1',namespace:'jarvis',tool:'clock_read',arguments:{}}});
       return;
     }
-    if (process.argv.includes('web_search="live"')) send({method:'item/started',params:{threadId:'thread-1',item:{type:'webSearch',id:'web-1'}}});
+    if (process.argv.includes('web_search="live"')) {
+      send({method:'item/agentMessage/delta',params:{threadId:'thread-1',delta:'Voy a buscar los enlaces.'}});
+      send({method:'item/started',params:{threadId:'thread-1',item:{type:'webSearch',id:'web-1'}}});
+    }
     send({method:'item/agentMessage/delta',params:{threadId:'thread-1',delta:'listo'}});
     send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'completed'}}});
   }
@@ -107,7 +110,7 @@ describe("CodexRuntime", () => {
     expect(readdirSync(options.cwd).some((name) => name.startsWith("attachments-"))).toBe(false);
   });
 
-  it("permits official Codex web search only for a web-search completion", async () => {
+  it("permits official Codex web search only for a web-search completion and answers only what follows it", async () => {
     const runtime = new CodexRuntime({ ...fakeCodex(true), systemPrompt: () => "JARVIS" });
     expect(await runtime.complete({ system: "investigá", prompt: "tema", webSearch: true }, new AbortController().signal)).toBe("listo");
   });

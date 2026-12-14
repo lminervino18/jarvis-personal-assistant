@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import type { CompletionRequest, ModelRole, ModelRuntime, RuntimeEvent, RuntimeTurnInput, RuntimeUsage } from "@jarvis/contracts";
 import type { TurnToolset } from "./claude-runtime.js";
 import { codexUsageRoute } from "./codex-usage-policy.js";
-import { resolveCodexModel, RuntimeCompletionError, type CodexCatalogEntry, type ReasoningEffort } from "./model-profiles.js";
+import { CompletionAnswer, resolveCodexModel, RuntimeCompletionError, type CodexCatalogEntry, type ReasoningEffort } from "./model-profiles.js";
 
 type Message = { id?: number | string; method?: string; result?: Record<string, unknown>; error?: { code?: number; message?: string; data?: Record<string, unknown> }; params?: Record<string, unknown> };
 const execFileAsync = promisify(execFile);
@@ -174,9 +174,11 @@ export class CodexRuntime implements ModelRuntime {
       webSearch: request.webSearch === true,
       systemPrompt: () => request.system,
     });
+    const answer = new CompletionAnswer();
     for await (const event of isolated.runTurn({ conversationId: randomUUID(), turnId: randomUUID(), text: request.prompt, ...(request.files?.length ? { files: request.files } : {}), replyMode: "text", signal })) {
       if (event.type === "error") throw new RuntimeCompletionError(event.code, event.message || `Codex completion ${event.code}`, event.retryAfterMs);
-      if (event.type === "result") return event.text;
+      answer.push(event);
+      if (event.type === "result") return answer.text(event.text);
     }
     throw new RuntimeCompletionError("unavailable", "Codex completion ended without result");
   }

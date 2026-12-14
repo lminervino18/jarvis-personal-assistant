@@ -1,4 +1,4 @@
-import { MODEL_PROVIDERS, type ModelProviderId, type ModelRole, type RuntimeErrorCode } from "@jarvis/contracts";
+import { MODEL_PROVIDERS, type ModelProviderId, type ModelRole, type RuntimeErrorCode, type RuntimeEvent } from "@jarvis/contracts";
 
 export type ReasoningEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export type AntigravityModelFamily = "auto" | "gemini" | "claude";
@@ -35,6 +35,26 @@ export class RuntimeCompletionError extends Error {
   ) {
     super(message);
     this.name = "RuntimeCompletionError";
+  }
+}
+
+/**
+ * The answer of a completion that used a tool, such as a web search: only what the model wrote after
+ * the last one, never what it said before («voy a buscar los enlaces…»).
+ */
+export class CompletionAnswer {
+  private written = "";
+  private usedTools = false;
+
+  push(event: RuntimeEvent): void {
+    if (event.type === "tool_start") {
+      this.usedTools = true;
+      this.written = "";
+    } else if (event.type === "text_delta") this.written += event.text;
+  }
+
+  text(result: string): string {
+    return this.usedTools && this.written.trim() ? this.written.trim() : result;
   }
 }
 

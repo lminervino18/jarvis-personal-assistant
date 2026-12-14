@@ -9,6 +9,7 @@ import type { TurnToolset } from "./claude-runtime.js";
 import { startAntigravityMcpBridge, writeAntigravityWorkspaceConfig } from "./antigravity-mcp.js";
 import {
   antigravityPoolsForFamily,
+  CompletionAnswer,
   resolveAntigravityModel,
   RuntimeCompletionError,
   type AntigravityModelFamily,
@@ -309,6 +310,7 @@ export class AntigravityRuntime implements ModelRuntime {
       webSearch: request.webSearch === true,
       systemPrompt: () => request.system,
     });
+    const answer = new CompletionAnswer();
     for await (const event of isolated.runTurn({
       conversationId: randomUUID(),
       turnId: randomUUID(),
@@ -318,7 +320,8 @@ export class AntigravityRuntime implements ModelRuntime {
       signal,
     })) {
       if (event.type === "error") throw new RuntimeCompletionError(event.code, event.message || `Antigravity completion ${event.code}`, event.retryAfterMs);
-      if (event.type === "result") return event.text;
+      answer.push(event);
+      if (event.type === "result") return answer.text(event.text);
     }
     throw new RuntimeCompletionError("unavailable", "Antigravity completion ended without result");
   }
