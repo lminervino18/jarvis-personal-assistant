@@ -24,6 +24,8 @@ export interface JarvisApp {
   enablePush(): Promise<{ token: string }>;
   setBadge(options: { count: number }): Promise<void>;
   startBuildActivity(options: { request: string }): Promise<{ activityId: string }>;
+  shareReady(): Promise<{ ready: boolean }>;
+  keepShareToken(options: { token: string }): Promise<void>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
@@ -64,6 +66,8 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     enablePush: () => invoke("enablePush"),
     setBadge: (options) => invoke("setBadge", options),
     startBuildActivity: (options) => invoke("startBuildActivity", options),
+    shareReady: () => invoke("shareReady"),
+    keepShareToken: (options) => invoke("keepShareToken", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -135,4 +139,18 @@ export function followBuildActivities(app: JarvisApp, session: { registerActivit
   void app.addListener("activityToken", ({ activityId, token, environment }) => {
     session.registerActivity({ activityId, kind: "build", token, environment: environment === "sandbox" ? "sandbox" : "production" });
   });
+}
+
+/** Gives the iPhone's share sheet its own token once, while the web has the owner's session; a revoked one is replaced. */
+export async function prepareSharing(app: JarvisApp, request: typeof fetch = fetch): Promise<boolean> {
+  try {
+    if ((await app.shareReady()).ready) return true;
+    const response = await request("/api/phone/token", { method: "POST", credentials: "same-origin" });
+    if (!response.ok) return false;
+    const { token } = (await response.json()) as { token: string };
+    await app.keepShareToken({ token });
+    return true;
+  } catch {
+    return false;
+  }
 }

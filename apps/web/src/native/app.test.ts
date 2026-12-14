@@ -9,6 +9,7 @@ import {
   nativePushStatus,
   onNotificationTap,
   registerNativeDevice,
+  prepareSharing,
   startBuildActivity,
   type JarvisApp,
 } from "./app.js";
@@ -22,6 +23,8 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     enablePush: async () => ({ token: TOKEN }),
     setBadge: async () => {},
     startBuildActivity: async () => ({ activityId: "A1" }),
+    shareReady: async () => ({ ready: true }),
+    keepShareToken: async () => {},
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -144,5 +147,29 @@ describe("Construir's Live Activity", () => {
       [{ activityId: "A1", kind: "build", token: TOKEN, environment: "sandbox" }],
       [{ activityId: "A1", kind: "build", token: TOKEN, environment: "production" }],
     ]);
+  });
+});
+
+describe("the share sheet's token", () => {
+  const issued = (status = 201) => vi.fn(async () => new Response(JSON.stringify({ token: "phone-token" }), { status }));
+
+  it("asks the server for one only when the app has none, and hands it to the app", async () => {
+    const keepShareToken = vi.fn(async () => {});
+    const request = issued();
+    await expect(prepareSharing(fakeApp({ shareReady: async () => ({ ready: false }), keepShareToken }), request)).resolves.toBe(true);
+    expect(request).toHaveBeenCalledWith("/api/phone/token", { method: "POST", credentials: "same-origin" });
+    expect(keepShareToken).toHaveBeenCalledWith({ token: "phone-token" });
+
+    const again = issued();
+    await prepareSharing(fakeApp(), again);
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it("gives up quietly when the server or the keychain refuse", async () => {
+    const keepShareToken = vi.fn(async () => {});
+    await expect(prepareSharing(fakeApp({ shareReady: async () => ({ ready: false }), keepShareToken }), issued(401))).resolves.toBe(false);
+    expect(keepShareToken).not.toHaveBeenCalled();
+    const broken = fakeApp({ shareReady: async () => ({ ready: false }), keepShareToken: async () => Promise.reject(new Error("keychain")) });
+    await expect(prepareSharing(broken, issued())).resolves.toBe(false);
   });
 });

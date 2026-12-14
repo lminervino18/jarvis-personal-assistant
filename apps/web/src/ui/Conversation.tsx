@@ -18,7 +18,7 @@ import { AgendaScreen } from "./AgendaScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
 import { attachTransfer } from "../transfers/api.js";
-import { onNotificationTap } from "../native/app.js";
+import { nativeApp, onNotificationTap, prepareSharing } from "../native/app.js";
 import { ownerUploads, TRANSFER_ARRIVED } from "../transfers/uploads.js";
 
 interface Props {
@@ -117,6 +117,11 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const online = snapshot.connection === "ready";
   const call = snapshot.capabilities?.stt === true && online ? () => void session.startCall() : undefined;
   const { notice } = snapshot;
+
+  useEffect(() => {
+    const app = nativeApp();
+    if (app) void prepareSharing(app);
+  }, []);
 
   useEffect(() => {
     const wake = () => !document.hidden && session.wake();
