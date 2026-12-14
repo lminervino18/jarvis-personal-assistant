@@ -1,8 +1,8 @@
 import Capacitor
-import UIKit
 import UserNotifications
 
 /// What the web app asks of the iPhone: the app's build, notifications and the number on the icon.
+/// It also hands the web app what the owner asked from outside it, such as a call from Siri or a control.
 @objc(JarvisPlugin)
 final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "JarvisPlugin"
@@ -17,6 +17,9 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     override func load() {
         PushCenter.shared.onOpen = { [weak self] url in
             self?.notifyListeners("pushOpened", data: ["url": url], retainUntilConsumed: true)
+        }
+        AppActions.shared.onAction = { [weak self] action in
+            self?.notifyListeners("appAction", data: ["action": action.rawValue], retainUntilConsumed: true)
         }
     }
 
@@ -44,13 +47,6 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func setBadge(_ call: CAPPluginCall) {
         let count = max(0, call.getInt("count") ?? 0)
-        if #available(iOS 17, *) {
-            UNUserNotificationCenter.current().setBadgeCount(count) { _ in call.resolve() }
-        } else {
-            DispatchQueue.main.async {
-                UIApplication.shared.applicationIconBadgeNumber = count
-                call.resolve()
-            }
-        }
+        UNUserNotificationCenter.current().setBadgeCount(count) { _ in call.resolve() }
     }
 }

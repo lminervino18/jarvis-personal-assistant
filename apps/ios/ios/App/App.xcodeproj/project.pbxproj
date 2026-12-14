@@ -20,6 +20,13 @@
 		7A10C0012F00000100000001 /* JarvisUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000100000002 /* JarvisUITests.swift */; };
 		7A10C0012F00000200000001 /* PushCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000200000002 /* PushCenter.swift */; };
 		7A10C0012F00000200000003 /* JarvisPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000200000004 /* JarvisPlugin.swift */; };
+		7A10C0012F00000300000002 /* AppActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000001 /* AppActions.swift */; };
+		7A10C0012F00000300000003 /* AppActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000001 /* AppActions.swift */; };
+		7A10C0012F00000300000005 /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000004 /* TalkIntent.swift */; };
+		7A10C0012F00000300000006 /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000004 /* TalkIntent.swift */; };
+		7A10C0012F00000300000008 /* JarvisShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000007 /* JarvisShortcuts.swift */; };
+		7A10C0012F0000030000000A /* JarvisWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000009 /* JarvisWidgets.swift */; };
+		7A10C0012F0000030000000D /* JarvisWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A10C0012F0000030000000C /* JarvisWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -30,7 +37,28 @@
 			remoteGlobalIDString = 504EC3031FED79650016851F;
 			remoteInfo = App;
 		};
+		7A10C0012F00000300000013 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7A10C0012F0000030000000F;
+			remoteInfo = JarvisWidgets;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		7A10C0012F00000300000015 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				7A10C0012F0000030000000D /* JarvisWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
@@ -49,6 +77,12 @@
 		7A10C0012F00000200000002 /* PushCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushCenter.swift; sourceTree = "<group>"; };
 		7A10C0012F00000200000004 /* JarvisPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisPlugin.swift; sourceTree = "<group>"; };
 		7A10C0012F00000200000005 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		7A10C0012F00000300000001 /* AppActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActions.swift; sourceTree = "<group>"; };
+		7A10C0012F00000300000004 /* TalkIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkIntent.swift; sourceTree = "<group>"; };
+		7A10C0012F00000300000007 /* JarvisShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisShortcuts.swift; sourceTree = "<group>"; };
+		7A10C0012F00000300000009 /* JarvisWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisWidgets.swift; sourceTree = "<group>"; };
+		7A10C0012F0000030000000B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7A10C0012F0000030000000C /* JarvisWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = JarvisWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -67,6 +101,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A10C0012F00000300000011 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -75,6 +116,7 @@
 			children = (
 				504EC3061FED79650016851F /* App */,
 				7A10C0012F00000100000004 /* AppUITests */,
+				7A10C0012F0000030000000E /* JarvisWidgets */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -84,6 +126,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				7A10C0012F00000100000003 /* AppUITests.xctest */,
+				7A10C0012F0000030000000C /* JarvisWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -92,6 +135,9 @@
 			isa = PBXGroup;
 			children = (
 				9575E846302683BC004C1ED7 /* CapacitorView.swift */,
+				7A10C0012F00000300000001 /* AppActions.swift */,
+				7A10C0012F00000300000004 /* TalkIntent.swift */,
+				7A10C0012F00000300000007 /* JarvisShortcuts.swift */,
 				7A10C0012F00000200000004 /* JarvisPlugin.swift */,
 				7A10C0012F00000200000002 /* PushCenter.swift */,
 				7A10C0012F00000200000005 /* App.entitlements */,
@@ -116,6 +162,15 @@
 			path = AppUITests;
 			sourceTree = "<group>";
 		};
+		7A10C0012F0000030000000E /* JarvisWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				7A10C0012F00000300000009 /* JarvisWidgets.swift */,
+				7A10C0012F0000030000000B /* Info.plist */,
+			);
+			path = JarvisWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -126,10 +181,12 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				7A10C0012F00000300000015 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				7A10C0012F00000300000014 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -157,6 +214,23 @@
 			productReference = 7A10C0012F00000100000003 /* AppUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		7A10C0012F0000030000000F /* JarvisWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7A10C0012F00000300000018 /* Build configuration list for PBXNativeTarget "JarvisWidgets" */;
+			buildPhases = (
+				7A10C0012F00000300000010 /* Sources */,
+				7A10C0012F00000300000011 /* Frameworks */,
+				7A10C0012F00000300000012 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = JarvisWidgets;
+			productName = JarvisWidgets;
+			productReference = 7A10C0012F0000030000000C /* JarvisWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -174,6 +248,9 @@
 					7A10C0012F00000100000008 = {
 						CreatedOnToolsVersion = 16.0;
 						TestTargetID = 504EC3031FED79650016851F;
+					};
+					7A10C0012F0000030000000F = {
+						CreatedOnToolsVersion = 16.0;
 					};
 				};
 			};
@@ -195,6 +272,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				7A10C0012F00000100000008 /* AppUITests */,
+				7A10C0012F0000030000000F /* JarvisWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -219,6 +297,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A10C0012F00000300000012 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -232,6 +317,9 @@
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				7A10C0012F00000200000003 /* JarvisPlugin.swift in Sources */,
 				7A10C0012F00000200000001 /* PushCenter.swift in Sources */,
+				7A10C0012F00000300000002 /* AppActions.swift in Sources */,
+				7A10C0012F00000300000005 /* TalkIntent.swift in Sources */,
+				7A10C0012F00000300000008 /* JarvisShortcuts.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -243,6 +331,16 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A10C0012F00000300000010 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A10C0012F0000030000000A /* JarvisWidgets.swift in Sources */,
+				7A10C0012F00000300000003 /* AppActions.swift in Sources */,
+				7A10C0012F00000300000006 /* TalkIntent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -250,6 +348,11 @@
 			isa = PBXTargetDependency;
 			target = 504EC3031FED79650016851F /* App */;
 			targetProxy = 7A10C0012F00000100000009 /* PBXContainerItemProxy */;
+		};
+		7A10C0012F00000300000014 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7A10C0012F0000030000000F /* JarvisWidgets */;
+			targetProxy = 7A10C0012F00000300000013 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -313,7 +416,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -364,7 +467,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -382,7 +485,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
 				JARVIS_APNS_ENVIRONMENT = sandbox;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -406,7 +509,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				INFOPLIST_FILE = App/Info.plist;
 				JARVIS_APNS_ENVIRONMENT = production;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -426,7 +529,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lminervino18.jarvis.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -443,7 +546,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lminervino18.jarvis.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -451,6 +554,56 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = App;
+			};
+			name = Release;
+		};
+		7A10C0012F00000300000016 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JarvisWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = JARVIS;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lminervino18.jarvis.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7A10C0012F00000300000017 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JarvisWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = JARVIS;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lminervino18.jarvis.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -480,6 +633,15 @@
 			buildConfigurations = (
 				7A10C0012F0000010000000B /* Debug */,
 				7A10C0012F0000010000000C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7A10C0012F00000300000018 /* Build configuration list for PBXNativeTarget "JarvisWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7A10C0012F00000300000016 /* Debug */,
+				7A10C0012F00000300000017 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
