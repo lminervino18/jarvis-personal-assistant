@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useDialogFocus } from "../hooks.js";
 import type { PushResult } from "../conversation/session.js";
 import { readPushStatus, type PushStatus } from "../pwa/push.js";
+import { sendTestNotification } from "../notifications/api.js";
 
 interface Props {
   speech: boolean;
@@ -81,6 +82,12 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
     setMessage(result.ok ? null : result.message);
     refreshPush();
   };
+  const sendTest = async () => {
+    setBusy(true);
+    const sent = await sendTestNotification();
+    setBusy(false);
+    setMessage(sent ? "Listo: te llega en unos segundos. Bloqueá el teléfono para verlo." : "No pude mandarlo. Probá de nuevo en un rato.");
+  };
 
   const showVoice = speech || (!demo && Boolean(onTrainVoice));
   return (
@@ -117,6 +124,11 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
           {push === "off" && (
             <button type="button" className="row row-action" disabled={busy || !online} onClick={() => void enablePush()}>
               {busy ? "Activando…" : "Activar notificaciones"}
+            </button>
+          )}
+          {push === "on" && !demo && (
+            <button type="button" className="row row-action" disabled={busy || !online} onClick={() => void sendTest()}>
+              {busy ? "Mandando…" : "Mandarme un aviso de prueba"}
             </button>
           )}
           <p className="group-footer" role="status">

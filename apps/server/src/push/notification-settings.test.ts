@@ -40,16 +40,19 @@ describe("notification settings store", () => {
 describe("notification settings routes", () => {
   async function serve(owner: boolean) {
     const path = settingsPath();
+    const queued: unknown[] = [];
     const app = Fastify();
-    registerNotificationSettingsRoutes(app, { requireOwner: () => owner }, new NotificationSettingsStore(path));
+    const outbox = { enqueue: (entry: unknown) => (queued.push(entry), true) };
+    registerNotificationSettingsRoutes(app, { requireOwner: () => owner }, new NotificationSettingsStore(path), outbox, () => new Date("2026-12-14T17:00:00.000Z"));
     await app.ready();
-    return { app, path };
+    return { app, path, queued };
   }
 
   it("lets only the owner read and change the levels", async () => {
     const { app } = await serve(false);
     expect((await app.inject({ method: "GET", url: "/api/notifications/settings" })).statusCode).toBe(401);
     expect((await app.inject({ method: "PUT", url: "/api/notifications/settings", payload: { levels: { agents: "off" } } })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: "/api/notifications/test" })).statusCode).toBe(401);
     await app.close();
   });
 
@@ -62,6 +65,19 @@ describe("notification settings routes", () => {
     expect((await app.inject({ method: "PUT", url: "/api/notifications/settings", payload: { levels: { birthdays: "off" } } })).statusCode).toBe(400);
     expect((await app.inject({ method: "PUT", url: "/api/notifications/settings", payload: { levels: { agents: "loud" } } })).statusCode).toBe(400);
     expect((await app.inject({ method: "GET", url: "/api/notifications/settings" })).json()).toEqual({ levels: { ...DEFAULT_NOTIFICATION_LEVELS, creations: "quiet" } });
+    await app.close();
+  });
+
+  it("queues a test alert for every device, with no category so the owner's levels never mute it", async () => {
+    const { app, queued } = await serve(true);
+    expect((await app.inject({ method: "POST", url: "/api/notifications/test" })).statusCode).toBe(202);
+    expect(queued).toEqual([
+      {
+        kind: "push",
+        dedupeKey: "notification-test:2026-12-14T17:00:00.000Z",
+        payload: { title: "J.A.R.V.IS", body: expect.stringContaining("Aviso de prueba"), tag: "notification-test", url: "/" },
+      },
+    ]);
     await app.close();
   });
 });

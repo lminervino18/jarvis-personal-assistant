@@ -26,3 +26,13 @@ export async function saveNotificationLevel(category: NotificationCategory, leve
     return null;
   }
 }
+
+/** Asks the server to send a test alert to every device; false when it could not. */
+export async function sendTestNotification(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/notifications/test", { method: "POST", credentials: "same-origin" });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
