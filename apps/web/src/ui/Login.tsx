@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useState, type CSSProperties, type FormEvent } from "react";
 import { login } from "../auth/api.js";
+import { useVisibleViewport } from "../hooks.js";
 
 export function Login({ onAuthenticated }: { onAuthenticated(): void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const viewport = useVisibleViewport();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -17,8 +19,10 @@ export function Login({ onAuthenticated }: { onAuthenticated(): void }) {
     else setError(outcome.message);
   };
 
+  const size: CSSProperties = viewport?.keyboardOpen ? { height: viewport.height, transform: `translateY(${viewport.offsetTop}px)` } : {};
+
   return (
-    <main className="login">
+    <main className="login" style={size}>
       <img className="login-mark" src="/logo.png" alt="" width={168} height={168} />
       <h1 className="wordmark">J.A.R.V.IS</h1>
       <form className="login-form" onSubmit={(event) => void submit(event)}>
