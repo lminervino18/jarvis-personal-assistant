@@ -92,6 +92,7 @@ function startTls() {
 const dir = mkdtempSync(resolve(tmpdir(), "jarvis-ios-"));
 const dataDir = resolve(dir, "data");
 mkdirSync(resolve(dir, "home"));
+mkdirSync(resolve(dir, "work"));
 const password = randomBytes(18).toString("base64url");
 writeFileSync(passwordFile, password, { mode: 0o600 });
 
@@ -108,6 +109,7 @@ start("main.js", {
   STT_PROVIDER: "fixture",
   TTS_PROVIDER: "fixture",
   LOG_LEVEL: "info",
+  WORK_DIR: resolve(dir, "work"),
 });
 await waitForHealth();
 seed(dataDir);

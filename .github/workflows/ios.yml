@@ -75,13 +75,14 @@ jobs:
           ) &
           status=0
           TEST_RUNNER_JARVIS_PASSWORD="$(cat "$TLS_DIR/password")" TEST_RUNNER_JARVIS_SHOTS="$PWD/shots" \
+          TEST_RUNNER_JARVIS_BUILD_ACTIVITY="$(cat apps/server/fixtures/synthetic/build-activity-working.json)" \
             xcodebuild test -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug \
             -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath walkthrough.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
           kill -INT "$recorder" && wait "$recorder" || true
           exit $status
-      - name: Check whether the iPhone registered for notifications
+      - name: Check whether the iPhone registered for notifications and Live Activities
         if: always()
         run: |
           data=$(sed -n 's/^JARVIS test data in //p' shots/stack.log)

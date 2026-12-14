@@ -29,6 +29,7 @@ final class JarvisUITests: XCTestCase {
         settings()
         openFromNotification()
         callFromOutside()
+        try buildActivity()
     }
 
     private func logIn() throws {
@@ -109,6 +110,49 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(hangUp.exists, "the call closed by itself")
         hangUp.tap()
         XCTAssertTrue(hangUp.waitForNonExistence(timeout: 5), "the call did not hang up")
+    }
+
+    private func buildActivity() throws {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the app did not open again")
+        open("Construir")
+        let composer = app.textViews.matching(NSPredicate(format: "placeholderValue == %@", "¿Qué construimos?")).firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "Construir has no composer")
+        composer.tap()
+        composer.typeText("Quiero la agenda en modo compacto")
+        let send = app.buttons.matching(NSPredicate(format: "label == %@", "Enviar")).allElementsBoundByIndex.first { $0.isEnabled && $0.isHittable }
+        try XCTUnwrap(send, "Construir has no send button").tap()
+        let request = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Quiero la agenda")).firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 15), "the request did not reach Construir")
+        shot("21-construir-pedido")
+        XCUIDevice.shared.press(.home)
+        shot("22-isla-en-cola", settle: 1.5)
+        XCTAssertTrue(liveActivity("Quiero la agenda").waitForExistence(timeout: 10), "Construir's Live Activity did not start")
+        shot("23-actividad-en-cola", settle: 0.6)
+        XCUIDevice.shared.press(.home)
+
+        app.terminate()
+        app.launchEnvironment["JARVIS_BUILD_ACTIVITY_UPDATE"] = try environment("JARVIS_BUILD_ACTIVITY")
+        app.launch()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the app did not open again")
+        XCUIDevice.shared.press(.home)
+        shot("24-isla-trabajando", settle: 1.5)
+        let working = liveActivity("Probando el cambio")
+        XCTAssertTrue(working.waitForExistence(timeout: 10), "the server's update did not reach the Live Activity")
+        shot("25-actividad-trabajando", settle: 0.6)
+        working.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the Live Activity did not open the app")
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "the Live Activity did not open Construir")
+        shot("26-construir-desde-actividad")
+    }
+
+    /// Pulls down the Notification Center, where the Live Activity shows as on the Lock Screen.
+    private func liveActivity(_ text: String) -> XCUIElement {
+        let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.002))
+        top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.7)))
+        return springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
     private func open(_ section: String) {
