@@ -1,5 +1,5 @@
 import type { Card } from "@jarvis/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
 import { MemoryStore } from "../memory/memory-store.js";
 import { toolsByName } from "./index.js";
@@ -77,8 +77,20 @@ describe("runTool", () => {
     expect(db.prepare("SELECT count(*) FROM tool_executions").pluck().get()).toBe(0);
   });
 
-  it("fails closed when a state-changing tool has no verifier", async () => {
+  it("runs the owner's request at once, without the verifier, while the turn read nothing from third parties", async () => {
+    const { ctx, db, cards } = setup();
+    const verifier = vi.fn(async () => false);
+    ctx.security.authorizeWrite = verifier;
+    const result = await runTool(ctx, tool("memory_update"), { content: "El asado es en lo de Juli", category: "fact" });
+    expect(result.ok).toBe(true);
+    expect(verifier).not.toHaveBeenCalled();
+    expect(cards).toEqual([]);
+    expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
+  });
+
+  it("fails closed after third-party content when a state-changing tool has no verifier", async () => {
     const { ctx, db } = setup();
+    ctx.security.tainted = true;
     delete ctx.security.authorizeWrite;
     const result = await runTool(ctx, tool("memory_update"), { content: "Texto", category: "fact" });
     expect(result.ok).toBe(false);

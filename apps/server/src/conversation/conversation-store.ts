@@ -157,7 +157,7 @@ export class ConversationStore {
     const rows = this.db.prepare(`SELECT content FROM messages
       WHERE conversation_id = ? AND role = 'user' AND owner_authenticated = 1 AND created_at >= ?
         AND rid < COALESCE((SELECT MIN(rid) FROM messages WHERE conversation_id = ? AND turn_id = ?), 9223372036854775807)
-      ORDER BY rid DESC LIMIT 3`).all(conversationId, since.toISOString(), conversationId, turnId) as { content: string }[];
+      ORDER BY rid DESC LIMIT 8`).all(conversationId, since.toISOString(), conversationId, turnId) as { content: string }[];
     return rows.reverse().map(({ content }) => content);
   }
 

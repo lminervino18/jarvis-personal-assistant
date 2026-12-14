@@ -269,6 +269,7 @@ describe("gmail management tools and confirmation policy", () => {
         { name: "From", value: `${name} <${name.toLowerCase()}@example.test>` },
       ] } });
     }
+    ctx.security.tainted = true;
     ctx.security.authorizeWrite = async (toolName, proposal) => {
       expect(toolName).toBe("gmail_trash");
       const write = proposal as { resolved: { account: string; messageIds: string[] }; evidence: { messages: { messageId: string; from: string }[] } };

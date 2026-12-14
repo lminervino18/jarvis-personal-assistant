@@ -120,6 +120,8 @@ const SUMMARY_LINE_CHARS = 600;
 const FALLBACK_LINE_CHARS = 160;
 const SUMMARY_MAX_CHARS = 4000;
 const SUMMARY_TIMEOUT_MS = 90_000;
+/** How far back the owner's own messages still explain what a short request («hacelo», «seguí») refers to. */
+const OWNER_CONTEXT_MS = 12 * 3_600_000;
 const SUMMARY_MAX_LINES = 60;
 const SEED_WAIT_MS = 6_000;
 
@@ -535,7 +537,8 @@ export class ConversationOrchestrator {
 
     const prepared = this.takePrepared(conversationId, turnId);
     const { security, cards, toolset } = prepared ?? this.turnTools(conversationId, turnId);
-    const previous = store.recentOwnerRequests(conversationId, turnId, new Date(this.now().getTime() - 15 * 60_000));
+    if (authenticatedText === undefined) security.tainted = true;
+    const previous = store.recentOwnerRequests(conversationId, turnId, new Date(this.now().getTime() - OWNER_CONTEXT_MS));
     const assistantReply = store.lastAssistantReply(conversationId, turnId);
     security.authorizeWrite = (tool, args) => authorizeOwnerWrite(this.deps.runtime, {
       current: authenticatedText ?? "", previous, assistantReply, whatsappChatId: input.delivery?.chatJid, tool, args,

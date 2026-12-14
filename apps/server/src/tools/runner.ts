@@ -71,7 +71,7 @@ export async function runTool(ctx: ToolContext, definition: AnyToolDefinition, r
 
     const writes = definition.changesState as ((input: unknown) => boolean) | undefined;
     const changesState = stateChangingTools.has(definition.name) && (writes?.(prepared.input) ?? true);
-    if (changesState) {
+    if (changesState && ctx.security.tainted) {
       const denied = () => fail("invalid_input", "La acción no se pudo vincular con el pedido del dueño. No se ejecutó. Si falta un dato concreto, preguntá cuál.");
       if (!ctx.security.authorizeWrite) return denied();
       const readEvidence = definition.writeEvidence as ((c: ToolContext, i: unknown) => Promise<unknown>) | undefined;
