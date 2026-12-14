@@ -16,5 +16,8 @@
   "plugins": {
     "CapacitorCookies": { "disabled": true },
     "CapacitorHttp": { "disabled": true }
+  },
+  "experimental": {
+    "ios": { "spm": { "swiftToolsVersion": "6.0" } }
   }
 }
