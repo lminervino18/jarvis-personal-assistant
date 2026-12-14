@@ -93,6 +93,13 @@ export function createConnections(deps: ConnectionsDeps): Connections {
       return { ok: true };
     });
 
+    app.post("/api/connections/whatsapp/unlink", ROUTE_LIMIT, async (request, reply) => {
+      if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+      if (!deps.whatsapp) return reply.code(404).send({ error: "not_configured" });
+      new WhatsAppStore(deps.db).requestWake(new Date(), "unlink");
+      return { ok: true };
+    });
+
     app.get("/api/integrations/github/start", ROUTE_LIMIT, async (request, reply) => {
       if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
       if (!github || !states) return reply.code(503).send({ error: "not_configured" });

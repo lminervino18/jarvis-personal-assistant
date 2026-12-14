@@ -82,6 +82,7 @@ const STALL_CONFIRM_MS = 45 * 60_000;
 const RELINK_EVERY_MS = 12 * 3_600_000;
 const LOGOUT_WAIT_MS = 5_000;
 const RELINK_EXPIRED = "Se desvinculó WhatsApp solo porque dejó de recibir mensajes y el código no se cargó a tiempo. Tocá «Vincular» en Configuración.";
+const UNLINKED_BY_OWNER = UNLINKED + "lo desconectaste desde Configuración. Tocá «Vincular» para volver a conectarlo.";
 const WAKING_HOURS = [10, 22] as const;
 
 export type BridgePhase = "idle" | "connecting" | "open" | "waiting" | "stopped";
@@ -142,7 +143,7 @@ export class WhatsAppBridge {
   private open(mode: LinkMode = "code"): void {
     clearInterval(this.wakeTimer);
     this.wakeTimer = undefined;
-    this.options.store.takeWake(this.now());
+    if (this.options.store.takeWake(this.now()) === "unlink") return void this.unlink();
     this.linking = { mode, asked: false };
     if (mode === "code" && !this.options.auth.state.creds.me) this.options.store.setStatus("baileys", "pairing", this.now(), CONNECTING);
     this.phase = "connecting";
@@ -256,6 +257,7 @@ export class WhatsAppBridge {
     const number = me?.id ? ownChat(me.id)?.split("@")[0] : undefined;
     this.rememberNumber(me?.id);
     if (number) this.options.pairing.publishAccount({ number, ...(me?.name ? { name: me.name } : {}) }, this.now());
+    this.watchForWake();
     this.options.log.info("whatsapp connection open");
   }
 
@@ -400,29 +402,45 @@ export class WhatsAppBridge {
 
   /** Removes this device from the account (as far as WhatsApp answers), forgets the session and asks for a code to link a new one. */
   private async relinkByCode(): Promise<void> {
+    this.phase = "connecting";
+    this.options.store.setStatus("baileys", "pairing", this.now(), CONNECTING);
+    await this.leaveAccount();
+    if (this.phase !== "connecting" || this.socket) return;
+    this.relinked = true;
+    this.open("code");
+  }
+
+  /** The owner's «Desconectar» in Configuración: leaves the account and waits until the owner links again. */
+  private async unlink(): Promise<void> {
+    this.phase = "stopped";
+    await this.leaveAccount();
+    this.relinked = false;
+    this.options.log.info("whatsapp unlinked by the owner");
+    this.waitForOwner("logged_out", UNLINKED_BY_OWNER);
+  }
+
+  /** Asks WhatsApp to remove this device (five seconds at most; the device can stay in the phone's list if it does not answer) and forgets the session. */
+  private async leaveAccount(): Promise<void> {
     const socket = this.socket;
     this.clearTimers();
     this.options.pairing.clear();
     this.socket = undefined;
-    this.phase = "connecting";
-    this.options.store.setStatus("baileys", "pairing", this.now(), CONNECTING);
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([socket?.logout?.().catch(() => undefined), new Promise((resolve) => (timer = setTimeout(resolve, LOGOUT_WAIT_MS)))]);
     clearTimeout(timer);
     socket?.end(undefined);
-    if (this.phase !== "connecting" || this.socket) return;
-    this.relinked = true;
     this.refreshedAt = undefined;
     this.options.auth.clear();
     this.options.pairing.forgetAccount();
-    this.open("code");
   }
 
-  /** While disconnected, the owner can ask from Configuración to connect right now. */
+  /** The owner can ask from Configuración to connect right now while disconnected, and to unlink at any time. */
   private watchForWake(): void {
     this.wakeTimer = setInterval(() => {
       const mode = this.options.store.takeWake(this.now());
       if (!mode) return;
+      if (mode === "unlink") return void this.unlink();
+      if (this.phase === "open") return;
       this.options.log.info("whatsapp reconnection asked by the owner");
       clearTimeout(this.reconnectTimer);
       this.options.policy.reset();

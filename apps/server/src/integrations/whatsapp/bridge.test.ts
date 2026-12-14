@@ -220,6 +220,8 @@ describe("bridge lifecycle", () => {
     expect(store.takeWake(new Date())).toBeUndefined();
     store.requestWake(new Date(), "qr");
     expect(store.takeWake(new Date(Date.now() + 3 * 60_000))).toBeUndefined();
+    store.requestWake(new Date(), "unlink");
+    expect(store.takeWake(new Date())).toBe("unlink");
   });
 
   it("rewraps the saved number with the others", () => {
@@ -410,6 +412,48 @@ describe("terminal states", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(sockets[1]?.codesAsked).toEqual(["5490000000099"]);
     expect(pairing.card(new Date())).toMatchObject({ code: "ABCD-2345" });
+  });
+
+  it("leaves the account when the owner taps Desconectar, connected or not, and links again only when asked", async () => {
+    const { bridge, sockets, auth, pairing, store, status, askToConnect } = setup();
+    pairing.rememberNumber("5490000000099", new Date());
+    bridge.start();
+    sockets[0]?.open();
+    store.requestWake(new Date(), "unlink");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sockets[0]?.loggedOut).toBe(true);
+    expect(auth.state.creds.me).toBeUndefined();
+    expect(pairing.account()).toBeUndefined();
+    expect(status()).toEqual({ status: "logged_out", detail: "Sin vincular: lo desconectaste desde Configuración. Tocá «Vincular» para volver a conectarlo." });
+    expect(bridge.phase).toBe("stopped");
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(sockets).toHaveLength(1);
+    askToConnect("code");
+    expect(sockets).toHaveLength(2);
+    sockets[1]?.emit("connection.update", { qr: "qr" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets[1]?.codesAsked).toEqual(["5490000000099"]);
+  });
+
+  it("forgets the session when the owner unlinks while WhatsApp is down", async () => {
+    const { bridge, sockets, auth, store, status } = setup();
+    bridge.start();
+    sockets[0]?.close(500);
+    store.requestWake(new Date(), "unlink");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(auth.state.creds.me).toBeUndefined();
+    expect(status()).toMatchObject({ status: "logged_out" });
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("ignores a request to connect while already connected", () => {
+    const { bridge, sockets, askToConnect } = setup();
+    bridge.start();
+    sockets[0]?.open();
+    askToConnect("code");
+    expect(sockets).toHaveLength(1);
+    expect(bridge.phase).toBe("open");
   });
 
   it("stops on a replaced session and a forbidden connection", () => {

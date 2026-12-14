@@ -112,4 +112,14 @@ describe("Vercel connection", () => {
     expect((await app.inject({ method: "POST", url: "/api/connections/whatsapp/wake" })).json()).toEqual({ ok: true });
     expect(new WhatsAppStore(db).takeWake(new Date())).toBe("code");
   });
+
+  it("asks the WhatsApp bridge to leave the account from Configuración", async () => {
+    const db = openMigratedDatabase(":memory:");
+    const app = Fastify();
+    createConnections({ db, env: {}, publicOrigin: ORIGIN, whatsapp: { status: async () => [] } }).registerRoutes(app, { requireOwner: () => true });
+    await app.ready();
+    new WhatsAppStore(db).setStatus("baileys", "connected", new Date());
+    expect((await app.inject({ method: "POST", url: "/api/connections/whatsapp/unlink" })).json()).toEqual({ ok: true });
+    expect(new WhatsAppStore(db).takeWake(new Date())).toBe("unlink");
+  });
 });

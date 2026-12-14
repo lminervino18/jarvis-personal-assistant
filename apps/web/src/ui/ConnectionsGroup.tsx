@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CardActions } from "../cards/actions.js";
 import { CardView } from "../cards/Cards.js";
-import { disconnect, fetchConnections, GITHUB_CONNECT_URL, gmailConnectUrl, wakeWhatsApp, type ConnectionsState } from "../connections/api.js";
+import { disconnect, fetchConnections, GITHUB_CONNECT_URL, gmailConnectUrl, unlinkWhatsApp, wakeWhatsApp, type ConnectionsState } from "../connections/api.js";
 
 const GMAIL_LABELS = [
   { label: "personal", name: "Gmail personal" },
@@ -43,8 +43,7 @@ const ARMED_HELP: Record<Provider, string> = {
   "gmail-work": "Tocá «Confirmar» para desconectar el Gmail de trabajo.",
   drive: "Drive usa tu Google personal: «Confirmar» desconecta Gmail personal, Drive y el calendario juntos.",
   calendar: "El calendario usa tu Google personal: «Confirmar» desconecta Gmail personal, Drive y el calendario juntos.",
-  whatsapp:
-    "WhatsApp se desvincula desde el celu: WhatsApp › Dispositivos vinculados › Jarvis › Cerrar sesión. Vincular y desvincular seguido puede hacer que WhatsApp restrinja la cuenta.",
+  whatsapp: "Tocá «Confirmar» para sacar a JARVIS de tu WhatsApp. Para volver, tocá «Vincular» y escribí en el celu el código que te llega.",
 };
 
 /** What the WhatsApp line says: waiting for the code or the QR, connecting while the code is asked for, or the plain status. */
@@ -103,6 +102,7 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
   }, [initialState]);
 
   const whatsappDown = typeof state === "object" && state.whatsapp !== null && !["connected", "disabled"].includes(state.whatsapp.status);
+  const [unlinking, setUnlinking] = useState(false);
   const link = () => {
     setAsked(true);
     void wakeWhatsApp().then(refresh);
@@ -117,29 +117,31 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
     if (picked) setAsked(false);
   }, [picked]);
   useEffect(() => {
-    if (!whatsappDown) return;
+    if (whatsappDown) setUnlinking(false);
+    if (!whatsappDown && !unlinking) return;
     const timer = setInterval(refresh, WHATSAPP_POLL_MS);
     return () => clearInterval(timer);
-  }, [whatsappDown]);
+  }, [whatsappDown, unlinking]);
 
   useEffect(() => {
     if (!armed) return;
-    const timer = setTimeout(() => setArmed(null), armed === "whatsapp" ? 3 * ARMED_MS : ARMED_MS);
+    const timer = setTimeout(() => setArmed(null), ARMED_MS);
     return () => clearTimeout(timer);
   }, [armed]);
 
   const remove = async (provider: Provider) => {
     if (busy) return;
-    if (armed !== provider || provider === "whatsapp") return setArmed(provider);
+    if (armed !== provider) return setArmed(provider);
     setArmed(null);
     setBusy(provider);
     setError(null);
-    const done = await disconnect(provider === "drive" || provider === "calendar" ? "gmail-personal" : provider);
+    const done = provider === "whatsapp" ? await unlinkWhatsApp() : await disconnect(provider === "drive" || provider === "calendar" ? "gmail-personal" : provider);
     setBusy(null);
     if (!done) setError("No pude desconectarla. Probá de nuevo.");
+    else if (provider === "whatsapp") setUnlinking(true);
     refresh();
   };
-  const step = (provider: Provider): Step => (busy === provider ? "busy" : armed === provider && provider !== "whatsapp" ? "armed" : "idle");
+  const step = (provider: Provider): Step => (busy === provider || (provider === "whatsapp" && unlinking) ? "busy" : armed === provider ? "armed" : "idle");
 
   if (state === "loading") {
     return (

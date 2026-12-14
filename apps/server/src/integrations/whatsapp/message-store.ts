@@ -9,6 +9,8 @@ export const MEDIA_LOCATOR_CONTEXT = "wa-media-locator";
 export type WaSource = "baileys" | "import";
 /** How a new device is linked: a code sent to the owner's number, or a QR scanned from the phone. */
 export type LinkMode = "code" | "qr";
+/** What the owner asked the bridge from Configuración: to connect (by code or QR) or to unlink. */
+export type WakeRequest = LinkMode | "unlink";
 export type WaSyncStatus = "disabled" | "pairing" | "connected" | "disconnected" | "logged_out" | "error" | "imported";
 
 export interface NewWaMessage {
@@ -140,20 +142,23 @@ export class WhatsAppStore {
       .run(source, status, totals.earliest, totals.latest, totals.total, now.toISOString(), detail);
   }
 
-  /** Asks the stopped bridge to connect again: with a pairing code sent to the owner's number, or with a QR when the owner asked for one in the chat. Honored for two minutes. */
-  requestWake(now: Date, mode: LinkMode = "code"): void {
-    const value = mode === "qr" ? now.toISOString() + "|qr" : now.toISOString();
+  /**
+   * Asks the stopped bridge to connect again: with a pairing code sent to the owner's number, or with a QR when the owner asked for one in the chat.
+   * `unlink` asks the bridge, connected or not, to leave the account. Honored for two minutes.
+   */
+  requestWake(now: Date, mode: WakeRequest = "code"): void {
+    const value = mode === "code" ? now.toISOString() : `${now.toISOString()}|${mode}`;
     this.db.prepare("UPDATE wa_sync_state SET wake_requested_at = ? WHERE source = 'baileys'").run(value);
   }
 
-  /** How the owner asked the bridge to connect in the last two minutes, if they did. The request is used up. */
-  takeWake(now: Date): LinkMode | undefined {
+  /** What the owner asked the bridge in the last two minutes, if anything. The request is used up. */
+  takeWake(now: Date): WakeRequest | undefined {
     const row = this.db.prepare("SELECT wake_requested_at AS at FROM wa_sync_state WHERE source = 'baileys'").get() as { at: string | null } | undefined;
     if (!row?.at) return undefined;
     this.db.prepare("UPDATE wa_sync_state SET wake_requested_at = NULL WHERE source = 'baileys'").run();
     const [at = "", mode] = row.at.split("|");
     if (now.getTime() - Date.parse(at) > WAKE_VALID_MS) return undefined;
-    return mode === "qr" ? "qr" : "code";
+    return mode === "qr" || mode === "unlink" ? mode : "code";
   }
 
   /**

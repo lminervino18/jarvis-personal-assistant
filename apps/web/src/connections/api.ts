@@ -27,6 +27,12 @@ export async function wakeWhatsApp(): Promise<boolean> {
   return response?.ok === true;
 }
 
+/** Asks the WhatsApp bridge to leave the account; it does within seconds and Configuración then offers «Vincular». */
+export async function unlinkWhatsApp(): Promise<boolean> {
+  const response = await fetch("/api/connections/whatsapp/unlink", { method: "POST", credentials: "same-origin" }).catch(() => null);
+  return response?.ok === true;
+}
+
 /** Disconnects a service; a Gmail account is revoked at Google too. Answers whether it worked. */
 export async function disconnect(provider: "github" | "gmail-personal" | "gmail-work"): Promise<boolean> {
   const gmail = provider.startsWith("gmail-");
