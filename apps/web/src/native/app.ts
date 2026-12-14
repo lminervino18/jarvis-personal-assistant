@@ -19,10 +19,13 @@ export interface JarvisApp {
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
 }
 
-interface CapacitorGlobal {
+interface CapacitorBridge {
   isNativePlatform?(): boolean;
-  registerPlugin?(name: string): unknown;
+  nativePromise?(plugin: string, method: string, options?: object): Promise<unknown>;
+  nativeCallback?(plugin: string, method: string, options: object, callback: (data: unknown) => void): string;
 }
+
+const PLUGIN = "Jarvis";
 
 const BLOCKED = "Las bloqueaste antes. Habilitalas en Ajustes del iPhone › Notificaciones › JARVIS.";
 let plugin: JarvisApp | undefined;
@@ -35,10 +38,24 @@ export function isNativeApp(userAgent = navigator.userAgent): boolean {
 /** The app's plugin, or undefined anywhere else. */
 export function nativeApp(): JarvisApp | undefined {
   if (!isNativeApp()) return undefined;
-  const capacitor = (window as Window & { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (!capacitor?.isNativePlatform?.()) return undefined;
-  plugin ??= capacitor.registerPlugin?.("Jarvis") as JarvisApp | undefined;
+  const bridge = (window as Window & { Capacitor?: CapacitorBridge }).Capacitor;
+  if (!bridge?.isNativePlatform?.() || !bridge.nativePromise || !bridge.nativeCallback) return undefined;
+  plugin ??= bridgedPlugin(bridge.nativePromise.bind(bridge), bridge.nativeCallback.bind(bridge));
   return plugin;
+}
+
+function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscribe: Required<CapacitorBridge>["nativeCallback"]): JarvisApp {
+  const invoke = <T>(method: string, options: object = {}) => call(PLUGIN, method, options) as Promise<T>;
+  return {
+    info: () => invoke("info"),
+    pushStatus: () => invoke("pushStatus"),
+    enablePush: () => invoke("enablePush"),
+    setBadge: (options) => invoke("setBadge", options),
+    addListener: async (eventName, listener) => {
+      const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as { url: string }));
+      return { remove: () => invoke("removeListener", { callbackId, eventName }) };
+    },
+  };
 }
 
 /** Turns notifications on, showing Apple's prompt the first time, and answers this iPhone's registration. */

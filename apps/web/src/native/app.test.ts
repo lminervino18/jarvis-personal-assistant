@@ -47,3 +47,33 @@ describe("the iPhone app bridge", () => {
     await expect(nativePushStatus(fakeApp({ pushStatus: async () => ({ status: "prompt" }) }))).resolves.toBe("off");
   });
 });
+
+describe("the bridge Capacitor injects into the app", () => {
+  it("calls the Jarvis plugin and its pushOpened listener through the native bridge", async () => {
+    const calls: unknown[][] = [];
+    let deliver: (data: unknown) => void = () => {};
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 JARVIS-iOS" });
+    vi.stubGlobal("window", {
+      Capacitor: {
+        isNativePlatform: () => true,
+        nativePromise: async (...args: unknown[]) => (calls.push(args), args[1] === "pushStatus" ? { status: "granted" } : undefined),
+        nativeCallback: (...args: unknown[]) => (calls.push(args.slice(0, 3)), (deliver = args[3] as typeof deliver), "cb-1"),
+      },
+    });
+    vi.resetModules();
+    const { nativeApp: freshApp } = await import("./app.js");
+    const app = freshApp();
+    await expect(app?.pushStatus()).resolves.toEqual({ status: "granted" });
+    const opened: string[] = [];
+    const handle = await app?.addListener("pushOpened", ({ url }) => opened.push(url));
+    deliver({ url: "/agenda" });
+    await handle?.remove();
+    expect(opened).toEqual(["/agenda"]);
+    expect(calls).toEqual([
+      ["Jarvis", "pushStatus", {}],
+      ["Jarvis", "addListener", { eventName: "pushOpened" }],
+      ["Jarvis", "removeListener", { callbackId: "cb-1", eventName: "pushOpened" }],
+    ]);
+    vi.unstubAllGlobals();
+  });
+});
