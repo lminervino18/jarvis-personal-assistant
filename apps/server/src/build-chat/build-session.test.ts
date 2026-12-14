@@ -744,6 +744,59 @@ describe("Construir with Codex", () => {
     expect(env.visible().at(-1)).toContain("no puedo repetir con seguridad");
   });
 
+  it("hands a turn that failed without side effects to the next engine instead of freezing", async () => {
+    const settings: ProviderSettings = { mode: "automatic", primary: "antigravity", creationOrder: ["antigravity", "codex"], claudeEnabled: false, codexEnabled: true, antigravityEnabled: true };
+    const codexPrompts: string[] = [];
+    const antigravity: AgentBackend = { name: "fake-antigravity", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 1, models: [], error: { code: "internal", message: "Antigravity attempted read_file outside JARVIS policy" } };
+    } };
+    const codex: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      codexPrompts.push(request.prompt);
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Sigo yo con el pedido." } };
+    } };
+    const env = setup([], undefined, { backends: { antigravity, codex }, providerSettings: () => settings });
+    env.service.request("Publicá lo de WhatsApp");
+    await env.session.tick();
+    expect(codexPrompts[0]).toContain("Antigravity se interrumpió");
+    expect(env.visible().at(-1)).toBe("assistant: Sigo yo con el pedido.");
+    expect(env.visible().join("\n")).not.toContain("no puedo repetir");
+  });
+
+  it("retries a turn that failed without side effects when no engine is left", async () => {
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run() {
+      return { costUsd: 0, turns: 1, models: [], error: { code: "internal", message: "JARVIS development tool failed" } };
+    } };
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
+    env.service.request("Arreglá lo de WhatsApp");
+    await env.session.tick();
+    expect(env.store.state()).toMatchObject({ status: "waiting", resumeAt: "2026-11-28T10:01:00.000Z" });
+    expect(env.store.pending().map((message) => message.role)).toEqual(["owner", "system"]);
+    expect(env.visible().join("\n")).not.toContain("no puedo repetir");
+  });
+
+  it("never shows an answer that claims a publication the reviewer stopped, and hands the outcome back once", async () => {
+    const executorPrompts: string[] = [];
+    const refusals: unknown[] = [];
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      if (request.role === "reviewer") return { costUsd: 0, turns: 1, models: [], error: { code: "unavailable", message: "reviewer down" } };
+      executorPrompts.push(request.prompt);
+      const publish = request.dynamicTools?.find((item) => item.name === "publicar");
+      refusals.push(await publish?.invoke({ commitTitle: "fix(whatsapp): send only the final reply", summary: "Arreglo." }));
+      return { costUsd: 0, turns: 1, models: ["codex"], output: { answer: "Lo estoy publicando." } };
+    } };
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
+    env.service.request("Publicá lo de WhatsApp");
+    await env.session.tick();
+    expect(refusals[0]).toMatchObject({ success: false, recoverable: true });
+    expect(env.visible()).not.toContain("assistant: Lo estoy publicando.");
+    expect(env.store.pending()).toEqual([expect.objectContaining({ role: "system", text: expect.stringContaining("El revisor no está disponible: unavailable") })]);
+    await env.session.tick();
+    expect(executorPrompts[1]).toContain("Tu respuesta no se le mostró a Lorenzo");
+    expect(env.visible().at(-1)).toBe("assistant: Todavía no lo pude publicar: la revisión no lo aprobó. Escribime «seguí» y lo reintento.");
+    expect(env.store.pending()).toEqual([]);
+    expect(env.tasks.list("all", 10)).toEqual([]);
+  });
+
   it("reuses the same host result when Codex repeats an operation in one owner turn", async () => {
     const submitted: string[] = [];
     const ops = {

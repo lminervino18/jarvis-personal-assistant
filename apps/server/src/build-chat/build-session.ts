@@ -81,7 +81,7 @@ export function describeTool(name: string, input: Record<string, unknown>): stri
 }
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
-const codexText = (value: string, success = true) => ({ success, contentItems: [{ type: "inputText" as const, text: value.slice(0, 60_000) }] });
+const codexText = (value: string, success = true) => ({ success, ...(success ? {} : { recoverable: true }), contentItems: [{ type: "inputText" as const, text: value.slice(0, 60_000) }] });
 const CodexBuildOutput = z.object({ answer: z.string().max(4000) });
 const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.string().max(500)).max(20) });
 const BuildStepsInput = z.object({ steps: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "completed"]) })).min(1).max(30) });
@@ -108,6 +108,7 @@ export function buildOperationId(turnKey: string, input: object): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+const FAILED_SHIP = "Tu turno terminó con un intento de publicar que no salió:";
 const UNAVAILABLE_NOTICE = "Los motores de IA no están disponibles. Conservé tu pedido y voy a retomarlo automáticamente.";
 const LOGIN_NOTICE = "Claude no tiene una sesión válida acá en Construir (su acceso venció o no está). Conservé tu pedido y lo retomo solo en cuanto vuelva a estar conectado.";
 const WAIT_NOTICES = new Set([UNAVAILABLE_NOTICE, LOGIN_NOTICE]);
@@ -368,6 +369,7 @@ export class BuildSession {
       const outcome = await this.tryExternalBackend(id, backend, base, currentPrompt);
       this.record(id, outcome.done ? undefined : outcome.failure);
       if (outcome.done || store.state().stopRequested) {
+        if (outcome.done) this.crashes = 0;
         const stopped = store.state().stopRequested;
         store.markHandled(pendingIds());
         store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
@@ -375,6 +377,10 @@ export class BuildSession {
         return;
       }
       if (outcome.unsafeReplay) { store.markHandled(pendingIds()); this.uncertainOperation(); return; }
+      if (!hasNext && outcome.failure && !providerFailoverErrors.has(outcome.failure.code)) {
+        this.crashed(new Error(`${PROVIDER_LABELS[id]} build turn ended with ${outcome.failure.code}`), pendingIds());
+        return;
+      }
       // Subscription windows are independent. A transient Codex outage must
       // not inherit Antigravity's later quota reset and strand Construir.
       nextRetryAfterMs = Math.min(nextRetryAfterMs ?? Infinity, outcome.failure?.retryAfterMs ?? 10 * 60_000);
@@ -442,6 +448,18 @@ export class BuildSession {
     if (notice ? last !== notice : !WAIT_NOTICES.has(last)) store.post("assistant", notice ?? UNAVAILABLE_NOTICE, this.now());
   }
 
+  /**
+   * A turn that ends right after a failed «publicar» may answer without having seen the outcome (Codex
+   * gave up waiting on a slow review and said «lo estoy publicando»). Its answer stays hidden and the
+   * outcome goes back to the agent once; if that turn ends the same way, the owner gets the plain state.
+   */
+  private returnFailedShip(outcome: string): void {
+    const { store } = this.deps;
+    const again = this.turnMessages.some((message) => message.role === "system" && message.text.startsWith(FAILED_SHIP));
+    if (again) store.post("assistant", "Todavía no lo pude publicar: la revisión no lo aprobó. Escribime «seguí» y lo reintento.", this.now());
+    else store.post("system", `${FAILED_SHIP} «${outcome.slice(0, 3_000)}». Tu respuesta no se le mostró a Lorenzo. Si se puede, arreglalo y volvé a publicar; si no, contale en pocas palabras qué pasó.`, this.now());
+  }
+
   private uncertainOperation(): void {
     this.deps.store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
     this.deps.store.post("assistant", "Se interrumpió el trabajo en un punto que no puedo repetir con seguridad. Conservé el código y lo dejé quieto para no duplicar acciones; necesito verificar el estado antes de continuar.", this.now());
@@ -468,6 +486,9 @@ export class BuildSession {
     let published = false;
     let publicationMayHaveStarted = false;
     let unsafeReplay = false;
+    let asked = false;
+    let shipFailure: string | undefined;
+    const notShipped = (reason: string, success = true) => ((shipFailure = reason), codexText(reason, success));
     const steps: AgentDynamicTool = {
       name: "pasos", description: "Actualiza la barra de progreso de Construir para Lorenzo", inputSchema: jsonSchemaOf(BuildStepsInput),
       invoke: async (raw) => {
@@ -490,7 +511,9 @@ export class BuildSession {
       name: "preguntar", description: ASK_DESCRIPTION, inputSchema: jsonSchemaOf(AskInput),
       invoke: async (raw) => {
         const parsed = AskInput.safeParse(raw);
-        return parsed.success ? codexText(this.ask(parsed.data.pregunta, parsed.data.opciones)) : codexText("Pregunta inválida: hacen falta de 2 a 4 opciones cortas.", false);
+        if (!parsed.success) return codexText("Pregunta inválida: hacen falta de 2 a 4 opciones cortas.", false);
+        asked = true;
+        return codexText(this.ask(parsed.data.pregunta, parsed.data.opciones));
       },
     };
     const publish: AgentDynamicTool = {
@@ -502,14 +525,15 @@ export class BuildSession {
         this.deps.store.update({ activity: "Revisando el cambio…" }, this.now());
         const reviewed = await this.reviewExternal(backend, base, controller.signal);
         if (controller.signal.aborted || this.deps.store.state().stopRequested) return codexText("La sesión se detuvo antes de publicar.", false);
-        if (reviewed.error) return codexText(`El revisor no está disponible: ${reviewed.error.code}`, false);
+        if (reviewed.error) return notShipped(`El revisor no está disponible: ${reviewed.error.code}`, false);
         const verdict = CodexReviewOutput.safeParse(reviewed.output);
-        if (!verdict.success) return codexText("El revisor no devolvió una revisión válida.", false);
-        if (!verdict.data.approved || verdict.data.problems.length) return codexText(`El revisor encontró: ${verdict.data.problems.join("; ").slice(0, 3_000) || "cambios pendientes"}. Corregilos y volvé a publicar.`);
+        if (!verdict.success) return notShipped("El revisor no devolvió una revisión válida.", false);
+        if (!verdict.data.approved || verdict.data.problems.length) return notShipped(`El revisor encontró: ${verdict.data.problems.join("; ").slice(0, 3_000) || "cambios pendientes"}. Corregilos y volvé a publicar.`);
         publicationMayHaveStarted = true;
         const answer = await this.ship(parsed.data);
         if (answer.startsWith("Listo:")) published = true;
         else publicationMayHaveStarted = false;
+        shipFailure = published ? undefined : answer;
         return codexText(answer);
       },
     };
@@ -532,19 +556,23 @@ export class BuildSession {
       }
       if (result.error) {
         this.deps.log.warn({ provider, code: result.error.code, message: result.error.message.slice(0, 240) }, "External build turn did not finish");
-        return { done: false, failure: { code: result.error.code, ...(result.error.retryAfterMs ? { retryAfterMs: result.error.retryAfterMs } : {}) }, unsafeReplay: unsafeReplay || publicationMayHaveStarted || !providerFailoverErrors.has(result.error.code) };
+        return { done: false, failure: { code: result.error.code, ...(result.error.retryAfterMs ? { retryAfterMs: result.error.retryAfterMs } : {}) }, unsafeReplay: unsafeReplay || publicationMayHaveStarted };
       }
       if (publicationMayHaveStarted) return { done: false, unsafeReplay: true };
       const output = CodexBuildOutput.safeParse(result.output);
-      if (!output.success) return { done: false, unsafeReplay: true };
+      if (!output.success) return { done: false, failure: { code: "invalid_output" }, unsafeReplay };
       if (controller.signal.aborted || this.deps.store.state().stopRequested) return { done: false };
       this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
+      if (shipFailure && !asked) {
+        this.returnFailedShip(shipFailure);
+        return { done: true };
+      }
       const answer = plainAnswer(output.data.answer);
       if (answer) this.deps.store.post("assistant", answer, this.now());
       return { done: true };
     } catch (error) {
       this.deps.log.warn({ provider, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "External build turn failed");
-      return { done: false, unsafeReplay: true };
+      return { done: false, failure: { code: "internal" }, unsafeReplay: unsafeReplay || publicationMayHaveStarted };
     } finally {
       if (this.codexAbort === controller) this.codexAbort = undefined;
     }

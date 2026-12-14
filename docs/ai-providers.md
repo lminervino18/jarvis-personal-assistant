@@ -76,6 +76,8 @@ Cuando todos los motores de un pedido fallan, la espera termina cuando vuelve el
 - `ProviderRouter` conserva el mismo contrato de seguridad del chat: solo cambia de proveedor ante `quota_exceeded`, `auth_failed` o `unavailable`; nunca por errores internos ni herramientas fallidas. Si ya hubo escrituras completadas en SQLite, exige checkpoint verificado completo y preserva la misma clave de idempotencia del turno.
 - Si todos los proveedores habilitados agotan cuota, `PendingTurnStore` y `PendingTurnRecovery` conservan el pedido en SQLite y lo retoman automáticamente cuando vence el cooldown (preservando respuestas ya completadas para entrega en WhatsApp incluso pasado el TTL de instrucciones no ejecutadas).
 - Al recuperarse un proveedor con error previo tras un turno exitoso, JARVIS emite una única notificación discreta (`provider_recovered`).
+- En Construir, un turno de Codex o Antigravity que falla sin haber publicado ni operado el servidor pasa al siguiente motor; si no queda otro, se reintenta como un corte de sesión. Solo una publicación o una operación del servidor a medias frenan el pedido para no repetirlas. Las negativas de `pasos`, `servidor`, `preguntar` y `publicar` no cortan el turno: el agente las lee y sigue.
+- Si un turno de Construir termina con un `publicar` que no salió, su respuesta no se muestra (Codex llegó a decir «lo estoy publicando» sin haber visto el resultado): el resultado vuelve al agente una vez y, si vuelve a pasar, Lorenzo ve el estado tal cual.
 
 ## Consumo real
 

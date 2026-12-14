@@ -42,7 +42,8 @@ export interface AgentDynamicTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  invoke(args: unknown): Promise<{ success: boolean; contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; exitCode?: number }>;
+  /** `recoverable` marks a refusal the tool answered on purpose: nothing changed and the turn can go on. */
+  invoke(args: unknown): Promise<{ success: boolean; contentItems: ({ type: "inputText"; text: string } | { type: "inputImage"; imageUrl: string })[]; exitCode?: number; recoverable?: boolean }>;
 }
 
 export interface AgentRunResult {
