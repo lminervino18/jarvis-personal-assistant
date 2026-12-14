@@ -8,7 +8,7 @@ import { safeFileName } from "../tasks/workspace.js";
 import type { SendOutcome, SendRequest } from "../transfers/transfer-delivery.js";
 import type { Transfer, TransferOrigin, TransferStore } from "../transfers/transfer-store.js";
 import { Outbox } from "../worker/outbox.js";
-import { beelupId, type BeelupSource } from "./beelup.js";
+import { beelupCamera, beelupCameraUrl, beelupId, type BeelupCameraId, type BeelupSource } from "./beelup.js";
 import type { ConvertFormat, MediaConverter } from "./media-converter.js";
 import { DownloadError, siteOf, type DownloadFailure, type MediaDownloader, type VideoSite } from "./media-downloader.js";
 import { clock, padded, type Moment, type MomentFinder } from "./moment-finder.js";
@@ -165,9 +165,10 @@ function cutNote(job: MediaJob, moments: Moment[], transfer: Transfer, keptFull:
   return `Terminé el recorte que pediste (${parts}; ${clock(seconds)} en total, ${megabytes(transfer.size)}): está en Archivos.${whole}`;
 }
 
-/** The owner's notice for a whole Beelup match: how long and how heavy. */
-function matchNote(seconds: number | undefined, transfer: Transfer): string {
-  return `Bajé el partido de Beelup entero, crudo${seconds ? ` (${clock(seconds)})` : ""}, ${megabytes(transfer.size)}: está en Archivos, en su calidad original.`;
+/** The owner's notice for a whole Beelup match: which camera (when there are several), how long and how heavy. */
+function matchNote(seconds: number | undefined, cameraLabel: string | undefined, transfer: Transfer): string {
+  const details = [cameraLabel, seconds ? clock(seconds) : undefined].filter(Boolean).join(", ");
+  return `Bajé el partido de Beelup entero, crudo${details ? ` (${details})` : ""}, ${megabytes(transfer.size)}: está en Archivos, en su calidad original.`;
 }
 
 /** What one job made, before it lands in Archivos. */
@@ -188,6 +189,8 @@ interface Made {
   source?: Transfer;
   /** How long a whole Beelup match runs. */
   seconds?: number;
+  /** Which court camera was downloaded, when the match has more than one. */
+  cameraLabel?: string;
 }
 
 /** A video fetched from a link, before it becomes a Archivos file. */
@@ -198,6 +201,8 @@ interface Fetched {
   height?: number;
   /** Its length, when the source says it. */
   seconds?: number;
+  /** Which court camera was fetched, when a Beelup match has more than one. */
+  cameraLabel?: string;
 }
 
 export interface MediaQueueDeps {
@@ -250,13 +255,28 @@ export class MediaQueue {
     void this.pump();
   }
 
-  /** Queues a download by link or by YouTube search; undefined when the link is not a YouTube, X or Instagram page. */
-  download(input: { url?: string; search?: string; format: MediaFormat; send?: SendRequest; drive?: DriveSpec }): MediaJob | undefined {
+  /** Queues a download by link or by YouTube search; undefined when the link is not a YouTube, X, Instagram or Beelup page. */
+  download(input: { url?: string; search?: string; format: MediaFormat; camera?: BeelupCameraId; send?: SendRequest; drive?: DriveSpec }): MediaJob | undefined {
     const extra = { format: input.format, send: input.send, ...(input.drive ? { drive: input.drive } : {}) };
     if (input.search) return this.insert({ source: "search", target: input.search, site: "YouTube", ...extra });
     const link = input.url ? siteOf(input.url) : undefined;
     if (!link) return undefined;
-    return this.insert({ source: "link", target: link.url, site: link.site, ...extra });
+    const target = link.site === "Beelup" && input.camera ? beelupCameraUrl(link.url, input.camera) : link.url;
+    return this.insert({ source: "link", target, site: link.site, ...extra });
+  }
+
+  downloadBeelupCameras(url: string, format: MediaFormat, cameras: readonly { id: BeelupCameraId; drive?: DriveSpec }[], send?: SendRequest): MediaJob[] {
+    const ids = this.deps.db.transaction(() => cameras.map(({ id, drive }) => this.insertRow({
+      source: "link",
+      target: beelupCameraUrl(url, id),
+      site: "Beelup",
+      format,
+      send,
+      ...(drive ? { drive } : {}),
+    })))();
+    const jobs = ids.map((id) => this.get(id)!);
+    void this.pump();
+    return jobs;
   }
 
   /** Queues the conversion of a Archivos file; undefined when the file is gone. */
@@ -310,13 +330,18 @@ export class MediaQueue {
   }
 
   private insert(job: { source: JobSource; target: string; site: string; format: MediaFormat; send: SendRequest | undefined; edit?: EditSpec; drive?: DriveSpec }): MediaJob | undefined {
+    const id = this.insertRow(job);
+    void this.pump();
+    return this.get(id);
+  }
+
+  private insertRow(job: { source: JobSource; target: string; site: string; format: MediaFormat; send: SendRequest | undefined; edit?: EditSpec; drive?: DriveSpec }): string {
     const id = randomUUID();
     const at = this.now().toISOString();
     this.deps.db
       .prepare("INSERT INTO media_jobs (id, source, target, site, format, send_json, edit_json, drive_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)")
       .run(id, job.source, job.target, job.site, job.format, job.send ? JSON.stringify(job.send) : null, job.edit ? JSON.stringify(job.edit) : null, job.drive ? JSON.stringify(job.drive) : null, at, at);
-    void this.pump();
-    return this.get(id);
+    return id;
   }
 
   private update(id: string, patch: { status?: JobStatus; progress?: number; error?: string; transferId?: string; stage?: string }): void {
@@ -400,12 +425,14 @@ export class MediaQueue {
     if (job.site !== "Beelup") return this.deps.downloader.run({ source: job.source, target: job.target, site: job.site as VideoSite, format }, work, onProgress, signal);
     const id = beelupId(job.target);
     if (!id || !this.deps.beelup || !this.deps.converter) throw new DownloadError("unsupported");
-    const match = await this.deps.beelup.match(id).catch(() => Promise.reject(new DownloadError("unavailable")));
+    const camera = beelupCamera(job.target);
+    const match = await this.deps.beelup.match(id, camera).catch(() => Promise.reject(new DownloadError("unavailable")));
     const playlist = join(work, "partido.m3u8");
     const path = join(work, "partido.mp4");
     writeFileSync(playlist, match.playlist);
     await this.deps.converter.remuxHls(playlist, path, match.seconds, onProgress, signal);
-    return { path, title: match.title, ext: "mp4", seconds: match.seconds };
+    const cameraLabel = camera || (match.cameraCount ?? 0) > 1 ? match.camera?.label : undefined;
+    return { path, title: match.title, ext: "mp4", seconds: match.seconds, ...(cameraLabel ? { cameraLabel } : {}) };
   }
 
   private async downloadFile(job: MediaJob, work: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<Made> {
@@ -417,7 +444,18 @@ export class MediaQueue {
   /** A whole Beelup match, raw: every minute the court camera recorded, in its original quality. */
   private async matchFile(job: MediaJob, work: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<Made> {
     const match = await this.fetchSource(job, "max", work, onProgress, signal);
-    return { path: match.path, name: `${titleForFile(match.title)}.mp4`, ext: "mp4", title: match.title, origin: "download", sender: job.site, ...(match.seconds ? { seconds: match.seconds } : {}) };
+    const stem = match.cameraLabel ? `${titleForFile(match.title)} - ${titleForFile(match.cameraLabel)}` : titleForFile(match.title);
+    const title = match.cameraLabel ? `${match.title} (${match.cameraLabel})` : match.title;
+    return {
+      path: match.path,
+      name: `${stem}.mp4`,
+      ext: "mp4",
+      title,
+      origin: "download",
+      sender: job.site,
+      ...(match.seconds ? { seconds: match.seconds } : {}),
+      ...(match.cameraLabel ? { cameraLabel: match.cameraLabel } : {}),
+    };
   }
 
   private async cutFile(job: MediaJob, edit: EditSpec, work: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<Made> {
@@ -482,7 +520,7 @@ export class MediaQueue {
     const done = made.moments
       ? cutNote(job, made.moments, transfer, Boolean(made.full))
       : job.site === "Beelup"
-        ? matchNote(made.seconds, transfer)
+        ? matchNote(made.seconds, made.cameraLabel, transfer)
         : job.source === "transfer"
         ? `Terminé de convertir el archivo ${FORMAT_NAMES[job.format]} (${details}): está en Archivos.`
         : `Terminé de bajar ${kind} de ${job.site} que pediste ${FORMAT_NAMES[job.format]} (${details}): está en Archivos.`;

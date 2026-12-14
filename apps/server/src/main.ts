@@ -186,6 +186,7 @@ const downloader =
         ...(process.env.YTDLP_COOKIES_FILE ? { cookiesFile: process.env.YTDLP_COOKIES_FILE } : {}),
       })
     : undefined;
+const beelup = new BeelupSource();
 const media =
   downloader
     ? new MediaQueue({
@@ -194,7 +195,7 @@ const media =
         dir: transfersDir,
         freeBytes: () => readDiskUsage(config.dataDir).freeBytes,
         converter: mediaConverter,
-        beelup: new BeelupSource(),
+        beelup,
         send: (transfer, request) => transferSender.send(transfer, request, new Date()),
         toDrive: (transfer, spec) => void driveUploads?.enqueue({ account: "personal", transferId: transfer.id, ...spec }),
         discard: (transfer) => {
@@ -218,10 +219,11 @@ const services: ToolServices = {
   drive: gmail.drive ? { ...gmail.drive, ...(driveUploads ? { uploads: driveUploads } : {}) } : undefined,
   gmail: gmail.service,
   youtube,
-  transfers: { store: transfers, dir: transfersDir, publicOrigin: config.publicOrigin, sender: transferSender, ...(media ? { media, choices: mediaChoices } : {}) },
+  transfers: { store: transfers, dir: transfersDir, publicOrigin: config.publicOrigin, sender: transferSender, beelup, ...(media ? { media, choices: mediaChoices } : {}) },
   web: {
     reader: new WebReader(),
     fetchFile: (url, options) => safeFetch(url, options),
+    beelup,
     ...(downloader
       ? {
           videoInfo: async (url, site, language, signal) => {

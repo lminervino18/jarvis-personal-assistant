@@ -1,6 +1,7 @@
+import { toolInputs } from "./tool-inputs.js";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { toolInputs, untrustedContentTools, type RuntimeFile, type ToolName, type ToolResult } from "@jarvis/contracts";
+import { untrustedContentTools, type RuntimeFile, type ToolName, type ToolResult } from "@jarvis/contracts";
 import { runTool } from "./runner.js";
 import type { AnyToolDefinition, ToolContext } from "./types.js";
 

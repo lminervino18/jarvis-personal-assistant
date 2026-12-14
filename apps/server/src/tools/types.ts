@@ -1,3 +1,4 @@
+import type { ToolInput } from "./tool-inputs.js";
 import type { Exec } from "../videos/video-qa.js";
 import type { TransferServices } from "./transfer-tools.js";
 import type { DriveServices } from "./drive-tools.js";
@@ -11,7 +12,7 @@ import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { PageService } from "../pages/page-service.js";
 import type { AppService } from "../apps/app-service.js";
 import type { WorkBoard } from "../clients/work-board.js";
-import type { Card, IntegrationProvider, ToolInput, ToolName, ToolResult } from "@jarvis/contracts";
+import type { Card, IntegrationProvider, ToolName, ToolResult } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
 import type { GmailService } from "../integrations/gmail/gmail-service.js";
 import type { YoutubeService } from "../integrations/youtube/youtube-service.js";
@@ -122,6 +123,8 @@ export interface ToolDefinition<N extends ToolName> {
   describe?(ctx: ToolContext, input: ToolInput<N>): ConfirmationSummary;
   /** Which calls of a state-changing tool wait for the owner after untrusted content; every call when absent. */
   needsConfirmation?(input: ToolInput<N>): boolean;
+  /** True only for failures known to precede every side effect. */
+  canRetryFailure?(failure: Extract<ToolResult<unknown>, { ok: false }>): boolean;
   /**
    * Checks a call before it runs or waits for confirmation: refuses it (for example an unknown
    * recipient) or returns the input to use, so a card holds exactly what will run.

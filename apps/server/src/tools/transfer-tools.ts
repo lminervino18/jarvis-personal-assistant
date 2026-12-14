@@ -1,5 +1,6 @@
 import type { MediaFormat, SendFileTo, ToolResult } from "@jarvis/contracts";
 import { z } from "zod";
+import { BeelupError, beelupId, isAllBeelupCameras, resolveBeelupCameras, type BeelupCamera, type BeelupSource } from "../downloads/beelup.js";
 import { siteOf } from "../downloads/media-downloader.js";
 import type { MediaChoices } from "../downloads/media-choices.js";
 import type { MediaQueue } from "../downloads/media-queue.js";
@@ -27,6 +28,8 @@ export interface TransferServices {
   sender?: TransferSender;
   /** YouTube videos proposed to the owner to pick one. */
   choices?: MediaChoices;
+  /** Court cameras of Beelup matches. */
+  beelup?: Pick<BeelupSource, "cameras">;
 }
 
 const FROM = { phone: "el celu", computer: "una compu", link: "un link", download: "una descarga" } as const;
@@ -92,6 +95,24 @@ function sendDetails(ctx: ToolContext, sendTo: SendFileTo | undefined): { label:
   ];
 }
 
+function beelupFailure(error: unknown): ToolResult<never> {
+  if (error instanceof BeelupError) {
+    if (error.reason === "not_found") return fail("not_found", "No encontré video en ninguna cámara de ese partido de Beelup.");
+    if (error.reason === "untrusted") return fail("upstream_error", "Beelup devolvió una lista de video inválida.");
+  }
+  return fail("upstream_error", "No pude consultar las cámaras de Beelup ahora; probá de nuevo en un momento.", true);
+}
+
+function withCameraName(name: string, cameraLabel: string): string {
+  const ext = /\.mp4$/i.test(name) ? name.slice(-4) : "";
+  const stem = ext ? name.slice(0, -4).trim() : name.trim();
+  return `${stem} - ${cameraLabel}${ext}`;
+}
+
+function cameraSummary(cameras: readonly string[]): string {
+  return isAllBeelupCameras(cameras) ? "Todas (un video por cámara)" : cameras.join(", ");
+}
+
 export const transferList = defineTool({
   name: "transfer_list",
   description:
@@ -144,12 +165,24 @@ export const transferShareLink = defineTool({
 
 export const transferFromLink = defineTool({
   name: "transfer_from_link",
+  canRetryFailure: ({ error }) => error.code === "upstream_error" && error.retryable,
   description:
-    "Baja de YouTube, X o Instagram un video, o solo su audio, y lo deja en Archivos. Con un link de un partido de Beelup (beelup.com/player.php?id=…) baja el partido entero, crudo, tal cual lo grabó la cámara de la cancha, en su calidad original. Pasá url con el link, o search con lo que el dueño nombró sin link (una canción, un video) para bajar el primer resultado de YouTube. format: «iphone» (por defecto: H.264 hasta 1080p, que el iPhone 15 del dueño guarda en Fotos), «max» solo si pide máxima calidad o 4K para la compu (el iPhone 15 no lo guarda), «mp3» o «m4a» para quedarse con el audio (canciones, podcasts). Si el dueño ya dijo a quién mandarlo, pasalo en sendTo: se manda solo apenas está listo, como archivo (un video pesado se comprime para que entre); asLink solo si pidió el link en calidad original. Si pidió subirlo a Google Drive, pasá driveTo (carpeta y nombre): se sube solo al terminar, en calidad original, y le llega el link. Tarda: al terminar le llega una notificación al dueño.",
+    "Baja de YouTube, X o Instagram un video, o solo su audio, y lo deja en Archivos. Con un link de un partido de Beelup (beelup.com/player.php?id=…) baja el partido entero, crudo, tal cual lo grabó la cámara de la cancha, en su calidad original. Un partido de Beelup puede tener varias cámaras («Cam 1», «Cam 2», etc.): si el dueño no dijo qué cámara quiere, llamala con el link del partido tal cual (o mirá las cámaras con web_video si el turno ya leyó mensajes o correos): si hay más de una cámara devuelve las disponibles sin bajar nada para que le preguntes cuál quiere (una en particular, varias, o un video entero por cámara) y después la llames con cameras (por ejemplo [\"1\"] o [\"all\"] para bajar un video entero por cada cámara); completá cameras solo según lo que diga el dueño. Pasá url con el link, o search con lo que el dueño nombró sin link (una canción, un video) para bajar el primer resultado de YouTube. format: «iphone» (por defecto: H.264 hasta 1080p, que el iPhone 15 del dueño guarda en Fotos), «max» solo si pide máxima calidad o 4K para la compu (el iPhone 15 no lo guarda), «mp3» o «m4a» para quedarse con el audio (canciones, podcasts). Si el dueño ya dijo a quién mandarlo, pasalo en sendTo: se manda solo apenas está listo, como archivo (un video pesado se comprime para que entre); asLink solo si pidió el link en calidad original. Si pidió subirlo a Google Drive, pasá driveTo (carpeta y nombre): se sube solo al terminar, en calidad original, y le llega el link. Tarda: al terminar le llega una notificación al dueño.",
   prepare(ctx, input) {
-    if (!services(ctx)?.media) return { refused: fail("disabled", "Bajar videos no está instalado en el servidor.") };
+    const transfers = services(ctx);
+    if (!transfers?.media) return { refused: fail("disabled", "Bajar videos no está instalado en el servidor.") };
     if (Boolean(input.url) === Boolean(input.search)) return { refused: fail("invalid_input", "Pasá url o search, uno de los dos.") };
-    if (input.url && !siteOf(input.url)) return { refused: fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.") };
+    const link = input.url ? siteOf(input.url) : undefined;
+    if (input.url && !link) return { refused: fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.") };
+    if (input.cameras && link?.site !== "Beelup") return { refused: fail("invalid_input", "La elección de cámaras solo se usa con Beelup.") };
+    if (link?.site === "Beelup" && !input.cameras?.length && transfers.beelup && ctx.security.tainted && !ctx.security.skipConfirmations) {
+      return {
+        refused: fail(
+          "invalid_input",
+          "Antes de bajar un partido de Beelup en este turno, mirá sus cámaras con web_video. Si tiene una sola, pasá su id en cameras; si tiene más de una y el dueño no eligió, preguntale qué cámara quiere o si quiere un video por cámara.",
+        ),
+      };
+    }
     if (!input.sendTo) return { input };
     const resolved = resolveSendTo(ctx, input.sendTo);
     return "refused" in resolved ? resolved : { input: { ...input, sendTo: resolved.sendTo } };
@@ -160,6 +193,7 @@ export const transferFromLink = defineTool({
       title: format === "mp3" || format === "m4a" ? "Bajar un audio a Archivos" : "Bajar un video a Archivos",
       summary: input.url ?? `Buscar en YouTube: «${input.search ?? ""}»`,
       details: [
+        ...(input.cameras?.length ? [{ label: "Cámaras", value: cameraSummary(input.cameras) }] : []),
         { label: "Formato", value: FORMAT_NAMES[format] },
         ...sendDetails(ctx, input.sendTo),
         ...(input.driveTo ? [{ label: "Drive", value: [input.driveTo.folderPath, input.driveTo.name].filter(Boolean).join(" / ") || "Carpeta Jarvis" }] : []),
@@ -167,9 +201,67 @@ export const transferFromLink = defineTool({
     };
   },
   async execute(ctx, input) {
-    const media = services(ctx)?.media;
+    const transfers = services(ctx);
+    const media = transfers?.media;
     if (!media) return fail("disabled", "Bajar videos no está instalado en el servidor.");
     const format = input.format ?? "iphone";
+    const link = input.url ? siteOf(input.url) : undefined;
+    if (link?.site === "Beelup" && transfers?.beelup) {
+      const id = beelupId(link.url);
+      if (!id) return fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.");
+      let available: BeelupCamera[];
+      try {
+        available = (await transfers.beelup.cameras(id)).cameras;
+      } catch (error) {
+        return beelupFailure(error);
+      }
+      const selection = input.cameras ?? [];
+      if (!selection.length && available.length > 1) {
+        const cameras = available.map((camera) => ({
+          number: camera.number,
+          id: camera.id,
+          label: camera.label,
+          duration: clock(Math.round(camera.seconds)),
+        }));
+        return ok(SOURCE, [{ url: link.url, site: "Beelup", status: "choose_camera", cameras }], {
+          note: `Este partido de Beelup tiene ${cameras.length} cámaras (${cameras.map((c) => `${c.label}: ${c.duration}`).join(", ")}) y todavía no bajé ninguna. Preguntale al dueño qué cámara quiere bajar (por ejemplo «${cameras[0]?.label ?? "Cam 1"}», o un video entero por cámara) y cuando conteste volvé a llamar transfer_from_link pasando el id elegido en cameras, o ["all"] para todas${input.sendTo || input.driveTo ? ", conservando sendTo y driveTo" : ""}.`,
+        });
+      }
+      const chosen = selection.length ? resolveBeelupCameras(available, selection) : available;
+      if (!chosen) {
+        const list = available.map((camera) => `${camera.label} (${clock(Math.round(camera.seconds))})`).join(", ");
+        return fail("invalid_input", `Esa cámara no está en este partido de Beelup. Las cámaras disponibles son: ${list}.`);
+      }
+      const send = input.sendTo ? sendRequest(ctx, input.sendTo) : undefined;
+      const requests = chosen.map((camera) => ({
+        id: camera.id,
+        ...(input.driveTo ? {
+          drive: {
+            ...(input.driveTo.folderPath ? { folderPath: input.driveTo.folderPath } : {}),
+            ...(input.driveTo.name ? { name: chosen.length > 1 ? withCameraName(input.driveTo.name, camera.label) : input.driveTo.name } : {}),
+          },
+        } : {}),
+      }));
+      const jobs = media.downloadBeelupCameras(link.url, format, requests, send);
+      const items = chosen.map((camera, index) => {
+        const job = jobs[index]!;
+        return {
+          id: job.id,
+          site: job.site,
+          camera: camera.label,
+          duration: clock(Math.round(camera.seconds)),
+          format: FORMAT_NAMES[format],
+          status: job.status,
+          ...(job.send ? { sendTo: job.send.name } : {}),
+        };
+      });
+      return ok(SOURCE, items, {
+        note:
+          items.length > 1
+            ? `Estoy bajando ${items.length} videos enteros, uno por cámara (${chosen.map((c) => c.label).join(", ")}); a medida que terminen quedan en Archivos (y se envían o suben a Drive, si lo pidió) y le llega una notificación al dueño. No afirmes que ya terminaron.`
+            : "Lo estoy bajando; cuando esté en Archivos (y enviado o subido a Drive, si lo pidió) le llega una notificación al dueño. No afirmes que ya terminó ni que se envió.",
+      });
+    }
     const job = media.download({
       ...(input.url ? { url: input.url } : {}),
       ...(input.search ? { search: input.search } : {}),

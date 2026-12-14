@@ -1,7 +1,7 @@
+import { toolInputs } from "./tool-inputs.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   stateChangingTools,
-  toolInputs,
   untrustedContentTools,
   type ConfirmCard,
   type ToolName,
@@ -55,6 +55,8 @@ async function executeOnce(ctx: ToolContext, definition: AnyToolDefinition, inpu
   if (result.ok) {
     db.prepare("UPDATE tool_executions SET result_json = ? WHERE idempotency_key = ? AND result_json = ?")
       .run(JSON.stringify(result), key, UNCERTAIN_EXECUTION);
+  } else if (definition.canRetryFailure?.(result)) {
+    db.prepare("DELETE FROM tool_executions WHERE idempotency_key = ? AND result_json = ?").run(key, UNCERTAIN_EXECUTION);
   }
   return result;
 }

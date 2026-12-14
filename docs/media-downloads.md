@@ -27,10 +27,11 @@ YouTube's player challenges run in a JavaScript runtime: yt-dlp uses the contain
 ## Beelup matches
 
 Beelup records amateur matches with the court's cameras. A player link (`https://beelup.com/player.php?id=…`) is read without yt-dlp (`downloads/beelup.ts`):
-- **Name:** the player page gives the match's name (court and time).
-- **Playlist:** `obtener.video.playlist.php?id=…&camara=central|izq|der&tipo=todo&formato=m3u8` gives each camera's HLS playlist. The camera with the most video wins.
+- **Name and cameras:** the player page gives the match's name (court and time) and the camera selector buttons (`#div_camaras`, e.g. `Cam 1` → `izq`, `Cam 2` → `der`; labels are mapped to a closed set of camera names so arbitrary HTML text never reaches tool outputs).
+- **Playlists:** `obtener.video.playlist.php?id=…&camara=central|izq|der&tipo=todo&formato=m3u8` gives each camera's HLS playlist. Only cameras with segments are offered.
+- **Choosing cameras:** when a match has only one camera with video, `transfer_from_link` queues it right away. When it has two or more and the owner did not pick yet (`cameras` omitted), `transfer_from_link` returns `choose_camera` with the available cameras and their durations without starting a download, so Jarvis asks which camera they want — or whether they want one full video per camera (`cameras: ["all"]`). `web_video` also lists the cameras without downloading.
 - **Safety:** every segment must be on `*.revivitupartido.com`, Beelup's video servers; otherwise nothing is downloaded.
-- **Download:** ffmpeg joins the playlist into one MP4 without re-encoding (`MediaConverter.remuxHls`). It is 1080p50 H.264, about 13 MB a minute.
+- **Download:** ffmpeg joins each chosen camera's playlist into its own MP4 without re-encoding (`MediaConverter.remuxHls`, queued sequentially). It is 1080p50 H.264, about 13 MB a minute; multi-camera matches include the camera label in the file name (`… - Cam 1.mp4`) and in Drive uploads.
 - **Raw:** the match comes whole, exactly as the camera recorded it, warm-up included. Nothing is trimmed.
 
 Beelup's own marks (`obtener.marcas.video.v6.php`) have the owner's manual ones and «aplausos» found by sound. Those are not used: on the 2026-11-19 match, only 5 of 11 goals had an «aplauso» within 40 s.

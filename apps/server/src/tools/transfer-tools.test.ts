@@ -5,6 +5,7 @@ import type { ToolResult } from "@jarvis/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
+import type { BeelupCameras } from "../downloads/beelup.js";
 import { DownloadError, type MediaDownloader } from "../downloads/media-downloader.js";
 import { MediaChoices } from "../downloads/media-choices.js";
 import { MediaQueue } from "../downloads/media-queue.js";
@@ -21,7 +22,7 @@ const ANA = "5490000000001@s.whatsapp.net";
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-function setup(options: { gmail?: { sent: unknown[] }; compress?: (input: string, targetBytes: number, dir: string) => Promise<string | undefined> } = {}) {
+function setup(options: { gmail?: { sent: unknown[] }; compress?: (input: string, targetBytes: number, dir: string) => Promise<string | undefined>; beelup?: (id: string) => Promise<BeelupCameras> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-transfer-tools-"));
   dirs.push(dir);
   const db = openMigratedDatabase(":memory:");
@@ -61,7 +62,15 @@ function setup(options: { gmail?: { sent: unknown[] }; compress?: (input: string
   const youtube = new YoutubeService({ apiKey: "key.example.test", fetchFn: youtubeFetch });
   const cards: { kind: string; details?: { label: string; value: string }[]; choiceId?: string; options?: { title: string }[] }[] = [];
   const ctx: ToolContext = {
-    services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [], attachments, youtube, transfers: { store, publicOrigin: "https://jarvis.example", media, sender, choices } },
+    services: {
+      db,
+      timezone: "America/Argentina/Buenos_Aires",
+      backupRetentionDays: 30,
+      statusSources: [],
+      attachments,
+      youtube,
+      transfers: { store, publicOrigin: "https://jarvis.example", media, sender, choices, ...(options.beelup ? { beelup: { cameras: options.beelup } } : {}) },
+    },
     conversationId: "conv-1",
     turnId: "turn-1",
     now: () => now,
@@ -172,6 +181,79 @@ describe("transfer_from_link", () => {
     const env = setup();
     await runTool(env.ctx, tool("transfer_from_link"), { url: "https://x.com/a/status/1" });
     expect(env.media.recent()[0]).toMatchObject({ site: "X", format: "iphone" });
+    await env.media.stop();
+  });
+
+  it("lists available Beelup cameras before downloading when there are several, and downloads one or every camera as chosen", async () => {
+    const twoCameras: BeelupCameras = {
+      title: "Cancha Norte / Sábado 16:00",
+      cameras: [
+        { number: 1, id: "izq", label: "Cam 1", playlist: "#EXTM3U", seconds: 4802 },
+        { number: 2, id: "der", label: "Cam 2", playlist: "#EXTM3U", seconds: 4804 },
+      ],
+    };
+    const oneCamera: BeelupCameras = {
+      title: "Cancha 5 / Jueves 22:30",
+      cameras: [{ number: 1, id: "central", label: "Central", playlist: "#EXTM3U", seconds: 3300 }],
+    };
+    let timedOut = false;
+    const env = setup({ beelup: async (id) => {
+      if (!timedOut) {
+        timedOut = true;
+        throw new Error("timeout");
+      }
+      return id === "1" ? oneCamera : twoCameras;
+    } });
+    const failed = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22" });
+    expect(error(failed)).toMatchObject({ code: "upstream_error", retryable: true });
+    expect(env.media.recent()).toEqual([]);
+
+
+    const prompt = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22" });
+    expect(prompt).toMatchObject({
+      ok: true,
+      items: [{ status: "choose_camera", cameras: [{ number: 1, id: "izq", label: "Cam 1", duration: "1:20:02" }, { number: 2, id: "der", label: "Cam 2", duration: "1:20:04" }] }],
+    });
+    expect(env.media.recent()).toEqual([]);
+    expect(await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22&camaras=all" })).toMatchObject({ ok: true, items: [{ status: "choose_camera" }] });
+    expect(env.media.recent()).toEqual([]);
+
+    expect(error(await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22", cameras: ["3"] }))?.message).toContain("Cam 1");
+
+    env.ctx.turnId = "turn-2";
+    const single = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22", cameras: ["1"] });
+    expect(single).toMatchObject({ ok: true, items: [{ site: "Beelup", camera: "Cam 1", duration: "1:20:02" }] });
+    expect(env.media.recent().map((job) => job.target)).toEqual(["https://beelup.com/player.php?id=22&camara=izq"]);
+
+    env.ctx.turnId = "turn-3";
+    const both = await runTool(env.ctx, tool("transfer_from_link"), {
+      url: "https://beelup.com/player.php?id=22", cameras: ["all"],
+      driveTo: { folderPath: "Partidos", name: "Fecha 5.mp4" },
+    });
+    expect(both).toMatchObject({
+      ok: true,
+      items: [
+        { site: "Beelup", camera: "Cam 1" },
+        { site: "Beelup", camera: "Cam 2" },
+      ],
+    });
+    const jobs = env.media.recent().filter((job) => job.drive);
+    expect(jobs.map((job) => [job.target, job.drive?.name]).sort()).toEqual([
+      ["https://beelup.com/player.php?id=22&camara=der", "Fecha 5 - Cam 2.mp4"],
+      ["https://beelup.com/player.php?id=22&camara=izq", "Fecha 5 - Cam 1.mp4"],
+    ]);
+
+    env.ctx.turnId = "turn-4";
+    const onlyOne = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=1" });
+    expect(onlyOne).toMatchObject({ ok: true, items: [{ site: "Beelup", camera: "Central", duration: "55:00" }] });
+
+    env.ctx.turnId = "turn-5";
+    env.ctx.security.tainted = true;
+    expect(error(await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22" }))?.code).toBe("invalid_input");
+    const confirmed = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22", cameras: ["all"] });
+    expect(error(confirmed)?.code).toBe("needs_confirmation");
+    expect(env.cards[0]?.details).toContainEqual({ label: "Cámaras", value: "Todas (un video por cámara)" });
+
     await env.media.stop();
   });
 });

@@ -268,11 +268,36 @@ describe("web tools", () => {
     expect(store.list(ctx.now())).toHaveLength(1);
   });
 
-  it("web_video reads YouTube, refuses other sites and explains failures", async () => {
+  it("web_video reads YouTube and Beelup cameras, refuses other sites and explains failures", async () => {
     const info = { title: "Charla", subtitles: "uno dos tres", subtitleLanguage: "es", subtitleLanguages: ["es"], live: false };
-    const { call } = setup({ videoInfo: async (url) => (url.includes("private") ? Promise.reject(new DownloadError("login")) : info) });
+    const { call } = setup({
+      videoInfo: async (url) => (url.includes("private") ? Promise.reject(new DownloadError("login")) : info),
+      beelup: {
+        cameras: async () => ({
+          title: "Cancha Norte / Sábado 16:00",
+          cameras: [
+            { number: 1, id: "izq", label: "Cam 1", playlist: "#EXTM3U", seconds: 3300 },
+            { number: 2, id: "der", label: "Cam 2", playlist: "#EXTM3U", seconds: 3302 },
+          ],
+        }),
+      },
+    });
     const ok = await call("web_video", { url: "https://www.youtube.com/watch?v=abc" });
     expect(ok).toMatchObject({ ok: true, items: [{ title: "Charla", subtitles: "uno dos tres", subtitleLanguage: "es" }] });
+    const beelup = await call("web_video", { url: "https://beelup.com/player.php?id=38073765" });
+    expect(beelup).toMatchObject({
+      ok: true,
+      items: [
+        {
+          site: "Beelup",
+          title: "Cancha Norte / Sábado 16:00",
+          cameras: [
+            { number: 1, id: "izq", label: "Cam 1", duration: "55:00" },
+            { number: 2, id: "der", label: "Cam 2", duration: "55:02" },
+          ],
+        },
+      ],
+    });
     expect(await call("web_video", { url: "https://vimeo.com/123" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(await call("web_video", { url: "https://www.youtube.com/watch?v=private" })).toMatchObject({ ok: false, error: { message: expect.stringContaining("sesión") } });
   });
