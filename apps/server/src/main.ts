@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { monitorEventLoopDelay } from "node:perf_hooks";
@@ -31,6 +31,8 @@ import { TransferStore } from "./transfers/transfer-store.js";
 import { TransferPreviews } from "./transfers/transfer-previews.js";
 import { MediaConverter } from "./downloads/media-converter.js";
 import { MediaDownloader } from "./downloads/media-downloader.js";
+import { safeFetch } from "./web/safe-fetch.js";
+import { WebReader } from "./web/web-reader.js";
 import { MediaChoices } from "./downloads/media-choices.js";
 import { MediaQueue } from "./downloads/media-queue.js";
 import { BeelupSource } from "./downloads/beelup.js";
@@ -171,8 +173,21 @@ const transferSender = new TransferSender({
 });
 const ytdlp = process.env.YTDLP_BIN;
 const ytdlpUpdater = ytdlp ? new YtDlpUpdater({ dir: join(config.dataDir, "yt-dlp-builds"), bundled: ytdlp }) : undefined;
-const media =
+const downloader =
   ytdlp && existsSync(ytdlp)
+    ? new MediaDownloader({
+        bin: ytdlp,
+        cacheDir: join(config.dataDir, "yt-dlp-cache"),
+        maxBytes: 8 * 1024 ** 3,
+        timeoutMs: 2 * 3_600_000,
+        ...(process.env.YTDLP_YOUTUBE_PROXY ? { youtubeProxy: process.env.YTDLP_YOUTUBE_PROXY } : {}),
+        ...(process.env.YTDLP_WARP_CONTROL ? { heal: warpHealer(process.env.YTDLP_WARP_CONTROL) } : {}),
+        freshBin: () => ytdlpUpdater?.freshBin() ?? Promise.resolve(undefined),
+        ...(process.env.YTDLP_COOKIES_FILE ? { cookiesFile: process.env.YTDLP_COOKIES_FILE } : {}),
+      })
+    : undefined;
+const media =
+  downloader
     ? new MediaQueue({
         db,
         store: transfers,
@@ -187,16 +202,7 @@ const media =
           rmSync(join(transfersDir, transfer.uploadId), { force: true });
           transferPreviews.remove(transfer.uploadId);
         },
-        downloader: new MediaDownloader({
-          bin: ytdlp,
-          cacheDir: join(config.dataDir, "yt-dlp-cache"),
-          maxBytes: 8 * 1024 ** 3,
-          timeoutMs: 2 * 3_600_000,
-          ...(process.env.YTDLP_YOUTUBE_PROXY ? { youtubeProxy: process.env.YTDLP_YOUTUBE_PROXY } : {}),
-          ...(process.env.YTDLP_WARP_CONTROL ? { heal: warpHealer(process.env.YTDLP_WARP_CONTROL) } : {}),
-          freshBin: () => ytdlpUpdater?.freshBin() ?? Promise.resolve(undefined),
-          ...(process.env.YTDLP_COOKIES_FILE ? { cookiesFile: process.env.YTDLP_COOKIES_FILE } : {}),
-        }),
+        downloader,
       })
     : undefined;
 
@@ -213,6 +219,24 @@ const services: ToolServices = {
   gmail: gmail.service,
   youtube,
   transfers: { store: transfers, dir: transfersDir, publicOrigin: config.publicOrigin, sender: transferSender, ...(media ? { media, choices: mediaChoices } : {}) },
+  web: {
+    reader: new WebReader(),
+    fetchFile: (url, options) => safeFetch(url, options),
+    ...(downloader
+      ? {
+          videoInfo: async (url, site, language, signal) => {
+            const parent = join(config.dataDir, "web-tmp");
+            mkdirSync(parent, { recursive: true });
+            const dir = mkdtempSync(join(parent, "video-"));
+            try {
+              return await downloader.info(url, site, dir, language, signal);
+            } finally {
+              rmSync(dir, { recursive: true, force: true });
+            }
+          },
+        }
+      : {}),
+  },
 };
 
 const workDb = config.tasks ? openMigratedDatabase(join(config.tasks.workDir, "work.db"), workMigrations) : undefined;

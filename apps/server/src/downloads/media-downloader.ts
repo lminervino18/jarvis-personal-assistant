@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import type { MediaFormat } from "@jarvis/contracts";
+import { readVideoInfo, type VideoInfo } from "./video-info.js";
 
 /** Sites yt-dlp downloads from. */
 export type VideoSite = "YouTube" | "X" | "Instagram";
@@ -107,6 +108,7 @@ export function failureOf(output: string): DownloadFailure {
 const RECOVERABLE: ReadonlySet<DownloadFailure> = new Set(["blocked", "offline", "outdated", "login", "failed"]);
 const TUNNEL_FAILURES: ReadonlySet<DownloadFailure> = new Set(["blocked", "offline"]);
 const MAX_HEALS = 2;
+const INFO_TIMEOUT_MS = 90_000;
 
 export interface MediaDownloaderOptions {
   /** The yt-dlp executable. */
@@ -209,6 +211,93 @@ export class MediaDownloader {
       }
     }
     throw new DownloadError(last);
+  }
+
+  /** Arguments that only read a video's title, description and subtitles; nothing is downloaded. */
+  infoArgs(url: string, site: VideoSite, dir: string, language: string | undefined, proxy: string | undefined): string[] {
+    const { options } = this;
+    const cookies = options.cookiesFile && existsSync(options.cookiesFile) ? join(dir, "cookies.txt") : undefined;
+    if (cookies && options.cookiesFile) copyFileSync(options.cookiesFile, cookies);
+    return [
+      url,
+      "--use-extractors",
+      EXTRACTORS[site],
+      "--no-playlist",
+      "--no-warnings",
+      "--color",
+      "never",
+      "--js-runtimes",
+      "node",
+      "--cache-dir",
+      options.cacheDir,
+      "--socket-timeout",
+      "15",
+      "--extractor-retries",
+      "1",
+      "--skip-download",
+      "--no-simulate",
+      "--write-subs",
+      "--write-auto-subs",
+      "--sub-langs",
+      language ? `${language}.*,${language}` : "es.*,es,en.*,en",
+      "--sub-format",
+      "vtt",
+      "-o",
+      join(dir, "video.%(ext)s"),
+      "--print",
+      "[info] %(.{title,description,channel,uploader,duration,upload_date,view_count,thumbnail,language,is_live})j",
+      ...(proxy ? ["--proxy", proxy] : []),
+      ...(cookies ? ["--cookies", cookies] : []),
+    ];
+  }
+
+  /** Reads a video's title, description and subtitles through the same routes a download takes. */
+  async info(url: string, site: VideoSite, dir: string, language: string | undefined, signal: AbortSignal): Promise<VideoInfo> {
+    let last: DownloadFailure = "failed";
+    for (const proxy of this.routes(site)) {
+      try {
+        return await this.readInfo(url, site, dir, language, proxy, signal);
+      } catch (error) {
+        const reason = error instanceof DownloadError ? error.reason : "failed";
+        if (!RECOVERABLE.has(reason) && reason !== "unavailable") throw error;
+        last = reason;
+        if (reason === "unavailable" || reason === "cancelled") break;
+      }
+    }
+    throw new DownloadError(last);
+  }
+
+  private readInfo(url: string, site: VideoSite, dir: string, language: string | undefined, proxy: string | undefined, signal: AbortSignal): Promise<VideoInfo> {
+    if (signal.aborted) return Promise.reject(new DownloadError("cancelled"));
+    const spawnFn = this.options.spawnFn ?? spawn;
+    return new Promise((resolve, reject) => {
+      const child = spawnFn(this.options.bin, this.infoArgs(url, site, dir, language, proxy), { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+      let printed = "";
+      let errors = "";
+      let ended: DownloadFailure | undefined;
+      const stop = (reason: DownloadFailure) => {
+        ended = reason;
+        child.kill("SIGKILL");
+      };
+      const timer = setTimeout(() => stop("timeout"), INFO_TIMEOUT_MS);
+      const onAbort = () => stop("cancelled");
+      signal.addEventListener("abort", onAbort, { once: true });
+      child.stdout?.on("data", (chunk: Buffer) => {
+        printed = (printed + chunk.toString("utf8")).slice(-200_000);
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        errors = (errors + chunk.toString("utf8")).slice(-8000);
+      });
+      child.on("error", () => stop("failed"));
+      child.on("close", () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        if (ended) return reject(new DownloadError(ended));
+        const info = readVideoInfo(printed, dir, language);
+        if (info) return resolve(info);
+        reject(new DownloadError(failureOf(errors)));
+      });
+    });
   }
 
   private attempt(bin: string, job: DownloadRequest, dir: string, proxy: string | undefined, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<DownloadedFile> {

@@ -20,6 +20,7 @@ import type { VideoStore } from "../videos/video-store.js";
 import type { EditStore } from "../edits/edit-store.js";
 import type { ChatStudies } from "../integrations/whatsapp/chat-study.js";
 import type { VoiceNoteMaker } from "../voice/voice-note.js";
+import type { WebServices } from "./web-tools.js";
 
 /** Per-turn security state. Once tainted, state-changing tools need owner confirmation. */
 export interface TurnSecurityState {
@@ -75,6 +76,8 @@ export interface ToolServices {
   drive?: DriveServices;
   /** Files passing between the owner's devices, and the links to upload or share them. */
   transfers?: TransferServices;
+  /** Reads any public link: pages, their images and videos. */
+  web?: WebServices;
   /** Image generation on the owner's ChatGPT plan, with the OpenAI API as fallback. */
   images?: Pick<ImageService, "start">;
   aiVideos?: Pick<AiVideoService, "start">;

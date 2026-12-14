@@ -575,6 +575,24 @@ export const toolInputs = {
     amountUsd: z.number().positive().max(1_000_000).optional().describe("Cuánto cobró, en dólares; obligatorio para pasarlo a Cobrado"),
     meetingAt: z.iso.datetime({ offset: true }).optional().describe("Cuándo es la reunión, con zona horaria; la agenda con su Meet"),
   },
+  web_read: {
+    url: z.string().trim().min(8).max(2000).describe("Link de la página (http o https)"),
+    render: z.boolean().optional().describe("true para forzar la lectura con navegador del lado de Jina cuando la lectura rápida salió incompleta"),
+    maxChars: z.number().int().min(500).max(40_000).optional().describe("Largo máximo del texto devuelto; 12000 por defecto"),
+    offset: z.number().int().min(0).max(2_000_000).optional().describe("Desde qué caracter seguir leyendo una página larga"),
+  },
+  web_images: {
+    urls: z.array(z.string().trim().min(8).max(2000)).min(1).max(4).describe("Links directos a imágenes (los de 'images' de web_read o uno que dio el dueño), hasta 4"),
+  },
+  web_images_save: {
+    urls: z.array(z.string().trim().min(8).max(2000)).min(1).max(20).describe("Links directos a las imágenes que el dueño quiere guardar en Archivos"),
+  },
+  web_video: {
+    url: z.string().trim().min(8).max(2000).describe("Link de un video de YouTube, X o Instagram"),
+    language: z.string().trim().min(2).max(8).optional().describe("Idioma de los subtítulos, por ejemplo «es» o «en»; el del video por defecto"),
+    maxChars: z.number().int().min(500).max(40_000).optional().describe("Largo máximo de los subtítulos devueltos; 15000 por defecto"),
+    offset: z.number().int().min(0).max(2_000_000).optional().describe("Desde qué caracter seguir leyendo unos subtítulos largos"),
+  },
   page_list: {},
   page_responses: {
     slug: PageSlug,
@@ -607,6 +625,9 @@ export const untrustedContentTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "transfer_suggest",
   "app_list",
   "work_list",
+  "web_read",
+  "web_images",
+  "web_video",
 ]);
 
 /** Built-in Claude tools the runtime may expose. They are all treated as untrusted sources. */
@@ -663,6 +684,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "transfer_convert",
   "transfer_send",
   "transfer_edit",
+  "web_images_save",
   "app_create",
   "app_update",
   "app_stop",
