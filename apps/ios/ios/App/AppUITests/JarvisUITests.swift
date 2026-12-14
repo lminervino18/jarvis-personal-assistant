@@ -28,6 +28,7 @@ final class JarvisUITests: XCTestCase {
         }
         settings()
         openFromNotification()
+        callFromOutside()
     }
 
     private func logIn() throws {
@@ -87,6 +88,23 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the notification did not open the app")
         XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 10), "the notification did not open the agenda")
         shot("18-agenda-desde-aviso")
+    }
+
+    private func callFromOutside() {
+        app.terminate()
+        app.launchArguments = ["-JarvisLaunchAction", "call"]
+        app.launch()
+        let microphone = springboard.alerts.buttons["Allow"]
+        if microphone.waitForExistence(timeout: 20) {
+            shot("19-permiso-microfono", settle: 0.3)
+            microphone.tap()
+        }
+        let hangUp = app.buttons["Colgar"]
+        XCTAssertTrue(hangUp.waitForExistence(timeout: 30), "the call did not open")
+        shot("20-llamada", settle: 3)
+        XCTAssertTrue(hangUp.exists, "the call closed by itself")
+        hangUp.tap()
+        XCTAssertTrue(hangUp.waitForNonExistence(timeout: 5), "the call did not hang up")
     }
 
     private func open(_ section: String) {
