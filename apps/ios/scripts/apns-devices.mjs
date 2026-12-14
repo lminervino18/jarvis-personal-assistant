@@ -12,3 +12,7 @@ console.warn(
     ? activities.map((row) => `Live Activity: ${row.kind}, ${row.environment}, ${row.ended_at ? "ended" : "open"}`).join("\n")
     : "Live Activity: none registered",
 );
+const tokens = db.prepare("SELECT COUNT(*) AS n FROM devices WHERE scopes IS NOT NULL AND revoked_at IS NULL").get();
+console.warn(`Share token: ${tokens.n ? "kept" : "none"}`);
+const shared = db.prepare("SELECT media_type, size FROM transfers WHERE origin = 'phone'").all();
+console.warn(shared.length ? shared.map((row) => `Shared from the phone: ${row.media_type}, ${row.size} bytes`).join("\n") : "Shared from the phone: nothing");

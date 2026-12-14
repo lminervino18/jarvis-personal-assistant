@@ -5,6 +5,7 @@ import XCTest
 final class JarvisUITests: XCTestCase {
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    private let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
     private let sections = ["Agenda", "Archivos", "Creaciones", "Trabajo", "Construir"]
 
     override func setUpWithError() throws {
@@ -13,6 +14,7 @@ final class JarvisUITests: XCTestCase {
 
     override func record(_ issue: XCTIssue) {
         save(app.debugDescription, as: "failure-tree.txt")
+        if photos.state == .runningForeground { save(photos.debugDescription, as: "failure-photos-tree.txt") }
         super.record(issue)
     }
 
@@ -27,6 +29,7 @@ final class JarvisUITests: XCTestCase {
             close(section)
         }
         settings()
+        try shareFromPhotos()
         openFromNotification()
         callFromOutside()
         try buildActivity()
@@ -88,11 +91,11 @@ final class JarvisUITests: XCTestCase {
         markReadyForPush()
         let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "agenda de hoy")).firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 30), "the notification never showed")
-        shot("17-aviso", settle: 0.6)
+        shot("22-aviso", settle: 0.6)
         banner.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the notification did not open the app")
         XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 10), "the notification did not open the agenda")
-        shot("18-agenda-desde-aviso")
+        shot("23-agenda-desde-aviso")
     }
 
     private func callFromOutside() {
@@ -101,12 +104,12 @@ final class JarvisUITests: XCTestCase {
         app.launch()
         let microphone = springboard.alerts.buttons["Allow"]
         if microphone.waitForExistence(timeout: 20) {
-            shot("19-permiso-microfono", settle: 0.3)
+            shot("24-permiso-microfono", settle: 0.3)
             microphone.tap()
         }
         let hangUp = app.buttons["Colgar"]
         XCTAssertTrue(hangUp.waitForExistence(timeout: 30), "the call did not open")
-        shot("20-llamada", settle: 3)
+        shot("25-llamada", settle: 3)
         XCTAssertTrue(hangUp.exists, "the call closed by itself")
         hangUp.tap()
         XCTAssertTrue(hangUp.waitForNonExistence(timeout: 5), "the call did not hang up")
@@ -126,11 +129,11 @@ final class JarvisUITests: XCTestCase {
         try XCTUnwrap(send, "Construir has no send button").tap()
         let request = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Quiero la agenda")).firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 15), "the request did not reach Construir")
-        shot("21-construir-pedido")
+        shot("26-construir-pedido")
         XCUIDevice.shared.press(.home)
-        shot("22-isla-en-cola", settle: 1.5)
+        shot("27-isla-en-cola", settle: 1.5)
         XCTAssertTrue(liveActivity("Quiero la agenda").waitForExistence(timeout: 10), "Construir's Live Activity did not start")
-        shot("23-actividad-en-cola", settle: 0.6)
+        shot("28-actividad-en-cola", settle: 0.6)
         XCUIDevice.shared.press(.home)
 
         app.terminate()
@@ -138,14 +141,68 @@ final class JarvisUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the app did not open again")
         XCUIDevice.shared.press(.home)
-        shot("24-isla-trabajando", settle: 1.5)
+        shot("29-isla-trabajando", settle: 1.5)
         let working = liveActivity("Probando el cambio")
         XCTAssertTrue(working.waitForExistence(timeout: 10), "the server's update did not reach the Live Activity")
-        shot("25-actividad-trabajando", settle: 0.6)
+        shot("30-actividad-trabajando", settle: 0.6)
         working.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the Live Activity did not open the app")
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "the Live Activity did not open Construir")
-        shot("26-construir-desde-actividad")
+        shot("31-construir-desde-actividad")
+    }
+
+    /// Shares the synthetic photo (`apps/ios/fixtures/share-photo.jpg`) from Photos to JARVIS and finds it in Archivos.
+    private func shareFromPhotos() throws {
+        photos.launch()
+        for label in ["Continue", "Not Now"] {
+            let prompt = photos.buttons[label]
+            if prompt.waitForExistence(timeout: 2) { prompt.tap() }
+        }
+        let thumbnails = photos.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo"))
+        XCTAssertTrue(thumbnails.firstMatch.waitForExistence(timeout: 15), "Photos shows no photo")
+        try XCTUnwrap(thumbnails.allElementsBoundByIndex.last { $0.isHittable }, "no photo can be opened").tap()
+        let share = photos.buttons["Share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10), "the photo has no Share button")
+        shot("17-foto")
+        share.tap()
+        let jarvis = shareTarget()
+        shot("18-hoja-compartir", settle: 0.6)
+        jarvis.tap()
+        let send = photos.buttons["Mandar"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 20), "Compartir con JARVIS did not open")
+        shot("19-compartir-con-jarvis", settle: 0.6)
+        send.tap()
+        let saved = photos.staticTexts["Quedó en Archivos."].firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 30), "JARVIS did not take the photo")
+        shot("20-compartido", settle: 0.2)
+        XCTAssertTrue(send.waitForNonExistence(timeout: 10), "Compartir con JARVIS did not close")
+
+        app.activate()
+        open("Archivos")
+        let photo = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", ".jp")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15), "the shared photo is not in Archivos")
+        shot("21-archivos-con-la-foto")
+        close("Archivos")
+    }
+
+    /// JARVIS in the share sheet's row of apps, scrolled into view, or from «More» when it is not in the row.
+    private func shareTarget() -> XCUIElement {
+        let named = NSPredicate(format: "label == %@", "JARVIS")
+        let inRow = photos.descendants(matching: .any).matching(named).firstMatch
+        if !inRow.waitForExistence(timeout: 10) {
+            photos.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "More")).firstMatch.tap()
+            let listed = photos.descendants(matching: .any).matching(named).firstMatch
+            XCTAssertTrue(listed.waitForExistence(timeout: 10), "JARVIS is not in the share sheet")
+            return listed
+        }
+        for _ in 0..<5 where !inRow.isHittable {
+            let row = photos.coordinate(withNormalizedOffset: .zero)
+            let width = photos.frame.width
+            row.withOffset(CGVector(dx: width * 0.85, dy: inRow.frame.midY))
+                .press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: width * 0.15, dy: inRow.frame.midY)))
+        }
+        XCTAssertTrue(inRow.isHittable, "JARVIS cannot be reached in the share sheet")
+        return inRow
     }
 
     /// Pulls down the Notification Center, where the Live Activity shows as on the Lock Screen.

@@ -59,6 +59,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcrun simctl ui "$device" appearance light
           xcrun simctl keychain "$device" add-root-cert "$TLS_DIR/ca.pem"
+          xcrun simctl addmedia "$device" apps/ios/fixtures/share-photo.jpg
           echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Walk through the app
         run: |
@@ -67,7 +68,7 @@ jobs:
           (
             for _ in $(seq 1 1200); do
               if [ -f shots/push-ready ]; then
-                xcrun simctl push "$DEVICE" com.lminervino18.jarvis apps/ios/scripts/agenda-push.json
+                xcrun simctl push "$DEVICE" com.lminervino18.jarvis apps/ios/scripts/agenda-push.json > shots/push.log 2>&1
                 exit 0
               fi
               sleep 1
@@ -82,14 +83,16 @@ jobs:
             CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
           kill -INT "$recorder" && wait "$recorder" || true
           exit $status
-      - name: Check whether the iPhone registered for notifications and Live Activities
+      - name: Check what the iPhone registered and shared
         if: always()
         run: |
           data=$(sed -n 's/^JARVIS test data in //p' shots/stack.log)
           node apps/ios/scripts/apns-devices.mjs "$data" 2>&1 | tee shots/apns-devices.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the app's log
         if: always()
-        run: xcrun simctl spawn "$DEVICE" log show --last 15m --predicate 'process == "App"' --style compact > shots/app.log 2>&1 || true
+        run: |
+          xcrun simctl spawn "$DEVICE" log show --last 20m --predicate 'process == "App" OR process == "JarvisShare"' --style compact > shots/app.log 2>&1 || true
+          xcrun simctl spawn "$DEVICE" log show --last 20m --predicate 'subsystem == "com.apple.UserNotifications" AND eventMessage CONTAINS "jarvis"' --style compact > shots/notifications.log 2>&1 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
