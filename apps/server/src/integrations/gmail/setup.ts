@@ -33,6 +33,8 @@ export interface GmailAccountSummary {
   drive: boolean;
   /** The account granted `gmail.modify` to label, archive and trash mail. */
   manage: boolean;
+  /** The personal account granted the scope that mirrors the agenda to the JARVIS calendar. */
+  calendar: boolean;
 }
 
 export interface GmailIntegration {
@@ -111,7 +113,7 @@ export function createGmailIntegration(deps: GmailIntegrationDeps): GmailIntegra
           : { provider: "calendar", status: "disconnected", detail: "Se conecta reconectando la cuenta de Google personal desde Configuración." },
       ],
     },
-    accounts: () => accounts.list().map(({ label, email, status }) => ({ label, email, status, drive: driveReady(label), manage: manageReady(label) })),
+    accounts: () => accounts.list().map(({ label, email, status }) => ({ label, email, status, drive: driveReady(label), manage: manageReady(label), calendar: label === "personal" && calendarReady() })),
     statusSource: service,
     registerRoutes: (app, helpers) => registerGoogleRoutes(app, helpers, { connector, publicOrigin: deps.publicOrigin }),
   };

@@ -17,7 +17,7 @@ const NO_ACTIONS: CardActions = {
   say: () => {},
 };
 
-type Provider = "github" | "gmail-personal" | "gmail-work" | "drive" | "whatsapp";
+type Provider = "github" | "gmail-personal" | "gmail-work" | "drive" | "calendar" | "whatsapp";
 type Step = "idle" | "armed" | "busy";
 type Status = "connected" | "warning" | "off";
 
@@ -39,9 +39,10 @@ const whatsappStatus: Record<string, { status: Status; text: string }> = {
 /** What the footer explains while a «Desconectar» waits for its second tap. */
 const ARMED_HELP: Record<Provider, string> = {
   github: "Tocá «Confirmar» para desconectar GitHub. Después hay que volver a conectarlo.",
-  "gmail-personal": "Tocá «Confirmar» para desconectar tu Google personal: Gmail personal y Drive van juntos.",
+  "gmail-personal": "Tocá «Confirmar» para desconectar tu Google personal: Gmail personal, Drive y el calendario van juntos.",
   "gmail-work": "Tocá «Confirmar» para desconectar el Gmail de trabajo.",
-  drive: "Drive usa tu Google personal: «Confirmar» desconecta Gmail personal y Drive juntos.",
+  drive: "Drive usa tu Google personal: «Confirmar» desconecta Gmail personal, Drive y el calendario juntos.",
+  calendar: "El calendario usa tu Google personal: «Confirmar» desconecta Gmail personal, Drive y el calendario juntos.",
   whatsapp:
     "WhatsApp se desvincula desde el celu: WhatsApp › Dispositivos vinculados › Jarvis › Cerrar sesión. Vincular y desvincular seguido puede hacer que WhatsApp restrinja la cuenta.",
 };
@@ -133,7 +134,7 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
     setArmed(null);
     setBusy(provider);
     setError(null);
-    const done = await disconnect(provider === "drive" ? "gmail-personal" : provider);
+    const done = await disconnect(provider === "drive" || provider === "calendar" ? "gmail-personal" : provider);
     setBusy(null);
     if (!done) setError("No pude desconectarla. Probá de nuevo.");
     refresh();
@@ -164,6 +165,7 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
   const whatsappAccount = whatsapp?.account ? (whatsapp.account.name ? `${whatsapp.account.name} · +${whatsapp.account.number}` : `+${whatsapp.account.number}`) : null;
   const personal = gmail.accounts.find((item) => item.label === "personal");
   const driveConnected = personal?.status === "connected" && personal.drive;
+  const calendarConnected = personal?.status === "connected" && personal.calendar;
 
   return (
     <div className="group">
@@ -221,6 +223,23 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
           account={driveConnected ? personal.email : null}
           status={driveConnected ? "connected" : "off"}
           action={driveConnected ? <DisconnectButton app="Google Drive" step={step("drive")} onClick={() => void remove("drive")} /> : <ConnectButton href={gmailConnectUrl("personal")} />}
+        />
+      )}
+
+      {gmail.available && (
+        <ConnectionRow
+          logo="calendar"
+          app="Google Calendar"
+          account={calendarConnected ? personal.email : null}
+          status={calendarConnected ? "connected" : "off"}
+          statusText={calendarConnected ? "Tu agenda en el calendario «JARVIS»" : undefined}
+          action={
+            calendarConnected ? (
+              <DisconnectButton app="Google Calendar" step={step("calendar")} onClick={() => void remove("calendar")} />
+            ) : (
+              <ConnectButton href={gmailConnectUrl("personal")} />
+            )
+          }
         />
       )}
 
