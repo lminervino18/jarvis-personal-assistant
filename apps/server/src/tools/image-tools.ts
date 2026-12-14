@@ -8,7 +8,6 @@ import { defineTool, type ToolContext } from "./types.js";
 import { whatsappRecipient } from "./whatsapp-tools.js";
 
 const SOURCE = { provider: "images" };
-const QUALITY_NAMES = { low: "baja", medium: "media", high: "alta" } as const;
 const MAX_REFERENCES = 4;
 
 function references(ctx: ToolContext, input: ToolInput<"image_create">): ImageFile[] | string {
@@ -40,18 +39,6 @@ export const imageCreate = defineTool({
       return { refused: fail("not_found", message) };
     }
   },
-  needsConfirmation: (input) => input.sendTo !== undefined || input.then !== undefined,
-  describe(ctx, input) {
-    return {
-      title: "Crear imagen",
-      summary: input.prompt.slice(0, 120),
-      details: [
-        { label: "Calidad", value: QUALITY_NAMES[input.quality ?? "medium"] },
-        ...(input.sendTo ? [{ label: "Para", value: whatsappRecipient(ctx, input.sendTo.to).name }] : []),
-        ...(input.then ? [{ label: "Después", value: input.then }] : []),
-      ],
-    };
-  },
   async execute(ctx, input) {
     const images = ctx.services.images;
     if (!images) return fail("disabled", "La generación de imágenes no está configurada en el servidor.");
@@ -65,7 +52,6 @@ export const imageCreate = defineTool({
       format: input.format ?? "square",
       ...(sendTo ? { sendTo } : {}),
       ...(input.then ? { then: input.then } : {}),
-      skipConfirmations: ctx.security.skipConfirmations === true,
     });
     return ok(SOURCE, [{ status: "generating", references: files.length, ...(sendTo ? { sendTo: sendTo.name } : {}), ...(input.then ? { then: input.then } : {}) }], {
       note: input.then

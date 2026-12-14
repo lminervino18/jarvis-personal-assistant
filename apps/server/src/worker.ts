@@ -61,7 +61,7 @@ const dispatcher = new OutboxDispatcher({
   log: logger,
   sender: config.vapid ? createWebPushSender(config.vapid) : undefined,
   apns: config.apns ? createApnsSender(config.apns) : undefined,
-  pendingApprovals: (now) => countPendingApprovals(db, workDb, now),
+  pendingApprovals: () => countPendingApprovals(workDb),
   notificationLevels: () => notificationSettings.read(),
 });
 

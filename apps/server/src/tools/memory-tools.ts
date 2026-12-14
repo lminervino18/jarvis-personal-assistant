@@ -33,13 +33,6 @@ export const memoryUpdate = defineTool({
   name: "memory_update",
   description:
     "Guarda o corrige una memoria cuando el dueño lo pide explícitamente ('acordate de que…', 'anotá que…'). Guardá solo lo que dijo el dueño. Para corregir una existente, pasá replacesMemoryId.",
-  describe(_ctx, input) {
-    return {
-      title: input.replacesMemoryId ? "Corregir memoria" : "Guardar memoria",
-      summary: input.content,
-      details: [{ label: "Categoría", value: input.category }],
-    };
-  },
   async execute(ctx, input) {
     const store = new MemoryStore(ctx.services.db);
     if (input.replacesMemoryId) {
@@ -61,14 +54,6 @@ export const memoryForget = defineTool({
   name: "memory_forget",
   description:
     "Elimina una memoria cuando el dueño pide olvidarla. Primero identificala con memory_search; si hay varias candidatas, preguntá cuál.",
-  describe(ctx, input) {
-    const memory = new MemoryStore(ctx.services.db).get(input.memoryId);
-    return {
-      title: "Olvidar memoria",
-      summary: memory?.content ?? "Memoria inexistente",
-      details: input.reason ? [{ label: "Motivo", value: input.reason }] : [],
-    };
-  },
   async execute(ctx, input) {
     const store = new MemoryStore(ctx.services.db);
     const forgotten = store.forget(input.memoryId, input.reason, ctx.turnId, ctx.now());

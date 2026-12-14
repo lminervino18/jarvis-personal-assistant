@@ -81,14 +81,6 @@ const scenarios: { match: RegExp; build(): ActivityScenario }[] = [
     match: /desconocid/,
     build: () => ({ changes: run("a", "herramienta_nueva_sin_logo", 1, 3), replyAt: 4, text: "Usé una herramienta que todavía no tiene ícono propio (ficticio)." }),
   },
-  {
-    match: /confirmar/,
-    build: () => ({
-      changes: [...run("a", "gmail_search", 1, 2), { at: 3, call: "b", tool: "gmail_send", phase: "preparing" }, { at: 3.4, call: "b", tool: "gmail_send", phase: "running" }, { at: 4, call: "b", tool: "gmail_send", phase: "needs_approval" }],
-      replyAt: 5,
-      text: "Dejé el correo listo; falta que lo confirmes (ficticio).",
-    }),
-  },
 ];
 
 /** The scripted tool activity for a message, if its words ask for one. */

@@ -21,14 +21,6 @@ const reminderStatus: Record<Of<"reminder">["status"], string> = {
   missed: "Se pasó",
 };
 
-const confirmStatus: Record<Of<"confirm">["status"], string> = {
-  pending: "Esperando tu respuesta",
-  confirmed: "Confirmado",
-  rejected: "Rechazado",
-  expired: "Venció",
-  failed: "No se pudo completar",
-};
-
 const integrationStatus: Record<Of<"integration">["status"], string> = {
   connected: "Conectado",
   disconnected: "Desconectado",
@@ -64,21 +56,6 @@ function ExternalLink({ href, children }: { href: string | undefined; children: 
 }
 
 /** A pending action as a line in the chat: the owner answers "ok", or says what to change, by text or voice. */
-function ConfirmCard({ card }: { card: Of<"confirm"> }) {
-  const expired = card.status === "pending" && Date.parse(card.expiresAt) <= Date.now();
-  const pending = card.status === "pending" && !expired;
-  const details = card.details.map((detail) => `${detail.label}: ${detail.value}`).join(" · ");
-  return (
-    <p className="inline-confirm" data-status={expired ? "expired" : card.status} role="status">
-      <strong>{pending ? "Esperando tu OK" : expired ? confirmStatus.expired : confirmStatus[card.status]}</strong>
-      {" · "}
-      {card.title}. {card.summary}
-      {details && <span className="inline-confirm-details">{details}</span>}
-      {pending && <span className="inline-confirm-hint">Decime «ok» o qué querés cambiar.</span>}
-    </p>
-  );
-}
-
 function ReminderCard({ card }: { card: Of<"reminder"> }) {
   return (
     <section className="card" aria-label="Recordatorio">
@@ -432,8 +409,6 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
   switch (card.kind) {
     case "youtube":
       return <YoutubeCard card={card} actions={actions} />;
-    case "confirm":
-      return <ConfirmCard card={card} />;
     case "reminder":
       return <ReminderCard card={card} />;
     case "event":

@@ -204,8 +204,6 @@ function onDone(state: ThreadState, event: ServerEvent<"assistant.done">, receiv
 /** Identity of cards whose later versions replace earlier ones. */
 export function cardIdentity(card: Card): string | null {
   switch (card.kind) {
-    case "confirm":
-      return `confirm:${card.actionId}`;
     case "youtube":
       return `youtube:${card.requestId}`;
     case "reminder":
@@ -267,13 +265,13 @@ function settleTurn(state: ThreadState, turnId: string): ThreadState {
   return { ...state, transcript, messages: replaceAt(state.messages, index, { ...message, streaming: false }) };
 }
 
-const SINGLE_INSTANCE_KINDS = new Set<Card["kind"]>(["confirm", "youtube", "task", "video", "app"]);
+const SINGLE_INSTANCE_KINDS = new Set<Card["kind"]>(["youtube", "task", "video", "app"]);
 /** Kinds shown at their newest mention instead of their first (a video moves down to its «listo» notice). */
 const FOLLOW_LATEST_KINDS = new Set<Card["kind"]>(["video", "app"]);
 
 /**
- * Confirmation, player, task and video cards are shown once with the latest version received (e.g. a
- * confirmation that later became "confirmed", a task that got published). Most stay where they first
+ * Player, task and video cards are shown once with the latest version received (e.g. a
+ * a task that got published). Most stay where they first
  * appeared; videos move to their newest mention.
  */
 export function threadView(messages: ThreadMessage[]): ThreadMessage[] {

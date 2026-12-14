@@ -10,7 +10,7 @@ const ANNOUNCEMENTS: Partial<Record<ActivityTone, string>> = {
 
 function ToneMark({ tone }: { tone: ActivityTone }) {
   if (tone === "working") return <span className="activity-spinner" aria-hidden="true" />;
-  const path = tone === "done" ? toneGlyphs.done : tone === "problem" ? toneGlyphs.problem : tone === "approval" ? toneGlyphs.approval : tone === "offline" ? toneGlyphs.offline : toneGlyphs.cancelled;
+  const path = tone === "done" ? toneGlyphs.done : tone === "problem" ? toneGlyphs.problem : tone === "offline" ? toneGlyphs.offline : toneGlyphs.cancelled;
   return (
     <span className="activity-mark" aria-hidden="true">
       <GlyphIcon path={path} size={14} />

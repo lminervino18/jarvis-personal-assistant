@@ -83,7 +83,6 @@ export const driveSearch = defineTool({
 export const driveCreateFolder = defineTool({
   name: "drive_create_folder",
   description: "Crea una carpeta en Drive, dentro de la carpeta Jarvis salvo que el dueño indique otra (id o link). Usala para ordenar lo que guardás.",
-  describe: (_ctx, input) => ({ title: "Crear carpeta en Drive", summary: input.name, details: [] }),
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -95,10 +94,6 @@ export const driveUpload = defineTool({
   name: "drive_upload",
   description:
     "Sube a Drive archivos del chat (attachmentIds: fotos o archivos del dueño, imágenes generadas, archivos de WhatsApp) o de Archivos (transferIds: videos bajados, partidos de Beelup, lo que subió el dueño), de cualquier tamaño. Van a la carpeta Jarvis o a folderId, y dentro a folderPath («Solares/Fecha 3»), creando las carpetas que falten. Lo de Archivos sube en segundo plano y el dueño recibe el link al terminar; si ya estaba en esa carpeta no se sube de nuevo.",
-  describe: (_ctx, input) => {
-    const count = (input.attachmentIds?.length ?? 0) + (input.transferIds?.length ?? 0);
-    return { title: "Subir a Drive", summary: `${count} archivo(s)${input.folderPath ? ` a ${input.folderPath}` : ""}`, details: input.name ? [{ label: "Nombre", value: input.name }] : [] };
-  },
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -145,7 +140,6 @@ export const driveUploadStatus = defineTool({
 export const driveUpdate = defineTool({
   name: "drive_update",
   description: "Renombra y/o mueve un archivo o carpeta de Drive (id o link) a otra carpeta (id o link). Usala para ordenar.",
-  describe: (_ctx, input) => ({ title: "Cambiar en Drive", summary: input.name ? `Renombrar a «${input.name}»` : "Mover", details: [] }),
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -164,7 +158,6 @@ export const driveShare = defineTool({
   name: "drive_share",
   description:
     "Comparte un archivo o carpeta de Drive (id o link): con anyone, cualquiera con el link lo puede ver; con email, esa persona puede verlo (reader) o editarlo (writer). Devuelve el link para mandarlo, por ejemplo por WhatsApp.",
-  describe: (_ctx, input) => ({ title: "Compartir en Drive", summary: input.anyone ? "Cualquiera con el link puede verlo" : `Con ${input.email ?? "?"}`, details: [] }),
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;
@@ -248,7 +241,6 @@ export const driveDownload = defineTool({
 export const driveTrash = defineTool({
   name: "drive_trash",
   description: "Manda a la papelera de Drive un archivo o carpeta (id o link). Se puede recuperar desde la papelera durante 30 días.",
-  describe: (_ctx, input) => ({ title: "Mandar a la papelera de Drive", summary: input.fileId, details: [] }),
   async execute(ctx, input) {
     const { drive, label, error } = setup(ctx, input.account);
     if (error) return error;

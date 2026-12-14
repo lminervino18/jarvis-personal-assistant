@@ -202,7 +202,7 @@ describe("AntigravityRuntime & Monitor", () => {
       toolsetFor: () => ({
         server: {} as never,
         allowedTools: [],
-        security: { tainted: false, taintSources: new Set() },
+        security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
         codexTools: [{
           name: "clock_read",
           description: "Read clock",
@@ -288,7 +288,7 @@ describe("AntigravityRuntime & Monitor", () => {
       toolsetFor: () => ({
         server: {} as never,
         allowedTools: [],
-        security: { tainted: false, taintSources: new Set() },
+        security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
         codexTools: [{
           name: "secret_badge",
           description: "Devuelve el código de verificación actual de JARVIS",

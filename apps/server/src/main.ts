@@ -108,7 +108,6 @@ import { TaskService, type TaskOutcome } from "./tasks/task-service.js";
 import { TaskStore } from "./tasks/task-store.js";
 import { WorkLayout } from "./tasks/workspace.js";
 import { allTools } from "./tools/index.js";
-import { currentConfirmCard } from "./tools/runner.js";
 import type { ToolServices } from "./tools/types.js";
 import { OpenAiCompatibleStt } from "./voice/openai-stt.js";
 import { EngineTextToSpeech } from "./voice/engine-tts.js";
@@ -414,7 +413,7 @@ services.videos = videos;
 const edits = new EditStore(db);
 services.edits = edits;
 /** Set once the orchestrator exists: a turn of the main chat that carries on when background work ends. */
-const followUpTurn: { start?: (text: string, skipConfirmations: boolean) => Promise<void> } = {};
+const followUpTurn: { start?: (text: string) => Promise<void> } = {};
 {
   const whatsappOutbox = new WhatsAppOutbox(db);
   services.images = new ImageService({
@@ -424,7 +423,7 @@ const followUpTurn: { start?: (text: string, skipConfirmations: boolean) => Prom
     transfers: { store: transfers, dir: transfersDir },
     outbox: new Outbox(db),
     sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
-    followUp: ({ text, skipConfirmations }) => void followUpTurn.start?.(text, skipConfirmations),
+    followUp: ({ text }) => void followUpTurn.start?.(text),
     log: logger,
     ...(process.env.IMAGE_MODEL ? { model: process.env.IMAGE_MODEL } : {}),
   });
@@ -539,7 +538,7 @@ if (runtime.complete) {
     timezone: config.timezone,
     model: config.claude.summaryModel,
     log: logger,
-    onAnswered: (studies) => void followUpTurn.start?.(studyFollowUpPrompt(studies), false),
+    onAnswered: (studies) => void followUpTurn.start?.(studyFollowUpPrompt(studies)),
   });
   services.chatStudies.resume();
 }
@@ -575,12 +574,12 @@ const orchestrator = new ConversationOrchestrator({
   ...(Number(process.env.VOICE_ACK_AFTER_MS) > 0 ? { acknowledgeAfterMs: Number(process.env.VOICE_ACK_AFTER_MS) } : {}),
   ...(Number(process.env.VOICE_TOOL_ACK_AFTER_MS) > 0 ? { toolAcknowledgeAfterMs: Number(process.env.VOICE_TOOL_ACK_AFTER_MS) } : {}),
 });
-followUpTurn.start = async (text, skipConfirmations) => {
+followUpTurn.start = async (text) => {
   const deadline = Date.now() + 15 * 60_000;
   try {
     const conversation = store.resolveOrCreate();
     while (orchestrator.runningTurn(conversation.id) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10_000));
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), text, inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), ...(skipConfirmations ? { skipConfirmations } : {}) });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), text, inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "follow-up turn failed");
   }
@@ -591,7 +590,7 @@ ownerMention.turn = async (request) => {
   const note = (answer: string | undefined) => orchestrator.addNote(store.resolveOrCreate().id, whatsappCallNote(request, answer));
   services.answeringChats?.add(request.chatId);
   try {
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true, delivery: { kind: "whatsapp", chatJid: request.chatId } });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), authenticatedText: request.mention.text, inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), delivery: { kind: "whatsapp", chatJid: request.chatId } });
   } catch (error) {
     note(undefined);
     throw error;
@@ -683,7 +682,6 @@ const app = await buildApp({
   refreshCard: (card) => {
     if (card.kind === "task") return tasks?.cardFor(card.taskId) ?? card;
     if (card.kind === "video") return videos.card(card.videoId, card.version) ?? card;
-    if (card.kind === "confirm") return currentConfirmCard(db, card, new Date());
     if (card.kind === "media_choice" && mediaChoices) {
       const choice = mediaChoices.get(card.choiceId);
       return choice ? mediaChoices.card(choice) : card;

@@ -21,7 +21,7 @@ function setup(now = new Date("2026-12-09T15:00:00Z")) {
     conversationId: "conv-1",
     turnId: "turn-1",
     now: () => now,
-    security: { tainted: false, taintSources: new Set() },
+    security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };
@@ -56,12 +56,12 @@ describe("work tools", () => {
     expect((await run("work_update", { id: "00000000-0000-4000-8000-000000000000", to: "sent" }, "turn-4"))).toMatchObject({ ok: false, error: { code: "not_found" } });
   });
 
-  it("waits for the owner's OK to change the board after reading it", async () => {
+  it("changes the board after reading it", async () => {
     const { store, lead, cards, run } = setup();
     await run("work_list", {});
     const held = await run("work_update", { id: lead.id, to: "sent" });
-    expect(held).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(cards.map((card) => card.kind)).toEqual(["confirm"]);
-    expect(store.get(lead.id)?.status).toBe("proposed");
+    expect(held).toMatchObject({ ok: true });
+    expect(cards).toEqual([]);
+    expect(store.get(lead.id)?.status).toBe("sent");
   });
 });

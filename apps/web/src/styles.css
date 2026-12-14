@@ -2727,35 +2727,6 @@ button {
   color: var(--label);
 }
 
-.inline-confirm {
-  margin: 6px 0 0;
-  color: var(--secondary);
-  font-size: 15px;
-  line-height: 1.45;
-}
-
-.inline-confirm strong {
-  color: var(--jarvis);
-  font-weight: 600;
-}
-
-.inline-confirm[data-status="confirmed"] strong {
-  color: var(--green);
-}
-
-.inline-confirm[data-status="rejected"] strong,
-.inline-confirm[data-status="expired"] strong,
-.inline-confirm[data-status="failed"] strong {
-  color: var(--tertiary);
-}
-
-.inline-confirm-details,
-.inline-confirm-hint {
-  display: block;
-  color: var(--tertiary);
-  font-size: 13px;
-}
-
 .jump-latest {
   position: absolute;
   left: 50%;
@@ -3858,11 +3829,6 @@ button.activity-head:focus-visible {
 [data-tone="problem"] > .activity-head .activity-mark,
 .activity-items [data-tone="problem"] .activity-mark {
   color: var(--orange);
-}
-
-[data-tone="approval"] > .activity-head .activity-mark,
-.activity-items [data-tone="approval"] .activity-mark {
-  color: var(--accent);
 }
 
 .activity-chevron {

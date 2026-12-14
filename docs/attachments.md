@@ -87,6 +87,6 @@ Text is capped at 30 000 characters. Everything read from a file is third-party 
   - Photos, videos, audio and PDFs open in the browser; anything else downloads.
   - Responses use byte ranges (iPhones need them to play video) and the original quality.
   - Headers: `Content-Security-Policy: sandbox`, `nosniff`, `noindex`.
-- It is a state change: after the turn read third-party content, it waits for the owner's confirmation.
+- It runs directly when the owner asks to share the file, including after reading third-party content.
 - Expired links are purged every 6 hours.
 - Pages can show the owner's videos as well as photos (`page_create` / `page_update` with `attachmentIds`; served with ranges, CSP `media-src 'self'`).

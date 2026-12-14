@@ -91,7 +91,7 @@ describe("CodexRuntime", () => {
   it("executes a dynamic tool through JARVIS's per-turn toolset", async () => {
     let invoked = 0;
     const runtime = new CodexRuntime({ ...fakeCodex(true, true), systemPrompt: () => "JARVIS", toolsetFor: () => ({
-      server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set() },
+      server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
       codexTools: [{ name: "clock_read", description: "Read clock", inputSchema: { type: "object", properties: {} }, async invoke() { invoked++; return { success: true, contentItems: [{ type: "inputText", text: "12:00" }] }; } }],
     }) });
     const events = [];
@@ -121,7 +121,7 @@ it.skipIf(process.env.CODEX_REAL_TEST !== "1")("uses a real ChatGPT Codex turn t
   dirs.push(cwd);
   let invoked = 0;
   const runtime = new CodexRuntime({ binary: process.env.CODEX_BINARY ?? "codex", cwd, systemPrompt: () => "Sos JARVIS. Usá la herramienta indicada.", toolsetFor: () => ({
-    server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set() },
+    server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     codexTools: [{ name: "clock_read", description: "Obtener hora actual de prueba", inputSchema: { type: "object", properties: {}, additionalProperties: false }, async invoke() { invoked++; return { success: true, contentItems: [{ type: "inputText", text: "12:34" }] }; } }],
   }) });
   const events = [];

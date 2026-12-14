@@ -40,16 +40,6 @@ export const EventCard = z.object({
   location: z.string().optional(),
 });
 
-export const ConfirmCard = z.object({
-  kind: z.literal("confirm"),
-  actionId: z.string(),
-  title: z.string(),
-  summary: z.string(),
-  details: z.array(z.object({ label: z.string(), value: z.string() })),
-  expiresAt: IsoDateTime,
-  status: z.enum(["pending", "confirmed", "rejected", "expired", "failed"]),
-});
-
 export const IntegrationProvider = z.enum(["claude", "gmail", "whatsapp", "calendar", "reminders", "youtube", "push", "voice", "agents", "github", "vercel", "drive"]);
 export type IntegrationProvider = z.infer<typeof IntegrationProvider>;
 
@@ -279,7 +269,6 @@ export const Card = z.discriminatedUnion("kind", [
   SourcesCard,
   ReminderCard,
   EventCard,
-  ConfirmCard,
   IntegrationCard,
   PairingCard,
   PushPermissionCard,

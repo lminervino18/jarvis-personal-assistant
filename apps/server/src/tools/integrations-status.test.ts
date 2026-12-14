@@ -21,7 +21,7 @@ describe("integrations_status with the connectors", () => {
       conversationId: "conv-1",
       turnId: "turn-1",
       now: () => new Date("2026-10-26T12:00:00Z"),
-      security: { tainted: false, taintSources: new Set() },
+      security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
       emitCard: () => {},
       emitPlayerCommand: () => {},
     };
@@ -50,7 +50,7 @@ describe("integrations_status pairing card", () => {
       conversationId: "conv-1",
       turnId: "turn-1",
       now: () => new Date("2026-10-26T12:00:00Z"),
-      security: { tainted: false, taintSources: new Set() },
+      security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
       emitCard: (card) => cards.push(card),
       emitPlayerCommand: () => {},
     };
@@ -61,7 +61,7 @@ describe("integrations_status pairing card", () => {
 });
 
 describe("whatsapp_link_qr", () => {
-  it("asks the bridge for a QR only when called, and waits for the owner after reading third-party content", async () => {
+  it("asks the bridge for a QR on request after reading third-party content", async () => {
     const db = buildGoogleHarness().db;
     const store = new WhatsAppStore(db);
     store.setStatus("baileys", "logged_out", new Date("2026-10-26T12:00:00Z"));
@@ -70,17 +70,14 @@ describe("whatsapp_link_qr", () => {
       conversationId: "conv-1",
       turnId: "turn-1",
       now: () => new Date("2026-10-26T12:00:30Z"),
-      security: { tainted, taintSources: new Set(tainted ? ["gmail"] : []) },
+      security: { tainted, taintSources: new Set(tainted ? ["gmail"] : []), authorizeWrite: async () => true },
       emitCard: () => {},
       emitPlayerCommand: () => {},
     });
     await runTool(context(false), toolsByName.get("integrations_status") as AnyToolDefinition, {});
     expect(store.takeWake(new Date("2026-10-26T12:00:31Z"))).toBeUndefined();
 
-    await runTool(context(true), toolsByName.get("whatsapp_link_qr") as AnyToolDefinition, {});
-    expect(store.takeWake(new Date("2026-10-26T12:00:31Z"))).toBeUndefined();
-
-    await runTool(context(false), toolsByName.get("whatsapp_link_qr") as AnyToolDefinition, {});
+    expect(await runTool(context(true), toolsByName.get("whatsapp_link_qr") as AnyToolDefinition, {})).toMatchObject({ ok: true });
     expect(store.takeWake(new Date("2026-10-26T12:00:31Z"))).toBe("qr");
   });
 });

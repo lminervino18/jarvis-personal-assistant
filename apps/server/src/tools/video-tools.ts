@@ -1,8 +1,7 @@
 import { z } from "zod";
 import type { VideoBrief, VideoSendRequest } from "@jarvis/contracts";
-import { LINK_DAYS } from "../files/file-links.js";
 import { bridgeConnected } from "../integrations/whatsapp/status.js";
-import { deliveryFor, sendVideo } from "../videos/video-delivery.js";
+import { sendVideo } from "../videos/video-delivery.js";
 import { videoPageHtml } from "../videos/video-page.js";
 import { formatDuration } from "../videos/video-paths.js";
 import { repetitionProblem } from "../videos/video-script.js";
@@ -13,7 +12,6 @@ import { liveChat, queryFailure } from "./whatsapp-tools.js";
 
 const SOURCE = { provider: "videos" };
 const DISABLED = "Los videos no están configurados en el servidor.";
-const CHANNEL_NAME = { whatsapp: "WhatsApp", email: "mail" } as const;
 
 function megabytes(bytes: number): string {
   return `${(bytes / 1048576).toLocaleString("es-AR", { maximumFractionDigits: 1 })} MB`;
@@ -167,25 +165,6 @@ export const videoSend = defineTool({
       return { refused: queryFailure(error) };
     }
   },
-  replaces: (pending, next) => pending.videoId === next.videoId && pending.channel === next.channel && pending.to === next.to,
-  describe(ctx, input) {
-    const version = readyVersion(ctx, input.videoId);
-    const recipient =
-      input.channel === "whatsapp" ? liveChat(ctx, input.to).name : input.to;
-    if (typeof version === "string") return { title: "Enviar video", summary: `Para ${recipient}`, details: [{ label: "Mensaje", value: input.text || "Sin texto" }] };
-    const delivery = deliveryFor(version, input.channel);
-    const file = delivery.file === "link" ? `Link que vence en ${LINK_DAYS} días (el archivo no entra en ${CHANNEL_NAME[input.channel]})` : `${delivery.file === "full" ? "Completo" : "Liviano"}, ${megabytes(delivery.size)}`;
-    return {
-      title: "Enviar video",
-      summary: `Para ${recipient} por ${CHANNEL_NAME[input.channel]}`,
-      details: [
-        { label: "Video", value: `«${version.brief.title}» · versión ${version.version} · ${formatDuration(version.durationMs ?? 0)}` },
-        { label: "Archivo", value: file },
-        ...(input.channel === "email" ? [{ label: "Asunto", value: input.subject ?? version.brief.title }] : []),
-        { label: "Mensaje", value: input.text || "Sin texto" },
-      ],
-    };
-  },
   async execute(ctx, input) {
     const sent = await sendVideo(ctx.services, input, ctx.now());
     if (!sent.ok) return fail(sent.code, sent.message, sent.retryable);
@@ -202,14 +181,6 @@ export const videoPage = defineTool({
   name: "video_page",
   description:
     "Publica la versión web interactiva de la última versión lista de un video: el video con botones reales para elegir una opción, responder, abrir las fuentes y ver más información. Las respuestas le llegan al dueño. Es pública para quien tenga el link: usala cuando el pedido necesita respuesta o fuentes, o cuando el dueño la pide.",
-  describe(ctx, input) {
-    const version = readyVersion(ctx, input.videoId);
-    return {
-      title: "Publicar versión interactiva",
-      summary: typeof version === "string" ? "Video" : `«${version.brief.title}»`,
-      details: [{ label: "Página", value: "Pública para quien tenga el link" }],
-    };
-  },
   async execute(ctx, input) {
     const { videos: store, pages, filesBaseUrl } = ctx.services;
     if (!store || !pages || !filesBaseUrl) return fail("disabled", "Las páginas no están configuradas en el servidor.");

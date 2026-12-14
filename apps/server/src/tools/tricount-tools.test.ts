@@ -11,7 +11,7 @@ function setup() {
     conversationId: "c1",
     turnId: "t1",
     now: () => new Date("2026-11-28T12:00:00Z"),
-    security: { tainted: true, taintSources: new Set(["whatsapp_get_messages"]) },
+    security: { tainted: true, taintSources: new Set(["whatsapp_get_messages"]), authorizeWrite: async () => true },
     emitCard: () => {},
     emitPlayerCommand: () => {},
   };

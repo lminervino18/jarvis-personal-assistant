@@ -44,7 +44,7 @@ export class PendingTurnRecovery {
         const statusBefore = store.getTurn(request.id)?.status;
         if (orchestrator.activeTurn(request.conversationId) && statusBefore !== "completed") { pending.defer(request.id, 30_000, this.deps.now?.()); continue; }
         try {
-          if (statusBefore !== "completed") await orchestrator.startTurn({ conversationId: request.conversationId, turnId: request.id, text: request.text, inputMode: request.inputMode, replyMode: "text", inputEndedAt: performance.now(), attachments: request.attachments, skipConfirmations: request.skipConfirmations, retryPending: true, ...(request.delivery ? { delivery: request.delivery } : {}) });
+          if (statusBefore !== "completed") await orchestrator.startTurn({ conversationId: request.conversationId, turnId: request.id, text: request.text, inputMode: request.inputMode, replyMode: "text", inputEndedAt: performance.now(), attachments: request.attachments, retryPending: true, ...(request.delivery ? { delivery: request.delivery } : {}) });
           const status = store.getTurn(request.id)?.status;
           if (status === "completed") {
             const answer = store.turnMessages(request.id).filter((item) => item.role === "assistant" && !item.interrupted).at(-1)?.text.trim();

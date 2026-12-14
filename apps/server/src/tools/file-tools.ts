@@ -46,14 +46,6 @@ export const whatsappGetFile = defineTool({
 export const fileShareLink = defineTool({
   name: "file_share_link",
   description: `Crea un link público, imposible de adivinar, para ver o bajar un archivo (attachmentId) en su calidad original, sin cuenta. Vence a los ${LINK_DAYS} días. Usalo cuando el dueño quiere pasarle un archivo a alguien o subirlo a un link.`,
-  describe(ctx, input) {
-    const attachment = ctx.services.attachments?.get(input.attachmentId);
-    return {
-      title: "Compartir archivo",
-      summary: attachment?.name ?? "Archivo",
-      details: [{ label: "Link", value: `Público para quien lo tenga, vence en ${LINK_DAYS} días` }],
-    };
-  },
   async execute(ctx, input) {
     const { attachments, fileLinks, filesBaseUrl } = ctx.services;
     if (!attachments || !fileLinks || !filesBaseUrl) return fail("disabled", "Los links de archivos no están configurados en el servidor.");

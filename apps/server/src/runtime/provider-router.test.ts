@@ -102,7 +102,7 @@ describe("ProviderRouter", () => {
     try {
       const now = new Date().toISOString();
       db.prepare("INSERT INTO conversations (id, created_at, updated_at) VALUES (?, ?, ?)").run("c1", now, now);
-      const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set() }, emitCard: () => {}, emitPlayerCommand: () => {} };
+      const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true }, emitCard: () => {}, emitPlayerCommand: () => {} };
       const definition = toolsByName.get("memory_update")!;
       const args = { content: "Prefiere mate sin azúcar", category: "preference" };
       let codexSawCheckpoint = false;
@@ -337,7 +337,7 @@ it.skipIf(process.env.ANTIGRAVITY_REAL_FAILOVER_TEST !== "1")("continues a real 
   try {
     const now = new Date().toISOString();
     db.prepare("INSERT INTO conversations (id, created_at, updated_at) VALUES (?, ?, ?)").run("c1", now, now);
-    const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set() }, emitCard: () => {}, emitPlayerCommand: () => {} };
+    const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true }, emitCard: () => {}, emitPlayerCommand: () => {} };
     const claude: ModelRuntime = { name: "simulated-claude", async *runTurn() {
       yield { type: "tool_start", toolUseId: "write", name: "mcp__jarvis__memory_update" };
       const result = await runTool(ctx, toolsByName.get("memory_update")!, { content: "La clave de failover Antigravity es SOLAZUL", category: "fact" });
@@ -385,7 +385,7 @@ it.skipIf(process.env.CODEX_REAL_FAILOVER_TEST !== "1")("continues a real Codex 
   try {
     const now = new Date().toISOString();
     db.prepare("INSERT INTO conversations (id, created_at, updated_at) VALUES (?, ?, ?)").run("c1", now, now);
-    const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set() }, emitCard: () => {}, emitPlayerCommand: () => {} };
+    const ctx: ToolContext = { services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, conversationId: "c1", turnId: "t1", now: () => new Date(), security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true }, emitCard: () => {}, emitPlayerCommand: () => {} };
     const claude: ModelRuntime = { name: "simulated-claude", async *runTurn() {
       yield { type: "tool_start", toolUseId: "write", name: "mcp__jarvis__memory_update" };
       const result = await runTool(ctx, toolsByName.get("memory_update")!, { content: "La clave de prueba es MATEVERDE", category: "fact" });

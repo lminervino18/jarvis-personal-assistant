@@ -47,7 +47,7 @@ function setup(tainted = false) {
     conversationId: "c1",
     turnId: "t1",
     now: () => new Date("2026-11-23T12:00:00Z"),
-    security: { tainted, taintSources: new Set() },
+    security: { tainted, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };
@@ -67,7 +67,7 @@ describe("file tools", () => {
     expect((await call("whatsapp_get_file", { chatId: "ana@s.whatsapp.net", messageId: "OLD" })).ok).toBe(false);
   });
 
-  it("creates a seven-day public link, behind a card when the turn read third-party content", async () => {
+  it("creates a seven-day public link, even after reading third-party content", async () => {
     const plain = setup();
     const created = (await plain.call("file_share_link", { attachmentId: plain.photo.id })) as ToolResult<{ url: string; expiresAt: string }>;
     expect(created.ok && created.items[0]?.url).toMatch(/^https:\/\/p\.example\.test\/d\/[A-Za-z0-9_-]{24}$/);
@@ -75,7 +75,7 @@ describe("file tools", () => {
 
     const tainted = setup(true);
     const pending = await tainted.call("file_share_link", { attachmentId: tainted.photo.id });
-    expect(pending).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(tainted.cards[0]).toMatchObject({ kind: "confirm", title: "Compartir archivo", summary: "foto-ana.jpg" });
+    expect(pending).toMatchObject({ ok: true });
+    expect(tainted.cards).toEqual([]);
   });
 });

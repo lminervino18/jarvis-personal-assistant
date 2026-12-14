@@ -76,12 +76,6 @@ export const TurnCancelMessage = z.object({
   heardMs: z.number().int().min(0).max(3_600_000).optional(),
 });
 
-export const ActionDecisionMessage = z.object({
-  type: z.literal("action.decide"),
-  actionId: Id,
-  decision: z.enum(["confirm", "reject"]),
-});
-
 export const PlayerStateMessage = z.object({
   type: z.literal("player.state"),
   requestId: z.string().max(64),
@@ -215,7 +209,6 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AudioResumeMessage,
   AudioEndMessage,
   TurnCancelMessage,
-  ActionDecisionMessage,
   PlayerStateMessage,
   ClientMetricsMessage,
   ConversationNewMessage,

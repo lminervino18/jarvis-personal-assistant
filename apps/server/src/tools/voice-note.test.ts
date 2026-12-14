@@ -9,7 +9,7 @@ import type { Narration } from "../videos/narrator.js";
 import { VOICE_NOTE_TYPE, VoiceNoteMaker } from "../voice/voice-note.js";
 import { SpeechUnavailableError } from "../voice/types.js";
 import { toolsByName } from "./index.js";
-import { decidePendingAction, runTool } from "./runner.js";
+import { runTool } from "./runner.js";
 import type { AnyToolDefinition, ToolContext } from "./types.js";
 
 const NOW = new Date("2026-11-23T20:00:00Z");
@@ -46,7 +46,7 @@ function setup() {
     conversationId: "c1",
     turnId: "t1",
     now: () => NOW,
-    security: { tainted: false, taintSources: new Set() },
+    security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };
@@ -65,17 +65,12 @@ describe("whatsapp voice notes", () => {
     expect(row).toEqual({ chat_jid: "5490000000002@s.whatsapp.net", text: "", name: "nota-de-voz.ogg", media_type: VOICE_NOTE_TYPE });
   });
 
-  it("after reading third-party content, records nothing until the owner confirms", async () => {
+  it("records and sends on request after reading third-party content", async () => {
     const { db, ctx, call, spoken, cards } = setup();
     ctx.security.tainted = true;
     const text = "Hola Carme, soy Jarvis, el asistente de Loren. Me dijo que te avise que llega a las nueve.";
-    const pending = await call({ chatId: "Carme", text });
-    expect(pending).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(cards[0]).toMatchObject({ kind: "confirm", title: "Enviar nota de voz", summary: "Para Carme", details: [{ label: "Dice", value: text }, { label: "Duración" }] });
-    expect(spoken).toEqual([]);
-
-    const sent = await decidePendingAction(ctx, toolsByName, (pending as { error: { actionId: string } }).error.actionId, "confirm");
-    expect(sent).toMatchObject({ status: "executed", result: { ok: true } });
+    expect(await call({ chatId: "Carme", text })).toMatchObject({ ok: true });
+    expect(cards).toEqual([]);
     expect(spoken).toEqual([text]);
     const row = db.prepare("SELECT o.chat_jid, o.text, a.name, a.media_type FROM wa_outbox o JOIN attachments a ON a.id = o.attachment_id").get();
     expect(row).toEqual({ chat_jid: "5490000000002@s.whatsapp.net", text: "", name: "nota-de-voz.ogg", media_type: VOICE_NOTE_TYPE });

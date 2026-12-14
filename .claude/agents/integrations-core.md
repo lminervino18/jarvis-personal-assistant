@@ -18,7 +18,7 @@ The schema already exists in migration 001 (`contacts`, `contact_aliases`, `cont
 ## Tools to implement (inputs are fixed in `toolInputs`)
 
 - `contacts_resolve`: normalized alias lookup (accents, case, nicknames). Return all candidates with display name, aliases and identities. Two or more plausible people → `ok` with several items and a `note` telling the model to ask before any action; never merge people.
-- `calendar_list`, `calendar_create`, `calendar_update`: the internal agenda is the source of truth (no external provider yet). Store UTC plus IANA zone; expand RRULE occurrences inside the requested range in the event's zone. Emit `event` cards on create/update. `describe()` for confirmation cards.
+- `calendar_list`, `calendar_create`, `calendar_update`: the internal agenda is the source of truth (no external provider yet). Store UTC plus IANA zone; expand RRULE occurrences inside the requested range in the event's zone. Emit `event` cards on create/update.
 - `agreements_list`, `agreements_propose`, `agreements_confirm`, `agreements_cancel`: states proposed → confirmed | cancelled, audit in `agreement_events`, parties via `agreement_parties`. Confirming requires an existing proposed agreement. A proposal never becomes confirmed implicitly.
 - `reminders_create`, `reminders_list`, `reminders_update`, `reminders_cancel`: dedupe near-identical active reminders (same normalized text and due within 60 s returns the existing one), emit `reminder` cards, `sensitive` flag.
 

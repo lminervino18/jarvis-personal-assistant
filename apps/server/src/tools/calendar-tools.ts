@@ -1,7 +1,6 @@
 import type { Card } from "@jarvis/contracts";
 import { DateTime } from "luxon";
 import { CalendarStore, type CalendarEvent } from "../agenda/calendar-store.js";
-import { formatLocal } from "../agenda/format.js";
 import { checkRule } from "../agenda/recurrence.js";
 import { toUtcIso, toZonedIso } from "../util/time.js";
 import { fail, ok } from "./envelope.js";
@@ -47,10 +46,6 @@ function storedTime(iso: string, allDay: boolean, timezone: string, isEnd: boole
   return (isEnd ? day.plus({ days: 1 }) : day).toUTC().toISO() as string;
 }
 
-function details(entries: [string, string | undefined][]) {
-  return entries.filter((entry): entry is [string, string] => Boolean(entry[1])).map(([label, value]) => ({ label, value }));
-}
-
 export const calendarList = defineTool({
   name: "calendar_list",
   description:
@@ -73,19 +68,6 @@ export const calendarCreate = defineTool({
   name: "calendar_create",
   description:
     "Crea un evento en la agenda interna. Usá fechas con zona horaria. 'recurrence' acepta una RRULE simple (FREQ=DAILY|WEEKLY|MONTHLY|YEARLY, INTERVAL, COUNT, UNTIL, BYDAY sin ordinales).",
-  describe(ctx, input) {
-    const timezone = ctx.services.timezone;
-    return {
-      title: "Crear evento",
-      summary: input.title,
-      details: details([
-        ["Cuándo", formatLocal(toUtcIso(input.start), timezone)],
-        ["Hasta", input.end && formatLocal(toUtcIso(input.end), timezone)],
-        ["Lugar", input.location],
-        ["Repetición", input.recurrence],
-      ]),
-    };
-  },
   async execute(ctx, input) {
     const timezone = ctx.services.timezone;
     const allDay = input.allDay ?? false;
@@ -118,21 +100,6 @@ export const calendarUpdate = defineTool({
   name: "calendar_update",
   description:
     "Modifica o cancela (status 'cancelled') un evento de la agenda interna. Si cambiás solo el inicio, se conserva la duración. En una serie recurrente el cambio aplica a toda la serie.",
-  describe(ctx, input) {
-    const timezone = ctx.services.timezone;
-    const event = new CalendarStore(ctx.services.db).get(input.eventId);
-    return {
-      title: input.status === "cancelled" ? "Cancelar evento" : "Modificar evento",
-      summary: event?.title ?? "Evento inexistente",
-      details: details([
-        ["Título", input.title],
-        ["Inicio", input.start && formatLocal(toUtcIso(input.start), timezone)],
-        ["Fin", input.end && formatLocal(toUtcIso(input.end), timezone)],
-        ["Lugar", input.location],
-        ["Notas", input.notes],
-      ]),
-    };
-  },
   async execute(ctx, input) {
     const store = new CalendarStore(ctx.services.db);
     const existing = store.get(input.eventId);

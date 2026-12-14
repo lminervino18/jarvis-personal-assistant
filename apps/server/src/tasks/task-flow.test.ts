@@ -42,7 +42,7 @@ function setup(handlers: Partial<Record<AgentRole, ScriptedHandler>> = controlle
     conversationId: "conv-1",
     turnId: "turn-1",
     now: () => clock.now,
-    security: { tainted: false, taintSources: new Set() },
+    security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };
@@ -340,12 +340,20 @@ describe("continuity and limits", () => {
 });
 
 describe("task tools and the untrusted-content policy", () => {
-  it("asks for confirmation before creating a task in a turn that read third-party content", async () => {
+  it("creates a requested task after reading third-party content", async () => {
     const env = setup();
-    const result = await env.tool("task_create", CONTROLLED_TASK, { security: { tainted: true, taintSources: new Set(["gmail_get_thread"]) } });
-    expect(result.ok).toBe(false);
-    expect(!result.ok && result.error.code).toBe("needs_confirmation");
+    const denied = await env.tool("task_create", CONTROLLED_TASK, { security: { tainted: true, taintSources: new Set(["gmail_get_thread"]) } });
+    expect(denied.ok).toBe(false);
     expect(env.service.list("all", 10)).toHaveLength(0);
+    const result = await env.tool("task_create", CONTROLLED_TASK, { security: {
+      tainted: true, taintSources: new Set(["gmail_get_thread"]),
+      authorizeWrite: async (name, input) => {
+        expect(input).toMatchObject({ requested: CONTROLLED_TASK });
+        return name === "task_create";
+      },
+    } });
+    expect(result.ok).toBe(true);
+    expect(env.service.list("all", 10)).toHaveLength(1);
   });
 
   it("marks the turn as tainted after reading a task result", async () => {

@@ -1,13 +1,13 @@
 import type { MediaFormat, SendFileTo, ToolResult } from "@jarvis/contracts";
 import { z } from "zod";
-import { BeelupError, beelupId, isAllBeelupCameras, resolveBeelupCameras, type BeelupCamera, type BeelupSource } from "../downloads/beelup.js";
+import { BeelupError, beelupId, resolveBeelupCameras, type BeelupCamera, type BeelupSource } from "../downloads/beelup.js";
 import { siteOf } from "../downloads/media-downloader.js";
 import type { MediaChoices } from "../downloads/media-choices.js";
 import type { MediaQueue } from "../downloads/media-queue.js";
 import { YoutubeError } from "../integrations/youtube/youtube-service.js";
 import { WhatsAppQueryError } from "../integrations/whatsapp/message-reader.js";
 import { bridgeConnected } from "../integrations/whatsapp/status.js";
-import { channelLimit, type SendRequest, type TransferSender } from "../transfers/transfer-delivery.js";
+import { type SendRequest, type TransferSender } from "../transfers/transfer-delivery.js";
 import { previewKind } from "../transfers/transfer-previews.js";
 import { transferUrls } from "../transfers/transfer-routes.js";
 import type { TransferStore } from "../transfers/transfer-store.js";
@@ -48,10 +48,6 @@ function clock(seconds: number): string {
   return hours ? `${hours}:${rest.padStart(5, "0")}` : rest;
 }
 
-function megabytes(bytes: number): string {
-  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
-}
-
 /** A resolved WhatsApp chat id or a valid address, and how the owner calls the recipient. */
 function recipient(ctx: ToolContext, sendTo: SendFileTo): { to: string; name: string } {
   if (sendTo.channel === "email") {
@@ -87,14 +83,6 @@ function sendRequest(ctx: ToolContext, sendTo: SendFileTo): SendRequest {
   };
 }
 
-function sendDetails(ctx: ToolContext, sendTo: SendFileTo | undefined): { label: string; value: string }[] {
-  if (!sendTo) return [];
-  return [
-    { label: "Después", value: `Mandárselo a ${recipient(ctx, sendTo).name} por ${CHANNEL_NAMES[sendTo.channel]}` },
-    ...(sendTo.text ? [{ label: "Mensaje", value: sendTo.text }] : []),
-  ];
-}
-
 function beelupFailure(error: unknown): ToolResult<never> {
   if (error instanceof BeelupError) {
     if (error.reason === "not_found") return fail("not_found", "No encontré video en ninguna cámara de ese partido de Beelup.");
@@ -107,10 +95,6 @@ function withCameraName(name: string, cameraLabel: string): string {
   const ext = /\.mp4$/i.test(name) ? name.slice(-4) : "";
   const stem = ext ? name.slice(0, -4).trim() : name.trim();
   return `${stem} - ${cameraLabel}${ext}`;
-}
-
-function cameraSummary(cameras: readonly string[]): string {
-  return isAllBeelupCameras(cameras) ? "Todas (un video por cámara)" : cameras.join(", ");
 }
 
 export const transferList = defineTool({
@@ -140,7 +124,6 @@ export const transferUploadLink = defineTool({
   name: "transfer_upload_link",
   description:
     "Crea un link para que otra persona le suba fotos, videos o archivos al dueño en calidad original, sin cuenta. Dura 24 horas. Lo que suban aparece en Archivos y al dueño le llega una notificación. Poné en label el nombre de quien lo va a usar. Para mandárselo por WhatsApp usá whatsapp_send con el link.",
-  describe: (_ctx, input) => ({ title: "Crear link para que te suban archivos", summary: input.label ? `Para ${input.label}` : "Link de subida", details: [{ label: "Dura", value: "24 horas" }] }),
   async execute(ctx, input) {
     const transfers = services(ctx);
     if (!transfers) return fail("disabled", "Archivos no está configurado en el servidor.");
@@ -153,7 +136,6 @@ export const transferShareLink = defineTool({
   name: "transfer_share_link",
   description:
     "Crea un link público para que alguien baje un archivo de Archivos (id de transfer_list) en calidad original. Vale mientras exista el archivo (se borra a las 24 horas de subido). Para mandar el archivo directo a alguien usá transfer_send.",
-  describe: () => ({ title: "Compartir un archivo de Archivos", summary: "Link público de descarga", details: [] }),
   async execute(ctx, input) {
     const transfers = services(ctx);
     if (!transfers) return fail("disabled", "Archivos no está configurado en el servidor.");
@@ -167,7 +149,7 @@ export const transferFromLink = defineTool({
   name: "transfer_from_link",
   canRetryFailure: ({ error }) => error.code === "upstream_error" && error.retryable,
   description:
-    "Baja de YouTube, X o Instagram un video, o solo su audio, y lo deja en Archivos. Con un link de un partido de Beelup (beelup.com/player.php?id=…) baja el partido entero, crudo, tal cual lo grabó la cámara de la cancha, en su calidad original. Un partido de Beelup puede tener varias cámaras («Cam 1», «Cam 2», etc.): si el dueño no dijo qué cámara quiere, llamala con el link del partido tal cual (o mirá las cámaras con web_video si el turno ya leyó mensajes o correos): si hay más de una cámara devuelve las disponibles sin bajar nada para que le preguntes cuál quiere (una en particular, varias, o un video entero por cámara) y después la llames con cameras (por ejemplo [\"1\"] o [\"all\"] para bajar un video entero por cada cámara); completá cameras solo según lo que diga el dueño. Pasá url con el link, o search con lo que el dueño nombró sin link (una canción, un video) para bajar el primer resultado de YouTube. format: «iphone» (por defecto: H.264 hasta 1080p, que el iPhone 15 del dueño guarda en Fotos), «max» solo si pide máxima calidad o 4K para la compu (el iPhone 15 no lo guarda), «mp3» o «m4a» para quedarse con el audio (canciones, podcasts). Si el dueño ya dijo a quién mandarlo, pasalo en sendTo: se manda solo apenas está listo, como archivo (un video pesado se comprime para que entre); asLink solo si pidió el link en calidad original. Si pidió subirlo a Google Drive, pasá driveTo (carpeta y nombre): se sube solo al terminar, en calidad original, y le llega el link. Tarda: al terminar le llega una notificación al dueño.",
+    "Baja de YouTube, X o Instagram un video, o solo su audio, y lo deja en Archivos. Con un link de un partido de Beelup (beelup.com/player.php?id=…) baja el partido entero, crudo, tal cual lo grabó la cámara de la cancha, en su calidad original. Un partido de Beelup puede tener varias cámaras («Cam 1», «Cam 2», etc.): si el dueño no dijo qué cámara quiere, llamala con el link del partido tal cual: si hay más de una cámara devuelve las disponibles sin bajar nada para que le preguntes cuál quiere (una en particular, varias, o un video entero por cámara) y después la llames con cameras (por ejemplo [\"1\"] o [\"all\"] para bajar un video entero por cada cámara); completá cameras solo según lo que diga el dueño. Pasá url con el link, o search con lo que el dueño nombró sin link (una canción, un video) para bajar el primer resultado de YouTube. format: «iphone» (por defecto: H.264 hasta 1080p, que el iPhone 15 del dueño guarda en Fotos), «max» solo si pide máxima calidad o 4K para la compu (el iPhone 15 no lo guarda), «mp3» o «m4a» para quedarse con el audio (canciones, podcasts). Si el dueño ya dijo a quién mandarlo, pasalo en sendTo: se manda solo apenas está listo, como archivo (un video pesado se comprime para que entre); asLink solo si pidió el link en calidad original. Si pidió subirlo a Google Drive, pasá driveTo (carpeta y nombre): se sube solo al terminar, en calidad original, y le llega el link. Tarda: al terminar le llega una notificación al dueño.",
   prepare(ctx, input) {
     const transfers = services(ctx);
     if (!transfers?.media) return { refused: fail("disabled", "Bajar videos no está instalado en el servidor.") };
@@ -175,30 +157,9 @@ export const transferFromLink = defineTool({
     const link = input.url ? siteOf(input.url) : undefined;
     if (input.url && !link) return { refused: fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.") };
     if (input.cameras && link?.site !== "Beelup") return { refused: fail("invalid_input", "La elección de cámaras solo se usa con Beelup.") };
-    if (link?.site === "Beelup" && !input.cameras?.length && transfers.beelup && ctx.security.tainted && !ctx.security.skipConfirmations) {
-      return {
-        refused: fail(
-          "invalid_input",
-          "Antes de bajar un partido de Beelup en este turno, mirá sus cámaras con web_video. Si tiene una sola, pasá su id en cameras; si tiene más de una y el dueño no eligió, preguntale qué cámara quiere o si quiere un video por cámara.",
-        ),
-      };
-    }
     if (!input.sendTo) return { input };
     const resolved = resolveSendTo(ctx, input.sendTo);
     return "refused" in resolved ? resolved : { input: { ...input, sendTo: resolved.sendTo } };
-  },
-  describe: (ctx, input) => {
-    const format = input.format ?? "iphone";
-    return {
-      title: format === "mp3" || format === "m4a" ? "Bajar un audio a Archivos" : "Bajar un video a Archivos",
-      summary: input.url ?? `Buscar en YouTube: «${input.search ?? ""}»`,
-      details: [
-        ...(input.cameras?.length ? [{ label: "Cámaras", value: cameraSummary(input.cameras) }] : []),
-        { label: "Formato", value: FORMAT_NAMES[format] },
-        ...sendDetails(ctx, input.sendTo),
-        ...(input.driveTo ? [{ label: "Drive", value: [input.driveTo.folderPath, input.driveTo.name].filter(Boolean).join(" / ") || "Carpeta Jarvis" }] : []),
-      ],
-    };
   },
   async execute(ctx, input) {
     const transfers = services(ctx);
@@ -337,20 +298,6 @@ export const transferEdit = defineTool({
     const resolved = resolveSendTo(ctx, input.sendTo);
     return "refused" in resolved ? resolved : { input: { ...input, sendTo: resolved.sendTo } };
   },
-  describe: (ctx, input) => {
-    const keep = input.keepSource ?? Boolean(input.transferId);
-    const source = input.url ?? (input.search ? `Buscar en YouTube: «${input.search}»` : (services(ctx)?.store.get(input.transferId ?? "", ctx.now())?.name ?? "Archivo de Archivos"));
-    return {
-      title: "Recortar un video",
-      summary: source,
-      details: [
-        { label: "Quedarme con", value: input.find ?? (input.segments ?? []).map((segment) => `${clock(Math.round(segment.start))}–${clock(Math.round(segment.end))}`).join(", ") },
-        { label: "Formato", value: input.format === "mp3" ? "Solo el audio (MP3)" : input.vertical ? "Video vertical (9:16)" : "Video para el iPhone" },
-        { label: "El video entero", value: keep ? "Se guarda también" : input.transferId ? "Lo borro de Archivos" : "No se guarda" },
-        ...sendDetails(ctx, input.sendTo),
-      ],
-    };
-  },
   async execute(ctx, input) {
     const media = services(ctx)?.media;
     if (!media) return fail("disabled", "Editar videos no está instalado en el servidor.");
@@ -391,11 +338,6 @@ export const transferConvert = defineTool({
     const resolved = resolveSendTo(ctx, input.sendTo);
     return "refused" in resolved ? resolved : { input: { ...input, sendTo: resolved.sendTo } };
   },
-  describe: (ctx, input) => ({
-    title: "Convertir un archivo de Archivos",
-    summary: services(ctx)?.store.get(input.transferId, ctx.now())?.name ?? "Archivo",
-    details: [{ label: "A", value: FORMAT_NAMES[input.format] }, ...sendDetails(ctx, input.sendTo)],
-  }),
   async execute(ctx, input) {
     const media = services(ctx)?.media;
     if (!media) return fail("disabled", "Convertir archivos no está instalado en el servidor.");
@@ -418,21 +360,6 @@ export const transferSend = defineTool({
     const { transferId, ...sendTo } = input;
     const resolved = resolveSendTo(ctx, sendTo);
     return "refused" in resolved ? resolved : { input: { transferId, ...resolved.sendTo } };
-  },
-  describe: (ctx, input) => {
-    const { transferId, ...sendTo } = input;
-    const transfer = services(ctx)?.store.get(transferId, ctx.now());
-    const fits = transfer ? transfer.size <= channelLimit(transfer, sendTo.channel) : true;
-    const compressible = Boolean(transfer?.mediaType.startsWith("video/"));
-    return {
-      title: `Mandar por ${CHANNEL_NAMES[sendTo.channel]}`,
-      summary: `Para ${recipient(ctx, sendTo).name}`,
-      details: [
-        { label: "Archivo", value: transfer?.name ?? transferId },
-        { label: "Va", value: sendTo.asLink ? "Un link para bajarlo en calidad original" : fits ? "El archivo" : compressible ? `El video comprimido para que entre (pesa ${megabytes(transfer?.size ?? 0)})` : `Un link para bajarlo (pesa ${megabytes(transfer?.size ?? 0)})` },
-        ...(sendTo.text ? [{ label: "Mensaje", value: sendTo.text }] : []),
-      ],
-    };
   },
   async execute(ctx, input) {
     const transfers = services(ctx);

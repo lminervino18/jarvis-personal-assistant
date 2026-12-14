@@ -41,7 +41,6 @@ describe("describeActivity", () => {
     expect(describeActivity(turn([run("1", "gmail_search", "failed", "upstream_error")], "ended"))).toMatchObject({ tone: "problem", title: "Gmail no respondió" });
     expect(describeActivity(turn([run("1", "gmail_search", "succeeded"), run("2", "drive_search", "failed")], "ended"))).toMatchObject({ tone: "problem", title: "1 acción falló de 2" });
     expect(describeActivity(turn([run("1", "WebSearch", "cancelled")], "ended"))).toMatchObject({ tone: "cancelled", title: "Cancelado" });
-    expect(describeActivity(turn([run("1", "gmail_send", "needs_approval")], "ended"))).toMatchObject({ tone: "approval", title: "Confirmación solicitada" });
     expect(describeActivity(turn([run("1", "gmail_search", "interrupted")], "thinking"))).toMatchObject({ tone: "offline", title: "Sin conexión" });
   });
 

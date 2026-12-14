@@ -80,7 +80,7 @@ export interface ConnectionDeps {
   onDeviceRegister?(device: DeviceRegistration): boolean;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
-  /** The current state of a card stored in history (a task that moved on, a confirmation already decided). */
+  /** The current state of a card stored in history (a task that moved on, a video that finished). */
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
   /** The owner's voiceprint: in a call, speech from anyone else is dropped like noise. */
@@ -251,6 +251,7 @@ export class ClientConnection implements Subscriber {
           conversationId: message.conversationId,
           turnId: message.turnId,
           text: message.text,
+          authenticatedText: message.text,
           inputMode: "text",
           replyMode: message.replyMode,
           inputEndedAt: performance.now(),
@@ -283,9 +284,6 @@ export class ClientConnection implements Subscriber {
         this.deps.orchestrator.cancel(message.turnId, message.reason, message.heardMs);
         return;
       }
-      case "action.decide":
-        await this.deps.orchestrator.decideAction(message.actionId, message.decision);
-        return;
       case "player.state":
         this.deps.onPlayerState?.(message);
         return;
@@ -783,6 +781,7 @@ export class ClientConnection implements Subscriber {
       conversationId: this.conversationId,
       turnId,
       text,
+      authenticatedText: text,
       inputMode: "voice",
       replyMode: capture.replyMode,
       inputEndedAt,

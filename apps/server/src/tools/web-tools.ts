@@ -184,11 +184,6 @@ export const webImagesSave = defineTool({
   name: "web_images_save",
   description:
     "Guarda en Archivos, en su calidad original, imágenes de links directos (hasta 20 por llamada) para que el dueño las baje desde ahí; se borran a las 24 horas. Usala solo cuando el dueño pide guardarlas o bajarlas: nunca las guardes por defecto. Los errores de cada imagen vienen en su ítem: contáselos con claridad.",
-  describe: (_ctx, input) => ({
-    title: "Guardar imágenes de una página en Archivos",
-    summary: `${input.urls.length} ${input.urls.length === 1 ? "imagen" : "imágenes"}`,
-    details: input.urls.slice(0, 5).map((url) => ({ label: "Imagen", value: url.slice(0, 120) })),
-  }),
   async execute(ctx, input) {
     const web = ctx.services.web;
     if (!web) return fail("disabled", "La lectura de páginas no está configurada en el servidor.");

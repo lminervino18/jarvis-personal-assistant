@@ -13,7 +13,7 @@ Brand assets (logo, favicon, PWA icons) are produced by the lead in `assets/bran
 
 ## Product rules
 
-The interface is only a conversation with J.A.R.V.IS, by text and voice. No dashboard, calendar grid, task panel, contacts page, memory panel, feature menus or decorative statistics. Small cards inside the thread are allowed: sources, permissions, account connection, confirmations, links, YouTube player. Visible name: J.A.R.V.IS. UI language: Spanish (voseo). Time zone: America/Argentina/Buenos_Aires.
+The interface is only a conversation with J.A.R.V.IS, by text and voice. No dashboard, calendar grid, task panel, contacts page, memory panel, feature menus or decorative statistics. Small cards inside the thread are allowed: sources, permissions, account connection, links, YouTube player. Visible name: J.A.R.V.IS. UI language: Spanish (voseo). Time zone: America/Argentina/Buenos_Aires.
 
 ## Screens
 
@@ -22,7 +22,7 @@ The interface is only a conversation with J.A.R.V.IS, by text and voice. No dash
 
 ## Protocol client
 
-Speak `packages/contracts` exactly: `hello` (declare playable output formats) → `ready` + `history`; `user.text`, `audio.begin` + binary mic frames + `audio.end`, `turn.cancel`, `action.decide`, `player.state`, `client.metrics`, `conversation.new`, `history.fetch`, `push.subscribe`, `ping`. Track `seq`; reconnect with backoff and resume the same `conversationId`; merge history by message id; drop audio frames whose turn id is not the current speaking turn; never mix turns.
+Speak `packages/contracts` exactly: `hello` (declare playable output formats) → `ready` + `history`; `user.text`, `audio.begin` + binary mic frames + `audio.end`, `turn.cancel`, `player.state`, `client.metrics`, `conversation.new`, `history.fetch`, `push.subscribe`, `ping`. Track `seq`; reconnect with backoff and resume the same `conversationId`; merge history by message id; drop audio frames whose turn id is not the current speaking turn; never mix turns.
 
 ## States
 
@@ -43,7 +43,7 @@ Original design inspired by JARVIS: dark background, circular core, segmented ri
 
 ## Cards
 
-youtube (IFrame Player API inside the card, play/pause driven by `player.command`, report `player.state`; on blocked autoplay show a play button and a link; never claim "reproduciendo" before the player reports playing), confirm (Confirmar / Rechazar → `action.decide`, reflect status updates by `actionId`), reminder, event, sources, integration (connect/reconnect links), pairing (WhatsApp QR or code), push_permission, link.
+youtube (IFrame Player API inside the card, play/pause driven by `player.command`, report `player.state`; on blocked autoplay show a play button and a link; never claim "reproduciendo" before the player reports playing), reminder, event, sources, integration (connect/reconnect links), pairing (WhatsApp QR or code), push_permission, link.
 
 ## PWA
 

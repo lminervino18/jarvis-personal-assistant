@@ -23,12 +23,11 @@ import type { ChatStudies } from "../integrations/whatsapp/chat-study.js";
 import type { VoiceNoteMaker } from "../voice/voice-note.js";
 import type { WebServices } from "./web-tools.js";
 
-/** Per-turn security state. Once tainted, state-changing tools need owner confirmation. */
+/** Per-turn security state: records whether third-party sources were read in the turn. */
 export interface TurnSecurityState {
   tainted: boolean;
   taintSources: Set<string>;
-  /** The owner asked from WhatsApp, where no card can be tapped: state changes run without confirmation (owner's decision, 2026-12-01). */
-  skipConfirmations?: boolean;
+  authorizeWrite?: (tool: ToolName, input: unknown) => Promise<boolean>;
 }
 
 export interface IntegrationStatusItem {
@@ -104,34 +103,19 @@ export interface ToolContext {
   now(): Date;
   security: TurnSecurityState;
   emitCard(card: Card): void;
-  /** Updates a card already shown, wherever it is in the thread. */
-  updateCard?(card: Card): void;
   emitPlayerCommand(command: PlayerCommand): void;
-}
-
-export interface ConfirmationSummary {
-  title: string;
-  summary: string;
-  details: { label: string; value: string }[];
 }
 
 export interface ToolDefinition<N extends ToolName> {
   name: N;
   description: string;
   execute(ctx: ToolContext, input: ToolInput<N>): Promise<ToolResult<unknown>>;
-  /** How a state-changing call is shown in a confirmation card. */
-  describe?(ctx: ToolContext, input: ToolInput<N>): ConfirmationSummary;
-  /** Which calls of a state-changing tool wait for the owner after untrusted content; every call when absent. */
-  needsConfirmation?(input: ToolInput<N>): boolean;
   /** True only for failures known to precede every side effect. */
   canRetryFailure?(failure: Extract<ToolResult<unknown>, { ok: false }>): boolean;
-  /**
-   * Checks a call before it runs or waits for confirmation: refuses it (for example an unknown
-   * recipient) or returns the input to use, so a card holds exactly what will run.
-   */
+  /** Checks or normalizes a call before it runs (for example resolving a recipient). */
   prepare?(ctx: ToolContext, input: ToolInput<N>): PreparedInput<ToolInput<N>>;
-  /** True when a new call replaces a still pending confirmation of the same tool (for example, a corrected message to the same chat). */
-  replaces?(pending: ToolInput<N>, next: ToolInput<N>): boolean;
+  writeEvidence?(ctx: ToolContext, input: ToolInput<N>): Promise<unknown>;
+  changesState?(input: ToolInput<N>): boolean;
 }
 
 export type PreparedInput<I> = { input: I } | { refused: ToolResult<unknown> };

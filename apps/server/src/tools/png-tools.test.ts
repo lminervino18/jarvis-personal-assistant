@@ -24,7 +24,7 @@ function setup() {
     conversationId: "c1",
     turnId: "t1",
     now: () => new Date("2026-12-08T15:00:00Z"),
-    security: { tainted: false, taintSources: new Set() },
+    security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };

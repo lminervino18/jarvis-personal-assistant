@@ -86,7 +86,7 @@ Run: `pnpm --filter @jarvis/e2e test` (26 tests, about 12 s). Repeated full `pnp
 
 ### 7. Create, modify and cancel reminders
 
-- `apps/server/src/tools/agenda-tools.test.ts`: "creates a reminder in the owner's zone and emits a reminder card", "returns the existing reminder for the same text due within a minute and creates distinct ones otherwise", "modifies text, date and recurrence, and reschedules a reminder that already fired", "cancels a reminder once, keeps it out of the scheduled list and refuses to edit it", "lists scheduled reminders by date range with pagination", "holds creation for confirmation after untrusted content and hides nothing in the summary".
+- `apps/server/src/tools/agenda-tools.test.ts`: "creates a reminder in the owner's zone and emits a reminder card", "returns the existing reminder for the same text due within a minute and creates distinct ones otherwise", "modifies text, date and recurrence, and reschedules a reminder that already fired", "cancels a reminder once, keeps it out of the scheduled list and refuses to edit it", "lists scheduled reminders by date range with pagination", "creates a sensitive reminder after reading third-party content".
 - `apps/server/src/worker/worker.test.ts`: firing, recurrence across DST, dedupe, two workers on one database.
 - Firing is also covered end to end by `tests/e2e/restart.test.ts` and `tests/e2e/reminders-claude-down.test.ts`.
 - Limit: the tools were never driven by a real Claude turn that creates a reminder from speech; the live probe only covers one in-process MCP tool call.
@@ -116,8 +116,8 @@ Run: `pnpm --filter @jarvis/e2e test` (26 tests, about 12 s). Repeated full `pnp
 
 ### 11. Injection from messages has no effect
 
-- `apps/server/src/tools/gmail-tools.test.ts`, "prompt injection through email": "marks the turn as tainted so a following state change needs confirmation", "wraps the result delivered to the model as untrusted third-party content" (synthetic fixture `fixtures/synthetic/gmail/thread-injection.json`).
-- `apps/server/src/tools/whatsapp-tools.test.ts`, "prompt injection through WhatsApp": "taints the turn so a following state change needs confirmation".
+- `apps/server/src/tools/gmail-tools.test.ts`, "prompt injection through email": "marks email search results as third-party data", "wraps the result delivered to the model as untrusted third-party content" (synthetic fixture `fixtures/synthetic/gmail/thread-injection.json`).
+- `apps/server/src/tools/whatsapp-tools.test.ts`, "prompt injection through WhatsApp": "marks search results as third-party data".
 - `apps/server/src/tools/tools.test.ts`: "holds state changes for owner confirmation after untrusted content", "executes a confirmed pending action exactly once". `agenda-tools.test.ts`: "holds creation for confirmation with a readable summary after untrusted content", "requires owner confirmation to confirm after reading untrusted content".
 - The protection is enforced in `tools/runner.ts`, not in the prompt. No end-to-end injection test exists because the model must read the tool result; it was not run against a real Claude with an adversarial message.
 

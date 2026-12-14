@@ -176,10 +176,11 @@ describe("watching WhatsApp", () => {
     await watcher.tick();
     expect(asked[0]).toMatchObject({ chatId: GROUP, chatName: "Los pibes", isGroup: true, mention: { fromOwner: true } });
     expect(env.sent()).toEqual([{ chat: GROUP, text: `${JARVIS_MARK} Flor → Loren: $13.495\n\nAlias Loren: lminervino18` }]);
+    expect(ownerMentionPrompt(asked[0]!)).not.toContain("Los pibes");
     expect(ownerMentionPrompt(asked[0]!)).toContain("[audio] o [texto]");
     expect(ownerMentionPrompt(asked[0]!)).toContain("formato de WhatsApp");
     expect(ownerMentionPrompt(asked[0]!)).toContain("no la mandes con whatsapp_send, whatsapp_voice_note");
-    expect(ownerMentionPrompt(asked[0]!)).toContain("sin pedirme confirmación de nada");
+    expect(ownerMentionPrompt(asked[0]!)).toContain("preguntame solo si falta una decisión necesaria");
     expect(ownerMentionPrompt(asked[0]!)).toContain(`nunca el link de YouTube`);
     expect(ownerMentionPrompt(asked[0]!)).toContain(`sendTo { channel: "whatsapp", to: "${GROUP}" }`);
   });

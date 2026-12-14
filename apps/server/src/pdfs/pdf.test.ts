@@ -47,7 +47,7 @@ describe("pdf_create", () => {
       conversationId: "c1",
       turnId: "t1",
       now: () => new Date("2026-11-26T15:00:00Z"),
-      security: { tainted: true, taintSources: new Set(["WebSearch"]) },
+      security: { tainted: true, taintSources: new Set(["WebSearch"]), authorizeWrite: async (name) => name === "pdf_create" },
       emitCard: (card) => cards.push(card),
       emitPlayerCommand: () => {},
     };

@@ -26,8 +26,6 @@ export interface ImageRequest {
   sendTo?: { jid: string; name: string; text?: string };
   /** What the owner asked to do with the image once it is ready: JARVIS carries on with it by itself. */
   then?: string;
-  /** The request came from the owner's WhatsApp, so the follow-up does not wait for confirmations either. */
-  skipConfirmations?: boolean;
 }
 
 export interface ImageServiceDeps {
@@ -41,7 +39,7 @@ export interface ImageServiceDeps {
   /** Queues the image for a WhatsApp chat; the bridge sends it at most once. */
   sendWhatsApp(input: { jid: string; text: string; attachmentId: string }): void;
   /** Starts a JARVIS turn that carries on with the ready image. */
-  followUp?(input: { text: string; skipConfirmations: boolean }): void;
+  followUp?(input: { text: string }): void;
   log: { info(data: object, message: string): void; warn(data: object, message: string): void };
   model?: string;
   fetchFn?: typeof fetch;
@@ -64,7 +62,7 @@ export function imageFollowUpPrompt(attachmentId: string, transferId: string | u
   const creations = transferId ? ` y en Creaciones con transferId ${transferId}` : "";
   return [
     `[Aviso del sistema] Ya está la imagen que generaste: está en el chat con attachmentId ${attachmentId}${creations}.`,
-    `Cuando la pediste quedó esto por hacer con ella: «${then}». Hacelo ahora con tus herramientas, sin generarla de nuevo, y contá en una frase qué hiciste. Si una herramienta te deja la acción esperando su OK en una tarjeta, decíselo en una frase.`,
+    `Cuando la pediste quedó esto por hacer con ella: «${then}». Hacelo ahora con tus herramientas, sin generarla de nuevo, y contá en una frase qué hiciste.`,
   ].join("\n");
 }
 
@@ -103,7 +101,7 @@ export class ImageService {
       const sent = request.sendTo ? ` y se la mandé a ${request.sendTo.name}` : "";
       const paid = via === "api" ? " (con la API de OpenAI: ChatGPT Plus no tenía cuota)" : "";
       this.notify(`image-ready:${id}`, { text: `Lista la imagen${sent}${paid}. [imagen ${saved.id}]`, cards: [card] }, `Lista la imagen${sent}`);
-      if (request.then) this.deps.followUp?.({ text: imageFollowUpPrompt(saved.id, kept?.id, request.then), skipConfirmations: request.skipConfirmations === true });
+      if (request.then) this.deps.followUp?.({ text: imageFollowUpPrompt(saved.id, kept?.id, request.then) });
     } catch (error) {
       const message = error instanceof ImageError ? error.message : "No pude generar la imagen.";
       this.deps.log.warn({ err: message }, "image failed");

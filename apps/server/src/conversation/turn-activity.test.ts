@@ -46,13 +46,6 @@ describe("TurnActivity", () => {
     expect(sent[1]?.errorCode).toBe("upstream_error");
   });
 
-  it("tells a call stopped for the owner's approval from a success", () => {
-    const { activity, sent } = tracker();
-    activity.running("t1", "mcp__jarvis__gmail_send");
-    activity.ended("t1", "mcp__jarvis__gmail_send", { isError: false, errorCode: "needs_confirmation" });
-    expect(sent.at(-1)?.phase).toBe("needs_approval");
-  });
-
   it("reports waiting only for a call that keeps running, and never after it ends", () => {
     const { activity, sent } = tracker(5000);
     activity.running("slow", "mcp__jarvis__drive_search");

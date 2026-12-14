@@ -35,7 +35,7 @@ Claude session files are a resumable cache, never the source of truth.
 | - | - | - |
 | server | `apps/server/src/main.ts` | HTTP, auth, WebSocket protocol, turn orchestration, tools, voice pipeline |
 | worker | `apps/server/src/worker.ts` | Reminder scheduling, outbox delivery (Web Push), recovery after restarts. Never imports the Claude runtime. |
-| whatsapp-bridge | `apps/server/src/whatsapp-bridge.ts` | Optional, disabled by default. Syncs the owner's WhatsApp into `wa_messages` and sends only texts the owner confirmed on a card (`wa_outbox`, at most once). |
+| whatsapp-bridge | `apps/server/src/whatsapp-bridge.ts` | Optional, disabled by default. Syncs the owner's WhatsApp into `wa_messages` and sends texts requested by the owner (`wa_outbox`, at most once). |
 | agent-runner | `apps/server/src/agent-runner.ts` | Compose profile `agents`. Runs delegated tasks through plan, execute and review with leases, limits and recovery. Mounts only the work volume and holds only the agents' subscription token. Pauses agents when the plan passes the reserve kept for the chat. |
 
 The worker also turns notifiable task events from `work.db` into chat messages and Web Push entries, with dedupe keys `task-event:<id>:chat|push`.
@@ -63,7 +63,7 @@ The worker also turns notifiable task events from `work.db` into chat messages a
 - `states.ts`: `offline, connecting, idle, listening, transcribing, thinking, using_tool, speaking, interrupted, error`. The server may only emit `ServerAssistantState`; the client owns offline/connecting/listening.
 - `protocol.ts`: client and server message unions. Every server message carries a per-connection `seq`.
 - `audio.ts`: PCM s16le mono, negotiated sample rate. Binary frame = `[kind:1][turnId:16][payload]`.
-- `cards.ts`: in-chat cards (youtube, sources, reminder, event, confirm, integration, pairing, push_permission, link).
+- `cards.ts`: in-chat cards (youtube, sources, reminder, event, integration, pairing, push_permission, link).
 - `tools.ts`: tool input shapes (`toolInputs`), the `ToolResult` envelope, and the policy sets `untrustedContentTools` and `stateChangingTools`.
 - `runtime.ts`: `ModelRuntime` / `RuntimeEvent`, so the model backend can be swapped.
 
@@ -71,7 +71,7 @@ The worker also turns notifiable task events from `work.db` into chat messages a
 
 - One owner. Password (scrypt) → opaque server-side session cookie (HttpOnly, Secure, SameSite=Strict). Origin checked on WebSocket upgrades and mutating requests.
 - The Claude subprocess gets an allowlisted environment: no API keys, no server secrets. `settingSources: []`, `strictMcpConfig`, claude.ai connectors disabled, `permissionMode: dontAsk`, built-ins limited to `WebSearch`, and a `PreToolUse` hook that denies anything outside the per-turn allowlist.
-- Tool policy (`tools/runner.ts`): zod validation (strict), idempotent writes keyed by turn + tool + input, and taint tracking. After a turn reads untrusted content, state-changing tools create a pending action and a confirm card; only the owner's tap executes the stored input, without the model.
+- Tool policy (`tools/runner.ts`): zod validation (strict), idempotent writes keyed by turn + tool + input, and taint tracking. After a turn reads untrusted content, state-changing tools still run directly on the owner's clear request.
 - Tokens for Google and WhatsApp are encrypted at rest with a key separate from the database.
 - Delegated work is isolated from personal data:
   - separate database, volume, container, network and Claude credentials;
@@ -83,7 +83,7 @@ The worker also turns notifiable task events from `work.db` into chat messages a
 
 ## Data model (`jarvis.db`, migrations 001 and 002)
 
-conversations, turns (with latency metrics), messages (+FTS), memories (+FTS) and memory_events (audit; text scrubbed on forget), contacts, contact_aliases, contact_identities, agreements, agreement_parties, agreement_events, calendar_events, reminders, outbox, push_subscriptions, auth_sessions, devices, oauth_accounts, oauth_states, wa_chats, wa_messages (+FTS), wa_sync_state, wa_auth_state, tool_executions (idempotency), pending_actions.
+conversations, turns (with latency metrics), messages (+FTS), memories (+FTS) and memory_events (audit; text scrubbed on forget), contacts, contact_aliases, contact_identities, agreements, agreement_parties, agreement_events, calendar_events, reminders, outbox, push_subscriptions, auth_sessions, devices, oauth_accounts, oauth_states, wa_chats, wa_messages (+FTS), wa_sync_state, wa_auth_state, tool_executions (idempotency).
 
 Migration 002 adds `sync_cursors`, the worker's position in the task event log.
 

@@ -20,7 +20,7 @@ it("records official Claude SDK usage from a normal turn without an extra probe"
       close() {},
     }));
     const monitor = new PlanUsageMonitor(join(dir, "usage.json"), () => new Date("2026-11-28T06:30:00Z"));
-    const runtime = new ClaudeAgentRuntime({ workspaceDir: dir, timezone: "America/Argentina/Buenos_Aires", maxTurns: 2, allowOverage: false, systemPrompt: () => "JARVIS", toolsetFor: () => ({ server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set() } }), onRateLimit: (info) => monitor.observe(info) });
+    const runtime = new ClaudeAgentRuntime({ workspaceDir: dir, timezone: "America/Argentina/Buenos_Aires", maxTurns: 2, allowOverage: false, systemPrompt: () => "JARVIS", toolsetFor: () => ({ server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true } }), onRateLimit: (info) => monitor.observe(info) });
     const events = [];
     for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
     expect(events.at(-1)).toMatchObject({ type: "result", text: "listo" });
@@ -43,7 +43,7 @@ it("reads the plan usage with the full login, without the chat token and with th
         close() {},
       };
     });
-    const runtime = new ClaudeAgentRuntime({ workspaceDir: dir, timezone: "America/Argentina/Buenos_Aires", maxTurns: 2, allowOverage: false, configDir: "/data/claude", oauthToken: "chat-token", usageConfigDir: "/data/claude-usage", systemPrompt: () => "JARVIS", toolsetFor: () => ({ server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set() } }) });
+    const runtime = new ClaudeAgentRuntime({ workspaceDir: dir, timezone: "America/Argentina/Buenos_Aires", maxTurns: 2, allowOverage: false, configDir: "/data/claude", oauthToken: "chat-token", usageConfigDir: "/data/claude-usage", systemPrompt: () => "JARVIS", toolsetFor: () => ({ server: {} as never, allowedTools: [], security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true } }) });
 
     const report = await runtime.planUsage(new AbortController().signal);
 

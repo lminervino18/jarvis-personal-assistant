@@ -89,6 +89,7 @@ describe("chat attachments", () => {
       conversationId,
       turnId: crypto.randomUUID(),
       text: "",
+      authenticatedText: "",
       attachments: [photo!.id, crypto.randomUUID(), sheet!.id],
       inputMode: "text",
       replyMode: "text",

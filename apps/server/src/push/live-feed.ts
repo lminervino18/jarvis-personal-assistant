@@ -1,4 +1,4 @@
-import type { Card, HistoryItem } from "@jarvis/contracts";
+import { Card, type HistoryItem } from "@jarvis/contracts";
 import type { Logger } from "pino";
 import type { Db } from "../db/database.js";
 import type { ConversationHub } from "../conversation/hub.js";
@@ -15,6 +15,13 @@ interface SystemMessageRow {
 }
 
 function toHistoryItem(row: SystemMessageRow): HistoryItem {
+  const raw = JSON.parse(row.cards_json) as unknown;
+  const cards = Array.isArray(raw)
+    ? raw.flatMap((item) => {
+        const card = Card.safeParse(item);
+        return card.success ? [card.data] : [];
+      })
+    : [];
   return {
     id: row.id,
     turnId: null,
@@ -22,7 +29,7 @@ function toHistoryItem(row: SystemMessageRow): HistoryItem {
     text: row.content,
     at: row.created_at,
     interrupted: false,
-    cards: JSON.parse(row.cards_json) as Card[],
+    cards,
   };
 }
 

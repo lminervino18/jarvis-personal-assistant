@@ -23,6 +23,32 @@ describe("database", () => {
     expect(db.prepare("SELECT count(*) AS n FROM memories_fts WHERE memories_fts MATCH 'cafe'").get()).toEqual({ n: 0 });
   });
 
+  it("discards legacy confirmations and preserves chat cards and turn history on upgrade", () => {
+    const db = openDatabase(":memory:");
+    try {
+      migrate(db, migrations.filter(({ version }) => version < 41));
+      const now = new Date().toISOString();
+      db.prepare("INSERT INTO conversations (id, created_at, updated_at, claude_session_id, session_turns) VALUES ('c', ?, ?, 'old-session', 3)").run(now, now);
+      db.prepare("INSERT INTO pending_actions (id, conversation_id, turn_id, tool, input_json, title, summary, details_json, status, created_at, expires_at) VALUES ('a', 'c', 't', 'drive_create_folder', '{}', 'Drive', 'Beelup', '[]', 'pending', ?, ?)").run(now, now);
+      const cards = [{ kind: "confirm", actionId: "a" }, { kind: "link", url: "https://example.test" }];
+      db.prepare("INSERT INTO messages (id, conversation_id, role, content, created_at, cards_json) VALUES ('m', 'c', 'assistant', '¿Confirmás la carpeta?', ?, ?)").run(now, JSON.stringify(cards));
+      db.prepare("INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES ('other', 'c', 'assistant', 'Otro mensaje', ?)").run(now);
+      db.prepare("UPDATE conversations SET summary = 'Pendiente de confirmación', summary_through_rid = 1 WHERE id = 'c'").run();
+
+      expect(migrate(db)).toEqual([41]);
+      expect(db.prepare("SELECT * FROM pending_actions").all()).toEqual([]);
+      expect(db.prepare("SELECT content, cards_json FROM messages WHERE id = 'm'").get()).toEqual({
+        content: expect.stringContaining("quedó cerrada"),
+        cards_json: JSON.stringify(cards.slice(1)),
+      });
+      expect(db.prepare("SELECT content FROM messages WHERE id = 'other'").pluck().get()).toBe("Otro mensaje");
+      expect(db.prepare("SELECT summary FROM conversations WHERE id = 'c'").pluck().get()).toBeNull();
+      expect(db.prepare("SELECT claude_session_id, session_turns FROM conversations WHERE id = 'c'").get()).toEqual({ claude_session_id: null, session_turns: 0 });
+    } finally {
+      db.close();
+    }
+  });
+
   it("enforces agreement status values", () => {
     const db = openMigratedDatabase(":memory:");
     const now = new Date().toISOString();

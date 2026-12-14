@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 
-/** Human-readable local date and time in Spanish, for confirmation cards and chat messages. */
+/** Human-readable local date and time in Spanish. */
 export function formatLocal(utcIso: string, timezone: string): string {
   return DateTime.fromISO(utcIso, { zone: "utc" }).setZone(timezone).setLocale("es-AR").toFormat("cccc d 'de' LLLL 'de' yyyy, HH:mm");
 }

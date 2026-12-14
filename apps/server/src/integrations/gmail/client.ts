@@ -127,7 +127,15 @@ export class GmailClient {
     await this.mutate(label, "POST", `/messages/${encodeURIComponent(messageId)}/${restore ? "untrash" : "trash"}`);
   }
 
-  private async summary(label: GmailAccountLabel, messageId: string): Promise<GmailMessageSummary | undefined> {
+  async threadSummaries(label: GmailAccountLabel, threadId: string): Promise<GmailMessageSummary[]> {
+    const params = new URLSearchParams({ format: "metadata" });
+    for (const name of METADATA_HEADERS) params.append("metadataHeaders", name);
+    const raw = RawThreadSchema.parse(await this.get(label, `/threads/${encodeURIComponent(threadId)}`, params));
+    if (raw.id !== threadId) return [];
+    return (raw.messages ?? []).map((message) => toSummary(message, this.timezone));
+  }
+
+  async summary(label: GmailAccountLabel, messageId: string): Promise<GmailMessageSummary | undefined> {
     const params = new URLSearchParams({ format: "metadata" });
     for (const name of METADATA_HEADERS) params.append("metadataHeaders", name);
     try {

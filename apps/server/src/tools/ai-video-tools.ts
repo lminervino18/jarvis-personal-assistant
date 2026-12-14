@@ -6,7 +6,6 @@ import { whatsappRecipient } from "./whatsapp-tools.js";
 
 const SOURCE = { provider: "cutpro" };
 const DEFAULT_SECONDS = 4;
-const LEVEL_NAMES = { economico: "económico", normal: "normal", premium: "premium" } as const;
 
 export const aiVideoCreate = defineTool({
   name: "ai_video_create",
@@ -33,16 +32,6 @@ export const aiVideoCreate = defineTool({
       const message = error instanceof WhatsAppQueryError ? error.message : "No encontré ese chat de WhatsApp.";
       return { refused: fail("not_found", message) };
     }
-  },
-  describe(ctx, input) {
-    return {
-      title: "Crear video con IA",
-      summary: input.prompt.slice(0, 120),
-      details: [
-        { label: "Nivel", value: LEVEL_NAMES[input.level ?? "normal"] },
-        ...(input.sendTo ? [{ label: "Para", value: whatsappRecipient(ctx, input.sendTo.to).name }] : []),
-      ],
-    };
   },
   async execute(ctx, input) {
     const aiVideos = ctx.services.aiVideos;

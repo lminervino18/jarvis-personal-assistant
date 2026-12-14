@@ -35,7 +35,7 @@ function setup(security: ToolContext["security"]) {
   return { call, cards, started, photo, attachments, ctx };
 }
 
-const afterWhatsApp = () => ({ tainted: true, taintSources: new Set(["whatsapp_get_file"]) });
+const afterWhatsApp = () => ({ tainted: true, taintSources: new Set(["whatsapp_get_file"]), authorizeWrite: async () => true });
 
 describe("image_create", () => {
   it("makes an image from a WhatsApp photo without waiting for a confirmation", async () => {
@@ -43,26 +43,26 @@ describe("image_create", () => {
     const result = await call({ prompt: "Ponele un sombrero al de atrás", attachmentIds: [photo.id] });
     expect(result).toMatchObject({ ok: true, items: [{ status: "generating", references: 1 }] });
     expect(cards).toEqual([]);
-    expect(started[0]).toMatchObject({ prompt: "Ponele un sombrero al de atrás", quality: "medium", format: "square", skipConfirmations: false });
+    expect(started[0]).toMatchObject({ prompt: "Ponele un sombrero al de atrás", quality: "medium", format: "square" });
     expect(started[0]?.references).toEqual([{ name: "foto-whatsapp.jpg", mediaType: "image/jpeg", data: Buffer.from([0xff, 0xd8, 0xff]) }]);
   });
 
   it("shows what comes next in one card when it chains an action after untrusted content", async () => {
     const { call, cards, started } = setup(afterWhatsApp());
     const result = await call({ prompt: "Portada del reel", format: "portrait", then: "Agregala a la edición 7 como primer plano" });
-    expect(result).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(started).toEqual([]);
-    expect(cards[0]).toMatchObject({ kind: "confirm", title: "Crear imagen", details: expect.arrayContaining([{ label: "Después", value: "Agregala a la edición 7 como primer plano" }]) });
+    expect(result.ok).toBe(true);
+    expect(started[0]).toMatchObject({ then: "Agregala a la edición 7 como primer plano" });
+    expect(cards).toEqual([]);
   });
 
   it("chains straight away from the owner's WhatsApp", async () => {
-    const { call, started } = setup({ ...afterWhatsApp(), skipConfirmations: true });
+    const { call, started } = setup({ ...afterWhatsApp() });
     await call({ prompt: "Portada del reel", then: "Subila a Drive en Reels" });
-    expect(started[0]).toMatchObject({ then: "Subila a Drive en Reels", skipConfirmations: true });
+    expect(started[0]).toMatchObject({ then: "Subila a Drive en Reels" });
   });
 
   it("refuses references that are not images or are too many", async () => {
-    const { call, attachments, ctx, photo } = setup({ tainted: false, taintSources: new Set() });
+    const { call, attachments, ctx, photo } = setup({ tainted: false, taintSources: new Set(), authorizeWrite: async () => true });
     const pdf = attachments.save({ name: "contrato.pdf", mediaType: "application/pdf", data: Buffer.from("%PDF") }, ctx.now())!;
     expect(await call({ prompt: "Un logo", attachmentIds: [pdf.id] })).toMatchObject({ ok: false, error: { code: "invalid_input", message: "«contrato.pdf» no es una imagen." } });
     expect(await call({ prompt: "Un logo", attachmentIds: [photo.id, photo.id, photo.id], transferIds: [photo.id, photo.id] })).toMatchObject({ ok: false, error: { code: "invalid_input" } });

@@ -143,7 +143,7 @@ productor ─► evento { categoría, prioridad, agrupación, destino, texto }
 - **Sin duplicados.** Clave de idempotencia por evento y dispositivo en el outbox, y `apns-collapse-id` en APNs.
 - **Registro de entrega** por dispositivo y canal, sin cuerpos, para ver en Configuración qué salió y qué falló.
 - **Actividades en vivo.** Los productores que ya reportan etapas (tareas, Construir, videos, descargas) publican eventos de etapa; el adaptador APNs los manda como `liveactivity` y respeta el cupo de iOS. El progreso solo se muestra cuando hay pasos o bytes reales.
-- **Acciones de los avisos.** La categoría del evento define los botones. «Aprobar» pasa por `pending_actions` igual que el OK del chat y exige el teléfono desbloqueado.
+- **Acciones de los avisos.** La categoría del evento define los botones. Las decisiones de tareas delegadas requieren el teléfono desbloqueado.
 
 ## Política de avisos
 

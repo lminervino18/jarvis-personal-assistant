@@ -89,8 +89,12 @@ describe("tool contracts", () => {
     expect(z.object(toolInputs.calendar_list).safeParse({ from: "2026-10-30", to: "2026-10-31T00:00:00-03:00" }).success).toBe(false);
   });
 
-  it("never classifies an untrusted reader as a state changer", () => {
-    for (const name of untrustedContentTools) expect(stateChangingTools.has(name)).toBe(false);
+  it("classifies downloads that persist files as both writes and untrusted sources", () => {
+    expect([...untrustedContentTools].filter((name) => stateChangingTools.has(name))).toEqual([
+      "gmail_get_attachment", "whatsapp_get_file", "drive_download",
+    ]);
+    expect(stateChangingTools.has("pdf_create")).toBe(true);
+    expect(stateChangingTools.has("png_edit")).toBe(true);
   });
 });
 

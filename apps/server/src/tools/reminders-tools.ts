@@ -1,5 +1,4 @@
 import type { Card } from "@jarvis/contracts";
-import { formatLocal } from "../agenda/format.js";
 import { anchoredRule, checkRule, nextOccurrence } from "../agenda/recurrence.js";
 import { ReminderStore, type Reminder } from "../agenda/reminders-store.js";
 import { toUtcIso, toZonedIso } from "../util/time.js";
@@ -47,13 +46,6 @@ function plan(dueUtc: string, rule: string | null, timezone: string, now: Date):
   return next ? { dueUtc: next, rrule: anchored } : { error: "La repetición no tiene ocurrencias futuras." };
 }
 
-function whenDetails(dueAt: string | undefined, recurrence: string | null | undefined, timezone: string) {
-  return [
-    ...(dueAt ? [{ label: "Cuándo", value: formatLocal(toUtcIso(dueAt), timezone) }] : []),
-    ...(recurrence !== undefined ? [{ label: "Repetición", value: recurrence ?? "sin repetición" }] : []),
-  ];
-}
-
 export const remindersCreate = defineTool({
   name: "reminders_create",
   description:
@@ -65,17 +57,6 @@ export const remindersCreate = defineTool({
     } catch (error) {
       return { refused: queryFailure(error) };
     }
-  },
-  describe(ctx, input) {
-    return {
-      title: "Crear recordatorio",
-      summary: input.text,
-      details: [
-        ...(input.whatsappChatId ? [{ label: "Se manda por WhatsApp a", value: liveChat(ctx, input.whatsappChatId).name }] : []),
-        ...whenDetails(input.dueAt, input.recurrence, ctx.services.timezone),
-        ...(input.sensitive ? [{ label: "Privado", value: "Sí" }] : []),
-      ],
-    };
   },
   async execute(ctx, input) {
     const timezone = ctx.services.timezone;
@@ -121,18 +102,6 @@ export const remindersUpdate = defineTool({
   name: "reminders_update",
   description:
     "Modifica el texto, la fecha o la repetición de un recordatorio (recurrence null la quita). Cambiar la fecha de uno que ya sonó lo vuelve a programar.",
-  describe(ctx, input) {
-    const reminder = new ReminderStore(ctx.services.db).get(input.reminderId);
-    return {
-      title: "Modificar recordatorio",
-      summary: reminder?.text ?? "Recordatorio inexistente",
-      details: [
-        ...(reminder?.whatsappChatJid ? [{ label: "Se manda por WhatsApp a", value: reminder.whatsappChatJid }] : []),
-        ...(input.text ? [{ label: "Nuevo texto", value: input.text }] : []),
-        ...whenDetails(input.dueAt, input.recurrence, ctx.services.timezone),
-      ],
-    };
-  },
   async execute(ctx, input) {
     const store = new ReminderStore(ctx.services.db);
     const existing = store.get(input.reminderId);
@@ -156,10 +125,6 @@ export const remindersUpdate = defineTool({
 export const remindersCancel = defineTool({
   name: "reminders_cancel",
   description: "Cancela un recordatorio programado.",
-  describe(ctx, input) {
-    const reminder = new ReminderStore(ctx.services.db).get(input.reminderId);
-    return { title: "Cancelar recordatorio", summary: reminder?.text ?? "Recordatorio inexistente", details: [] };
-  },
   async execute(ctx, input) {
     const store = new ReminderStore(ctx.services.db);
     const existing = store.get(input.reminderId);

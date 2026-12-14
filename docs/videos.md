@@ -86,7 +86,7 @@ Formats: vertical 1080×1920 at 30 fps by default, landscape 1920×1080 with its
   - If that send fails, the card offers «Reintentar envío», which posts `/api/videos/:id/send` with the version on screen.
   - A send already made is never repeated: a revision does not resend it, and a later `video_send` of the same version is ignored.
 - Each video shows a single card in the chat, at its newest mention (the «listo» notice), with live status.
-- `video_send` (text optional) goes out directly when the owner asks, or after a confirmation card when the turn read third-party content. Both paths share `videos/video-delivery.ts` and pick the file the channel can carry:
+- `video_send` (text optional) goes out directly when the owner asks. Delivery uses `videos/video-delivery.ts` and pick the file the channel can carry:
   - WhatsApp: up to 16 MB, full copy, then the light copy, otherwise a 7-day link;
   - Gmail: up to 20 MB.
 - Mail always includes a 7-day link to watch or download the video. When only a link fits, the thumbnail is attached.

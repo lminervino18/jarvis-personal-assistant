@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Card, HistoryItem, ReplyMode, TurnStatus } from "@jarvis/contracts";
+import { Card, type HistoryItem, type ReplyMode, type TurnStatus } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
 
 export interface ConversationRow {
@@ -60,6 +60,15 @@ export interface TurnMetrics {
   heardMs?: number;
 }
 
+function parseCards(raw: string): Card[] {
+  const parsed = JSON.parse(raw) as unknown;
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((item) => {
+    const card = Card.safeParse(item);
+    return card.success ? [card.data] : [];
+  });
+}
+
 function toHistoryItem(row: MessageRow): HistoryItem {
   return {
     id: row.id,
@@ -68,7 +77,7 @@ function toHistoryItem(row: MessageRow): HistoryItem {
     text: row.content,
     at: row.created_at,
     interrupted: row.interrupted === 1,
-    cards: JSON.parse(row.cards_json) as Card[],
+    cards: parseCards(row.cards_json),
   };
 }
 
@@ -127,13 +136,6 @@ export class ConversationStore {
     return row.at ? new Date(row.at) : undefined;
   }
 
-  lastAssistantText(conversationId: string): string | undefined {
-    const row = this.db
-      .prepare("SELECT content FROM messages WHERE conversation_id = ? AND role = 'assistant' ORDER BY rid DESC LIMIT 1")
-      .get(conversationId) as { content: string } | undefined;
-    return row?.content;
-  }
-
   /** Owner and assistant messages not yet covered by the conversation summary, oldest first. */
   unsummarized(conversationId: string, excludeTurnId?: string): PendingMessage[] {
     const rows = this.db
@@ -149,6 +151,28 @@ export class ConversationStore {
         excludeTurnId ?? null,
       ) as { rid: number; role: "user" | "assistant"; content: string }[];
     return rows.map((row) => ({ rid: row.rid, role: row.role, text: row.content }));
+  }
+
+  recentOwnerRequests(conversationId: string, turnId: string, since: Date): string[] {
+    const rows = this.db.prepare(`SELECT content FROM messages
+      WHERE conversation_id = ? AND role = 'user' AND owner_authenticated = 1 AND created_at >= ?
+        AND rid < COALESCE((SELECT MIN(rid) FROM messages WHERE conversation_id = ? AND turn_id = ?), 9223372036854775807)
+      ORDER BY rid DESC LIMIT 3`).all(conversationId, since.toISOString(), conversationId, turnId) as { content: string }[];
+    return rows.reverse().map(({ content }) => content);
+  }
+
+  lastAssistantReply(conversationId: string, turnId: string): string | undefined {
+    const text = this.db.prepare(`SELECT content FROM messages
+      WHERE conversation_id = ? AND role = 'assistant' AND turn_id IS NOT ?
+        AND rid < COALESCE((SELECT MIN(rid) FROM messages WHERE conversation_id = ? AND turn_id = ?), 9223372036854775807)
+      ORDER BY rid DESC LIMIT 1`).pluck().get(conversationId, turnId, conversationId, turnId) as string | undefined;
+    return text?.slice(0, 1500);
+  }
+
+  authenticatedTurnText(conversationId: string, turnId: string): string | undefined {
+    return this.db.prepare(`SELECT content FROM messages
+      WHERE conversation_id = ? AND turn_id = ? AND role = 'user' AND owner_authenticated = 1
+      ORDER BY rid LIMIT 1`).pluck().get(conversationId, turnId) as string | undefined;
   }
 
   setTitleIfEmpty(conversationId: string, title: string): void {
@@ -231,6 +255,7 @@ export class ConversationStore {
     turnId: string | null;
     role: "user" | "assistant" | "system";
     content: string;
+    ownerAuthenticated?: boolean;
     cards?: Card[];
     interrupted?: boolean;
   }): HistoryItem {
@@ -239,8 +264,8 @@ export class ConversationStore {
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO messages (id, conversation_id, turn_id, role, content, cards_json, interrupted, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO messages (id, conversation_id, turn_id, role, content, cards_json, interrupted, created_at, owner_authenticated)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -251,6 +276,7 @@ export class ConversationStore {
           JSON.stringify(input.cards ?? []),
           input.interrupted ? 1 : 0,
           at,
+          input.role === "user" && input.ownerAuthenticated ? 1 : 0,
         );
       this.db.prepare("UPDATE conversations SET updated_at = ? WHERE id = ?").run(at, input.conversationId);
     })();

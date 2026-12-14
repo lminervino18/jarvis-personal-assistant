@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const input = { id: "turn-1", conversationId: "conversation", text: "Continuá con el proyecto", inputMode: "text" as const, replyMode: "text" as const, attachments: ["attachment-1"], skipConfirmations: false, delivery: { kind: "whatsapp" as const, chatJid: "123@s.whatsapp.net" } };
+const input = { id: "turn-1", conversationId: "conversation", text: "Continuá con el proyecto", inputMode: "text" as const, replyMode: "text" as const, attachments: ["attachment-1"], delivery: { kind: "whatsapp" as const, chatJid: "123@s.whatsapp.net" } };
 
 it("keeps a failed request durably queued and recovers it after a process lease expires", () => {
   const db = openMigratedDatabase(":memory:");

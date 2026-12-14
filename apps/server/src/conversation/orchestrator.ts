@@ -3,19 +3,18 @@ import type { ActivityEvent, Card, ErrorCode, HistoryItem, ModelRuntime, Outgoin
 import type { Attachment } from "../attachments/attachment-store.js";
 import type { TurnToolset } from "../runtime/claude-runtime.js";
 import { createCodexTurnTools, createTurnToolServer, qualifiedToolName } from "../tools/mcp-server.js";
-import { decidePendingAction, type PendingActionOutcome } from "../tools/runner.js";
 import type { AnyToolDefinition, ToolContext, ToolServices, TurnSecurityState } from "../tools/types.js";
 import { SpeechUnavailableError, type ReplySpeaker } from "../voice/types.js";
 import type { ConversationStore, PendingMessage } from "./conversation-store.js";
 import { TurnActivity } from "./turn-activity.js";
 import type { ConversationHub } from "./hub.js";
-import { confirmQuestion, spokenDecision, type ConfirmCardView, type SpokenDecision } from "./spoken-decision.js";
 import type { TurnToolRegistry } from "./turn-tool-registry.js";
 import { ackForTool, type AckKind } from "../voice/acknowledgment.js";
 import { providerCheckpoint } from "../runtime/provider-checkpoint.js";
 import { isProvider, PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import type { PendingTurnStore } from "./pending-turn-store.js";
 import { NarrationGuard } from "./narration-guard.js";
+import { authorizeOwnerWrite } from "./owner-write.js";
 
 export interface Logger {
   info(data: object, message?: string): void;
@@ -64,6 +63,8 @@ export interface StartTurnInput {
   conversationId: string;
   turnId: string;
   text: string;
+  /** Original text from an authenticated owner channel, before adding any context. */
+  authenticatedText?: string;
   inputMode: ReplyMode;
   replyMode: ReplyMode;
   /** performance.now() when the owner's input ended (end of speech or text sent). */
@@ -76,8 +77,6 @@ export interface StartTurnInput {
   /** Images and PDFs for the model, filled from the attachments when the turn runs. */
   files?: RuntimeFile[];
   createSpeaker?: (signal: AbortSignal) => ReplySpeaker | undefined;
-  /** The owner's @jarvis from WhatsApp: nothing waits for a confirmation card there. */
-  skipConfirmations?: boolean;
   /** Internal retry of this same durable turn, never a new owner request. */
   retryPending?: boolean;
   delivery?: { kind: "whatsapp"; chatJid: string };
@@ -124,29 +123,10 @@ const SUMMARY_TIMEOUT_MS = 90_000;
 const SUMMARY_MAX_LINES = 60;
 const SEED_WAIT_MS = 6_000;
 
-type ReplyDecision = { kind: "decide"; actionId: string; decision: SpokenDecision } | { kind: "ask"; card: ConfirmCardView };
 
 const UNANSWERED_MERGE_MS = 30_000;
 const WARM_AFTER_IDLE_MS = 50 * 60_000;
 const WARM_TIMEOUT_MS = 60_000;
-const CONFIRM_BY_VOICE_MS = 2 * 60_000;
-const CONFIRM_BY_TEXT_MS = 10 * 60_000;
-
-const spokenOutcome: Record<PendingActionOutcome["status"], string> = {
-  executed: "Listo, hecho.",
-  rejected: "Listo, lo descarto.",
-  expired: "Esa confirmación ya venció. Pedímelo de nuevo.",
-  failed: "No se pudo completar. Te dejé el detalle en el chat.",
-  not_found: "Eso ya estaba resuelto.",
-};
-
-const outcomeNote: Record<PendingActionOutcome["status"], string> = {
-  executed: "hecho",
-  rejected: "descartado",
-  expired: "vencido",
-  failed: "falló",
-  not_found: "ya estaba resuelto",
-};
 
 interface OwnerInput {
   said: string;
@@ -207,9 +187,7 @@ export class ConversationOrchestrator {
   private readonly chains = new Map<string, Promise<void>>();
   /** Voice input whose turn was cut before any reply; it is prepended to the next voice turn. */
   private readonly unanswered = new Map<string, OwnerInput & { at: number }>();
-  /** The confirmation card the last spoken reply asked about. */
-  private readonly awaitingConfirm = new Map<string, { actionId: string; at: number }>();
-  /** Facts the next model turn must know (e.g. a decision taken by voice without the model). */
+  /** Facts the next model turn must know. */
   private readonly notes = new Map<string, string[]>();
   /** Background summaries in flight, one per conversation. */
   private readonly summaries = new Map<string, Promise<void>>();
@@ -282,44 +260,9 @@ export class ConversationOrchestrator {
   /** Background notices the owner just saw (tasks, publications, pages): the model hears about them too. */
   noteSystemMessages(conversationId: string, items: readonly HistoryItem[]): void {
     for (const item of items) {
-      if (item.cards.some((card) => card.kind === "confirm") || !item.text.trim()) continue;
+      if (!item.text.trim()) continue;
       this.addNote(conversationId, `[aviso que el dueño ya vio en el chat: ${item.text.trim().slice(0, 400)}]`);
     }
-  }
-
-  /** Applies a decision on a confirmation card (tapped, said or written) and tells the model about it. */
-  async decideAction(actionId: string, decision: "confirm" | "reject", channel: "tarjeta" | "voz" | "chat" = "tarjeta"): Promise<PendingActionOutcome | undefined> {
-    const { services, tools, store, hub } = this.deps;
-    const conversationId = (
-      services.db.prepare("SELECT conversation_id FROM pending_actions WHERE id = ?").get(actionId) as
-        | { conversation_id: string }
-        | undefined
-    )?.conversation_id;
-    if (!conversationId) return undefined;
-    if (this.awaitingConfirm.get(conversationId)?.actionId === actionId) this.awaitingConfirm.delete(conversationId);
-    const emitCard = (card: Card) => hub.emit(conversationId, { type: "card", card });
-    const outcome = await decidePendingAction(
-      { services, now: () => this.now(), emitCard, emitPlayerCommand: () => {} },
-      new Map(tools.map((tool) => [tool.name, tool])),
-      actionId,
-      decision,
-    );
-    if (!outcome.card) return outcome;
-    emitCard(outcome.card);
-    const verb = decision === "confirm" ? "confirmó" : "rechazó";
-    const how = channel === "tarjeta" ? "con la tarjeta" : `por ${channel}`;
-    this.addNote(conversationId, `[nota del sistema: el dueño ${verb} ${how} «${outcome.card.title}: ${outcome.card.summary}»; resultado: ${outcomeNote[outcome.status]}. Esa tarjeta ya no está pendiente.]`);
-    const text =
-      outcome.status === "executed"
-        ? `Confirmado: ${outcome.card.title}.`
-        : outcome.status === "rejected"
-          ? `Descartado: ${outcome.card.title}.`
-          : outcome.status === "expired"
-            ? `La confirmación de "${outcome.card.title}" expiró.`
-            : `No se pudo completar: ${outcome.card.title}.`;
-    const item = store.appendMessage({ conversationId, turnId: null, role: "system", content: text, cards: [outcome.card] });
-    hub.emit(conversationId, { type: "history", conversationId, items: [item], hasMore: false });
-    return outcome;
   }
 
   /** A client retrying a turn id it already sent gets the stored outcome instead of a second run. */
@@ -351,7 +294,7 @@ export class ConversationOrchestrator {
     runtime.prepare(turnId, stale ? undefined : (conversation.claude_session_id ?? undefined));
   }
 
-  /** Drops a prepared turn that will not run (cancelled speech, noise, a confirmation answered without the model). */
+  /** Drops a prepared turn that will not run (cancelled speech, noise). */
   discardPrepared(turnId: string): void {
     if (!this.prepared.delete(turnId)) return;
     this.deps.runtime.discard?.(turnId);
@@ -372,7 +315,7 @@ export class ConversationOrchestrator {
 
   private turnTools(conversationId: string, turnId: string): TurnTools {
     const emit = (message: OutgoingServerMessage) => this.deps.hub.emit(conversationId, message);
-    const security: TurnSecurityState = { tainted: false, taintSources: new Set() };
+    const security: TurnSecurityState = { tainted: false, taintSources: new Set(), authorizeWrite: async () => false };
     const cards: Card[] = [];
     const ctx: ToolContext = {
       services: this.deps.services,
@@ -384,7 +327,6 @@ export class ConversationOrchestrator {
         cards.push(card);
         emit({ type: "card", turnId, card });
       },
-      updateCard: (card) => emit({ type: "card", card }),
       emitPlayerCommand: (command) => emit({ type: "player.command", ...command }),
     };
     const toolset = {
@@ -407,7 +349,7 @@ export class ConversationOrchestrator {
     if (this.lastModelCallAt !== undefined && now - this.lastModelCallAt < WARM_AFTER_IDLE_MS) return;
     this.warming = true;
     const turnId = randomUUID();
-    const security: TurnSecurityState = { tainted: false, taintSources: new Set() };
+    const security: TurnSecurityState = { tainted: false, taintSources: new Set(), authorizeWrite: async () => false };
     const ctx: ToolContext = { services, conversationId, turnId, now: () => this.now(), security, emitCard: () => {}, emitPlayerCommand: () => {} };
     toolRegistry.register(turnId, {
       server: createTurnToolServer(ctx, tools),
@@ -503,18 +445,6 @@ export class ConversationOrchestrator {
     }
   }
 
-  private takeReplyDecision(input: StartTurnInput): ReplyDecision | undefined {
-    if (!input.text.trim() || input.attachments?.length) return undefined;
-    const pending = this.awaitingConfirm.get(input.conversationId);
-    this.awaitingConfirm.delete(input.conversationId);
-    const window = input.inputMode === "voice" ? CONFIRM_BY_VOICE_MS : CONFIRM_BY_TEXT_MS;
-    const decision = spokenDecision(input.text);
-    if (pending && this.now().getTime() - pending.at <= window) return decision && { kind: "decide", actionId: pending.actionId, decision };
-    if (decision !== "confirm" || this.deps.store.lastAssistantText(input.conversationId)?.trimEnd().endsWith("?")) return undefined;
-    const card = this.onlyPendingCard(input.conversationId);
-    return card && { kind: "ask", card };
-  }
-
   /**
    * Photos and PDFs go to the model as they are; anything else (audio, video, Excel, Word, text) is
    * read first: transcripts, text and a few video frames.
@@ -544,17 +474,6 @@ export class ConversationOrchestrator {
     return store ? (input.attachments ?? []).flatMap((id) => store.get(id) ?? []) : [];
   }
 
-  /** The conversation's single pending confirmation, when there is exactly one. */
-  private onlyPendingCard(conversationId: string): ConfirmCardView | undefined {
-    const rows = this.deps.services.db
-      .prepare("SELECT id, title, summary, details_json, expires_at FROM pending_actions WHERE conversation_id = ? AND status = 'pending' AND expires_at > ?")
-      .all(conversationId, this.now().toISOString()) as { id: string; title: string; summary: string; details_json: string; expires_at: string }[];
-    const row = rows.length === 1 ? rows[0] : undefined;
-    if (!row) return undefined;
-    const details = JSON.parse(row.details_json) as ConfirmCardView["details"];
-    return { kind: "confirm", actionId: row.id, title: row.title, summary: row.summary, details, expiresAt: row.expires_at, status: "pending" };
-  }
-
   private takeOwnerInput(input: StartTurnInput): OwnerInput {
     const { conversationId } = input;
     const earlier = this.unanswered.get(conversationId);
@@ -563,56 +482,6 @@ export class ConversationOrchestrator {
     this.notes.delete(conversationId);
     const resumes = earlier && input.inputMode === "voice" && this.now().getTime() - earlier.at <= UNANSWERED_MERGE_MS;
     return { said: [resumes ? earlier.said : "", input.text.trim()].filter(Boolean).join(" "), notes };
-  }
-
-  private askConfirmation(conversationId: string, cards: Card[], spoken: boolean): string | undefined {
-    const pending = cards.filter((candidate): candidate is ConfirmCardView => candidate.kind === "confirm" && candidate.status === "pending");
-    const card = pending[0];
-    if (!card || pending.length > 1) return undefined;
-    this.awaitingConfirm.set(conversationId, { actionId: card.actionId, at: this.now().getTime() });
-    return spoken ? confirmQuestion(card) : `¿Confirmo «${card.title}: ${card.summary}»?`;
-  }
-
-  /** A short yes or no, spoken or written, to the card the last reply asked about: decided here, without the model. */
-  private async answerDecision(input: StartTurnInput, actionId: string, decision: SpokenDecision, signal: AbortSignal): Promise<void> {
-    this.startModellessTurn(input);
-    const outcome = await this.decideAction(actionId, decision, input.inputMode === "voice" ? "voz" : "chat");
-    const status = outcome?.status ?? "not_found";
-    await this.replyWithoutModel(input, spokenOutcome[status], signal);
-  }
-
-  /** A yes said after the question was lost: asks about the only pending card again, so the next yes sends it. */
-  private async askAgain(input: StartTurnInput, card: ConfirmCardView, signal: AbortSignal): Promise<void> {
-    this.startModellessTurn(input);
-    this.awaitingConfirm.set(input.conversationId, { actionId: card.actionId, at: this.now().getTime() });
-    await this.replyWithoutModel(input, input.replyMode === "voice" ? confirmQuestion(card) : `¿Confirmo «${card.title}: ${card.summary}»?`, signal);
-  }
-
-  private startModellessTurn(input: StartTurnInput): void {
-    const { store, hub } = this.deps;
-    const { conversationId, turnId } = input;
-    store.startTurn({ id: turnId, conversationId, inputMode: input.inputMode, replyMode: input.replyMode, sttMs: input.sttMs });
-    hub.emit(conversationId, { type: "history", conversationId, items: [store.appendMessage({ conversationId, turnId, role: "user", content: input.text })], hasMore: false });
-  }
-
-  private async replyWithoutModel(input: StartTurnInput, reply: string, signal: AbortSignal): Promise<void> {
-    const { store, hub } = this.deps;
-    const { conversationId, turnId } = input;
-    const emit = (message: OutgoingServerMessage) => hub.emit(conversationId, message);
-    const speaker = input.createSpeaker?.(signal);
-    emit({ type: "assistant.delta", turnId, text: reply });
-    speaker?.textDelta(reply);
-    const item = store.appendMessage({ conversationId, turnId, role: "assistant", content: reply });
-    emit({ type: "assistant.done", turnId, messageId: item.id, text: reply, interrupted: false });
-    try {
-      await speaker?.finish();
-    } catch (error) {
-      this.deps.log.warn({ turnId, err: error instanceof Error ? error.message : "unknown" }, "speech synthesis failed");
-    }
-    const firstAudioMs = speaker?.firstAudioAt !== undefined ? Math.round(speaker.firstAudioAt - input.inputEndedAt) : undefined;
-    store.finishTurn(turnId, { status: "completed", tainted: false, usedTools: false }, { firstAudioMs });
-    emit({ type: "turn.end", turnId, status: "completed" });
-    emit({ type: "state", state: "idle" });
   }
 
   private async executeTurn(input: StartTurnInput, active: ActiveTurn): Promise<void> {
@@ -624,10 +493,8 @@ export class ConversationOrchestrator {
     };
     const signal = active.controller.signal;
 
-    const replyDecision = this.takeReplyDecision(input);
-    if (replyDecision?.kind === "decide") return this.answerDecision(input, replyDecision.actionId, replyDecision.decision, signal);
-    if (replyDecision?.kind === "ask") return this.askAgain(input, replyDecision.card, signal);
     const owner = this.takeOwnerInput(input);
+    const authenticatedText = input.retryPending ? store.authenticatedTurnText(conversationId, turnId) : input.authenticatedText;
     const attached = this.attachmentsOf(input);
     if (!owner.said && attached.length === 0) {
       emit({ type: "state", state: "idle" });
@@ -658,15 +525,22 @@ export class ConversationOrchestrator {
     } else store.startTurn({ id: turnId, conversationId, inputMode: input.inputMode, replyMode: input.replyMode, sttMs: input.sttMs });
     if (!input.retryPending && (input.text.trim() || attached.length > 0)) {
       const cards = attached.flatMap((attachment) => this.deps.services.attachments?.card(attachment) ?? []);
-      const userItem = store.appendMessage({ conversationId, turnId, role: "user", content: input.text, cards });
-      store.setTitleIfEmpty(conversationId, input.text);
-      emit({ type: "history", conversationId, items: [userItem], hasMore: false });
+      const item = store.appendMessage({
+        conversationId, turnId, role: authenticatedText === undefined ? "system" : "user",
+        content: authenticatedText ?? input.text, ownerAuthenticated: authenticatedText !== undefined, cards,
+      });
+      if (authenticatedText !== undefined) store.setTitleIfEmpty(conversationId, authenticatedText);
+      emit({ type: "history", conversationId, items: [item], hasMore: false });
     }
 
     const prepared = this.takePrepared(conversationId, turnId);
     const { security, cards, toolset } = prepared ?? this.turnTools(conversationId, turnId);
+    const previous = store.recentOwnerRequests(conversationId, turnId, new Date(this.now().getTime() - 15 * 60_000));
+    const assistantReply = store.lastAssistantReply(conversationId, turnId);
+    security.authorizeWrite = (tool, args) => authorizeOwnerWrite(this.deps.runtime, {
+      current: authenticatedText ?? "", previous, assistantReply, whatsappChatId: input.delivery?.chatJid, tool, args,
+    }, signal);
     if (!prepared) this.deps.toolRegistry.register(turnId, toolset);
-    security.skipConfirmations = input.skipConfirmations === true;
 
     const voice: { speaker?: ReplySpeaker; ack?: Acknowledger } = { speaker: input.createSpeaker?.(signal) };
     voice.ack = this.acknowledger(input, voice, signal);
@@ -732,7 +606,7 @@ export class ConversationOrchestrator {
         emit({ type: "assistant.done", turnId, messageId: partial.id, text: outcome.text, interrupted: true });
       }
       const deferred = ["quota_exceeded", "auth_failed", "unavailable"].includes(outcome.errorCode) && this.deps.pendingTurns
-        ? this.deps.pendingTurns.enqueue({ id: turnId, conversationId, text: input.text, inputMode: input.inputMode, replyMode: input.replyMode, attachments: input.attachments ?? [], skipConfirmations: input.skipConfirmations === true, ...(input.delivery ? { delivery: input.delivery } : {}) }, outcome.retryAfterMs, outcome.errorCode, this.now())
+        ? this.deps.pendingTurns.enqueue({ id: turnId, conversationId, text: input.text, inputMode: input.inputMode, replyMode: input.replyMode, attachments: input.attachments ?? [], ...(input.delivery ? { delivery: input.delivery } : {}) }, outcome.retryAfterMs, outcome.errorCode, this.now())
         : undefined;
       const message = `${failureMessage(outcome, this.deps.services.timezone)}${deferred === "queued" ? " Guardé tu pedido y lo retomaré automáticamente cuando vuelva a haber capacidad." : deferred === "blocked" ? " La acción quedó sin resultado verificable; la pausé para no repetirla." : ""}`;
       this.deps.log.warn({ turnId, code: outcome.errorCode, detail: outcome.errorMessage?.slice(0, 200) }, "turn failed");
@@ -750,12 +624,7 @@ export class ConversationOrchestrator {
       }
     } else {
       status = "completed";
-      const question = this.askConfirmation(conversationId, cards, speaker !== undefined);
-      if (question) {
-        emit({ type: "assistant.delta", turnId, text: ` ${question}` });
-        speaker?.textDelta(` ${question}`);
-      }
-      const text = question ? `${outcome.text.trimEnd()} ${question}`.trim() : outcome.text;
+      const text = outcome.text;
       const item = store.appendMessage({ conversationId, turnId, role: "assistant", content: text, cards });
       emit({ type: "assistant.done", turnId, messageId: item.id, text, interrupted: false });
       if (speaker) {

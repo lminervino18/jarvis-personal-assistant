@@ -8,7 +8,6 @@ import { personPick } from "./PersonChoiceCard.js";
 import { playerStatusLabel } from "./youtube-api.js";
 
 const actions: CardActions = {
-  decide: () => {},
   registerPlayer: () => () => {},
   reportPlayer: () => {},
   enablePush: async () => ({ ok: true }),
@@ -21,27 +20,7 @@ const render = (card: Card) => renderToStaticMarkup(<CardView card={card} action
 const future = new Date(Date.now() + 3_600_000).toISOString();
 const past = new Date(Date.now() - 3_600_000).toISOString();
 
-const confirm = (status: "pending" | "confirmed", expiresAt = future): Card => ({
-  kind: "confirm",
-  actionId: "a1",
-  title: "Enviar el correo",
-  summary: "Se enviará a Ana.",
-  details: [{ label: "Para", value: "ana@example.com" }],
-  expiresAt,
-  status,
-});
-
 describe("cards", () => {
-  it("shows a confirmation as a line that waits for the owner's ok in the chat, without buttons", () => {
-    const pending = render(confirm("pending"));
-    expect(pending).toContain("Esperando tu OK");
-    expect(pending).toContain("Para: ana@example.com");
-    expect(pending).toContain("Decime «ok»");
-    expect(pending).not.toContain("<button");
-    expect(render(confirm("confirmed"))).toContain("Confirmado");
-    expect(render(confirm("pending", past))).toContain("Venció");
-  });
-
   it("shows reminder and event times in the card's zone", () => {
     const reminder = render({ kind: "reminder", reminderId: "r", text: "Llamar al médico", dueAt: "2026-10-24T17:30:00.000Z", timezone: "America/Argentina/Buenos_Aires", status: "scheduled" });
     expect(reminder).toContain("Llamar al médico");

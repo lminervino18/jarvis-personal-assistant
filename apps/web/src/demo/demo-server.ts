@@ -120,21 +120,6 @@ function buildChat(now: Date): { messages: BuildChatMessage[]; state: BuildChatS
   };
 }
 
-function confirmCard(now: Date, status: "pending" | "confirmed" | "rejected"): Card {
-  return {
-    kind: "confirm",
-    actionId: "demo-action",
-    title: "Enviar correo (demo)",
-    summary: "Voy a enviar un correo de prueba a una persona ficticia.",
-    details: [
-      { label: "Para", value: "ana@example.com" },
-      { label: "Asunto", value: "Reunión de mañana" },
-    ],
-    expiresAt: inAt(now, 30),
-    status,
-  };
-}
-
 const STRESS_TEXT = [
   "Esta es una respuesta larga para probar la lectura: tiene **negritas**, _itálicas_, una lista y código.",
   "",
@@ -212,7 +197,7 @@ function reply(text: string, now: Date): { text: string; cards: Card[] } {
     return { text: "Así vienen las tareas (datos ficticios).", cards: DEMO_TASK_CARDS };
   }
   if (lower.includes("correo") || lower.includes("mail")) {
-    return { text: "Antes de enviarlo necesito que lo confirmes.", cards: [confirmCard(now, "pending")] };
+    return { text: "Listo, envié el correo de prueba.", cards: [] };
   }
   return { text: "Esto es el modo demo: respondo con datos ficticios. Probá pedirme un recordatorio, un video o enviar un correo.", cards: [] };
 }
@@ -256,9 +241,6 @@ export class DemoServer {
         this.cancelOpenCalls(message.turnId);
         this.emit({ type: "turn.end", turnId: message.turnId, status: "cancelled" });
         this.emit({ type: "state", state: "idle" });
-        break;
-      case "action.decide":
-        this.emit({ type: "card", card: confirmCard(this.now(), message.decision === "confirm" ? "confirmed" : "rejected") });
         break;
       case "build.list":
         this.emit({ type: "build.chat", ...buildChat(this.now()) });
@@ -308,7 +290,7 @@ export class DemoServer {
     const id = `${turnId}:${step.call}`;
     const known = this.openCalls.get(id);
     const version = (known?.version ?? 0) + 1;
-    const final = step.phase === "succeeded" || step.phase === "failed" || step.phase === "needs_approval" || step.phase === "cancelled";
+    const final = step.phase === "succeeded" || step.phase === "failed" || step.phase === "cancelled";
     if (final) this.openCalls.delete(id);
     else this.openCalls.set(id, { turnId, tool: step.tool, version });
     this.emit({

@@ -329,7 +329,7 @@ export const toolInputs = {
   },
   video_create: {
     brief: VideoBrief,
-    sendTo: VideoSendRequest.optional().describe("Solo si el dueño ya dijo a quién mandarlo: la tarjeta del video trae el botón para enviarlo"),
+    sendTo: VideoSendRequest.optional().describe("Solo si el dueño ya dijo a quién mandarlo: se envía apenas está listo"),
   },
   video_status: {
     videoId: z.uuid().optional(),
@@ -635,8 +635,7 @@ export const builtinTools = ["WebSearch"] as const;
 export type BuiltinTool = (typeof builtinTools)[number];
 
 /**
- * Tools that change persistent state. After a turn has read untrusted content, these
- * require an explicit owner confirmation in the UI instead of executing directly.
+ * Tools that change persistent state and run at most once per (turn, tool, input) idempotency key.
  */
 export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "whatsapp_link_qr",
@@ -656,9 +655,16 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "task_control",
   "whatsapp_send",
   "whatsapp_voice_note",
+  "whatsapp_to_me",
+  "whatsapp_get_file",
+  "whatsapp_study",
+  "pdf_create",
+  "png_edit",
+  "tricount",
   "page_create",
   "page_update",
   "gmail_send",
+  "gmail_get_attachment",
   "gmail_create_label",
   "gmail_update_label",
   "gmail_organize",
@@ -675,6 +681,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "ai_video_create",
   "drive_create_folder",
   "drive_upload",
+  "drive_download",
   "drive_update",
   "drive_share",
   "drive_trash",
@@ -698,7 +705,6 @@ export const ToolErrorCode = z.enum([
   "not_found",
   "invalid_input",
   "ambiguous",
-  "needs_confirmation",
   "disabled",
   "upstream_error",
   "internal",
@@ -741,8 +747,6 @@ export interface ToolFailure {
     code: ToolErrorCode;
     message: string;
     retryable: boolean;
-    /** Pending action id when code is needs_confirmation. */
-    actionId?: string;
   };
 }
 

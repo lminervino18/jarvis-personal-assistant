@@ -88,15 +88,12 @@ describe("activity in the demo", () => {
     session.stop();
   });
 
-  it("keeps an unknown tool readable and a call stopped for approval apart from a success", async () => {
+  it("keeps an unknown tool readable", async () => {
     const unknown = await ask("una herramienta desconocida");
     await vi.advanceTimersByTimeAsync(STEP * 2);
     expect(view(unknown.session, unknown.turnId)?.title).toBe("Usando Herramienta nueva sin logo…");
     unknown.session.stop();
-    const approval = await ask("quiero confirmar un envío");
     await vi.advanceTimersByTimeAsync(STEP * 30);
-    expect(view(approval.session, approval.turnId)).toMatchObject({ tone: "approval", title: "Confirmación solicitada" });
-    approval.session.stop();
   });
 
   it("does not leave anything active when the connection drops, and says so without calling it a failure", async () => {

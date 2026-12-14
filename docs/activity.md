@@ -5,7 +5,7 @@ The chat and the call show what Jarvis is doing while a tool works. Everything s
 ## Flow
 
 1. The runtime maps SDK messages to `tool_start` (the model starts writing the call), `tool_run` (the complete call goes out to execution) and `tool_end` (result, with the tool's failure code when it has one).
-2. `TurnActivity` (`apps/server/src/conversation/turn-activity.ts`) follows each execution of a turn and emits one `activity` message per change: `preparing`, `running`, `waiting`, `needs_approval`, `succeeded`, `failed`, `cancelled`. Each execution has its own `version`, so duplicates and late events are recognizable.
+2. `TurnActivity` (`apps/server/src/conversation/turn-activity.ts`) follows each execution of a turn and emits one `activity` message per change: `preparing`, `running`, `waiting`, `succeeded`, `failed`, `cancelled`. Each execution has its own `version`, so duplicates and late events are recognizable.
 3. `waiting` is sent once, when a call has been running longer than 5 seconds. It is the only timer, and it only names a measured fact.
 4. When the turn ends, anything still open is closed (`cancelled`, or `failed` for a failed turn) before `turn.end`.
 5. A client that connects in the middle of a turn receives the executions still open (`orchestrator.openActivity`).
@@ -31,7 +31,7 @@ A tool that is not in the registry (a new SDK built-in, for instance) is shown w
 
 ## Demo scenarios
 
-`?demo` answers these words with scripted activity: `rápida`, `lenta` (reaches the waiting state), `secuencia`, `paralelas`, `falla`, `reintento`, `larga` (stays open until stopped), `desconocida`, `confirmar`.
+`?demo` answers these words with scripted activity: `rápida`, `lenta` (reaches the waiting state), `secuencia`, `paralelas`, `falla`, `reintento`, `larga` (stays open until stopped), `desconocida`.
 
 ## Pending
 

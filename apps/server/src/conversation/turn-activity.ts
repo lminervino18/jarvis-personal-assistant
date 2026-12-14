@@ -5,7 +5,6 @@ const PHASE_ORDER: Record<ActivityPhase, number> = {
   preparing: 0,
   running: 1,
   waiting: 2,
-  needs_approval: 3,
   succeeded: 3,
   failed: 3,
   cancelled: 3,
@@ -52,7 +51,6 @@ export class TurnActivity {
   }
 
   ended(executionId: string, name: string, result: { isError: boolean; errorCode?: string }): void {
-    if (result.errorCode === "needs_confirmation") return this.move(executionId, name, "needs_approval");
     this.move(executionId, name, result.isError ? "failed" : "succeeded", result.isError ? { errorCode: result.errorCode ?? "tool_failed" } : {});
   }
 

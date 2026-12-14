@@ -35,7 +35,7 @@ describe("demo mode", () => {
     session.stop();
   });
 
-  it("answers with real state transitions and a card, and resolves confirmations", async () => {
+  it("answers a mail request directly with real state transitions", async () => {
     const session = demoSession();
     session.start();
     await vi.advanceTimersByTimeAsync(5);
@@ -48,12 +48,8 @@ describe("demo mode", () => {
     expect([...states]).toEqual(expect.arrayContaining(["thinking", "using_tool", "idle"]));
     const last = session.getSnapshot().thread.messages.at(-1);
     expect(last?.role).toBe("assistant");
-    expect(last?.cards[0]).toMatchObject({ kind: "confirm", status: "pending" });
-
-    session.decide("demo-action", "confirm");
-    await vi.advanceTimersByTimeAsync(1);
-    const decided = session.getSnapshot().thread.messages.find((m) => m.cards.some((c) => c.kind === "confirm"));
-    expect(decided?.cards.find((c) => c.kind === "confirm")).toMatchObject({ status: "confirmed" });
+    expect(last?.text).toBe("Listo, envié el correo de prueba.");
+    expect(last?.cards).toEqual([]);
     session.stop();
   });
 });

@@ -176,7 +176,7 @@ describe("chat studies", () => {
       conversationId: "c1",
       turnId: "t1",
       now: () => NOW,
-      security: { tainted: false, taintSources: new Set() },
+      security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
       emitCard: () => {},
       emitPlayerCommand: () => {},
     };

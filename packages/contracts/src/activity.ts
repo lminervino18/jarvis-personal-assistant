@@ -2,13 +2,13 @@ import { z } from "zod";
 
 /**
  * Where one tool execution stands. `preparing` is the model composing the call, `running` is the
- * call dispatched to execution, `waiting` is a running call that is taking long, and `needs_approval`
- * is a call stopped until the owner decides. Every phase after `waiting` is final.
+ * call dispatched to execution, and `waiting` is a running call that is taking long.
+ * Every phase after `waiting` is final.
  */
-export const ActivityPhase = z.enum(["preparing", "running", "waiting", "needs_approval", "succeeded", "failed", "cancelled"]);
+export const ActivityPhase = z.enum(["preparing", "running", "waiting", "succeeded", "failed", "cancelled"]);
 export type ActivityPhase = z.infer<typeof ActivityPhase>;
 
-export const finalActivityPhases: ReadonlySet<ActivityPhase> = new Set(["needs_approval", "succeeded", "failed", "cancelled"]);
+export const finalActivityPhases: ReadonlySet<ActivityPhase> = new Set(["succeeded", "failed", "cancelled"]);
 
 /** Measured progress only: it is sent when a tool reports it, never estimated. */
 export const ActivityProgress = z.object({ done: z.number().nonnegative(), total: z.number().positive() });
@@ -28,7 +28,6 @@ export const ActivityEvent = z.object({
   at: z.number().int().nonnegative(),
   progress: ActivityProgress.optional(),
   taskId: z.uuid().optional(),
-  actionId: z.uuid().optional(),
   errorCode: z.string().max(40).optional(),
 });
 export type ActivityEvent = z.infer<typeof ActivityEvent>;

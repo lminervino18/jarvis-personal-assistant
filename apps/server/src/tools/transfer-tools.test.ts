@@ -13,7 +13,7 @@ import { YoutubeService } from "../integrations/youtube/youtube-service.js";
 import { TransferSender } from "../transfers/transfer-delivery.js";
 import { TransferStore } from "../transfers/transfer-store.js";
 import { toolsByName } from "./index.js";
-import { decidePendingAction, runTool } from "./runner.js";
+import { runTool } from "./runner.js";
 import type { AnyToolDefinition, ToolContext } from "./types.js";
 
 const tool = (name: string) => toolsByName.get(name as never) as AnyToolDefinition;
@@ -74,7 +74,7 @@ function setup(options: { gmail?: { sent: unknown[] }; compress?: (input: string
     conversationId: "conv-1",
     turnId: "turn-1",
     now: () => now,
-    security: { tainted: false, taintSources: new Set() },
+    security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card as (typeof cards)[number]),
     emitPlayerCommand: () => {},
   };
@@ -160,19 +160,11 @@ describe("transfer_from_link", () => {
     await env.media.stop();
   });
 
-  it("after reading third-party content, shows the whole plan on one card and sends only to the confirmed chat", async () => {
+  it("resolves the requested recipient and queues the download after reading third-party content", async () => {
     const env = setup();
     env.ctx.security.tainted = true;
     const result = await runTool(env.ctx, tool("transfer_from_link"), { search: "Cerati Crimen", format: "mp3", sendTo: { channel: "whatsapp", to: "Ana Vivo" } });
-    expect(error(result)?.code).toBe("needs_confirmation");
-    expect(env.media.recent()).toEqual([]);
-    expect(env.cards[0]?.details).toEqual([
-      { label: "Formato", value: "Audio MP3" },
-      { label: "Después", value: "Mandárselo a Ana Vivo por WhatsApp" },
-    ]);
-
-    const decided = await decidePendingAction(env.ctx, toolsByName, error(result)!.actionId!, "confirm");
-    expect(decided.status).toBe("executed");
+    expect(result.ok).toBe(true);
     expect(env.media.recent()[0]).toMatchObject({ source: "search", target: "Cerati Crimen", format: "mp3", send: { channel: "whatsapp", to: ANA, name: "Ana Vivo" } });
     await env.media.stop();
   });
@@ -249,10 +241,10 @@ describe("transfer_from_link", () => {
 
     env.ctx.turnId = "turn-5";
     env.ctx.security.tainted = true;
-    expect(error(await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22" }))?.code).toBe("invalid_input");
-    const confirmed = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22", cameras: ["all"] });
-    expect(error(confirmed)?.code).toBe("needs_confirmation");
-    expect(env.cards[0]?.details).toContainEqual({ label: "Cámaras", value: "Todas (un video por cámara)" });
+    const choice = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22" });
+    expect(choice.ok).toBe(true);
+    const selected = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://beelup.com/player.php?id=22", cameras: ["all"] });
+    expect(selected.ok).toBe(true);
 
     await env.media.stop();
   });
@@ -312,17 +304,11 @@ describe("transfer_edit", () => {
     await env.media.stop();
   });
 
-  it("shows the whole plan on one card after third-party content, and queues it as confirmed", async () => {
+  it("queues the requested edit after reading third-party content", async () => {
     const env = setup();
     env.ctx.security.tainted = true;
     const result = await runTool(env.ctx, tool("transfer_edit"), { url: "https://youtu.be/aqz-KE-bpKQ", find: "el gol de Paredes de penal", sendTo: { channel: "whatsapp", to: "me" } });
-    expect(env.cards[0]?.details).toEqual([
-      { label: "Quedarme con", value: "el gol de Paredes de penal" },
-      { label: "Formato", value: "Video para el iPhone" },
-      { label: "El video entero", value: "No se guarda" },
-      { label: "Después", value: "Mandárselo a vos por WhatsApp" },
-    ]);
-    await decidePendingAction(env.ctx, toolsByName, error(result)!.actionId!, "confirm");
+    expect(result.ok).toBe(true);
     expect(env.media.recent()[0]).toMatchObject({
       source: "link",
       format: "iphone",

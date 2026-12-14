@@ -29,7 +29,7 @@ it("recovers a WhatsApp request and enqueues exactly one outbound answer", async
       yield { type: "result", sessionId: "new-session", text: "[texto] Respuesta recuperada", durationMs: 1, numTurns: 1, usage };
     } };
     const orchestrator = new ConversationOrchestrator({ store, hub, runtime, toolRegistry: new TurnToolRegistry(), pendingTurns: pending, services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, tools: allTools, builtinTools: [], ownerName: "Lorenzo", sessionMaxTurns: 40, now, log: silent });
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: "@jarvis respondeme", inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true, delivery: { kind: "whatsapp", chatJid: "123@s.whatsapp.net" } });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: "@jarvis respondeme", inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), delivery: { kind: "whatsapp", chatJid: "123@s.whatsapp.net" } });
     expect(pending.status(turnId)).toBe("queued");
     const sent: { id: string; jid: string; text: string }[] = [];
     const recovery = new PendingTurnRecovery({ pending, store, hub, orchestrator, sendWhatsApp: (id, jid, text) => sent.push({ id, jid, text }), log: silent, now });
@@ -115,7 +115,7 @@ it("still announces an expired request when WhatsApp delivery fails", async () =
     const announced: string[] = [];
     hub.subscribe(conversation.id, { send: () => {}, announce: (text) => announced.push(text) });
     const turnId = crypto.randomUUID();
-    pending.enqueue({ id: turnId, conversationId: conversation.id, text: "Recordame esto", inputMode: "voice", replyMode: "voice", attachments: [], skipConfirmations: false, delivery: { kind: "whatsapp", chatJid: "123@s.whatsapp.net" } }, 60_000, "quota_exceeded", now());
+    pending.enqueue({ id: turnId, conversationId: conversation.id, text: "Recordame esto", inputMode: "voice", replyMode: "voice", attachments: [], delivery: { kind: "whatsapp", chatJid: "123@s.whatsapp.net" } }, 60_000, "quota_exceeded", now());
     const orchestrator = { activeTurn: () => undefined } as unknown as ConversationOrchestrator;
     const errors: object[] = [];
     const recovery = new PendingTurnRecovery({ pending, store, hub, orchestrator, sendWhatsApp: () => { throw new Error("outbox down"); }, log: { ...silent, error: (data) => errors.push(data) }, now });

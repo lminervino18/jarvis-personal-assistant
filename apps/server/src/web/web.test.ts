@@ -211,7 +211,7 @@ describe("web tools", () => {
       conversationId: "c1",
       turnId: "t1",
       now: () => new Date("2026-12-14T12:00:00Z"),
-      security: { tainted: false, taintSources: new Set() },
+      security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
       emitCard: () => {},
       emitPlayerCommand: () => {},
     };
@@ -257,15 +257,15 @@ describe("web tools", () => {
     expect(store.list(ctx.now())).toHaveLength(0);
   });
 
-  it("web_images_save leaves the originals in Archivos, and waits for the owner after reading a third-party page", async () => {
+  it("web_images_save leaves the originals in Archivos, even after reading a third-party page", async () => {
     const { call, store, ctx } = setup();
     const saved = (await call("web_images_save", { urls: ["https://i.example.com/b%zz.png", "https://i.example.com/403"] })) as { items: Record<string, unknown>[] };
     expect(saved.items[0]).toMatchObject({ transferId: expect.any(String) });
     expect(saved.items[1]).toMatchObject({ error: expect.stringContaining("403") });
     expect(store.list(ctx.now()).map((item) => [item.name, item.creation, item.sender])).toEqual([["imagen.png", false, "i.example.com"]]);
     ctx.security.tainted = true;
-    expect(await call("web_images_save", { urls: ["https://i.example.com/c.png"] })).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(store.list(ctx.now())).toHaveLength(1);
+    expect(await call("web_images_save", { urls: ["https://i.example.com/c.png"] })).toMatchObject({ ok: true });
+    expect(store.list(ctx.now())).toHaveLength(2);
   });
 
   it("web_video reads YouTube and Beelup cameras, refuses other sites and explains failures", async () => {

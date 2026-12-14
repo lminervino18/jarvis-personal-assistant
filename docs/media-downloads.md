@@ -135,6 +135,6 @@ Setting it up on a new server, as root:
 - **Untrusted titles:** the video title (third-party text) goes into the push and the file name, never into the chat message the model reads.
 
 - **Searches:** `search` becomes `ytsearch1:<words>` with the YouTube extractors only.
-- **Sending:** WhatsApp chats are resolved when the tool is called, so a confirmed card sends to exactly that chat.
+- **Sending:** WhatsApp chats are resolved when the tool is called, so the queued send targets that exact chat.
 
 Code: `apps/server/src/downloads/` (`MediaQueue`, `MediaDownloader`, `MediaConverter`), `transfers/transfer-delivery.ts`, the routes in `transfers/transfer-routes.ts`, and the tools in `tools/transfer-tools.ts`.

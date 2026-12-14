@@ -9,7 +9,6 @@ const GMAIL_LABELS = [
 ] as const;
 
 const NO_ACTIONS: CardActions = {
-  decide: () => {},
   taskAction: () => {},
   registerPlayer: () => () => {},
   reportPlayer: () => {},

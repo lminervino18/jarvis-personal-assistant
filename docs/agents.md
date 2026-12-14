@@ -160,7 +160,7 @@ Inside the runner container:
   No agent is involved, and the owner gets a chat message and a push when each publication ends.
 - When the executor needs an external action, it reports `approvalsNeeded`. The task then waits with an `approval` blocker that names the exact action, and the card shows Approve and Reject.
 - The decision is recorded once (`task_approvals`), by a tap, never by the model. It reaches the executor as a system-written note.
-- In this version an approved action is still executed by the owner, from the instructions the agent leaves. A future connector will execute stored, approved actions deterministically, like `pending_actions` in the chat.
+- In this version an approved action is still executed by the owner, from the instructions the agent leaves. A future connector will execute stored, approved actions deterministically.
 
 ## Owner interface
 

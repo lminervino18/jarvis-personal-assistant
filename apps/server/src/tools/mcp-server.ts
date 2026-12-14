@@ -30,7 +30,7 @@ function withoutImages(result: ToolResult<unknown>): { result: ToolResult<unknow
 export function toCallToolResult(name: ToolName, raw: ToolResult<unknown>) {
   const { result, images } = withoutImages(raw);
   const prefix = untrustedContentTools.has(name) && result.ok ? UNTRUSTED_PREFIX : "";
-  const isError = !result.ok && result.error.code !== "needs_confirmation";
+  const isError = !result.ok;
   const pictures = images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mediaType }));
   return { content: [{ type: "text" as const, text: prefix + JSON.stringify(result) }, ...pictures], isError };
 }

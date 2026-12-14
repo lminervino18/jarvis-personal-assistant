@@ -19,7 +19,7 @@ function setup(respond: (url: string, init: RequestInit) => Response, extra: Par
   const attachments = new AttachmentStore(db, dir);
   const calls: { url: string; init: RequestInit }[] = [];
   const sent: { jid: string; text: string; attachmentId: string }[] = [];
-  const followUps: { text: string; skipConfirmations: boolean }[] = [];
+  const followUps: { text: string }[] = [];
   const service = new ImageService({
     attachments,
     outbox: new Outbox(db),
@@ -101,10 +101,10 @@ describe("ImageService", () => {
 
   it("carries on with what was asked once the image is ready", async () => {
     const { service, followUps, chat } = setup(image, { codex: codex(PNG) });
-    service.start({ prompt: "Portada del reel", references: [], quality: "medium", format: "portrait", then: "Agregala a la edición 5 como primer plano", skipConfirmations: true });
+    service.start({ prompt: "Portada del reel", references: [], quality: "medium", format: "portrait", then: "Agregala a la edición 5 como primer plano" });
     await service.idle();
     const attachmentId = chat()[0].cards[0].attachmentId as string;
-    expect(followUps).toEqual([{ text: expect.stringContaining(`attachmentId ${attachmentId}`), skipConfirmations: true }]);
+    expect(followUps).toEqual([{ text: expect.stringContaining(`attachmentId ${attachmentId}`) }]);
     expect(followUps[0]?.text).toContain("«Agregala a la edición 5 como primer plano»");
   });
 

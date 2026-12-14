@@ -33,15 +33,6 @@ const youtube = (title: string, autoplay = false): Card => ({
   autoplay,
 });
 
-const confirm = (status: "pending" | "confirmed"): Card => ({
-  kind: "confirm",
-  actionId: "act-1",
-  title: "Enviar mensaje",
-  summary: "resumen",
-  details: [],
-  expiresAt: "2026-10-24T16:00:00.000Z",
-  status,
-});
 
 function attached(items: HistoryItem[] = []): ThreadState {
   return apply(emptyThread(), readyEvent(), historyEvent(items));
@@ -167,17 +158,17 @@ describe("thread turns", () => {
 
 describe("thread cards", () => {
   it("attaches cards to the turn's reply and replaces updated versions by identity", () => {
-    let state = apply(attached(), server("card", { turnId: T1, card: confirm("pending") }), server("card", { turnId: T1, card: youtube("Uno") }));
-    expect(state.messages[0]?.cards).toHaveLength(2);
-    state = apply(state, server("card", { turnId: T1, card: confirm("confirmed") }));
-    expect(state.messages[0]?.cards).toHaveLength(2);
-    expect(state.messages[0]?.cards[0]).toMatchObject({ kind: "confirm", status: "confirmed" });
+    let state = apply(attached(), server("card", { turnId: T1, card: youtube("Inicial") }));
+    expect(state.messages[0]?.cards).toHaveLength(1);
+    state = apply(state, server("card", { turnId: T1, card: youtube("Actualizado") }));
+    expect(state.messages[0]?.cards).toHaveLength(1);
+    expect(state.messages[0]?.cards[0]).toMatchObject({ kind: "youtube", title: "Actualizado" });
   });
 
   it("updates a card that already lives in an earlier message when the status update has no turn", () => {
-    const state = apply(attached(), server("card", { turnId: T1, card: confirm("pending") }), server("assistant.done", { turnId: T1, messageId: "m1", text: "ok", interrupted: false }), server("card", { card: confirm("confirmed") }));
+    const state = apply(attached(), server("card", { turnId: T1, card: youtube("Inicial") }), server("assistant.done", { turnId: T1, messageId: "m1", text: "ok", interrupted: false }), server("card", { card: youtube("Actualizado") }));
     expect(state.messages).toHaveLength(1);
-    expect(state.messages[0]?.cards[0]).toMatchObject({ status: "confirmed" });
+    expect(state.messages[0]?.cards[0]).toMatchObject({ title: "Actualizado" });
   });
 
   it("creates a system message for a standalone card", () => {
@@ -212,12 +203,11 @@ describe("thread cards", () => {
     expect(view[1]?.cards).toEqual([video("ready")]);
   });
 
-  it("keeps confirm and player cards in the place where they first appeared with the latest version", () => {
-    const first = item("m1", "assistant", "mirá", NOW, T1, [confirm("pending"), youtube("Uno")]);
-    const second = item("m2", "assistant", "listo", NOW, T2, [confirm("confirmed"), youtube("Dos")]);
+  it("keeps player cards in the place where they first appeared with the latest version", () => {
+    const first = item("m1", "assistant", "mirá", NOW, T1, [youtube("Inicial")]);
+    const second = item("m2", "assistant", "listo", NOW, T2, [youtube("Actualizado")]);
     const view = threadView(attached([first, second]).messages);
-    expect(view[0]?.cards[0]).toMatchObject({ kind: "confirm", status: "confirmed" });
-    expect(view[0]?.cards[1]).toMatchObject({ kind: "youtube", title: "Dos" });
+    expect(view[0]?.cards[0]).toMatchObject({ kind: "youtube", title: "Actualizado" });
     expect(view[1]?.cards).toEqual([]);
   });
 });

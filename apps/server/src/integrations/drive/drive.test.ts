@@ -82,7 +82,7 @@ function setup(ready = true) {
     conversationId: "c1",
     turnId: "t1",
     now: () => new Date(),
-    security: { tainted: false, taintSources: new Set<string>() },
+    security: { tainted: false, taintSources: new Set<string>(), authorizeWrite: async () => true },
     emitCard: () => {},
     emitPlayerCommand: () => {},
   };
@@ -103,6 +103,7 @@ describe("Drive links", () => {
 describe("Drive tools", () => {
   it("keeps things in one Jarvis folder, uploads chat files there and shares them with a public link", async () => {
     const { call, attachments, files } = setup();
+    expect(await call("drive_search", {})).toMatchObject({ ok: true });
     const folder = await call("drive_create_folder", { name: "Fotos para Carme" });
     expect(folder).toMatchObject({ ok: true, items: [{ name: "Fotos para Carme", kind: "folder" }] });
     const created = [...files.values()];

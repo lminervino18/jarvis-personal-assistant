@@ -8,6 +8,6 @@ export function ok<T>(
   return { ok: true, source, fetchedAt: new Date().toISOString(), items, ...extra };
 }
 
-export function fail(code: ToolErrorCode, message: string, retryable = false, actionId?: string): ToolFailure {
-  return { ok: false, error: { code, message, retryable, ...(actionId ? { actionId } : {}) } };
+export function fail(code: ToolErrorCode, message: string, retryable = false): ToolFailure {
+  return { ok: false, error: { code, message, retryable } };
 }

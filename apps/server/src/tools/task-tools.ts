@@ -35,16 +35,6 @@ export const taskCreate = defineTool({
   name: "task_create",
   description:
     "Registra una tarea de trabajo para que la hagan agentes en segundo plano (planificador, ejecutor y revisor independiente). Usala cuando el dueño pide algo que requiere ejecutar trabajo (programar, investigar a fondo, preparar un entregable), no para consultas rápidas. 'request' lleva el pedido completo con todo lo que el dueño dijo, sin resumirlo. 'project' es un slug de task_projects si corresponde. 'repo' es un repositorio de GitHub (owner/nombre o URL) para trabajar sobre él; al terminar el dueño elige en la tarjeta abrir un PR o subirlo a la rama base. 'newProject' es un nombre corto (minúsculas y guiones) para un proyecto desde cero; al terminar se crea un repo privado y se publica en <nombre>.lminervino18.com. Usá uno solo de project, repo o newProject. No incluyas datos personales del dueño que no sean necesarios para la tarea.",
-  describe(_ctx, input) {
-    return {
-      title: "Crear tarea delegada",
-      summary: input.title,
-      details: [
-        { label: "Proyecto", value: input.repo ?? input.newProject ?? input.project ?? "sin proyecto" },
-        { label: "Pedido", value: input.request.slice(0, 300) },
-      ],
-    };
-  },
   async execute(ctx, input) {
     const tasks = ctx.services.tasks;
     if (!tasks) return fail("disabled", DISABLED);
@@ -170,9 +160,6 @@ export const taskFeedback = defineTool({
   name: "task_feedback",
   description:
     "Manda al agente un pedido de cambios, una corrección o la respuesta a una pregunta de la tarea. Si la tarea estaba lista o frenada, vuelve a trabajar; si está en curso, se suma a la próxima iteración. Pasá el pedido del dueño tal cual.",
-  describe(_ctx, input) {
-    return { title: `Cambios para la tarea #${input.ref}`, summary: input.message.slice(0, 200), details: [] };
-  },
   async execute(ctx, input) {
     const tasks = ctx.services.tasks;
     if (!tasks) return fail("disabled", DISABLED);
@@ -184,14 +171,6 @@ export const taskControl = defineTool({
   name: "task_control",
   description:
     "Pausa, reanuda, cancela o reintenta una tarea. 'addBudgetUsd' suma presupuesto (máximo USD 20 por vez) y solo se usa si el dueño lo pidió explícitamente.",
-  describe(_ctx, input) {
-    const labels = { pause: "Pausar", resume: "Reanudar", cancel: "Cancelar", retry: "Reintentar" };
-    return {
-      title: `${labels[input.action]} la tarea #${input.ref}`,
-      summary: input.addBudgetUsd ? `Suma USD ${input.addBudgetUsd} de presupuesto` : "Sin cambio de presupuesto",
-      details: [],
-    };
-  },
   async execute(ctx, input) {
     const tasks = ctx.services.tasks;
     if (!tasks) return fail("disabled", DISABLED);

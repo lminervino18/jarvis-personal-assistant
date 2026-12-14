@@ -9,7 +9,6 @@ import type { GmailLabel, GmailMessage, GmailMessageSummary } from "./parse.js";
 
 const ALL_LABELS: GmailAccountLabel[] = ["personal", "work"];
 const CURSOR_PREFIX = "all.";
-const MAX_SEEN_SUMMARIES = 500;
 export const MAX_THREAD_MESSAGES = 15;
 
 const RESERVED_USER_LABELS = new Set([
@@ -174,20 +173,8 @@ function findLabel(labels: readonly GmailLabel[], candidate: string): GmailLabel
   );
 }
 
-function shortSender(from: string): string {
-  const clean = from.replace(/<[^>]*>/g, "").replace(/"/g, "").trim();
-  return (clean || from).slice(0, 40);
-}
-
-function formatSummaryLine(message: Pick<GmailMessageSummary, "subject" | "from">): string {
-  const subject = (message.subject || "(sin asunto)").slice(0, 70);
-  const sender = message.from ? shortSender(message.from) : "";
-  return sender ? `${subject} (${sender})` : subject;
-}
-
 /** Gmail access across the labeled accounts: reading, sending, labels, organizing and Trash. */
 export class GmailService implements IntegrationStatusSource {
-  private readonly seen = new Map<string, string>();
 
   constructor(
     private readonly accounts: GoogleAccountStore,
@@ -218,11 +205,27 @@ export class GmailService implements IntegrationStatusSource {
     return { items, nextCursor, unavailable };
   }
 
+  async mutationTargets(label: GmailAccountLabel, selection: Pick<GmailOrganizeInput, "threadIds" | "messageIds">) {
+    const account = this.requireManage(label);
+    const header = ({ messageId, threadId, from, to, subject, date }: GmailMessageSummary) => ({
+      messageId, threadId, from, to, subject, date,
+    });
+    const threads = await mapBounded(selection.threadIds ?? [], async (id) => {
+      const members = await this.client.threadSummaries(label, id);
+      return members.length && members.every((message) => message.threadId === id) ? { id, members: members.map(header) } : undefined;
+    });
+    const messages = await mapBounded(selection.messageIds ?? [], async (id) => {
+      const message = await this.client.summary(label, id);
+      return message?.messageId === id ? header(message) : undefined;
+    });
+    if (threads.some((target) => !target) || messages.some((target) => !target)) return undefined;
+    return { account: account.email, threads, messages };
+  }
+
   async getThread(label: GmailAccountLabel, threadId: string): Promise<GmailThreadOutcome> {
     const account = this.requireAccount(label);
     try {
       const messages = await this.client.getThread(label, threadId);
-      for (const message of messages) this.remember(label, message);
       const omittedOlder = Math.max(0, messages.length - MAX_THREAD_MESSAGES);
       return { account: label, accountEmail: account.email, messages: messages.slice(-MAX_THREAD_MESSAGES), omittedOlder };
     } catch (error) {
@@ -483,14 +486,6 @@ export class GmailService implements IntegrationStatusSource {
     }
   }
 
-  /** Known subject/sender descriptions from messages read in this process, for confirmation cards. */
-  describeTargets(label: GmailAccountLabel, threadIds: readonly string[] = [], messageIds: readonly string[] = []): string[] {
-    const lines: string[] = [];
-    for (const id of threadIds) lines.push(this.seen.get(`${label}:thread:${id}`) ?? `Hilo ${id}`);
-    for (const id of messageIds) lines.push(this.seen.get(`${label}:msg:${id}`) ?? `Mensaje ${id}`);
-    return lines;
-  }
-
   emailFor(label: GmailAccountLabel): string | undefined {
     return this.accounts.get(label)?.email;
   }
@@ -502,26 +497,8 @@ export class GmailService implements IntegrationStatusSource {
   private async searchAccount(label: GmailAccountLabel, query: string, maxResults: number, pageToken?: string) {
     const account = this.requireAccount(label);
     const page = await this.client.search(label, query, maxResults, pageToken);
-    const items = page.messages.map((message) => {
-      this.remember(label, message);
-      return { ...message, account: label, accountEmail: account.email };
-    });
+    const items = page.messages.map((message) => ({ ...message, account: label, accountEmail: account.email }));
     return { items, nextPageToken: page.nextPageToken };
-  }
-
-  private remember(label: GmailAccountLabel, message: GmailMessageSummary): void {
-    const text = formatSummaryLine(message);
-    this.setSeen(`${label}:thread:${message.threadId}`, text);
-    this.setSeen(`${label}:msg:${message.messageId}`, text);
-  }
-
-  private setSeen(key: string, value: string): void {
-    if (this.seen.has(key)) this.seen.delete(key);
-    this.seen.set(key, value);
-    if (this.seen.size > MAX_SEEN_SUMMARIES) {
-      const oldest = this.seen.keys().next().value;
-      if (oldest !== undefined) this.seen.delete(oldest);
-    }
   }
 
   private requireAccount(label: GmailAccountLabel): GoogleAccount {
@@ -545,7 +522,7 @@ export class GmailService implements IntegrationStatusSource {
         const capabilities = account.scopes.includes(GMAIL_MODIFY_SCOPE)
           ? "lectura, envío, etiquetas y limpieza"
           : account.scopes.includes(GMAIL_SEND_SCOPE)
-            ? "lectura y envío con confirmación; reconectala en Configuración para etiquetar y borrar"
+            ? "lectura y envío; reconectala en Configuración para etiquetar y borrar"
             : "solo lectura";
         return {
           provider: "gmail",

@@ -2,7 +2,7 @@ import type { ExecutionView, TurnActivityView } from "./activity-store.js";
 import { failureLabel, integrations, preparingLabel, presentTool, waitingLabel, type IntegrationId, type PresentedTool, type Visual } from "./registry.js";
 
 /** `working` and `offline` are live; the rest are how the work ended. */
-export type ActivityTone = "working" | "done" | "problem" | "cancelled" | "approval" | "offline";
+export type ActivityTone = "working" | "done" | "problem" | "cancelled" | "offline";
 
 export interface ItemView {
   id: string;
@@ -31,8 +31,6 @@ function itemOf(execution: ExecutionView): ItemView {
       return { id: execution.id, label: tool.running, tone: "working", visual };
     case "waiting":
       return { id: execution.id, label: waitingLabel(tool), tone: "working", visual };
-    case "needs_approval":
-      return { id: execution.id, label: "Confirmación solicitada", tone: "approval", visual };
     case "succeeded":
       return { id: execution.id, label: tool.done, tone: "done", visual };
     case "failed":
@@ -64,7 +62,6 @@ function finished(items: ItemView[], executions: readonly ExecutionView[]): { to
     return { tone: "problem", title: items.length === 1 ? (failed[0] as ItemView).label : `${plural(failed.length, "acción falló", "acciones fallaron")} de ${items.length}` };
   }
   if (items.every((item) => item.tone === "cancelled")) return { tone: "cancelled", title: "Cancelado" };
-  if (items.some((item) => item.tone === "approval")) return { tone: "approval", title: "Confirmación solicitada" };
   if (items.length === 1) return { tone: "done", title: (items[0] as ItemView).label };
   const succeeded = executions.filter((execution) => execution.phase === "succeeded").length;
   return { tone: "done", title: plural(succeeded, "acción realizada", "acciones realizadas") };

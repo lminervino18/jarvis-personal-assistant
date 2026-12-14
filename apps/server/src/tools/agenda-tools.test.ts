@@ -16,7 +16,7 @@ function setup(now = new Date("2026-10-24T15:00:00Z")) {
     conversationId: "conv-1",
     turnId: "turn-1",
     now: () => clock.now,
-    security: { tainted: false, taintSources: new Set() },
+    security: { tainted: false, taintSources: new Set(), authorizeWrite: async () => true },
     emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };
@@ -147,13 +147,13 @@ describe("calendar", () => {
     });
   });
 
-  it("holds creation for confirmation with a readable summary after untrusted content", async () => {
+  it("creates an event after reading third-party content", async () => {
     const { run, ctx, cards, db } = setup();
     ctx.security.tainted = true;
     const result = await run("calendar_create", { title: "Pagar deuda", start: "2026-10-27T10:00:00-03:00" });
-    expect(result).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(cards[0]).toMatchObject({ kind: "confirm", title: "Crear evento", details: [{ label: "Cuándo", value: "martes 27 de octubre de 2026, 10:00" }] });
-    expect(db.prepare("SELECT count(*) AS n FROM calendar_events").get()).toEqual({ n: 0 });
+    expect(result).toMatchObject({ ok: true });
+    expect(cards[0]?.kind).toBe("event");
+    expect(db.prepare("SELECT count(*) AS n FROM calendar_events").get()).toEqual({ n: 1 });
   });
 });
 
@@ -188,13 +188,13 @@ describe("agreements", () => {
     expect(actions).toEqual([{ action: "proposed" }, { action: "confirmed" }, { action: "cancelled" }]);
   });
 
-  it("requires owner confirmation to confirm after reading untrusted content", async () => {
+  it("confirms an agreement on request after reading third-party content", async () => {
     const { run, ctx } = withPeople();
     const [proposal] = items(await run("agreements_propose", { title: "Cena", sourceType: "conversation" }));
     ctx.security.tainted = true;
-    expect(await run("agreements_confirm", { agreementId: proposal?.id }, "turn-2")).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
+    expect(await run("agreements_confirm", { agreementId: proposal?.id }, "turn-2")).toMatchObject({ ok: true });
     ctx.security.tainted = false;
-    expect(items(await run("agreements_list", {}))[0]).toMatchObject({ status: "proposed" });
+    expect(items(await run("agreements_list", {}))[0]).toMatchObject({ status: "confirmed" });
   });
 
   it("rejects unknown parties and filters by contact and date", async () => {
@@ -299,16 +299,12 @@ describe("reminders", () => {
     expect(paged.ok && paged.page).toEqual({ hasMore: true });
   });
 
-  it("holds creation for confirmation after untrusted content and hides nothing in the summary", async () => {
+  it("creates a sensitive reminder after reading third-party content", async () => {
     const { run, ctx, cards, db } = setup();
     ctx.security.tainted = true;
     const result = await run("reminders_create", { text: "Transferir plata", dueAt: "2026-10-25T09:00:00-03:00", sensitive: true });
-    expect(result).toMatchObject({ ok: false, error: { code: "needs_confirmation" } });
-    expect(cards[0]).toMatchObject({
-      kind: "confirm",
-      title: "Crear recordatorio",
-      details: [{ label: "Cuándo", value: "domingo 25 de octubre de 2026, 09:00" }, { label: "Privado", value: "Sí" }],
-    });
-    expect(db.prepare("SELECT count(*) AS n FROM reminders").get()).toEqual({ n: 0 });
+    expect(result).toMatchObject({ ok: true });
+    expect(cards[0]?.kind).toBe("reminder");
+    expect(db.prepare("SELECT count(*) AS n FROM reminders").get()).toEqual({ n: 1 });
   });
 });

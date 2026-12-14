@@ -1,9 +1,8 @@
 import { AgreementStore, type Agreement, type AgreementStatus } from "../agenda/agreements-store.js";
 import { ContactStore } from "../agenda/contacts-store.js";
-import { formatLocal } from "../agenda/format.js";
 import { toUtcIso, toZonedIso } from "../util/time.js";
 import { fail, ok } from "./envelope.js";
-import { defineTool, type ToolContext } from "./types.js";
+import { defineTool } from "./types.js";
 
 const SOURCE = { provider: "agreements" };
 const LIST_LIMIT = 50;
@@ -23,10 +22,6 @@ function present(agreement: Agreement, ownerZone: string) {
     createdAt: agreement.createdAt,
     updatedAt: agreement.updatedAt,
   };
-}
-
-function whenDetail(ctx: ToolContext, when: string | undefined) {
-  return when ? [{ label: "Cuándo", value: formatLocal(toUtcIso(when), ctx.services.timezone) }] : [];
 }
 
 export const agreementsList = defineTool({
@@ -55,19 +50,6 @@ export const agreementsPropose = defineTool({
   name: "agreements_propose",
   description:
     "Registra una propuesta de acuerdo ('podríamos jugar el viernes'). Siempre queda como propuesta; solo agreements_confirm la confirma, cuando el dueño lo dice.",
-  describe(ctx, input) {
-    const names = new ContactStore(ctx.services.db);
-    const parties = (input.counterpartContactIds ?? []).map((id) => names.get(id)?.displayName ?? id);
-    return {
-      title: "Registrar propuesta de acuerdo",
-      summary: input.title,
-      details: [
-        ...whenDetail(ctx, input.when),
-        ...(parties.length ? [{ label: "Con", value: parties.join(", ") }] : []),
-        { label: "Origen", value: input.sourceType },
-      ],
-    };
-  },
   async execute(ctx, input) {
     const partyIds = input.counterpartContactIds ?? [];
     const missing = new ContactStore(ctx.services.db).missingIds(partyIds);
@@ -95,10 +77,6 @@ export const agreementsConfirm = defineTool({
   name: "agreements_confirm",
   description:
     "Confirma un acuerdo que está en estado propuesto, solo cuando el dueño confirma explícitamente ('quedamos el viernes a las 20'). Podés fijar la fecha final con 'when'.",
-  describe(ctx, input) {
-    const agreement = new AgreementStore(ctx.services.db).get(input.agreementId);
-    return { title: "Confirmar acuerdo", summary: agreement?.title ?? "Acuerdo inexistente", details: whenDetail(ctx, input.when) };
-  },
   async execute(ctx, input) {
     const store = new AgreementStore(ctx.services.db);
     const existing = store.get(input.agreementId);
@@ -118,14 +96,6 @@ export const agreementsConfirm = defineTool({
 export const agreementsCancel = defineTool({
   name: "agreements_cancel",
   description: "Cancela un acuerdo propuesto o confirmado, con un motivo opcional.",
-  describe(ctx, input) {
-    const agreement = new AgreementStore(ctx.services.db).get(input.agreementId);
-    return {
-      title: "Cancelar acuerdo",
-      summary: agreement?.title ?? "Acuerdo inexistente",
-      details: input.reason ? [{ label: "Motivo", value: input.reason }] : [],
-    };
-  },
   async execute(ctx, input) {
     const store = new AgreementStore(ctx.services.db);
     const existing = store.get(input.agreementId);

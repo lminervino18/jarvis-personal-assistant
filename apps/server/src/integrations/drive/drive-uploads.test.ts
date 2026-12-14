@@ -93,7 +93,7 @@ function setup(drive = fakeDrive()) {
     conversationId: "c1",
     turnId: "t1",
     now: () => now,
-    security: { tainted: false, taintSources: new Set<string>() },
+    security: { tainted: false, taintSources: new Set<string>(), authorizeWrite: async () => true },
     emitCard: () => {},
     emitPlayerCommand: () => {},
   };
