@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { currentNativeDevice, isNativeApp, listenForNotificationTaps, nativeApp, nativePushStatus, onNotificationTap, registerNativeDevice, type JarvisApp } from "./app.js";
+import { currentNativeDevice, isNativeApp, listenForAppActions, listenForNotificationTaps, nativeApp, nativePushStatus, onNotificationTap, registerNativeDevice, type JarvisApp } from "./app.js";
 
 const TOKEN = "ab".repeat(32);
 
@@ -52,7 +52,7 @@ describe("notification taps in the app", () => {
   it("keeps the tap that opened the app for everyone who subscribes in the first render, then delivers live", async () => {
     vi.useFakeTimers();
     let emit: (data: { url: string }) => void = () => {};
-    listenForNotificationTaps(fakeApp({ addListener: async (_event, listener) => ((emit = listener), { remove: async () => {} }) }));
+    listenForNotificationTaps(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }));
     await Promise.resolve();
     emit({ url: "/agenda" });
     const first: string[] = [];
@@ -96,5 +96,18 @@ describe("the bridge Capacitor injects into the app", () => {
       ["Jarvis", "removeListener", { callbackId: "cb-1", eventName: "pushOpened" }],
     ]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("actions the owner starts outside the app", () => {
+  it("asks the session for a call when Siri, a control or Back Tap opens the app for one", async () => {
+    let emit: (data: { action: string }) => void = () => {};
+    const requestCall = vi.fn();
+    listenForAppActions(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }), { requestCall });
+    await Promise.resolve();
+    emit({ action: "unknown" });
+    expect(requestCall).not.toHaveBeenCalled();
+    emit({ action: "call" });
+    expect(requestCall).toHaveBeenCalledTimes(1);
   });
 });

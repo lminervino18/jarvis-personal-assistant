@@ -17,6 +17,7 @@ export interface JarvisApp {
   enablePush(): Promise<{ token: string }>;
   setBadge(options: { count: number }): Promise<void>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
+  addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
 }
 
 interface CapacitorBridge {
@@ -53,8 +54,8 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     pushStatus: () => invoke("pushStatus"),
     enablePush: () => invoke("enablePush"),
     setBadge: (options) => invoke("setBadge", options),
-    addListener: async (eventName, listener) => {
-      const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as { url: string }));
+    addListener: async (eventName: string, listener: (data: never) => void) => {
+      const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
     },
   };
@@ -105,4 +106,11 @@ function deliverPendingTap(): void {
   const url = pendingTap;
   pendingTap = undefined;
   if (url !== undefined) for (const listener of tapListeners) listener(url);
+}
+
+/** Starts a call when the owner asks for one from outside the app: Siri, the Control Center or Back Tap. */
+export function listenForAppActions(app: JarvisApp, session: { requestCall(): void }): void {
+  void app.addListener("appAction", ({ action }) => {
+    if (action === "call") session.requestCall();
+  });
 }

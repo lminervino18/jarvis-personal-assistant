@@ -180,6 +180,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("Session call asked from outside the app", () => {
+  it("waits for the connection, then starts the call the owner asked Siri or a control for", async () => {
+    const { session, socket, connect } = setup();
+    session.requestCall();
+    expect(session.getSnapshot().callActive).toBe(false);
+    connect(true);
+    await vi.waitFor(() => expect(socket().last("call.state")).toEqual({ type: "call.state", active: true }));
+    expect(session.getSnapshot().callActive).toBe(true);
+  });
+
+  it("says so when the server cannot take calls, instead of opening a dead one", () => {
+    const { session, connect } = setup();
+    connect(false);
+    session.requestCall();
+    expect(session.getSnapshot()).toMatchObject({ callActive: false, notice: { level: "warning", text: "Las llamadas no están disponibles ahora." } });
+  });
+});
+
 describe("Session notifications in the iPhone app", () => {
   const device = { token: "ab".repeat(32), environment: "sandbox" as const, appVersion: "1.0 (7)" };
   const registrations = (socket: FakeSocket) => socket.json().filter((message) => message.type === "device.register");

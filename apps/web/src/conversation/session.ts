@@ -166,6 +166,7 @@ export class Session {
   private micStarting = false;
   private speakerOn = readSpeakerPreference();
   private callActive = false;
+  private callRequested = false;
   private callMuted = false;
   private dictationWanted = false;
   private dictation: SessionSnapshot["dictation"] = "idle";
@@ -322,6 +323,19 @@ export class Session {
     this.client.send({ type: "call.state", active: this.callActive });
     if (this.callActive) this.holdScreen();
     this.emit();
+  }
+
+  /** Starts a call as soon as the connection allows: the app can be asked for one before it connects. */
+  requestCall(): void {
+    if (this.callActive) return;
+    if (this.status === "ready") this.startRequestedCall();
+    else this.callRequested = true;
+  }
+
+  private startRequestedCall(): void {
+    this.callRequested = false;
+    if (this.capabilities?.stt) void this.startCall();
+    else this.setNotice("warning", "Las llamadas no están disponibles ahora.");
   }
 
   endCall(): void {
@@ -876,6 +890,7 @@ export class Session {
         this.rearm();
         if (this.dictationResendOnReady) this.resendDictation();
         void this.syncPush();
+        if (this.callRequested) this.startRequestedCall();
         break;
       case "state":
         if (message.state === "transcribing" && message.turnId) this.onUtteranceClosed(message.turnId);

@@ -12,7 +12,7 @@ import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
 import { clearBadgeWhenOpen, currentPushSubscription, readPushStatus, subscribeToPush } from "./pwa/push.js";
-import { currentNativeDevice, listenForNotificationTaps, nativeApp, registerNativeDevice } from "./native/app.js";
+import { currentNativeDevice, listenForAppActions, listenForNotificationTaps, nativeApp, registerNativeDevice } from "./native/app.js";
 
 const PUSH_OFFER_KEY = "jarvis.push-offer";
 
@@ -49,6 +49,7 @@ function createSession(): Session {
     ...push,
     pushOffer,
   });
+  if (app) listenForAppActions(app, session);
   const result = parseIntegrationResult(window.location.search);
   if (result) {
     session.showIntegrationResult(result);
