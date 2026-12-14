@@ -25,8 +25,8 @@ it("recovers a WhatsApp request and enqueues exactly one outbound answer", async
     let calls = 0;
     const runtime: ModelRuntime = { name: "fixture", async *runTurn() {
       if (++calls === 1) { yield { type: "error", code: "quota_exceeded", message: "quota" }; return; }
-      yield { type: "text_delta", text: "Respuesta recuperada" };
-      yield { type: "result", sessionId: "new-session", text: "Respuesta recuperada", durationMs: 1, numTurns: 1, usage };
+      yield { type: "text_delta", text: "[texto] Respuesta recuperada" };
+      yield { type: "result", sessionId: "new-session", text: "[texto] Respuesta recuperada", durationMs: 1, numTurns: 1, usage };
     } };
     const orchestrator = new ConversationOrchestrator({ store, hub, runtime, toolRegistry: new TurnToolRegistry(), pendingTurns: pending, services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, tools: allTools, builtinTools: [], ownerName: "Lorenzo", sessionMaxTurns: 40, now, log: silent });
     await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: "@jarvis respondeme", inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), skipConfirmations: true, delivery: { kind: "whatsapp", chatJid: "123@s.whatsapp.net" } });

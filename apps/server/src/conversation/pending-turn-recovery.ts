@@ -1,3 +1,4 @@
+import { deliveryOf } from "../integrations/whatsapp/watcher.js";
 import type { ConversationStore } from "./conversation-store.js";
 import type { ConversationHub } from "./hub.js";
 import type { ConversationOrchestrator } from "./orchestrator.js";
@@ -47,7 +48,8 @@ export class PendingTurnRecovery {
           const status = store.getTurn(request.id)?.status;
           if (status === "completed") {
             const answer = store.turnMessages(request.id).filter((item) => item.role === "assistant" && !item.interrupted).at(-1)?.text.trim();
-            if (request.delivery && answer) this.deps.sendWhatsApp(`ai-recovery-${request.id}`, request.delivery.chatJid, answer);
+            const delivered = answer ? deliveryOf(answer).text : "";
+            if (request.delivery && delivered) this.deps.sendWhatsApp(`ai-recovery-${request.id}`, request.delivery.chatJid, delivered);
             if (request.inputMode === "voice" && answer) hub.announce(request.conversationId, answer);
             pending.finish(request.id);
           } else if (pending.status(request.id) === "running") pending.block(request.id, `retry ended ${status ?? "without status"}`);
