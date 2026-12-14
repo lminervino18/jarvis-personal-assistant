@@ -29,6 +29,11 @@ interface Props {
 
 type Panel = "jarvis" | "agenda" | "build" | "settings" | "voice" | "transfers" | "publications" | "work";
 
+/** Hides the iPhone keyboard before a panel or the sections cover the composer. */
+function dismissKeyboard(): void {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+}
+
 const PANEL_PATHS: Record<string, Panel> = {
   "/voz": "voice",
   "/archivos": "transfers",
@@ -90,12 +95,17 @@ export function Conversation({ session, onLogout, demo }: Props) {
       stopTaps();
     };
   }, []);
+  const showDrawer = useCallback((open: boolean) => {
+    if (open) dismissKeyboard();
+    setDrawer(open);
+  }, []);
   const closePanel = useCallback(() => {
     setPanel("jarvis");
     if (window.location.pathname in PANEL_PATHS) window.history.replaceState(null, "", "/");
   }, []);
   const select = useCallback(
     (section: Section) => {
+      dismissKeyboard();
       setDrawer(false);
       if (section === "jarvis") closePanel();
       else setPanel(section);
@@ -240,7 +250,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {chat}
 
       <header className="topbar">
-        <button type="button" className="glass-button glass topbar-menu" aria-label="Secciones" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+        <button type="button" className="glass-button glass topbar-menu" aria-label="Secciones" aria-expanded={drawer} onClick={() => showDrawer(true)}>
           <MenuIcon />
         </button>
         <div className="title-pill glass">
@@ -275,7 +285,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {panel === "publications" && publications(false)}
       {panel === "work" && work(false)}
       {panel === "agenda" && agenda(false)}
-      <SectionDrawer enabled={!snapshot.callActive} open={drawer && !snapshot.callActive} onOpenChange={setDrawer}>
+      <SectionDrawer enabled={!snapshot.callActive} open={drawer && !snapshot.callActive} onOpenChange={showDrawer}>
         {sections}
       </SectionDrawer>
     </div>
