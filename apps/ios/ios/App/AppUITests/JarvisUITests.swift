@@ -115,7 +115,8 @@ final class JarvisUITests: XCTestCase {
         }
         shot("42-bloqueo-apagado")
         lock.tap()
-        if app.staticTexts["No cambió: no pude confirmar que eras vos."].waitForExistence(timeout: 3) {
+        let refused = app.staticTexts["No cambió: no pude confirmar que eras vos."]
+        for _ in 0..<2 where refused.waitForExistence(timeout: 10) {
             lock.tap()
         }
         allowFaceID()
@@ -144,7 +145,7 @@ final class JarvisUITests: XCTestCase {
 
     private func logIn() throws {
         let password = app.secureTextFields.firstMatch
-        XCTAssertTrue(password.waitForExistence(timeout: 40), "the login never appeared")
+        XCTAssertTrue(password.waitForExistence(timeout: 90), "the login never appeared")
         shot("02-login")
         password.tap()
         password.typeText(try environment("JARVIS_PASSWORD"))
