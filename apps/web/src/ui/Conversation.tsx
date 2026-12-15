@@ -18,7 +18,7 @@ import { AgendaScreen } from "./AgendaScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
 import { attachTransfer } from "../transfers/api.js";
-import { nativeApp, onNotificationTap, prepareSharing } from "../native/app.js";
+import { nativeApp, onNotificationTap, prepareSharing, refreshSpotlight } from "../native/app.js";
 import { ownerUploads, TRANSFER_ARRIVED } from "../transfers/uploads.js";
 
 interface Props {
@@ -128,7 +128,9 @@ export function Conversation({ session, onLogout, demo }: Props) {
 
   useEffect(() => {
     const app = nativeApp();
-    if (app) void prepareSharing(app);
+    if (!app) return;
+    void prepareSharing(app);
+    void refreshSpotlight(app);
   }, []);
 
   useEffect(() => {

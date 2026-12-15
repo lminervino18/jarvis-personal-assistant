@@ -1,5 +1,7 @@
 import { AssistantState } from "@jarvis/contracts";
 import type { NativeCall, NativeCallState, PushResult } from "../conversation/session.js";
+import { fetchPublications, type Publication } from "../publications/api.js";
+import { fetchTransfers, formatSize, type TransferFile } from "../transfers/api.js";
 
 export interface ActivityRegistration {
   activityId: string;
@@ -45,6 +47,8 @@ export interface JarvisApp {
   callStatus(): Promise<AppCallStatus>;
   /** The scanned pages as one searchable PDF in base64; no `pdf` when the owner closed the camera. */
   scanDocument(): Promise<{ pdf?: string; pages?: number }>;
+  indexSpotlight(options: { items: SpotlightItem[] }): Promise<void>;
+  clearSpotlight(): Promise<void>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
@@ -96,6 +100,8 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     stopReply: () => invoke("stopReply"),
     callStatus: () => invoke("callStatus"),
     scanDocument: () => invoke("scanDocument"),
+    indexSpotlight: (options) => invoke("indexSpotlight", options),
+    clearSpotlight: () => invoke("clearSpotlight"),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -240,4 +246,37 @@ export async function appScanner(app: JarvisApp): Promise<(() => Promise<File | 
 function scanName(at: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
   return `Escaneo ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.pdf`;
+}
+
+/** One JARVIS result in the iPhone's search: a title and a short line, never the content. `expiresAt` is in seconds since 1970. */
+export interface SpotlightItem {
+  id: string;
+  title: string;
+  detail: string;
+  path: string;
+  expiresAt?: number;
+}
+
+const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+
+export function spotlightItems(files: TransferFile[], publications: Publication[]): SpotlightItem[] {
+  return [
+    ...files.map((file) => ({ id: `archivo:${file.id}`, title: file.name, detail: `Archivos · ${formatSize(file.size)}`, path: "/archivos", expiresAt: seconds(file.expiresAt) })),
+    ...publications.map((item) => ({
+      id: `publicacion:${item.id}`,
+      title: item.title,
+      detail: "Publicaciones",
+      path: "/publicaciones",
+      ...(item.expiresAt ? { expiresAt: seconds(item.expiresAt) } : {}),
+    })),
+  ];
+}
+
+/** Puts the owner's files and publications in the iPhone's search, when this version of the app can. */
+export async function refreshSpotlight(app: JarvisApp): Promise<void> {
+  const info = await app.info().catch(() => undefined);
+  if (!info?.features?.includes("spotlight")) return;
+  const [transfers, publications] = await Promise.all([fetchTransfers(), fetchPublications()]);
+  if (!transfers || !publications) return;
+  await app.indexSpotlight({ items: spotlightItems(transfers.items, publications) }).catch(() => undefined);
 }

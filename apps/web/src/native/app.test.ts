@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   appScanner,
+  spotlightItems,
   appCallState,
   currentNativeDevice,
   followBuildActivities,
@@ -36,6 +37,8 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     stopReply: async () => {},
     callStatus: async () => ({ active: false }),
     scanDocument: async () => ({}),
+    indexSpotlight: async () => undefined,
+    clearSpotlight: async () => undefined,
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -259,5 +262,17 @@ describe("the app's paper scanner", () => {
   it("answers null when the owner closes the camera without scanning", async () => {
     const scan = await appScanner(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.1", build: "50", features: ["scan"] }) }));
     expect(await scan?.()).toBeNull();
+  });
+});
+
+describe("JARVIS in the iPhone's search", () => {
+  it("lists files and publications by title, with when they go away and the section they open", () => {
+    const file = { id: "t1", origin: "phone", name: "Compartido.jpeg", mediaType: "image/jpeg", size: 36_864, createdAt: "2026-12-15T04:00:00.000Z", expiresAt: "2026-12-16T04:00:00.000Z" } as const;
+    const kept = { kind: "page", id: "p1", title: "Propuesta para Juan", url: "https://p.example.test/x", links: [], state: "ready", removable: true, createdAt: "2026-12-14T10:00:00.000Z", expiresAt: null, keepable: true } as const;
+    const items = spotlightItems([{ ...file, preview: "image" }], [kept as never]);
+    expect(items).toEqual([
+      { id: "archivo:t1", title: "Compartido.jpeg", detail: "Archivos · 36 KB", path: "/archivos", expiresAt: Date.parse("2026-12-16T04:00:00.000Z") / 1000 },
+      { id: "publicacion:p1", title: "Propuesta para Juan", detail: "Publicaciones", path: "/publicaciones" },
+    ]);
   });
 });

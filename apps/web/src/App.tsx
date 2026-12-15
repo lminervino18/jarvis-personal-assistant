@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchAuthState, logout } from "./auth/api.js";
+import { nativeApp } from "./native/app.js";
 import type { Session } from "./conversation/session.js";
 import { useSnapshot } from "./hooks.js";
 import { Conversation } from "./ui/Conversation.js";
@@ -17,6 +18,7 @@ function Authenticated({ session, onExpired }: { session: Session; onExpired(): 
     if (needsLogin) onExpired();
   }, [needsLogin, onExpired]);
   const leave = async () => {
+    await nativeApp()?.clearSpotlight().catch(() => undefined);
     await logout();
     onExpired();
   };
