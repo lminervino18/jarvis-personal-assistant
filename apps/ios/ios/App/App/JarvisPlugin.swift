@@ -32,6 +32,9 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "appLock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setAppLock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickContacts", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "runPhoneAction", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "locationSharing", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLocationSharing", returnType: CAPPluginReturnPromise),
     ]
 
     private static var apnsEnvironment: String {
@@ -68,6 +71,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
             "features": ["call", "scan", "spotlight", "lock", "contacts"],
+            "phoneActions": PhoneActions.kinds,
         ])
     }
 
@@ -250,6 +254,23 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
         }
+    }
+
+    @objc func runPhoneAction(_ call: CAPPluginCall) {
+        guard let id = call.getString("id"), let kind = call.getString("kind") else { return call.reject("Falta qué hacer.") }
+        let payload = (call.getObject("payload") ?? [:]).mapValues { $0 as Any }
+        Task { @MainActor in
+            call.resolve(await PhoneActions.shared.run(id: id, kind: kind, payload: payload))
+        }
+    }
+
+    @objc func locationSharing(_ call: CAPPluginCall) {
+        Task { @MainActor in call.resolve(PhoneActions.shared.locationSharing()) }
+    }
+
+    @objc func setLocationSharing(_ call: CAPPluginCall) {
+        let on = call.getBool("enabled") ?? false
+        Task { @MainActor in call.resolve(await PhoneActions.shared.setLocationSharing(on)) }
     }
 
     private static func payload(_ status: CallStatus) -> [String: Any] {

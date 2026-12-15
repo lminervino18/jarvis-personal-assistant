@@ -166,11 +166,26 @@ final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
             ready = true
             attempts = 0
             keepAlive()
+            send(["type": "phone.ready", "kinds": PhoneActions.kinds])
             onEvent(.ready(conversationId: id, tts: capabilities["tts"] as? Bool == true, speakerCheck: capabilities["speakerCheck"] as? Bool == true, sampleRate: format?["sampleRate"] as? Int))
         case "pong":
             break
+        case "phone.action":
+            run(message)
         default:
             onEvent(.message(message))
+        }
+    }
+
+    /// An action JARVIS asks of the iPhone while the call holds the only live socket, as with the screen locked.
+    private func run(_ action: [String: Any]) {
+        guard let id = action["id"] as? String, let kind = action["kind"] as? String else { return }
+        let payload = action["payload"] as? [String: Any] ?? [:]
+        Task { @MainActor in
+            let answer = await PhoneActions.shared.run(id: id, kind: kind, payload: payload)
+            var result: [String: Any] = ["type": "phone.result", "id": id]
+            result.merge(answer) { first, _ in first }
+            self.queue.async { self.send(result) }
         }
     }
 

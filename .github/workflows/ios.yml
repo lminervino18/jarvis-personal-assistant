@@ -71,6 +71,7 @@ jobs:
           xcrun simctl ui "$device" appearance light
           xcrun simctl keychain "$device" add-root-cert "$TLS_DIR/ca.pem"
           xcrun simctl addmedia "$device" apps/ios/fixtures/share-photo.jpg
+          xcrun simctl location "$device" set -34.6037,-58.3816
           echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Walk through the app
         run: |
@@ -85,8 +86,18 @@ jobs:
               sleep 1
             done
           ) &
+          data=$(sed -n 's/^JARVIS test data in //p' shots/stack.log)
           (
+            queued=0
             while true; do
+              if [ -f shots/phone-actions ]; then
+                rm -f shots/phone-actions
+                node apps/ios/scripts/phone-actions.mjs "$data" queue >> shots/phone-actions.log 2>&1
+                queued=1
+              fi
+              if [ "$queued" = 1 ]; then
+                node apps/ios/scripts/phone-actions.mjs "$data" report > shots/phone-actions.tmp 2>&1 && mv shots/phone-actions.tmp shots/phone-actions.txt
+              fi
               if [ -f shots/faceid-enroll ]; then
                 rm -f shots/faceid-enroll
                 {
@@ -123,6 +134,7 @@ jobs:
         run: |
           data=$(sed -n 's/^JARVIS test data in //p' shots/stack.log)
           node apps/ios/scripts/apns-devices.mjs "$data" 2>&1 | tee shots/apns-devices.txt >> "$GITHUB_STEP_SUMMARY"
+          node apps/ios/scripts/phone-actions.mjs "$data" report 2>&1 | tee -a shots/apns-devices.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the app's log
         if: always()
         run: |

@@ -97,6 +97,49 @@ final class JarvisUITests: XCTestCase {
         shot("41-contactos-sumados")
     }
 
+    /// Turns on «Saber dónde estoy» and lets JARVIS's queue reach the app: a timer that counts down on
+    /// the Lock Screen and a reminder for arriving where the simulator is. The workflow queues both on
+    /// the server, as the tools do while the iPhone is away, and reports what the app answered.
+    func test8RingAndRemind() throws {
+        try launchSignedIn()
+        open("Configuración")
+        let location = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "dónde estoy")).firstMatch
+        XCTAssertTrue(location.waitForExistence(timeout: 15), "Configuración does not offer the location")
+        for _ in 0..<6 where !location.isHittable {
+            app.swipeUp()
+        }
+        shot("42-ubicacion-apagada")
+        location.tap()
+        let allow = springboard.alerts.buttons["Allow While Using App"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 15), "iOS never asked for the location")
+        shot("43-permiso-ubicacion", settle: 0.4)
+        allow.tap()
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: location)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 15), .completed, "the location did not turn on")
+        shot("44-ubicacion-activada")
+        close("Configuración")
+
+        save("", as: "phone-actions")
+        Thread.sleep(forTimeInterval: 2)
+        app.terminate()
+        app.launch()
+        for step in 0..<3 {
+            let alert = springboard.alerts.firstMatch
+            guard alert.waitForExistence(timeout: 20) else { break }
+            shot("45-permiso-\(step)", settle: 0.4)
+            let yes = ["Allow Full Access", "Allow"].map { alert.buttons[$0] }.first { $0.exists }
+            yes?.tap()
+        }
+        XCTAssertTrue(reported("timer, done"), "the timer was not set: \(phoneReport())")
+        XCTAssertTrue(reported("place_reminder, done"), "the reminder was not created: \(phoneReport())")
+        XCUIDevice.shared.press(.home)
+        shot("46-temporizador-isla", settle: 2)
+        XCTAssertTrue(liveActivity("Té").waitForExistence(timeout: 10), "the timer does not count down on the Lock Screen")
+        allowLiveActivities()
+        shot("47-temporizador-bloqueo", settle: 1)
+        springboard.swipeUp()
+    }
+
     /// Turns on «Pedir Face ID al abrir» and opens the app again: it stays covered until a face is
     /// read. The workflow enrolls a face in the simulator and matches it when this test asks; earlier,
     /// an enrolled face lets iOS ask for it to fill the password. It runs last, since the lock stays on.
@@ -113,7 +156,7 @@ final class JarvisUITests: XCTestCase {
         guard lock.label.contains("Face ID"), lock.isEnabled else {
             throw XCTSkip("the simulator offers no Face ID: «\(lock.label)»")
         }
-        shot("42-bloqueo-apagado")
+        shot("50-bloqueo-apagado")
         lock.tap()
         let refused = app.staticTexts["No cambió: no pude confirmar que eras vos."]
         for _ in 0..<2 where refused.waitForExistence(timeout: 10) {
@@ -122,16 +165,16 @@ final class JarvisUITests: XCTestCase {
         allowFaceID()
         matchFace { (lock.value as? String) == "1" }
         XCTAssertEqual(lock.value as? String, "1", "the lock did not turn on")
-        shot("44-bloqueo-encendido")
+        shot("52-bloqueo-encendido")
         app.terminate()
         app.launch()
         let cover = app.descendants(matching: .any)["jarvis-lock"]
         XCTAssertTrue(cover.waitForExistence(timeout: 15), "the app opened without asking for Face ID")
-        shot("45-bloqueada", settle: 0.4)
+        shot("53-bloqueada", settle: 0.4)
         matchFace { !cover.exists }
         XCTAssertTrue(cover.waitForNonExistence(timeout: 10), "Face ID did not unlock the app")
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the chat did not show after unlocking")
-        shot("46-desbloqueada")
+        shot("54-desbloqueada")
     }
 
     /// Opens the app on the chat, signing in again only when the session from the first test was lost.
@@ -223,7 +266,7 @@ final class JarvisUITests: XCTestCase {
         for source in [springboard, app] {
             let allow = source.alerts.buttons["OK"]
             if allow.waitForExistence(timeout: 2) {
-                shot("43-permiso-face-id", settle: 0.3)
+                shot("51-permiso-face-id", settle: 0.3)
                 allow.tap()
                 return
             }
@@ -444,6 +487,21 @@ final class JarvisUITests: XCTestCase {
     private func close(_ section: String) {
         app.buttons["Listo"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForNonExistence(timeout: 5), "\(section) did not close")
+    }
+
+    /// Waits for the workflow's report of the phone actions to say `text`.
+    private func reported(_ text: String, timeout: TimeInterval = 60) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if phoneReport().contains(text) { return true }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return false
+    }
+
+    private func phoneReport() -> String {
+        guard let dir = ProcessInfo.processInfo.environment["JARVIS_SHOTS"] else { return "" }
+        return (try? String(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("phone-actions.txt"), encoding: .utf8)) ?? ""
     }
 
     private func markReadyForPush() {

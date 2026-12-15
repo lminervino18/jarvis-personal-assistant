@@ -43,6 +43,12 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>JARVIS pone las alarmas y los temporizadores que le pedís.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>JARVIS deja en Recordatorios lo que le pedís que te recuerde al llegar a un lugar o al salir.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>JARVIS mira una vez dónde estás cuando le pedís algo que lo necesita, si lo activás en Configuración. Nunca te sigue.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>JARVIS te pide Face ID al abrirse, si lo activás en Configuración.</string>
 	<key>NSCameraUsageDescription</key>

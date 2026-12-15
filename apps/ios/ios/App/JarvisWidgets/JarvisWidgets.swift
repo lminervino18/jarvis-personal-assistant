@@ -11,6 +11,9 @@ struct JarvisWidgets: WidgetBundle {
         IdeaWidget()
         BuildLiveActivity()
         CallLiveActivity()
+        if #available(iOS 26.0, *) {
+            TimerLiveActivity()
+        }
     }
 }
 
