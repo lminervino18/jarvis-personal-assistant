@@ -22,7 +22,10 @@ struct BuildLiveActivity: Widget {
                     Text(state.headline).font(.headline).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    BuildDetail(request: context.attributes.request, state: state)
+                    VStack(alignment: .leading, spacing: 8) {
+                        BuildDetail(request: context.attributes.request, state: state)
+                        BuildStopButton(state: state)
+                    }
                 }
             } compactLeading: {
                 BuildSymbol(state: state)
@@ -56,6 +59,7 @@ private struct BuildLockScreen: View {
                     BuildSteps(state: state).font(.subheadline)
                 }
                 BuildDetail(request: request, state: state)
+                BuildStopButton(state: state)
             }
         }
         .padding(16)
@@ -80,6 +84,22 @@ private struct BuildDetail: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .lineLimit(2)
+    }
+}
+
+/// «Detener» while Construir works, waits or reconnects; it stops Construir without opening the app.
+private struct BuildStopButton: View {
+    let state: BuildActivityAttributes.ContentState
+
+    var body: some View {
+        if state.status != "idle" {
+            Button(intent: StopBuildIntent()) {
+                Label("Detener", systemImage: "stop.fill").font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .accessibilityLabel("Detener Construir")
+        }
     }
 }
 
