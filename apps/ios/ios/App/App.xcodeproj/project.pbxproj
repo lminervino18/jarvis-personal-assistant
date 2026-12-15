@@ -26,6 +26,8 @@
 		7A10C0012F00000300000006 /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000004 /* TalkIntent.swift */; };
 		7A10C0012F00000300000008 /* JarvisShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000007 /* JarvisShortcuts.swift */; };
 		7A10C0012F0000030000000A /* JarvisWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000300000009 /* JarvisWidgets.swift */; };
+		7A10C0012F00000900000002 /* HomeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000900000001 /* HomeWidgets.swift */; };
+		7A10C0012F00000900000003 /* GatewayCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000001 /* GatewayCredentials.swift */; };
 		7A10C0012F00000400000002 /* BuildActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000400000001 /* BuildActivityAttributes.swift */; };
 		7A10C0012F00000400000003 /* BuildActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000400000001 /* BuildActivityAttributes.swift */; };
 		7A10C0012F00000400000005 /* BuildActivities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000400000004 /* BuildActivities.swift */; };
@@ -112,6 +114,8 @@
 		7A10C0012F00000300000004 /* TalkIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkIntent.swift; sourceTree = "<group>"; };
 		7A10C0012F00000300000007 /* JarvisShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisShortcuts.swift; sourceTree = "<group>"; };
 		7A10C0012F00000300000009 /* JarvisWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisWidgets.swift; sourceTree = "<group>"; };
+		7A10C0012F00000900000001 /* HomeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgets.swift; sourceTree = "<group>"; };
+		7A10C0012F00000900000004 /* JarvisWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = JarvisWidgets.entitlements; sourceTree = "<group>"; };
 		7A10C0012F00000400000001 /* BuildActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildActivityAttributes.swift; sourceTree = "<group>"; };
 		7A10C0012F00000400000004 /* BuildActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildActivities.swift; sourceTree = "<group>"; };
 		7A10C0012F00000400000006 /* BuildLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildLiveActivity.swift; sourceTree = "<group>"; };
@@ -238,6 +242,8 @@
 			isa = PBXGroup;
 			children = (
 				7A10C0012F00000300000009 /* JarvisWidgets.swift */,
+				7A10C0012F00000900000001 /* HomeWidgets.swift */,
+				7A10C0012F00000900000004 /* JarvisWidgets.entitlements */,
 				7A10C0012F00000400000006 /* BuildLiveActivity.swift */,
 				7A10C0012F00000600000007 /* CallLiveActivity.swift */,
 				7A10C0012F0000030000000B /* Info.plist */,
@@ -466,6 +472,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A10C0012F0000030000000A /* JarvisWidgets.swift in Sources */,
+				7A10C0012F00000900000002 /* HomeWidgets.swift in Sources */,
+				7A10C0012F00000900000003 /* GatewayCredentials.swift in Sources */,
 				7A10C0012F00000300000003 /* AppActions.swift in Sources */,
 				7A10C0012F00000300000006 /* TalkIntent.swift in Sources */,
 				7A10C0012F00000400000003 /* BuildActivityAttributes.swift in Sources */,
@@ -715,6 +723,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = JarvisWidgets/JarvisWidgets.entitlements;
 				INFOPLIST_FILE = JarvisWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = JARVIS;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -740,6 +749,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = JarvisWidgets/JarvisWidgets.entitlements;
 				INFOPLIST_FILE = JarvisWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = JARVIS;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;

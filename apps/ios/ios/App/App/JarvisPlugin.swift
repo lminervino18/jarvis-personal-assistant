@@ -1,6 +1,7 @@
 import Capacitor
 import JarvisVoice
 import UserNotifications
+import WidgetKit
 
 /// What the web app asks of the iPhone: the app's build, notifications, the number on the icon,
 /// Construir's Live Activity, the token of the share extension and the call, which runs natively.
@@ -80,6 +81,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func startBuildActivity(_ call: CAPPluginCall) {
         let request = String((call.getString("request") ?? "").prefix(80))
         DispatchQueue.main.async {
+            WidgetCenter.shared.reloadTimelines(ofKind: "com.lminervino18.jarvis.home.agents")
             do {
                 let activityId = try BuildActivities.shared.start(request: request)
                 call.resolve(["activityId": activityId])

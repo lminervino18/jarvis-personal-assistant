@@ -6,6 +6,9 @@ import WidgetKit
 struct JarvisWidgets: WidgetBundle {
     var body: some Widget {
         TalkControl()
+        TalkWidget()
+        AgentsWidget()
+        IdeaWidget()
         BuildLiveActivity()
         CallLiveActivity()
     }
