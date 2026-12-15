@@ -1,4 +1,5 @@
 import LocalAuthentication
+import OSLog
 import SwiftUI
 
 /// Face ID before showing JARVIS, when the owner turns it on in Configuración. The app covers itself
@@ -9,6 +10,7 @@ final class AppLock: ObservableObject {
     static let shared = AppLock()
     private static let key = "appLock"
     private static let grace: TimeInterval = 60
+    private static let log = Logger(subsystem: "com.lminervino18.jarvis", category: "lock")
 
     @Published private(set) var covered = false
     @Published private(set) var locked = false
@@ -86,7 +88,10 @@ final class AppLock: ObservableObject {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return completion(true) }
         asking = true
-        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { passed, _ in
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { passed, error in
+            if let error = error as? LAError {
+                Self.log.notice("not confirmed: LAError \(error.code.rawValue, privacy: .public)")
+            }
             DispatchQueue.main.async {
                 self.asking = false
                 completion(passed)

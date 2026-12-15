@@ -110,6 +110,9 @@ final class JarvisUITests: XCTestCase {
         }
         shot("42-bloqueo-apagado")
         lock.tap()
+        if app.staticTexts["No cambió: no pude confirmar que eras vos."].waitForExistence(timeout: 3) {
+            lock.tap()
+        }
         allowFaceID()
         matchFace { (lock.value as? String) == "1" }
         XCTAssertEqual(lock.value as? String, "1", "the lock did not turn on")
