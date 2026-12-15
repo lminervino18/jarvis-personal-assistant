@@ -72,10 +72,30 @@ final class JarvisUITests: XCTestCase {
         shot("39-buen-dia-chat")
     }
 
+    /// Picks one of the simulator's sample contacts in the system's picker and JARVIS adds that person.
+    func test8PickContacts() throws {
+        try launchSignedIn()
+        open("Configuración")
+        let choose = app.buttons["Elegir contactos del iPhone"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 15), "Configuración does not offer the iPhone's contacts")
+        for _ in 0..<4 where !choose.isHittable {
+            app.swipeUp()
+        }
+        choose.tap()
+        let kate = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Kate Bell")).firstMatch
+        XCTAssertTrue(kate.waitForExistence(timeout: 15), "the contact picker did not open")
+        shot("40-contactos", settle: 0.6)
+        kate.tap()
+        app.buttons["Done"].firstMatch.tap()
+        let added = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sumé 1 persona")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 15), "JARVIS did not add the picked contact")
+        shot("41-contactos-sumados")
+    }
+
     /// Turns on «Pedir Face ID al abrir» and opens the app again: it stays covered until a face is
     /// read. The workflow enrolls a face in the simulator and matches it when a test asks. It runs
     /// last, since the lock stays on.
-    func test8LockWithFaceID() throws {
+    func test9LockWithFaceID() throws {
         try launchSignedIn()
         open("Configuración")
         let lock = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "al abrir")).firstMatch
@@ -86,21 +106,21 @@ final class JarvisUITests: XCTestCase {
         guard lock.label.contains("Face ID"), lock.isEnabled else {
             throw XCTSkip("the simulator offers no Face ID: «\(lock.label)»")
         }
-        shot("40-bloqueo-apagado")
+        shot("42-bloqueo-apagado")
         lock.tap()
         allowFaceID()
         matchFace { (lock.value as? String) == "1" }
         XCTAssertEqual(lock.value as? String, "1", "the lock did not turn on")
-        shot("41-bloqueo-encendido")
+        shot("44-bloqueo-encendido")
         app.terminate()
         app.launch()
         let cover = app.descendants(matching: .any)["jarvis-lock"]
         XCTAssertTrue(cover.waitForExistence(timeout: 15), "the app opened without asking for Face ID")
-        shot("42-bloqueada", settle: 0.4)
+        shot("45-bloqueada", settle: 0.4)
         matchFace { !cover.exists }
         XCTAssertTrue(cover.waitForNonExistence(timeout: 10), "Face ID did not unlock the app")
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the chat did not show after unlocking")
-        shot("43-desbloqueada")
+        shot("46-desbloqueada")
     }
 
     /// Opens the app on the chat, signing in again only when the session from the first test was lost.
@@ -192,7 +212,7 @@ final class JarvisUITests: XCTestCase {
         for source in [springboard, app] {
             let allow = source.alerts.buttons["OK"]
             if allow.waitForExistence(timeout: 5) {
-                shot("40b-permiso-face-id", settle: 0.3)
+                shot("43-permiso-face-id", settle: 0.3)
                 allow.tap()
                 return
             }
