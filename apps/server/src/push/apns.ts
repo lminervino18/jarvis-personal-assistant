@@ -10,6 +10,7 @@ const TOKEN_TTL_MS = 50 * 60 * 1000;
 const EXPIRATION_SECONDS = 6 * 60 * 60;
 const TIMEOUT_MS = 10_000;
 const MAX_COLLAPSE_ID_BYTES = 64;
+const REPLY_CATEGORY = "jarvis.reply";
 const GONE_REASONS = ["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"];
 
 export const APNS_HOSTS: Record<ApnsEnvironment, string> = {
@@ -60,6 +61,7 @@ export function apnsPayload(notification: PushDelivery): object {
   return {
     aps: {
       alert: { title: notification.title, body: notification.body },
+      category: REPLY_CATEGORY,
       ...(notification.silent ? {} : { sound: "default" }),
       "thread-id": notification.category ?? "general",
       "interruption-level": breaksFocus ? "time-sensitive" : "active",

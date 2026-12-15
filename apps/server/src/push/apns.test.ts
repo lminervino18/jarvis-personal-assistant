@@ -48,7 +48,7 @@ describe("apns provider token", () => {
 describe("apns payload", () => {
   it("ranks urgent categories first and threads every category", () => {
     expect(apnsPayload({ ...alert, badge: 2 })).toEqual({
-      aps: { alert: { title: "J.A.R.V.IS", body: "Lista la portada" }, sound: "default", "thread-id": "creations", "interruption-level": "active", "relevance-score": 0.5, badge: 2 },
+      aps: { alert: { title: "J.A.R.V.IS", body: "Lista la portada" }, category: "jarvis.reply", sound: "default", "thread-id": "creations", "interruption-level": "active", "relevance-score": 0.5, badge: 2 },
       url: "/creaciones",
     });
     expect(apnsPayload({ ...alert, category: "approvals" })).toMatchObject({ aps: { "thread-id": "approvals", "relevance-score": 1 } });
