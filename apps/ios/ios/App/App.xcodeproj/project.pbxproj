@@ -44,6 +44,7 @@
 		7A10C0012F00000600000013 /* NativeCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000003 /* NativeCall.swift */; };
 		7A10C0012F00000700000002 /* DocumentScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000700000001 /* DocumentScanner.swift */; };
 		7A10C0012F00000800000002 /* NotificationReply.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000800000001 /* NotificationReply.swift */; };
+		7A10C0012F00000A00000002 /* SpotlightIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000A00000001 /* SpotlightIndex.swift */; };
 		7A10C0012F00000600000014 /* CallActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000004 /* CallActivity.swift */; };
 		7A10C0012F00000600000015 /* CallActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000005 /* CallActivityAttributes.swift */; };
 		7A10C0012F00000600000016 /* CallActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000005 /* CallActivityAttributes.swift */; };
@@ -133,6 +134,7 @@
 		7A10C0012F00000600000003 /* NativeCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCall.swift; sourceTree = "<group>"; };
 		7A10C0012F00000700000001 /* DocumentScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentScanner.swift; sourceTree = "<group>"; };
 		7A10C0012F00000800000001 /* NotificationReply.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationReply.swift; sourceTree = "<group>"; };
+		7A10C0012F00000A00000001 /* SpotlightIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightIndex.swift; sourceTree = "<group>"; };
 		7A10C0012F00000600000004 /* CallActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallActivity.swift; sourceTree = "<group>"; };
 		7A10C0012F00000600000005 /* CallActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallActivityAttributes.swift; sourceTree = "<group>"; };
 		7A10C0012F00000600000006 /* CallIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallIntents.swift; sourceTree = "<group>"; };
@@ -209,6 +211,7 @@
 				7A10C0012F00000600000003 /* NativeCall.swift */,
 				7A10C0012F00000700000001 /* DocumentScanner.swift */,
 				7A10C0012F00000800000001 /* NotificationReply.swift */,
+				7A10C0012F00000A00000001 /* SpotlightIndex.swift */,
 				7A10C0012F00000600000001 /* CallAudio.swift */,
 				7A10C0012F00000600000002 /* CallConnection.swift */,
 				7A10C0012F00000600000004 /* CallActivity.swift */,
@@ -453,6 +456,7 @@
 				7A10C0012F00000600000013 /* NativeCall.swift in Sources */,
 				7A10C0012F00000700000002 /* DocumentScanner.swift in Sources */,
 				7A10C0012F00000800000002 /* NotificationReply.swift in Sources */,
+				7A10C0012F00000A00000002 /* SpotlightIndex.swift in Sources */,
 				7A10C0012F00000600000014 /* CallActivity.swift in Sources */,
 				7A10C0012F00000600000015 /* CallActivityAttributes.swift in Sources */,
 				7A10C0012F00000600000017 /* CallIntents.swift in Sources */,

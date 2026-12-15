@@ -1,5 +1,6 @@
 import SwiftUI
 import Capacitor
+import CoreSpotlight
 
 @main
 struct CapacitorApp: App {
@@ -15,6 +16,10 @@ struct CapacitorApp: App {
                     } else {
                         SceneDelegateProxy.shared.handle(openURL: url)
                     }
+                }
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String
+                    PushCenter.shared.open(identifier.flatMap(SpotlightIndex.path(of:)) ?? "/")
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     SceneDelegateProxy.shared.handle(userActivity: activity)

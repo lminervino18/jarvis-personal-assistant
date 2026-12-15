@@ -26,6 +26,8 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stopReply", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "callStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scanDocument", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "indexSpotlight", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearSpotlight", returnType: CAPPluginReturnPromise),
     ]
 
     private static var apnsEnvironment: String {
@@ -61,7 +63,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan"],
+            "features": ["call", "scan", "spotlight"],
         ])
     }
 
@@ -173,6 +175,22 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
         }
+    }
+
+    /// Replaces what JARVIS has in the iPhone's search with the titles the web sends; `expiresAt` is in seconds since 1970.
+    @objc func indexSpotlight(_ call: CAPPluginCall) {
+        let items = (call.getArray("items", JSObject.self) ?? []).prefix(500).compactMap { entry -> SpotlightIndex.Item? in
+            guard let id = entry["id"] as? String, let title = entry["title"] as? String, let path = entry["path"] as? String, path.hasPrefix("/") else { return nil }
+            let expiresAt = (entry["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+            return SpotlightIndex.Item(id: id, title: String(title.prefix(200)), detail: String((entry["detail"] as? String ?? "").prefix(200)), path: path, expiresAt: expiresAt)
+        }
+        SpotlightIndex.replace(with: Array(items)) { error in
+            if error == nil { call.resolve() } else { call.reject("No pude actualizar la búsqueda del iPhone.", "spotlight") }
+        }
+    }
+
+    @objc func clearSpotlight(_ call: CAPPluginCall) {
+        SpotlightIndex.clear { _ in call.resolve() }
     }
 
     private static func payload(_ status: CallStatus) -> [String: Any] {
