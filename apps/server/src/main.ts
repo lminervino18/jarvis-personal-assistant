@@ -105,6 +105,7 @@ import { ApnsDeviceStore } from "./push/apns-devices.js";
 import { PhoneActions } from "./phone/phone-actions.js";
 import { registerPhoneRoutes, type ShareTurn } from "./phone/phone-routes.js";
 import { buildActivityContent, LiveActivityStore } from "./push/live-activities.js";
+import { workItems, workSources } from "./push/work-glance.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
@@ -297,6 +298,7 @@ const vapid = loadVapidConfig();
 const pushSubscriptions = new PushSubscriptionStore(db);
 const apnsDevices = new ApnsDeviceStore(db);
 const liveActivities = new LiveActivityStore(db);
+const work = workSources(db, workDb);
 services.statusSources.push(new PushStatusSource(db, vapid), new AgendaStatusSource(db, config.timezone));
 
 const voice = createVoiceServices(process.env, { allowFixtures: config.env !== "production", ackDir: join(config.dataDir, "voice", "acks") });
@@ -678,6 +680,7 @@ const app = await buildApp({
       transfersDir,
       attachments,
       share: (turn) => void shareTurn(turn),
+      work: () => workItems(work, new Date()),
       ...(buildChat ? { glance: () => buildActivityContent(buildChat.state()), stopBuild: () => buildChat.stop() } : {}),
     });
     media?.resume();

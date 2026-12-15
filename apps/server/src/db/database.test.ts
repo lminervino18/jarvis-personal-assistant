@@ -23,6 +23,20 @@ describe("database", () => {
     expect(db.prepare("SELECT count(*) AS n FROM memories_fts WHERE memories_fts MATCH 'cafe'").get()).toEqual({ n: 0 });
   });
 
+  it("keeps Construir's Live Activities when activities start following long processes", () => {
+    const db = openDatabase(":memory:");
+    try {
+      migrate(db, migrations.filter(({ version }) => version < 45));
+      db.prepare("INSERT INTO live_activities (id, kind, token, environment, created_at) VALUES ('A1', 'build', 'ab', 'production', '2026-12-15T10:00:00Z')").run();
+      expect(migrate(db, migrations.filter(({ version }) => version <= 45))).toEqual([45]);
+      expect(db.prepare("SELECT id, kind, ref FROM live_activities").all()).toEqual([{ id: "A1", kind: "build", ref: null }]);
+      db.prepare("INSERT INTO live_activities (id, kind, ref, token, environment, created_at) VALUES ('W1', 'work', 'video:v1', 'cd', 'production', '2026-12-15T10:00:00Z')").run();
+      expect(() => db.prepare("INSERT INTO live_activities (id, kind, token, environment, created_at) VALUES ('W2', 'work', 'ef', 'production', '2026-12-15T10:00:00Z')").run()).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
   it("discards legacy confirmations and preserves chat cards and turn history on upgrade", () => {
     const db = openDatabase(":memory:");
     try {

@@ -118,11 +118,15 @@ export const DeviceRegisterMessage = z.object({
   appVersion: z.string().max(40).optional(),
 });
 
-/** A Live Activity the iPhone app started for Construir, with the token Apple gave it for updates. Sent again when the token changes. */
+/**
+ * A Live Activity the iPhone app started, with the token Apple gave it for updates; sent again when
+ * the token changes. `build` is Construir's; `work` follows one long process, named by `ref`.
+ */
 export const ActivityRegisterMessage = z.object({
   type: z.literal("activity.register"),
   activityId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
-  kind: z.literal("build"),
+  kind: z.enum(["build", "work"]),
+  ref: z.string().regex(/^(task|video|edit|app):[A-Za-z0-9-]{1,64}$/).optional(),
   token: z.string().regex(/^[0-9a-f]{64,200}$/),
   environment: z.enum(["sandbox", "production"]),
 });

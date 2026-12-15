@@ -5,6 +5,7 @@ import { openMigratedDatabase, workMigrations, type Db } from "./db/database.js"
 import { createLogger } from "./logger.js";
 import { createApnsSender, type ApnsSender } from "./push/apns.js";
 import { LiveActivityStore, LiveActivityUpdater } from "./push/live-activities.js";
+import { workItem, workSources } from "./push/work-glance.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore } from "./push/notification-settings.js";
@@ -89,7 +90,13 @@ function checkDisk(now: Date): void {
 function buildActivityUpdater(apns: ApnsSender, workDb: Db): LiveActivityUpdater {
   const builds = new BuildChatStore(workDb);
   const chat = new BuildChatService(builds, new TaskStore(workDb));
-  return new LiveActivityUpdater(new LiveActivityStore(db), () => ({ state: chat.state(), queued: builds.pending().length > 0 }), apns);
+  const work = workSources(db, workDb);
+  return new LiveActivityUpdater(
+    new LiveActivityStore(db),
+    () => ({ state: chat.state(), queued: builds.pending().length > 0 }),
+    apns,
+    (ref, now) => workItem(work, ref, now),
+  );
 }
 
 async function runCycle(): Promise<void> {

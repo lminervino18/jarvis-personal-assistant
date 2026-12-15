@@ -9,6 +9,7 @@ import { DeviceStore } from "../devices/device-store.js";
 import { TransferStore } from "../transfers/transfer-store.js";
 import { PHONE_APP_NAME, registerPhoneRoutes, type ShareTurn } from "./phone-routes.js";
 import type { BuildActivityContent } from "../push/live-activities.js";
+import type { WorkItem } from "../push/work-glance.js";
 
 const OWNER = { cookie: "session=owner" };
 const NOW = new Date("2026-12-14T20:00:00Z");
@@ -33,6 +34,7 @@ async function setup(build?: BuildActivityContent, stops: string[] = []) {
     attachments,
     share: (turn) => turns.push(turn),
     ...(build ? { glance: () => build, stopBuild: () => stops.push("stop") } : {}),
+    work: () => [WORK],
     now: () => NOW,
   });
   const base = await app.listen({ port: 0, host: "127.0.0.1" });
@@ -49,7 +51,18 @@ async function setup(build?: BuildActivityContent, stops: string[] = []) {
   return { db, devices, transfers, attachments, turns, call, newToken, share, phoneFile };
 }
 
+const WORK: WorkItem = { ref: "app:7", kind: "app", title: "Lista de compras", startedAt: NOW.toISOString(), content: { stage: "Construyendo", state: "working", done: 1, total: 3 } };
+
 describe("the widgets' glance", () => {
+  it("lists the long processes for their Live Activities, only to a token that carries the glance", async () => {
+    const env = await setup();
+    const token = await env.newToken();
+    const work = await env.call("/api/phone/work", { headers: { authorization: `Bearer ${token}` } });
+    expect(await work.json()).toEqual({ items: [WORK], at: NOW.toISOString() });
+    expect((await env.call("/api/phone/work", { headers: { authorization: `Bearer ${env.devices.create("App del iPhone", NOW, ["capture"]).token}` } })).status).toBe(401);
+    expect((await env.call("/api/phone/work", { headers: OWNER })).status).toBe(401);
+  });
+
   it("shows Construir as its Live Activity does, only to a token that carries the glance", async () => {
     const env = await setup({ status: "working", activity: "Corriendo los tests", done: 2, total: 5 });
     const token = await env.newToken();

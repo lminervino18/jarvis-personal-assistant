@@ -7,6 +7,7 @@ import { MAX_ATTACHMENT_BYTES, type AttachmentStore } from "../attachments/attac
 import { bearerToken } from "../devices/device-gateway.js";
 import type { DeviceScope, DeviceStore } from "../devices/device-store.js";
 import type { BuildActivityContent } from "../push/live-activities.js";
+import type { WorkItem } from "../push/work-glance.js";
 import type { Transfer, TransferStore } from "../transfers/transfer-store.js";
 
 /** The name of the token the iPhone app keeps for its extensions; a new one replaces the old. */
@@ -53,6 +54,8 @@ export interface PhoneRoutesDeps {
   glance?(): BuildActivityContent;
   /** Stops Construir, as its «Detener» does in the web. */
   stopBuild?(): void;
+  /** The long processes working now or just ended, for their Live Activities. */
+  work?(): WorkItem[];
   now?(): Date;
 }
 
@@ -82,6 +85,11 @@ export function registerPhoneRoutes(app: FastifyInstance, helpers: RouteHelpers,
   app.get("/api/phone/glance", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
     if (!deps.devices.authorize(bearerToken(request), "glance", now())) return reply.code(401).send({ error: "unauthorized" });
     return { build: deps.glance?.() ?? null, at: now().toISOString() };
+  });
+
+  app.get("/api/phone/work", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
+    if (!deps.devices.authorize(bearerToken(request), "glance", now())) return reply.code(401).send({ error: "unauthorized" });
+    return { items: deps.work?.() ?? [], at: now().toISOString() };
   });
 
   app.post("/api/phone/build/stop", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {

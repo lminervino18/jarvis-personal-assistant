@@ -5,6 +5,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import type { ApnsTarget, LiveActivityPush } from "./apns.js";
 import { buildActivityContent, LiveActivityStore, LiveActivityUpdater } from "./live-activities.js";
 import { PushSendError } from "./sender.js";
+import type { WorkItem } from "./work-glance.js";
 
 const START = new Date("2026-12-14T15:00:00.000Z");
 const TOKEN = "c".repeat(64);
@@ -141,6 +142,47 @@ describe("live activity updater", () => {
     const { store, sent, updater } = setup();
     await updater.runOnce(at(9 * 60 * 60));
     expect(sent).toEqual([]);
+    expect(store.open()).toEqual([]);
+  });
+});
+
+describe("long process activities", () => {
+  function setupWork() {
+    const store = new LiveActivityStore(openMigratedDatabase(":memory:"));
+    const sent: LiveActivityPush[] = [];
+    const apns = { async sendLiveActivity(_target: ApnsTarget, update: LiveActivityPush) { sent.push(update); } };
+    let item: WorkItem | undefined = {
+      ref: "video:v1", kind: "video", title: "Resumen del viaje", startedAt: START.toISOString(),
+      content: { stage: "Armando el video", state: "working", progress: 0.4 },
+    };
+    const updater = new LiveActivityUpdater(store, () => ({ state: working, queued: false }), apns, (ref) => (item?.ref === ref ? item : undefined));
+    store.register({ id: "W1", kind: "work", ref: "video:v1", token: TOKEN, environment: "sandbox" }, START);
+    return { store, sent, updater, set: (next: WorkItem | undefined) => (item = next) };
+  }
+
+  it("moves each activity with its own process, apart from Construir's", async () => {
+    const { sent, updater, store, set } = setupWork();
+    store.register({ id: "A1", kind: "build", token: TOKEN, environment: "sandbox" }, START);
+    expect(await updater.runOnce(at(1))).toBe(2);
+    expect(sent.map((update) => update.contentState)).toContainEqual({ stage: "Armando el video", state: "working", progress: 0.4 });
+    set({ ref: "video:v1", kind: "video", title: "Resumen del viaje", startedAt: START.toISOString(), content: { stage: "Listo", state: "done", progress: 1 } });
+    expect(await updater.runOnce(at(20))).toBe(1);
+    expect(sent.at(-1)).toMatchObject({ event: "end", contentState: { stage: "Listo", state: "done" } });
+    expect(store.open().map((activity) => activity.id)).toEqual(["A1"]);
+  });
+
+  it("ends an activity whose process is no longer listed", async () => {
+    const { sent, updater, store, set } = setupWork();
+    set(undefined);
+    expect(await updater.runOnce(at(1))).toBe(0);
+    expect(sent).toEqual([]);
+    expect(store.open()).toEqual([]);
+  });
+
+  it("refuses a process activity without the process it follows", () => {
+    const store = new LiveActivityStore(openMigratedDatabase(":memory:"));
+    store.register({ id: "W2", kind: "work", token: TOKEN, environment: "sandbox" }, START);
+    store.register({ id: "A2", kind: "build", ref: "video:v1", token: TOKEN, environment: "sandbox" }, START);
     expect(store.open()).toEqual([]);
   });
 });
