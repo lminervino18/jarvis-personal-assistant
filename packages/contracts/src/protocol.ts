@@ -50,6 +50,19 @@ export const AudioBeginMessage = z.object({
   purpose: z.enum(["turn", "dictation"]).optional(),
   /** Speech heard while the assistant's reply was playing: a barge-in candidate the server may discard as backchannel. */
   duringPlayback: z.boolean().optional(),
+  /**
+   * The phone transcribes this utterance itself and sends `audio.transcript` at every pause and at the
+   * end. The audio still comes, for the voice check and for the server to transcribe if the text is late.
+   */
+  transcriber: z.literal("device").optional(),
+});
+
+/** What the phone heard up to a pause, or the whole utterance when `final`, for a capture it transcribes. */
+export const AudioTranscriptMessage = z.object({
+  type: z.literal("audio.transcript"),
+  turnId: Id,
+  text: z.string().max(4000),
+  final: z.boolean().optional(),
 });
 
 /**
@@ -242,6 +255,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AudioPauseMessage,
   AudioResumeMessage,
   AudioEndMessage,
+  AudioTranscriptMessage,
   TurnCancelMessage,
   PlayerStateMessage,
   ClientMetricsMessage,

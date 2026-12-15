@@ -264,6 +264,47 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect(scripted.calls.map((call) => call.text.split("\n\n").at(-1))).toEqual(["Quiero que revises el correo."]);
   });
 
+  it("takes the words from the iPhone when it transcribes, closing at its pause and ending with its text", async () => {
+    const fixture = new FixtureStt({ transcript: "lo que transcribiría el server" });
+    let transcribed = 0;
+    const stt: SpeechToTextService = {
+      provider: "fixture",
+      available: () => true,
+      startCapture: (options) => {
+        const capture = fixture.startCapture(options);
+        return { ...capture, peek: () => (transcribed++, capture.peek!()), finish: () => (transcribed++, capture.finish()) };
+      },
+    };
+    const scripted = new ScriptedRuntime(() => ({ text: "Listo, a las siete." }));
+    const { db, port } = await startServer({}, undefined, { stt, runtime: scripted });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId, { transcriber: "device" });
+    client.sendFrames(turnId, 1);
+    client.send({ type: "audio.pause", turnId });
+    client.send({ type: "audio.transcript", turnId, text: "Poneme una alarma a las siete." });
+    const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
+    expect(final.text).toBe("Poneme una alarma a las siete.");
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(scripted.calls.map((call) => call.text.split("\n\n").at(-1))).toEqual(["Poneme una alarma a las siete."]);
+    expect(db.prepare("SELECT stt_ms FROM turns WHERE id = ?").pluck().get(turnId)).not.toBeNull();
+    expect(transcribed).toBe(0);
+  });
+
+  it("transcribes on the server when the iPhone's text never comes", async () => {
+    const stt = new FixtureStt({ transcript: "¿Qué hora es?" });
+    const { port } = await startServer({}, undefined, { stt });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId, { transcriber: "device" });
+    client.sendFrames(turnId, 1);
+    client.send({ type: "audio.end", turnId, reason: "manual" });
+    const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
+    expect(final.text).toBe("¿Qué hora es?");
+  });
+
   it("keeps the reply playing when the owner only says a backchannel over it", async () => {
     const stt = new FixtureStt({ transcript: "Ajá." });
     const scripted = new ScriptedRuntime(() => ({ text: "No debería correr." }));

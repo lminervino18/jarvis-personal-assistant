@@ -1,0 +1,85 @@
+import { pcmDurationMs } from "./pcm.js";
+import type { SpeechCapture, TranscriptResult } from "./types.js";
+
+/** How long the server waits for the phone's text before transcribing the audio itself. */
+const DEVICE_WAIT_MS = 1500;
+const PROVIDER = "iphone";
+
+/**
+ * A capture the phone transcribes: the text comes in `audio.transcript` messages at every pause and
+ * at the end, and the audio keeps arriving for the voice check. The server's own capture holds that
+ * audio and only transcribes it when the phone's text is late, or when only part of the audio counts.
+ */
+export class DeviceCapture implements SpeechCapture {
+  private bytes = 0;
+  private final?: string;
+  private waiters: { final: boolean; resolve: (text: string) => void }[] = [];
+
+  constructor(
+    private readonly fallback: SpeechCapture,
+    private readonly sampleRate: number,
+    private readonly waitMs = DEVICE_WAIT_MS,
+  ) {}
+
+  /** Takes the phone's text: a pause's answers the oldest pending peek, the final one everything still waiting. */
+  hear(text: string, final: boolean): void {
+    const words = text.trim();
+    if (final) {
+      this.final = words;
+      const waiting = this.waiters;
+      this.waiters = [];
+      for (const waiter of waiting) waiter.resolve(words);
+      return;
+    }
+    const peek = this.waiters.find((waiter) => !waiter.final);
+    if (!peek) return;
+    this.waiters = this.waiters.filter((waiter) => waiter !== peek);
+    peek.resolve(words);
+  }
+
+  push(pcm: Uint8Array): void {
+    this.bytes += pcm.byteLength;
+    this.fallback.push(pcm);
+  }
+
+  peek(): Promise<TranscriptResult> {
+    if (this.final !== undefined) return Promise.resolve(this.result(this.final, 0));
+    return this.wait(false, () => (this.fallback.peek ? this.fallback.peek() : this.fallback.finish()));
+  }
+
+  finish(): Promise<TranscriptResult> {
+    if (this.final !== undefined) return Promise.resolve(this.result(this.final, 0));
+    return this.wait(true, () => this.fallback.finish());
+  }
+
+  finishUpTo(bytes: number): Promise<TranscriptResult> {
+    return this.fallback.finishUpTo ? this.fallback.finishUpTo(bytes) : this.finish();
+  }
+
+  cancel(): void {
+    this.waiters = [];
+    this.fallback.cancel();
+  }
+
+  private wait(final: boolean, fallback: () => Promise<TranscriptResult>): Promise<TranscriptResult> {
+    const startedAt = performance.now();
+    return new Promise<TranscriptResult>((resolve, reject) => {
+      const waiter = {
+        final,
+        resolve: (text: string) => {
+          clearTimeout(timer);
+          resolve(this.result(text, performance.now() - startedAt));
+        },
+      };
+      const timer = setTimeout(() => {
+        this.waiters = this.waiters.filter((candidate) => candidate !== waiter);
+        fallback().then(resolve, reject);
+      }, this.waitMs);
+      this.waiters.push(waiter);
+    });
+  }
+
+  private result(text: string, latencyMs: number): TranscriptResult {
+    return { text, provider: PROVIDER, latencyMs, audioMs: pcmDurationMs(this.bytes, this.sampleRate) };
+  }
+}

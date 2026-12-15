@@ -22,6 +22,7 @@ import type { ConversationStore } from "../conversation/conversation-store.js";
 import type { PhoneActions } from "../phone/phone-actions.js";
 import type { ConversationHub, Subscriber } from "../conversation/hub.js";
 import type { ConversationOrchestrator, Logger } from "../conversation/orchestrator.js";
+import { DeviceCapture } from "../voice/device-capture.js";
 import { turnLooksComplete } from "../voice/end-of-turn.js";
 import { isBackchannel, isFillerTranscript, isStockPhrase } from "../voice/filler.js";
 import type { AudioSink, SpeechCapture, SpeechToTextService, TextToSpeechService, TranscriptResult } from "../voice/types.js";
@@ -96,6 +97,8 @@ export interface ConnectionDeps {
 
 interface Capture {
   capture: SpeechCapture;
+  /** Set when the phone transcribes the utterance itself. */
+  device?: DeviceCapture;
   controller: AbortController;
   bytes: number;
   maxBytes: number;
@@ -275,6 +278,8 @@ export class ClientConnection implements Subscriber {
       }
       case "audio.pause":
         return message.tentative ? this.onTentativePause(message.turnId) : this.onAudioPause(message.turnId);
+      case "audio.transcript":
+        return this.captures.get(message.turnId)?.device?.hear(message.text, message.final === true);
       case "audio.resume":
         return this.onAudioResume(message.turnId);
       case "turn.cancel": {
@@ -550,14 +555,16 @@ export class ClientConnection implements Subscriber {
       return;
     }
     const controller = new AbortController();
-    const capture = this.deps.stt.startCapture({
+    const server = this.deps.stt.startCapture({
       turnId: message.turnId,
       format: message.format,
       signal: controller.signal,
       onPartial: (text) => this.send({ type: "transcript", turnId: message.turnId, text, final: false }),
     });
+    const device = message.transcriber === "device" && message.purpose !== "dictation" ? new DeviceCapture(server, message.format.sampleRate) : undefined;
     this.captures.set(message.turnId, {
-      capture,
+      capture: device ?? server,
+      ...(device ? { device } : {}),
       controller,
       bytes: 0,
       maxBytes: message.format.sampleRate * 2 * (message.purpose === "dictation" ? DICTATION_MAX_SECONDS : MAX_CAPTURE_SECONDS),
