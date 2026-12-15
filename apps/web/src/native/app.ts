@@ -65,6 +65,9 @@ export interface JarvisApp {
   locationSharing(): Promise<LocationSharing>;
   /** Asks iOS for the location permission when turning it on. */
   setLocationSharing(options: { enabled: boolean }): Promise<LocationSharing>;
+  /** Whether the call's words are transcribed on the iPhone, and whether this iPhone can. */
+  phoneTranscription(): Promise<PhoneTranscription>;
+  setPhoneTranscription(options: { enabled: boolean }): Promise<PhoneTranscription>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: ActivityToken) => void): Promise<ListenerHandle>;
@@ -125,6 +128,8 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     runPhoneAction: (options) => invoke("runPhoneAction", options),
     locationSharing: () => invoke("locationSharing"),
     setLocationSharing: (options) => invoke("setLocationSharing", options),
+    phoneTranscription: () => invoke("phoneTranscription"),
+    setPhoneTranscription: (options) => invoke("setPhoneTranscription", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -367,12 +372,26 @@ export interface LocationSharing {
   blocked: boolean;
 }
 
+/** The call's transcription on the iPhone; `available` is false where iOS cannot transcribe Spanish. */
+export interface PhoneTranscription {
+  enabled: boolean;
+  available: boolean;
+}
+
 /** The iPhone app's side of the phone actions; this version's kinds come with its `info`. */
 export function appPhoneActions(app: JarvisApp): PhoneHandler {
   return {
     kinds: async () => (await app.info().catch(() => undefined))?.phoneActions ?? [],
     run: (action) => app.runPhoneAction(action),
   };
+}
+
+/** The transcription setting when this version and this iPhone can transcribe the call. */
+export async function appPhoneTranscription(app: JarvisApp): Promise<PhoneTranscription | undefined> {
+  const info = await app.info().catch(() => undefined);
+  if (!info?.features?.includes("transcription")) return undefined;
+  const status = await app.phoneTranscription().catch(() => undefined);
+  return status?.available ? status : undefined;
 }
 
 /** The app's location setting when this version reads the location. */

@@ -3,6 +3,7 @@ import { ConnectionsGroup } from "./ConnectionsGroup.js";
 import { DevicesGroup } from "./DevicesGroup.js";
 import { AppLockRow } from "./AppLockRow.js";
 import { LocationRow } from "./LocationRow.js";
+import { TranscriptionRow } from "./TranscriptionRow.js";
 import { ContactsRow } from "./ContactsRow.js";
 import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
@@ -129,6 +130,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
               <p className="group-footer">En la llamada siempre te respondo hablando.</p>
             </div>
           )}
+          {app && <TranscriptionRow app={app} />}
           {!demo && onTrainVoice && <VoiceRow onTrain={onTrainVoice} />}
         </SettingsSection>
       )}

@@ -7,6 +7,7 @@ import {
   appCallState,
   currentNativeDevice,
   followLiveActivities,
+  appPhoneTranscription,
   followNativeCall,
   isNativeApp,
   listenForAppActions,
@@ -50,6 +51,8 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     runPhoneAction: async () => ({ ok: true, result: {} }),
     locationSharing: async () => ({ enabled: false, blocked: false }),
     setLocationSharing: async ({ enabled }) => ({ enabled, blocked: false }),
+    phoneTranscription: async () => ({ enabled: true, available: true }),
+    setPhoneTranscription: async ({ enabled }) => ({ enabled, available: true }),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -330,5 +333,19 @@ describe("the app's contact picker", () => {
     expect(await appContactPicker(fakeApp())).toBeUndefined();
     const pick = await appContactPicker(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "9", features: ["contacts"] }) }));
     expect(await pick?.()).toEqual([{ name: "Lucía", phones: ["+54 9 351 555 1234"], emails: [] }]);
+  });
+});
+
+describe("the call's transcription on the iPhone", () => {
+  const withTranscription = (available: boolean) =>
+    fakeApp({
+      info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "9", features: ["transcription"] }),
+      phoneTranscription: async () => ({ enabled: true, available }),
+    });
+
+  it("is only offered by app versions and iPhones that can transcribe Spanish", async () => {
+    expect(await appPhoneTranscription(fakeApp())).toBeUndefined();
+    expect(await appPhoneTranscription(withTranscription(false))).toBeUndefined();
+    expect(await appPhoneTranscription(withTranscription(true))).toEqual({ enabled: true, available: true });
   });
 });
