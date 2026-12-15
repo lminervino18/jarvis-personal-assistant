@@ -45,6 +45,9 @@ const PANEL_PATHS: Record<string, Panel> = {
   "/construir": "build",
 };
 
+/** Where the «Idea» widget opens the app: the chat, with a note started for the owner to finish. */
+const IDEA_PATH = "/idea";
+const IDEA_PROMPT = "Anotá esta idea: ";
 const WIDE_QUERY = "(min-width: 900px)";
 const COMPOSER_FALLBACK_PX = 68;
 
@@ -87,7 +90,12 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const [drawer, setDrawer] = useState(false);
   const refreshBuild = useCallback(() => session.refreshBuild(), [session]);
   useEffect(() => {
-    const open = (url: unknown) => typeof url === "string" && PANEL_PATHS[url] && setPanel(PANEL_PATHS[url]);
+    const open = (url: unknown) => {
+      if (url === IDEA_PATH) {
+        setPanel("jarvis");
+        session.suggest(IDEA_PROMPT);
+      } else if (typeof url === "string" && PANEL_PATHS[url]) setPanel(PANEL_PATHS[url]);
+    };
     const onMessage = (event: MessageEvent) => open((event.data as { url?: unknown } | null)?.url);
     navigator.serviceWorker?.addEventListener("message", onMessage);
     const stopTaps = onNotificationTap(open);
@@ -95,7 +103,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
       navigator.serviceWorker?.removeEventListener("message", onMessage);
       stopTaps();
     };
-  }, []);
+  }, [session]);
   const showDrawer = useCallback((open: boolean) => {
     if (open) dismissKeyboard();
     setDrawer(open);

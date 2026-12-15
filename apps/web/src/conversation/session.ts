@@ -500,6 +500,12 @@ export class Session {
     this.emit();
   }
 
+  /** Leaves text in the composer for the owner to finish, as a dictation would; the «Idea» widget starts a note this way. */
+  suggest(text: string): void {
+    this.dictated = { id: (this.dictated?.id ?? 0) + 1, text, send: false };
+    this.emit();
+  }
+
   /**
    * Stops dictating; the transcript arrives later in the snapshot's `dictated`. With `send` the
    * composer sends it as soon as it arrives instead of leaving it for editing.

@@ -180,6 +180,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("Session suggestions for the composer", () => {
+  it("leaves the text for the owner to finish, never sending it", () => {
+    const { session } = setup();
+    session.suggest("Anotá esta idea: ");
+    const first = session.getSnapshot().dictated;
+    expect(first).toMatchObject({ text: "Anotá esta idea: ", send: false });
+    session.suggest("Anotá esta idea: ");
+    expect(session.getSnapshot().dictated?.id).toBe((first?.id ?? 0) + 1);
+  });
+});
+
 describe("Session call asked from outside the app", () => {
   it("waits for the connection, then starts the call the owner asked Siri or a control for", async () => {
     const { session, socket, connect } = setup();
