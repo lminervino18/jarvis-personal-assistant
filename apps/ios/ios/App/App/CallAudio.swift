@@ -48,7 +48,7 @@ final class CallAudio: CallSpeaker {
 
     func start() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetoothHFP])
         try? session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
         engine.attach(player)
