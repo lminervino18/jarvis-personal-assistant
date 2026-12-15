@@ -65,7 +65,7 @@ final class JarvisUITests: XCTestCase {
 
     /// Scans the synthetic receipt (`apps/ios/fixtures/scan-page.jpg`, handed to the app in place of the camera) and sends it in the chat.
     private func scanPaper() {
-        app.buttons["Adjuntar o usar Archivos"].tap()
+        app.descendants(matching: .any)["Adjuntar o usar Archivos"].firstMatch.tap()
         let scan = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Escanear papel")).firstMatch
         XCTAssertTrue(scan.waitForExistence(timeout: 10), "the attach menu offers no scanner")
         shot("07a-adjuntar", settle: 0.3)
