@@ -1,9 +1,9 @@
 import Foundation
 import UserNotifications
 
-/// «Responder» and «Ignorar» on JARVIS's notifications. A reply goes to `/api/phone/capture` with the
-/// phone token, without opening the app: the owner's words start a turn, and the notification's text
-/// travels as context that is never an order.
+/// «Responder» and «Ignorar» on JARVIS's notifications. A reply asks to unlock the iPhone first, since
+/// its words are the owner's orders, and then goes to `/api/phone/capture` with the phone token without
+/// opening the app: the owner's words start a turn, and the notification's text is context, never an order.
 enum NotificationReply {
     static let category = "jarvis.reply"
     static let reply = "reply"
@@ -14,7 +14,7 @@ enum NotificationReply {
         UNNotificationCategory(
             identifier: category,
             actions: [
-                UNTextInputNotificationAction(identifier: reply, title: "Responder", options: [], textInputButtonTitle: "Mandar", textInputPlaceholder: "Escribile a JARVIS"),
+                UNTextInputNotificationAction(identifier: reply, title: "Responder", options: [.authenticationRequired], textInputButtonTitle: "Mandar", textInputPlaceholder: "Escribile a JARVIS"),
                 UNNotificationAction(identifier: ignore, title: "Ignorar", options: []),
             ],
             intentIdentifiers: [],
