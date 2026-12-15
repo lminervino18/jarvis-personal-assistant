@@ -35,6 +35,22 @@ La empresa tiene un Apple Developer Program individual: el titular es una person
 5. Subir a TestFlight: con la clave individual del dueño si la cuenta la permite (limitada a JARVIS); si no, una clave de equipo con rol Developer, guardada solo en el entorno de firma. Se verifica el alcance real de la clave antes de usarla.
 6. Firmar sale solo cuando el revisor aprueba (decisión del dueño del 2026-12-11): el entorno de firma no pide un toque, pero sigue sin ejecutar código del repositorio y fuera del alcance de los agentes.
 
+## Estado (2026-12-15)
+
+Hecho por el titular: el App Group, los tres App IDs con el grupo y los avisos sensibles al tiempo (push en el principal), la clave APNs «JARVIS Push» y la app en App Store Connect, sin mandar a revisión.
+
+Clave APNs, probada con un token falso:
+- producción la acepta (`BadDeviceToken`, el token es lo único inválido);
+- sandbox la rechaza (`BadEnvironmentKeyInToken`): es solo de producción, como se pidió;
+- el límite al tema de JARVIS no se puede ver con un token falso, porque APNs contesta `BadDeviceToken` para cualquier tema.
+
+Para prenderla, cuando la app esté instalada y haya un token real:
+1. Mandar al token real con otro tema del equipo. `TopicDisallowed` confirma que está limitada a JARVIS; `DeviceTokenNotForTopic` indica que sirve para todo el equipo, y entonces no se usa y se pide otra.
+2. Dejar el `.p8` en el servidor fuera del repositorio y del volumen de datos, legible solo por el worker, y montarlo en `/run/secrets/apns.p8`.
+3. Cargar `APNS_KEY_ID`, `APNS_TEAM_ID` y `APNS_KEY_FILE` en el entorno y recrear el worker.
+
+Falta para TestFlight: el certificado Apple Distribution (CSR del dueño, `.cer` del titular) y los perfiles App Store de cada App ID.
+
 ## Distribución
 
 | | TestFlight interno (recomendado) | Ad Hoc con enlace privado |
