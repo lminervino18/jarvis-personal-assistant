@@ -5,6 +5,7 @@ import UserNotifications
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = PushCenter.shared
+        UNUserNotificationCenter.current().setNotificationCategories([NotificationReply.actions])
         #if DEBUG
         if let action = UserDefaults.standard.string(forKey: "JarvisLaunchAction").flatMap(AppActions.Action.init(rawValue:)) {
             AppActions.shared.request(action)

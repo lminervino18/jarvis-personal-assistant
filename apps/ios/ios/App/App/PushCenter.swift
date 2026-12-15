@@ -92,6 +92,15 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        switch response.actionIdentifier {
+        case NotificationReply.reply:
+            let words = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+            return NotificationReply.send(words, to: response.notification, completion: completionHandler)
+        case NotificationReply.ignore:
+            return completionHandler()
+        default:
+            break
+        }
         let url = response.notification.request.content.userInfo["url"] as? String ?? "/"
         DispatchQueue.main.async {
             self.open(url)
