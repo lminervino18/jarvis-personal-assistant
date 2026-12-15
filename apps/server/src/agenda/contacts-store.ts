@@ -53,6 +53,35 @@ export interface NewContact {
   identities?: { kind: IdentityKind; value: string }[];
 }
 
+/** A person as the owner has them saved in the iPhone. */
+export interface ImportedContact {
+  name: string;
+  nickname?: string;
+  phones: string[];
+  emails: string[];
+}
+
+export interface ImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+}
+
+const PHONE_KEY_DIGITS = 10;
+
+/** The last ten digits, so «+54 9 11 5555-6666», «11 5555-6666» and a WhatsApp number meet. */
+function phoneKey(phone: string): string | undefined {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 8 ? digits.slice(-PHONE_KEY_DIGITS) : undefined;
+}
+
+function identityKey(kind: IdentityKind, value: string): string | undefined {
+  if (kind === "email") return `email:${value.trim().toLowerCase()}`;
+  if (kind === "whatsapp_jid" && !value.endsWith("@s.whatsapp.net")) return undefined;
+  const key = phoneKey(kind === "whatsapp_jid" ? value.split("@")[0] ?? "" : value);
+  return key ? `phone:${key}` : undefined;
+}
+
 interface CandidateRow {
   id: string;
   display_name: string;
@@ -128,6 +157,58 @@ export class ContactStore {
       .map((m) => ({ ...(this.get(m.id) as Contact), match: m.match }))
       .sort((a, b) => a.displayName.localeCompare(b.displayName, "es"))
       .slice(0, limit);
+  }
+
+  /**
+   * Adds people from the owner's iPhone. Someone already known by a phone or an email gets the
+   * iPhone's name as an alias and the ways to reach them that were missing; anyone else becomes a
+   * new person. People are never merged: a contact that matches several is skipped, and so is one
+   * with neither a phone nor an email. Importing the same contacts again changes nothing.
+   */
+  importContacts(contacts: readonly ImportedContact[], now = new Date()): ImportResult {
+    const result: ImportResult = { created: 0, updated: 0, skipped: 0 };
+    const at = now.toISOString();
+    this.db.transaction(() => {
+      const known = this.identityIndex();
+      for (const contact of contacts) {
+        const identities = [
+          ...contact.phones.flatMap((phone) => (phoneKey(phone) ? [{ kind: "phone" as const, value: phone.replace(/[^\d+]/g, "") }] : [])),
+          ...contact.emails.map((email) => ({ kind: "email" as const, value: email.trim().toLowerCase() })),
+        ];
+        const keys = identities.flatMap(({ kind, value }) => identityKey(kind, value) ?? []);
+        const matches = new Set(keys.flatMap((key) => [...(known.get(key) ?? [])]));
+        if (identities.length === 0 || matches.size > 1) {
+          result.skipped += 1;
+          continue;
+        }
+        const [existing] = matches;
+        const id = existing ?? randomUUID();
+        if (!existing) {
+          this.db.prepare("INSERT INTO contacts (id, display_name, notes, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)").run(id, contact.name, at, at);
+        }
+        this.addImported(id, contact, identities);
+        for (const key of keys) known.set(key, new Set([...(known.get(key) ?? []), id]));
+        result[existing ? "updated" : "created"] += 1;
+      }
+    })();
+    return result;
+  }
+
+  private addImported(id: string, contact: ImportedContact, identities: { kind: IdentityKind; value: string }[]): void {
+    const addAlias = this.db.prepare("INSERT OR IGNORE INTO contact_aliases (contact_id, alias, alias_normalized, source) VALUES (?, ?, ?, 'import')");
+    for (const alias of [contact.name, contact.nickname]) if (alias?.trim()) addAlias.run(id, alias.trim(), normalizeText(alias));
+    const addIdentity = this.db.prepare("INSERT OR IGNORE INTO contact_identities (contact_id, kind, value) VALUES (?, ?, ?)");
+    for (const identity of identities) addIdentity.run(id, identity.kind, identity.value);
+  }
+
+  private identityIndex(): Map<string, Set<string>> {
+    const rows = this.db.prepare("SELECT contact_id, kind, value FROM contact_identities").all() as { contact_id: string; kind: IdentityKind; value: string }[];
+    const index = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const key = identityKey(row.kind, row.value);
+      if (key) index.set(key, new Set([...(index.get(key) ?? []), row.contact_id]));
+    }
+    return index;
   }
 
   private candidateNames(): Map<string, string[]> {
