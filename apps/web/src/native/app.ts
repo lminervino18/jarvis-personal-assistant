@@ -1,5 +1,6 @@
 import { AssistantState } from "@jarvis/contracts";
-import type { NativeCall, NativeCallState, PushResult } from "../conversation/session.js";
+import type { PhoneActionKind } from "@jarvis/contracts";
+import type { NativeCall, NativeCallState, PhoneAnswer, PhoneHandler, PushResult } from "../conversation/session.js";
 import { fetchPublications, type Publication } from "../publications/api.js";
 import { fetchTransfers, formatSize, type TransferFile } from "../transfers/api.js";
 
@@ -32,7 +33,7 @@ export interface AppCallStatus {
 
 /** The iPhone app's own plugin (`apps/ios/ios/App/App/JarvisPlugin.swift`). */
 export interface JarvisApp {
-  info(): Promise<{ apnsEnvironment: string; version: string; build: string; features?: string[] }>;
+  info(): Promise<{ apnsEnvironment: string; version: string; build: string; features?: string[]; phoneActions?: PhoneActionKind[] }>;
   pushStatus(): Promise<{ status: "granted" | "denied" | "prompt" }>;
   /** The path a notification tap asked to open that no page took yet; taking it clears it. */
   takeOpened(): Promise<{ url?: string }>;
@@ -56,6 +57,12 @@ export interface JarvisApp {
   appLock(): Promise<AppLockStatus>;
   /** Asks for Face ID before changing it; rejects when the owner could not be confirmed. */
   setAppLock(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
+  /** Runs what JARVIS asks the iPhone to do; the answer always comes, with `error` when it could not. */
+  runPhoneAction(options: Parameters<PhoneHandler["run"]>[0]): Promise<PhoneAnswer>;
+  /** Whether JARVIS may read where the iPhone is, which the owner turns on in Configuración. */
+  locationSharing(): Promise<LocationSharing>;
+  /** Asks iOS for the location permission when turning it on. */
+  setLocationSharing(options: { enabled: boolean }): Promise<LocationSharing>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
@@ -113,6 +120,9 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     pickContacts: () => invoke("pickContacts"),
     appLock: () => invoke("appLock"),
     setAppLock: (options) => invoke("setAppLock", options),
+    runPhoneAction: (options) => invoke("runPhoneAction", options),
+    locationSharing: () => invoke("locationSharing"),
+    setLocationSharing: (options) => invoke("setLocationSharing", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -336,4 +346,25 @@ export async function appContactPicker(app: JarvisApp): Promise<(() => Promise<P
   const info = await app.info().catch(() => undefined);
   if (!info?.features?.includes("contacts")) return undefined;
   return async () => (await app.pickContacts()).contacts;
+}
+
+/** The location setting as the app keeps it; `blocked` when iOS refused the permission. */
+export interface LocationSharing {
+  enabled: boolean;
+  blocked: boolean;
+}
+
+/** The iPhone app's side of the phone actions; this version's kinds come with its `info`. */
+export function appPhoneActions(app: JarvisApp): PhoneHandler {
+  return {
+    kinds: async () => (await app.info().catch(() => undefined))?.phoneActions ?? [],
+    run: (action) => app.runPhoneAction(action),
+  };
+}
+
+/** The app's location setting when this version reads the location. */
+export async function appLocationSharing(app: JarvisApp): Promise<LocationSharing | undefined> {
+  const info = await app.info().catch(() => undefined);
+  if (!info?.phoneActions?.includes("location")) return undefined;
+  return app.locationSharing().catch(() => undefined);
 }

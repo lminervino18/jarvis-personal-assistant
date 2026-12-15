@@ -209,6 +209,32 @@ describe("Session call asked from outside the app", () => {
     expect(session.getSnapshot().callActive).toBe(true);
   });
 
+  it("tells the server what the iPhone app can do and hands it back the app's answers", async () => {
+    const run = vi.fn(async () => ({ ok: true, result: { scheduled: true } }));
+    const { socket, connect } = setup({ phone: { kinds: async () => ["alarm", "location"], run } });
+    connect(true);
+    await vi.waitFor(() => expect(socket().last("phone.ready")).toEqual({ type: "phone.ready", kinds: ["alarm", "location"] }));
+    const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    socket().server({ type: "phone.action", id, kind: "alarm", payload: { at: "2026-12-16T10:00:00.000Z" } });
+    await vi.waitFor(() => expect(socket().last("phone.result")).toEqual({ type: "phone.result", id, ok: true, result: { scheduled: true } }));
+    expect(run).toHaveBeenCalledWith({ id, kind: "alarm", payload: { at: "2026-12-16T10:00:00.000Z" } });
+  });
+
+  it("answers a failed phone action instead of leaving the server waiting", async () => {
+    const { socket, connect } = setup({ phone: { kinds: async () => ["location"], run: async () => Promise.reject(new Error("bridge")) } });
+    connect(true);
+    const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    socket().server({ type: "phone.action", id, kind: "location", payload: {} });
+    await vi.waitFor(() => expect(socket().last("phone.result")).toEqual({ type: "phone.result", id, ok: false, error: "La app no pudo hacerlo." }));
+  });
+
+  it("never announces phone actions outside the app", async () => {
+    const { socket, connect } = setup();
+    connect(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(socket().last("phone.ready")).toBeUndefined();
+  });
+
   it("says so when the server cannot take calls, instead of opening a dead one", () => {
     const { session, connect } = setup();
     connect(false);

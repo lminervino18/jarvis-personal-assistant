@@ -7,6 +7,7 @@ import {
   type BuildChatState,
   type Card,
   type ClientMessage,
+  type PhoneActionKind,
   type ReplyMode,
   type ServerAssistantState,
   type ServerMessage,
@@ -110,6 +111,18 @@ export interface SessionDeps {
   loadDetectors?(): Promise<DetectorFactory>;
   /** The iPhone app's own call, which goes on with the screen locked; without it the call runs here. */
   nativeCall?: NativeCall;
+  /** What the iPhone app does when JARVIS asks: alarms, reminders with a place, the current location. */
+  phone?: PhoneHandler;
+}
+
+export type PhoneAction = Extract<ServerMessage, { type: "phone.action" }>;
+export type PhoneAnswer = Omit<Extract<ClientMessage, { type: "phone.result" }>, "type" | "id">;
+
+/** The iPhone app's side of the phone actions. */
+export interface PhoneHandler {
+  /** The kinds this version of the app runs; none outside the app. */
+  kinds(): Promise<PhoneActionKind[]>;
+  run(action: Omit<PhoneAction, "type" | "seq">): Promise<PhoneAnswer>;
 }
 
 /** A call run by the iPhone app: its microphone, voice and socket live there, and the screen only shows it. */
@@ -1019,6 +1032,7 @@ export class Session {
         void this.syncPush();
         if (this.callRequested) this.startRequestedCall();
         if (this.pendingLiveActivity) this.registerActivity(this.pendingLiveActivity);
+        void this.announcePhone();
         break;
       case "state":
         if (message.state === "transcribing" && message.turnId) this.onUtteranceClosed(message.turnId);
@@ -1055,6 +1069,9 @@ export class Session {
         break;
       case "player.command":
         this.runCommand(message);
+        break;
+      case "phone.action":
+        void this.runPhoneAction(message);
         break;
       case "conversation.end":
         if (this.appCall) break;
@@ -1144,6 +1161,17 @@ export class Session {
       ...(timing.firstAudioMs === undefined ? {} : { firstAudioMs: timing.firstAudioMs }),
       ...(timing.firstTextMs === undefined ? {} : { firstTextMs: timing.firstTextMs }),
     });
+  }
+
+  private async announcePhone(): Promise<void> {
+    const kinds = await this.deps.phone?.kinds().catch(() => []);
+    if (kinds?.length) this.client.send({ type: "phone.ready", kinds });
+  }
+
+  private async runPhoneAction({ id, kind, payload }: PhoneAction): Promise<void> {
+    if (!this.deps.phone) return;
+    const answer = await this.deps.phone.run({ id, kind, payload }).catch(() => ({ ok: false, error: "La app no pudo hacerlo." }));
+    this.client.send({ type: "phone.result", id, ...answer });
   }
 
   private runCommand(command: PlayerCommand): void {

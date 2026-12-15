@@ -2,6 +2,7 @@ import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
 import { DevicesGroup } from "./DevicesGroup.js";
 import { AppLockRow } from "./AppLockRow.js";
+import { LocationRow } from "./LocationRow.js";
 import { ContactsRow } from "./ContactsRow.js";
 import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
@@ -182,6 +183,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       {onLogout && (
         <SettingsSection title="Cuenta">
           {app && <AppLockRow app={app} />}
+          {app && <LocationRow app={app} />}
           <div className="group">
             {appVersion && (
               <div className="row">

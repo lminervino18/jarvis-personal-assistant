@@ -46,6 +46,9 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     pickContacts: async () => ({ contacts: [{ name: "Lucía", phones: ["+54 9 351 555 1234"], emails: [] }] }),
     appLock: async () => ({ biometry: "faceID", available: true, enabled: false }),
     setAppLock: async ({ enabled }) => ({ enabled }),
+    runPhoneAction: async () => ({ ok: true, result: {} }),
+    locationSharing: async () => ({ enabled: false, blocked: false }),
+    setLocationSharing: async ({ enabled }) => ({ enabled, blocked: false }),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };

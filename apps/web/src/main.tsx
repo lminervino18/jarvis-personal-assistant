@@ -13,6 +13,7 @@ import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
 import { clearBadgeWhenOpen, currentPushSubscription, readPushStatus, subscribeToPush } from "./pwa/push.js";
 import {
+  appPhoneActions,
   currentNativeDevice,
   followBuildActivities,
   followNativeCall,
@@ -58,7 +59,7 @@ function createSession(): Session {
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
     pushOffer,
-    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app) } : {}),
+    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app), phone: appPhoneActions(app) } : {}),
   });
   if (app) {
     listenForAppActions(app, session);
