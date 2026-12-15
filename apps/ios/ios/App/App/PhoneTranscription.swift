@@ -160,7 +160,8 @@ private final class Utterance: @unchecked Sendable {
     private var samples: Int64 = 0
 
     init(locale: Locale, format: AVAudioFormat) {
-        transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+        self.transcriber = transcriber
         analyzer = SpeechAnalyzer(modules: [transcriber], options: SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .lingering))
         let input = AsyncStream.makeStream(of: AnalyzerInput.self)
         stream = input.stream

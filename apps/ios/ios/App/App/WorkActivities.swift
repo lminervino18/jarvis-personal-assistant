@@ -36,10 +36,10 @@ final class WorkActivities {
     func start() {
         Activity<WorkActivityAttributes>.activities.forEach(follow)
         let center = NotificationCenter.default
-        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+        _ = center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in WorkActivities.shared.run() }
         }
-        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+        _ = center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in WorkActivities.shared.loop?.cancel() }
         }
         if UIApplication.shared.applicationState == .active { run() }
