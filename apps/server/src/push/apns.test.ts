@@ -54,6 +54,9 @@ describe("apns payload", () => {
     expect(apnsPayload({ ...alert, category: "approvals" })).toMatchObject({ aps: { "thread-id": "approvals", "relevance-score": 1 } });
     expect(apnsPayload({ title: "J.A.R.V.IS", body: "Hola", tag: "x", url: "/" })).toMatchObject({ aps: { "thread-id": "general", "relevance-score": 0.5 } });
     expect((apnsPayload({ ...alert, silent: true }) as { aps: object }).aps).not.toHaveProperty("sound");
+    expect(apnsPayload({ ...alert, category: "server" })).toMatchObject({ aps: { "interruption-level": "time-sensitive" } });
+    expect(apnsPayload({ ...alert, category: "server", silent: true })).toMatchObject({ aps: { "interruption-level": "active" } });
+    expect(apnsPayload({ ...alert, category: "approvals" })).toMatchObject({ aps: { "interruption-level": "active" } });
   });
 
   it("keeps short tags and hashes long ones to Apple's 64 bytes", () => {

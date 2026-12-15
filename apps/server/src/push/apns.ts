@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { connect, type ClientHttp2Session } from "node:http2";
 import { z } from "zod";
 import type { ApnsEnvironment, StoredApnsDevice } from "./apns-devices.js";
-import { URGENT_CATEGORIES, type PushDelivery } from "./notification.js";
+import { FOCUS_BREAKING_CATEGORIES, URGENT_CATEGORIES, type PushDelivery } from "./notification.js";
 import { PushSendError } from "./sender.js";
 
 const TOKEN_TTL_MS = 50 * 60 * 1000;
@@ -53,15 +53,16 @@ export function providerToken(config: Pick<ApnsConfig, "keyId" | "teamId" | "pri
   return `${header}.${claims}.${signature.toString("base64url")}`;
 }
 
-/** The body of one alert: urgent categories rank first in the notification list, every category gets its own thread, and a quiet one plays no sound. */
+/** The body of one alert: urgent categories rank first in the notification list, the server's trouble sounds through Focus modes unless it is quiet, every category gets its own thread, and a quiet one plays no sound. */
 export function apnsPayload(notification: PushDelivery): object {
   const urgent = notification.category !== undefined && URGENT_CATEGORIES.has(notification.category);
+  const breaksFocus = !notification.silent && notification.category !== undefined && FOCUS_BREAKING_CATEGORIES.has(notification.category);
   return {
     aps: {
       alert: { title: notification.title, body: notification.body },
       ...(notification.silent ? {} : { sound: "default" }),
       "thread-id": notification.category ?? "general",
-      "interruption-level": "active",
+      "interruption-level": breaksFocus ? "time-sensitive" : "active",
       "relevance-score": urgent ? 1 : 0.5,
       ...(notification.badge === undefined ? {} : { badge: notification.badge }),
     },

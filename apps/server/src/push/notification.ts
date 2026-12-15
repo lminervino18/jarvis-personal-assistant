@@ -15,6 +15,9 @@ export type NotificationLevel = z.infer<typeof NotificationLevel>;
 /** Categories the owner marked urgent: they rank first in the iPhone's notification list. */
 export const URGENT_CATEGORIES: ReadonlySet<NotificationCategory> = new Set(["approvals", "reminders", "leads", "whatsapp"]);
 
+/** Categories that sound through the iPhone's Focus modes: only the server's own trouble (owner's decision, `docs/iphone/decisions.md`). */
+export const FOCUS_BREAKING_CATEGORIES: ReadonlySet<NotificationCategory> = new Set(["server"]);
+
 /** The owner's first choices (`docs/iphone/decisions.md`), until they change them in Configuración. */
 export const DEFAULT_NOTIFICATION_LEVELS: Record<NotificationCategory, NotificationLevel> = {
   agents: "sound",
