@@ -13,22 +13,21 @@ final class ContactPicker: NSObject, CNContactPickerDelegate {
         let emails: [String]
     }
 
-    enum Failure: Error {
-        case busy
-        case notShown
-    }
+    private var completion: (([Picked]) -> Void)?
+    private weak var picker: CNContactPickerViewController?
 
-    private var completion: ((Result<[Picked], Failure>) -> Void)?
-
-    /// Shows the picker over `presenter`; fails while another pick is open or when iOS does not show it.
-    func pick(from presenter: UIViewController, completion: @escaping (Result<[Picked], Failure>) -> Void) {
-        guard self.completion == nil else { return completion(.failure(.busy)) }
+    /// Shows the picker over `presenter`; answers false while another pick is open. A pick whose picker
+    /// is no longer on screen (iOS never showed it, or the page that asked was reloaded) is given up.
+    func pick(from presenter: UIViewController, completion: @escaping ([Picked]) -> Void) -> Bool {
+        if self.completion != nil, picker?.presentingViewController == nil { finish([]) }
+        guard self.completion == nil else { return false }
+        self.completion = completion
         let picker = CNContactPickerViewController()
+        self.picker = picker
         picker.delegate = self
         picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0 OR emailAddresses.@count > 0")
         presenter.present(picker, animated: true)
-        guard picker.presentingViewController != nil else { return completion(.failure(.notShown)) }
-        self.completion = completion
+        return true
     }
 
     func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
@@ -42,7 +41,7 @@ final class ContactPicker: NSObject, CNContactPickerDelegate {
     private func finish(_ picked: [Picked]) {
         let completion = self.completion
         self.completion = nil
-        completion?(.success(picked))
+        completion?(picked)
     }
 
     private static func picked(_ contact: CNContact) -> Picked? {

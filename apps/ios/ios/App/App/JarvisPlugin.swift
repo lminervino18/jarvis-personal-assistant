@@ -174,7 +174,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func scanDocument(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let presenter = self.topViewController() else { return call.reject("No pude abrir el escáner.", "unavailable") }
+            guard let presenter = self.presenter() else { return call.reject("No pude abrir el escáner.", "unavailable") }
             DocumentScanner.shared.scan(from: presenter) { result in
                 switch result {
                 case .success(let document?):
@@ -207,32 +207,28 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     /// The contacts the owner taps in the system's picker; none when they close it.
     @objc func pickContacts(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard let presenter = self.topViewController() else { return call.reject("No pude abrir los contactos.", "unavailable") }
-            ContactPicker.shared.pick(from: presenter) { result in
-                switch result {
-                case .success(let picked):
-                    let contacts: [[String: Any]] = picked.map { contact in
-                        var entry: [String: Any] = ["name": contact.name, "phones": contact.phones, "emails": contact.emails]
-                        if let nickname = contact.nickname { entry["nickname"] = nickname }
-                        return entry
-                    }
-                    call.resolve(["contacts": contacts])
-                case .failure(.busy):
-                    call.reject("Ya hay contactos abiertos.", "busy")
-                case .failure(.notShown):
-                    call.reject("No pude abrir los contactos.", "unavailable")
+            guard let presenter = self.presenter() else { return call.reject("No pude abrir los contactos.", "unavailable") }
+            let opened = ContactPicker.shared.pick(from: presenter) { picked in
+                let contacts: [[String: Any]] = picked.map { contact in
+                    var entry: [String: Any] = ["name": contact.name, "phones": contact.phones, "emails": contact.emails]
+                    if let nickname = contact.nickname { entry["nickname"] = nickname }
+                    return entry
                 }
+                call.resolve(["contacts": contacts])
             }
+            if !opened { call.reject("Ya hay contactos abiertos.", "busy") }
         }
     }
 
-    /// The screen on top of the app, where a system picker has to be shown from.
-    private func topViewController() -> UIViewController? {
+    /// The screen on top of the app, when it can show a system picker now: UIKit drops a presentation
+    /// from a view off screen or one still dismissing another, and the picker's answer never comes.
+    private func presenter() -> UIViewController? {
         var top = bridge?.viewController
-        while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+        while let presented = top?.presentedViewController {
+            if presented.isBeingDismissed { return nil }
             top = presented
         }
-        return top
+        return top?.viewIfLoaded?.window == nil ? nil : top
     }
 
     @objc func appLock(_ call: CAPPluginCall) {
