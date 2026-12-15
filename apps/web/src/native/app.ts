@@ -49,6 +49,9 @@ export interface JarvisApp {
   scanDocument(): Promise<{ pdf?: string; pages?: number }>;
   indexSpotlight(options: { items: SpotlightItem[] }): Promise<void>;
   clearSpotlight(): Promise<void>;
+  appLock(): Promise<AppLockStatus>;
+  /** Asks for Face ID before changing it; rejects when the owner could not be confirmed. */
+  setAppLock(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
@@ -102,6 +105,8 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     scanDocument: () => invoke("scanDocument"),
     indexSpotlight: (options) => invoke("indexSpotlight", options),
     clearSpotlight: () => invoke("clearSpotlight"),
+    appLock: () => invoke("appLock"),
+    setAppLock: (options) => invoke("setAppLock", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -279,4 +284,18 @@ export async function refreshSpotlight(app: JarvisApp): Promise<void> {
   const [transfers, publications] = await Promise.all([fetchTransfers(), fetchPublications()]);
   if (!transfers || !publications) return;
   await app.indexSpotlight({ items: spotlightItems(transfers.items, publications) }).catch(() => undefined);
+}
+
+/** Whether the app asks for Face ID when it opens; `available` is false on an iPhone without a passcode. */
+export interface AppLockStatus {
+  biometry: "faceID" | "touchID" | "opticID" | "none";
+  available: boolean;
+  enabled: boolean;
+}
+
+/** The app's lock when this version has one. */
+export async function appLockStatus(app: JarvisApp): Promise<AppLockStatus | undefined> {
+  const info = await app.info().catch(() => undefined);
+  if (!info?.features?.includes("lock")) return undefined;
+  return app.appLock().catch(() => undefined);
 }

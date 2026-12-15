@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  appLockStatus,
   appScanner,
   spotlightItems,
   appCallState,
@@ -39,6 +40,8 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     scanDocument: async () => ({}),
     indexSpotlight: async () => undefined,
     clearSpotlight: async () => undefined,
+    appLock: async () => ({ biometry: "faceID", available: true, enabled: false }),
+    setAppLock: async ({ enabled }) => ({ enabled }),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -274,5 +277,13 @@ describe("JARVIS in the iPhone's search", () => {
       { id: "archivo:t1", title: "Compartido.jpeg", detail: "Archivos · 36 KB", path: "/archivos", expiresAt: Date.parse("2026-12-16T04:00:00.000Z") / 1000 },
       { id: "publicacion:p1", title: "Propuesta para Juan", detail: "Publicaciones", path: "/publicaciones" },
     ]);
+  });
+});
+
+describe("the app's lock", () => {
+  it("is only offered by app versions that have it", async () => {
+    expect(await appLockStatus(fakeApp())).toBeUndefined();
+    const app = fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "9", features: ["lock"] }) });
+    expect(await appLockStatus(app)).toEqual({ biometry: "faceID", available: true, enabled: false });
   });
 });

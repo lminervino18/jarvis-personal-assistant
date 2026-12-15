@@ -1,6 +1,7 @@
 import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
 import { DevicesGroup } from "./DevicesGroup.js";
+import { AppLockRow } from "./AppLockRow.js";
 import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { RowIcon, SettingsSection } from "./SettingsParts.js";
@@ -109,6 +110,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
   };
 
   const showVoice = speech || (!demo && Boolean(onTrainVoice));
+  const app = nativeApp();
   return (
     <>
       {showVoice && (
@@ -177,6 +179,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
 
       {onLogout && (
         <SettingsSection title="Cuenta">
+          {app && <AppLockRow app={app} />}
           <div className="group">
             {appVersion && (
               <div className="row">
