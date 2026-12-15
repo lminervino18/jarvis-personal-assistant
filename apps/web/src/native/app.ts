@@ -49,6 +49,8 @@ export interface JarvisApp {
   scanDocument(): Promise<{ pdf?: string; pages?: number }>;
   indexSpotlight(options: { items: SpotlightItem[] }): Promise<void>;
   clearSpotlight(): Promise<void>;
+  /** The contacts the owner taps in the system's picker; an empty list when they close it. */
+  pickContacts(): Promise<{ contacts: PickedContact[] }>;
   appLock(): Promise<AppLockStatus>;
   /** Asks for Face ID before changing it; rejects when the owner could not be confirmed. */
   setAppLock(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
@@ -105,6 +107,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     scanDocument: () => invoke("scanDocument"),
     indexSpotlight: (options) => invoke("indexSpotlight", options),
     clearSpotlight: () => invoke("clearSpotlight"),
+    pickContacts: () => invoke("pickContacts"),
     appLock: () => invoke("appLock"),
     setAppLock: (options) => invoke("setAppLock", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
@@ -305,4 +308,19 @@ export async function appLockStatus(app: JarvisApp): Promise<AppLockStatus | und
   const info = await app.info().catch(() => undefined);
   if (!info?.features?.includes("lock")) return undefined;
   return app.appLock().catch(() => undefined);
+}
+
+/** A person as the owner has them saved in the iPhone. */
+export interface PickedContact {
+  name: string;
+  nickname?: string;
+  phones: string[];
+  emails: string[];
+}
+
+/** The app's contact picker when this version has one. */
+export async function appContactPicker(app: JarvisApp): Promise<(() => Promise<PickedContact[]>) | undefined> {
+  const info = await app.info().catch(() => undefined);
+  if (!info?.features?.includes("contacts")) return undefined;
+  return async () => (await app.pickContacts()).contacts;
 }

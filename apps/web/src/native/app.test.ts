@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  appContactPicker,
   appLockStatus,
   appScanner,
   spotlightItems,
@@ -41,6 +42,7 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     scanDocument: async () => ({}),
     indexSpotlight: async () => undefined,
     clearSpotlight: async () => undefined,
+    pickContacts: async () => ({ contacts: [{ name: "Lucía", phones: ["+54 9 351 555 1234"], emails: [] }] }),
     appLock: async () => ({ biometry: "faceID", available: true, enabled: false }),
     setAppLock: async ({ enabled }) => ({ enabled }),
     addListener: async () => ({ remove: async () => {} }),
@@ -290,5 +292,13 @@ describe("the app's lock", () => {
     expect(await appLockStatus(fakeApp())).toBeUndefined();
     const app = fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "9", features: ["lock"] }) });
     expect(await appLockStatus(app)).toEqual({ biometry: "faceID", available: true, enabled: false });
+  });
+});
+
+describe("the app's contact picker", () => {
+  it("is only offered by app versions that have it, and hands back the picked people", async () => {
+    expect(await appContactPicker(fakeApp())).toBeUndefined();
+    const pick = await appContactPicker(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "9", features: ["contacts"] }) }));
+    expect(await pick?.()).toEqual([{ name: "Lucía", phones: ["+54 9 351 555 1234"], emails: [] }]);
   });
 });
