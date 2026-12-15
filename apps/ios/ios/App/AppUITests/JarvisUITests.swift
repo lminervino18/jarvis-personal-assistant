@@ -277,6 +277,7 @@ final class JarvisUITests: XCTestCase {
         shot("27-actividad-te-escucho", settle: 0.2)
         XCTAssertTrue(springboardText("En llamada").waitForExistence(timeout: 30), "the call did not answer in the background")
         shot("28-actividad-de-vuelta", settle: 0.2)
+        allowLiveActivities()
         let activityHangUp = springboard.buttons["Colgar"].firstMatch
         XCTAssertTrue(activityHangUp.waitForExistence(timeout: 5), "the Live Activity has no hang-up button")
         activityHangUp.tap()
@@ -405,6 +406,15 @@ final class JarvisUITests: XCTestCase {
     }
 
     /// Pulls down the Notification Center, where the Live Activity shows as on the Lock Screen.
+    /// iOS asks once, under the first activity on the Lock Screen, whether to keep JARVIS's Live
+    /// Activities; until it is answered an ended activity stays frozen there.
+    private func allowLiveActivities() {
+        let prompt = springboardText("Allow Live Activities")
+        guard prompt.waitForExistence(timeout: 3) else { return }
+        shot("28b-permiso-actividades", settle: 0.2)
+        springboard.buttons.matching(NSPredicate(format: "label == %@", "Allow")).firstMatch.tap()
+    }
+
     private func liveActivity(_ text: String) -> XCUIElement {
         let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.002))
         top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.7)))
