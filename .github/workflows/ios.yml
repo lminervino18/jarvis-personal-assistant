@@ -92,6 +92,8 @@ jobs:
               if [ -f shots/faceid-match ]; then
                 rm -f shots/faceid-match
                 xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit_Sim.pearl.match >> shots/faceid.log 2>&1
+                posted=$?
+                echo "$(date +%T) match posted, exit $posted" >> shots/faceid.log
               fi
               sleep 0.5
             done

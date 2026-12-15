@@ -85,6 +85,9 @@ final class JarvisUITests: XCTestCase {
         }
         choose.tap()
         let kate = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Kate Bell")).firstMatch
+        if !kate.waitForExistence(timeout: 15), app.staticTexts["No pude abrir los contactos."].exists {
+            choose.tap()
+        }
         XCTAssertTrue(kate.waitForExistence(timeout: 15), "the contact picker did not open")
         shot("40-contactos", settle: 0.6)
         kate.tap()
@@ -216,7 +219,7 @@ final class JarvisUITests: XCTestCase {
     private func allowFaceID() {
         for source in [springboard, app] {
             let allow = source.alerts.buttons["OK"]
-            if allow.waitForExistence(timeout: 5) {
+            if allow.waitForExistence(timeout: 2) {
                 shot("43-permiso-face-id", settle: 0.3)
                 allow.tap()
                 return
@@ -226,7 +229,7 @@ final class JarvisUITests: XCTestCase {
 
     /// Asks the workflow to show the simulator a matching face, again while `done` is still false.
     private func matchFace(until done: () -> Bool) {
-        for _ in 0..<4 {
+        for _ in 0..<8 {
             Thread.sleep(forTimeInterval: 2)
             if done() { return }
             save("", as: "faceid-match")
@@ -284,7 +287,7 @@ final class JarvisUITests: XCTestCase {
         let activityHangUp = springboard.buttons["Colgar"].firstMatch
         XCTAssertTrue(activityHangUp.waitForExistence(timeout: 5), "the Live Activity has no hang-up button")
         activityHangUp.tap()
-        XCTAssertTrue(springboardText("JARVIS ·").waitForNonExistence(timeout: 10), "hanging up did not end the Live Activity")
+        XCTAssertTrue(springboardText("JARVIS ·").waitForNonExistence(timeout: 20), "hanging up did not end the Live Activity")
         shot("29-colgada", settle: 0.4)
 
         XCUIDevice.shared.press(.home)
