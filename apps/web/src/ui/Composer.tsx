@@ -33,6 +33,8 @@ interface Props {
   onFocus?(): void;
   /** Files chosen to save in Archivos in their original quality, never compressed. */
   onTransfer?(files: File[]): void;
+  /** Scans paper with the iPhone app's document camera; null when the owner closed it without scanning. */
+  onScan?(): Promise<File | null>;
 }
 
 const MAX_FIELD_PX = 140;
@@ -57,10 +59,10 @@ function revoke(items: readonly Pending[]): void {
 }
 
 export function Composer(props: Props) {
-  const { online, busy, dictation, dictated, dictationPartial = "", levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onPickTransfer, onFocus, onTransfer, placeholder = "Mensaje", active = true } = props;
+  const { online, busy, dictation, dictated, dictationPartial = "", levels, onSend, onDictate, onDictationStop, onDictationCancel, onStop, onCall, onAttach, onPickTransfer, onFocus, onTransfer, onScan, placeholder = "Mensaje", active = true } = props;
   const [menu, setMenu] = useState(false);
   const [menuTransfers, setMenuTransfers] = useState<TransferFile[] | "loading" | "failed" | null>(null);
-  const hasMenu = Boolean(onTransfer || onPickTransfer);
+  const hasMenu = Boolean(onTransfer || onPickTransfer || onScan);
   const menuBox = useRef<HTMLDivElement>(null);
   const transferPicker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -295,6 +297,13 @@ export function Composer(props: Props) {
     action();
   };
 
+  const scan = async () => {
+    if (!onScan) return;
+    const file = await onScan().catch(() => undefined);
+    if (file === undefined) setHint("No pude escanear el papel. Probá de nuevo.");
+    else if (file) await addFiles([file]);
+  };
+
   const openTransfers = () => {
     setMenuTransfers("loading");
     void fetchTransfers().then((state) => setMenuTransfers(state ? state.items : "failed"));
@@ -417,6 +426,12 @@ export function Composer(props: Props) {
                     <button type="button" role="menuitem" disabled={attachments.length >= MAX_ATTACHMENTS} onClick={() => choose(() => picker.current?.click())}>
                       <strong>Foto o archivo</strong>
                       <small>Desde este dispositivo</small>
+                    </button>
+                  )}
+                  {onScan && onAttach && (
+                    <button type="button" role="menuitem" disabled={attachments.length >= MAX_ATTACHMENTS} onClick={() => choose(() => void scan())}>
+                      <strong>Escanear papel</strong>
+                      <small>Queda como PDF, con el texto leído en el iPhone</small>
                     </button>
                   )}
                   {onPickTransfer && (

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  appScanner,
   appCallState,
   currentNativeDevice,
   followBuildActivities,
@@ -34,6 +35,7 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     finishUtterance: async () => {},
     stopReply: async () => {},
     callStatus: async () => ({ active: false }),
+    scanDocument: async () => ({}),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -233,5 +235,29 @@ describe("the call run by the app", () => {
     expect(appCallState({ active: true, state: "dancing" })).toEqual({ active: true, state: "listening", muted: false, capturing: false, hint: null });
     expect(appCallState({ active: false, ended: "signedOut" })).toMatchObject({ active: false, ended: "signedOut" });
     expect(appCallState({ active: false, ended: "hangup" })).not.toHaveProperty("ended");
+  });
+});
+
+describe("the app's paper scanner", () => {
+  it("is offered only by versions of the app that have it", async () => {
+    expect(await appScanner(fakeApp())).toBeUndefined();
+    expect(await appScanner(fakeApp({ info: async () => Promise.reject(new Error("gone")) }))).toBeUndefined();
+    expect(await appScanner(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.1", build: "50", features: ["call", "scan"] }) }))).toBeTypeOf("function");
+  });
+
+  it("turns a scan into a PDF named after the moment it was taken", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 15, 4, 7) });
+    const pdf = btoa("%PDF-1.7 scan");
+    const scan = await appScanner(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.1", build: "50", features: ["scan"] }), scanDocument: async () => ({ pdf, pages: 1 }) }));
+    const file = await scan?.();
+    vi.useRealTimers();
+    expect(file?.name).toBe("Escaneo 2026-12-15 04.07.pdf");
+    expect(file?.type).toBe("application/pdf");
+    expect(await file?.text()).toBe("%PDF-1.7 scan");
+  });
+
+  it("answers null when the owner closes the camera without scanning", async () => {
+    const scan = await appScanner(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.1", build: "50", features: ["scan"] }) }));
+    expect(await scan?.()).toBeNull();
   });
 });

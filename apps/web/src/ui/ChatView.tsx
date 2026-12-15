@@ -5,6 +5,7 @@ import { stateLabel } from "../conversation/assistant-state.js";
 import { Core } from "../core/Core.js";
 import type { Session, SessionSnapshot } from "../conversation/session.js";
 import { useFreshStart } from "../hooks.js";
+import { appScanner, nativeApp } from "../native/app.js";
 import { playWelcome } from "../welcome.js";
 import { Composer } from "./Composer.js";
 import { Thread } from "./Thread.js";
@@ -53,6 +54,11 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
   const fresh = useFreshStart(snapshot.callActive || snapshot.busy);
   const greeted = useRef<number | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
+  const [scanner, setScanner] = useState<() => Promise<File | null>>();
+  useEffect(() => {
+    const app = nativeApp();
+    if (app && !demo) void appScanner(app).then((scan) => setScanner(() => scan));
+  }, [demo]);
   useEffect(() => {
     if (demo || snapshot.busy) return;
     let alive = true;
@@ -123,6 +129,7 @@ export function ChatView({ session, snapshot, dock, hidden, demo, onCall, active
           onPickTransfer={demo ? undefined : attachTransfer}
           onFocus={() => session.warm()}
           onTransfer={onTransfer}
+          onScan={scanner}
         />
       </div>
     </div>

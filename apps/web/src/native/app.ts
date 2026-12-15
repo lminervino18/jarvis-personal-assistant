@@ -43,6 +43,8 @@ export interface JarvisApp {
   finishUtterance(): Promise<void>;
   stopReply(): Promise<void>;
   callStatus(): Promise<AppCallStatus>;
+  /** The scanned pages as one searchable PDF in base64; no `pdf` when the owner closed the camera. */
+  scanDocument(): Promise<{ pdf?: string; pages?: number }>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
@@ -93,6 +95,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     finishUtterance: () => invoke("finishUtterance"),
     stopReply: () => invoke("stopReply"),
     callStatus: () => invoke("callStatus"),
+    scanDocument: () => invoke("scanDocument"),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -220,4 +223,21 @@ export function appCallState(status: AppCallStatus): NativeCallState {
     hint: status.hint ?? null,
     ...(ended ? { ended } : {}),
   };
+}
+
+/** The app's paper scanner when this version has one: each scan comes back as a PDF file named after the moment it was taken. */
+export async function appScanner(app: JarvisApp): Promise<(() => Promise<File | null>) | undefined> {
+  const info = await app.info().catch(() => undefined);
+  if (!info?.features?.includes("scan")) return undefined;
+  return async () => {
+    const { pdf } = await app.scanDocument();
+    if (!pdf) return null;
+    const bytes = Uint8Array.from(atob(pdf), (char) => char.charCodeAt(0));
+    return new File([bytes], scanName(new Date()), { type: "application/pdf" });
+  };
+}
+
+function scanName(at: Date): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `Escaneo ${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}.${two(at.getMinutes())}.pdf`;
 }
