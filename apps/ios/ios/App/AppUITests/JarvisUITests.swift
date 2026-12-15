@@ -13,28 +13,55 @@ final class JarvisUITests: XCTestCase {
     }
 
     override func record(_ issue: XCTIssue) {
-        save(app.debugDescription, as: "failure-tree.txt")
-        if photos.state == .runningForeground { save(photos.debugDescription, as: "failure-photos-tree.txt") }
+        let test = name.split(separator: " ").last.map { String($0.dropLast()) } ?? "test"
+        save(app.debugDescription, as: "failure-\(test)-tree.txt")
+        if photos.state == .runningForeground { save(photos.debugDescription, as: "failure-\(test)-photos-tree.txt") }
         super.record(issue)
     }
 
-    func testWalkThroughTheApp() throws {
-        app.launchEnvironment["JARVIS_SCAN_IMAGE"] = try environment("JARVIS_SCAN_IMAGE")
+    func test1SignInAndLookAround() throws {
         app.launch()
         shot("01-launch", settle: 0.4)
         try logIn()
         chat()
-        scanPaper()
         for (index, section) in sections.enumerated() {
             open(section)
             shot(String(format: "%02d-%@", 8 + index, slug(section)))
             close(section)
         }
         settings()
+    }
+
+    func test2ScanPaper() throws {
+        try launchSignedIn()
+        scanPaper()
+    }
+
+    func test3ShareFromPhotos() throws {
+        try launchSignedIn()
         try shareFromPhotos()
+    }
+
+    func test4CallInTheBackground() throws {
         try callInTheBackground()
+    }
+
+    func test5OpenFromNotification() throws {
+        try launchSignedIn()
         openFromNotification()
+    }
+
+    func test6BuildActivity() throws {
         try buildActivity()
+    }
+
+    /// Opens the app on the chat, signing in again only when the session from the first test was lost.
+    private func launchSignedIn() throws {
+        app.launchEnvironment["JARVIS_SCAN_IMAGE"] = try environment("JARVIS_SCAN_IMAGE")
+        app.launch()
+        let chat = app.textViews.firstMatch
+        if !chat.waitForExistence(timeout: 30) { try logIn() }
+        XCTAssertTrue(chat.waitForExistence(timeout: 10), "the chat never opened")
     }
 
     private func logIn() throws {
