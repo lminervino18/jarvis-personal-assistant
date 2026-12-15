@@ -137,7 +137,9 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(liveActivity("Té").waitForExistence(timeout: 10), "the timer does not count down on the Lock Screen")
         allowLiveActivities()
         shot("47-temporizador-bloqueo", settle: 1)
-        XCTAssertTrue(springboardText("Resumen del viaje").waitForExistence(timeout: 20), "the video being made has no Live Activity")
+        let video = springboardText("Resumen del viaje")
+        if !video.waitForExistence(timeout: 5) { spreadActivityStack() }
+        XCTAssertTrue(video.waitForExistence(timeout: 20), "the video being made has no Live Activity")
         XCTAssertTrue(springboardText("Armando el video").exists, "the video's Live Activity does not say what it is doing")
         shot("48-video-bloqueo", settle: 0.5)
         springboard.swipeUp()
@@ -468,6 +470,13 @@ final class JarvisUITests: XCTestCase {
         guard prompt.waitForExistence(timeout: 3) else { return }
         shot("28b-permiso-actividades", settle: 0.2)
         springboard.buttons.matching(NSPredicate(format: "label == %@", "Allow")).firstMatch.tap()
+    }
+
+    private func spreadActivityStack() {
+        let top = springboard.otherElements["activity-content-view"].firstMatch
+        guard top.exists else { return }
+        top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.15)).tap()
+        shot("47b-actividades-abiertas", settle: 0.8)
     }
 
     private func liveActivity(_ text: String) -> XCUIElement {
