@@ -54,6 +54,8 @@ Estado al 2026-12-14: «Hablar con JARVIS» abre la app directo en una llamada d
 Estado al 2026-12-14, rama `feat/ios-call`: llamada nativa (`native.md`). Swift hace el micrófono con el procesamiento de voz de iOS, la voz de JARVIS y su propio socket, así que la llamada sigue en segundo plano y con la pantalla bloqueada; su actividad en vivo muestra si escucha, piensa o habla, con «Silenciar» y «Colgar». Implementado y probado con tests (`swift test` y Vitest); la pasada del simulador la prueba con una voz sintética. Falta probarla en el iPhone: el micrófono real, la cancelación de eco y los AirPods.
 - `voz-mas-rapida`, `stt-en-el-telefono` (a probar en el iPhone 15)
 
+Estado al 2026-12-15: `stt-en-el-telefono` implementado (`native.md`). El iPhone transcribe y el audio sigue llegando para reconocer la voz; si el texto no llega a tiempo, transcribe el servidor. Probado con tests (Vitest y `swift test`). No corre en el simulador: falta probarlo en el iPhone.
+
 **Fase 3. Compartirle cosas.**
 - `pasarela-telefono`, `recepcion-central`, `seccion-iphone`
 - `compartir-con-jarvis` (modo C, destino Transferencias), `escaner-documentos`, `camara-bloqueada`
@@ -70,7 +72,7 @@ Estado al 2026-12-14: actividad en vivo de Construir (en main). Cada pedido que 
 - `buen-dia`, `cierre-del-dia`, `alarmas-reales`, `recordatorios-apple`, `agenda-en-calendario`
 - `spotlight`, `contactos`, `ubicacion-puntual`, `salud-en-resumen`, `airpods-conectar`, `esp32-bluetooth` (cuando exista el ARC)
 
-Estado al 2026-12-15: `spotlight` (archivos y publicaciones en la búsqueda del iPhone), `contactos` con el selector del sistema (sin leer la agenda entera), y `buen-dia` y `cierre-del-dia` como acciones para las automatizaciones; `airpods-conectar` usa «Hablar con JARVIS». `agenda-en-calendario` ya llega por el calendario «JARVIS» de Google (`google-calendar-sync.ts`) si esa cuenta está en el iPhone; escribirlo además por EventKit lo duplicaría. Faltan, porque necesitan la cola `phone_actions` o mensajes nuevos en `packages/contracts` (dueño único): `alarmas-reales`, `recordatorios-apple` con lugar, `ubicacion-puntual` y la actividad en vivo de creaciones (`live_activities.kind`).
+Estado al 2026-12-15: `spotlight` (archivos y publicaciones en la búsqueda del iPhone), `contactos` con el selector del sistema (sin leer la agenda entera), y `buen-dia` y `cierre-del-dia` como acciones para las automatizaciones; `airpods-conectar` usa «Hablar con JARVIS». `agenda-en-calendario` ya llega por el calendario «JARVIS» de Google (`google-calendar-sync.ts`) si esa cuenta está en el iPhone; escribirlo además por EventKit lo duplicaría. Más tarde, el mismo día, con la migración y los contratos autorizados por el dueño: `alarmas-reales` (alarmas y temporizadores de AlarmKit), `recordatorios-apple` (solo los que tienen lugar), `ubicacion-puntual` (una lectura cuando sirve, con el interruptor de Configuración) y una actividad en vivo por proceso largo (tareas, videos, ediciones y apps). Ver `native.md`. Probado con tests; la pasada del simulador pone un temporizador y un recordatorio que JARVIS dejó en cola y ve el temporizador y un video en curso en la pantalla bloqueada. Falta probarlo en el iPhone: que la alarma suene de verdad, el recordatorio al llegar a un lugar y la ubicación real.
 
 Fuera del plan por decisión o por el modelo de iPhone: ver `decisions.md`.
 
