@@ -111,13 +111,22 @@ struct LockCover: View {
                     .foregroundStyle(.white)
                 if lock.locked {
                     Button("Desbloquear") { lock.unlock() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.white.opacity(0.18))
+                        .modifier(UnlockStyle())
                         .controlSize(.large)
                 }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("jarvis-lock")
+    }
+}
+
+private struct UnlockStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.buttonStyle(.glass)
+        } else {
+            content.buttonStyle(.borderedProminent).tint(.white.opacity(0.18))
+        }
     }
 }
