@@ -66,9 +66,11 @@ final class JarvisUITests: XCTestCase {
         shot("13-configuracion")
         let enable = app.buttons["Activar notificaciones"]
         XCTAssertTrue(enable.waitForExistence(timeout: 10), "notifications are not offered")
+        let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: enable)
+        XCTAssertEqual(XCTWaiter.wait(for: [online], timeout: 60), .completed, "JARVIS stayed offline in Configuración")
         enable.tap()
         let allow = springboard.alerts.buttons["Allow"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 10), "iOS never asked for notifications")
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "iOS never asked for notifications")
         shot("14-permiso", settle: 0.4)
         allow.tap()
         XCTAssertTrue(app.staticTexts["Activadas"].waitForExistence(timeout: 30), "notifications did not turn on")
