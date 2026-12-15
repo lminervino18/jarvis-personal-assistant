@@ -15,7 +15,7 @@ import { clearBadgeWhenOpen, currentPushSubscription, readPushStatus, subscribeT
 import {
   appPhoneActions,
   currentNativeDevice,
-  followBuildActivities,
+  followLiveActivities,
   followNativeCall,
   listenForAppActions,
   listenForNotificationTaps,
@@ -63,7 +63,7 @@ function createSession(): Session {
   });
   if (app) {
     listenForAppActions(app, session);
-    followBuildActivities(app, session);
+    followLiveActivities(app, session);
     followNativeCall(app, session);
   }
   const result = parseIntegrationResult(window.location.search);

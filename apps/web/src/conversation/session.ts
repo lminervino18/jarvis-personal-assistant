@@ -213,7 +213,7 @@ export class Session {
   private callActive = false;
   private callRequested = false;
   private callOpener: string | undefined;
-  private pendingLiveActivity: ActivityRegistration | undefined;
+  private readonly pendingLiveActivities = new Map<string, ActivityRegistration>();
   private callMuted = false;
   private appCall: NativeCallState | null = null;
   private appCallEnding = false;
@@ -834,7 +834,8 @@ export class Session {
 
   /** Hands the server the token of a Live Activity the iPhone app started; sent once the connection is back if it is down. */
   registerActivity(activity: ActivityRegistration): void {
-    this.pendingLiveActivity = this.client.send({ type: "activity.register", ...activity }) ? undefined : activity;
+    if (this.client.send({ type: "activity.register", ...activity })) this.pendingLiveActivities.delete(activity.activityId);
+    else this.pendingLiveActivities.set(activity.activityId, activity);
   }
 
   /** Stops what the Construir agent is doing. */
@@ -1031,7 +1032,7 @@ export class Session {
         if (this.dictationResendOnReady) this.resendDictation();
         void this.syncPush();
         if (this.callRequested) this.startRequestedCall();
-        if (this.pendingLiveActivity) this.registerActivity(this.pendingLiveActivity);
+        for (const activity of [...this.pendingLiveActivities.values()]) this.registerActivity(activity);
         void this.announcePhone();
         break;
       case "state":

@@ -6,7 +6,7 @@ import {
   spotlightItems,
   appCallState,
   currentNativeDevice,
-  followBuildActivities,
+  followLiveActivities,
   followNativeCall,
   isNativeApp,
   listenForAppActions,
@@ -19,6 +19,7 @@ import {
   registerNativeDevice,
   prepareSharing,
   startBuildActivity,
+  type ActivityToken,
   type JarvisApp,
 } from "./app.js";
 
@@ -187,16 +188,18 @@ describe("Construir's Live Activity", () => {
     await Promise.resolve();
   });
 
-  it("hands every token Apple gives it to the session as a build activity", async () => {
-    let emit: (data: { activityId: string; token: string; environment: string }) => void = () => {};
+  it("hands every token Apple gives it to the session, Construir's or a long process's", async () => {
+    let emit: (data: ActivityToken) => void = () => {};
     const registerActivity = vi.fn();
-    followBuildActivities(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }), { registerActivity });
+    followLiveActivities(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }), { registerActivity });
     await Promise.resolve();
     emit({ activityId: "A1", token: TOKEN, environment: "sandbox" });
     emit({ activityId: "A1", token: TOKEN, environment: "anything" });
+    emit({ activityId: "W1", token: TOKEN, environment: "production", kind: "work", ref: "video:v1" });
     expect(registerActivity.mock.calls).toEqual([
       [{ activityId: "A1", kind: "build", token: TOKEN, environment: "sandbox" }],
       [{ activityId: "A1", kind: "build", token: TOKEN, environment: "production" }],
+      [{ activityId: "W1", kind: "work", ref: "video:v1", token: TOKEN, environment: "production" }],
     ]);
   });
 });

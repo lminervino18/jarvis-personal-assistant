@@ -6,7 +6,9 @@ import { fetchTransfers, formatSize, type TransferFile } from "../transfers/api.
 
 export interface ActivityRegistration {
   activityId: string;
-  kind: "build";
+  /** `build` is Construir's; `work` follows the long process named by `ref`. */
+  kind: "build" | "work";
+  ref?: string;
   token: string;
   environment: "sandbox" | "production";
 }
@@ -65,7 +67,7 @@ export interface JarvisApp {
   setLocationSharing(options: { enabled: boolean }): Promise<LocationSharing>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
-  addListener(event: "activityToken", listener: (data: { activityId: string; token: string; environment: string }) => void): Promise<ListenerHandle>;
+  addListener(event: "activityToken", listener: (data: ActivityToken) => void): Promise<ListenerHandle>;
   addListener(event: "callState", listener: (data: AppCallStatus) => void): Promise<ListenerHandle>;
   addListener(event: "callLevels", listener: (data: { input: number; output: number }) => void): Promise<ListenerHandle>;
 }
@@ -206,10 +208,21 @@ export function startBuildActivity(app: JarvisApp, request: string): void {
   void app.startBuildActivity({ request: request.slice(0, 80) }).catch(() => undefined);
 }
 
-/** Hands the server every token Apple gives Construir's Live Activity, so it can move it while the app sleeps. */
-export function followBuildActivities(app: JarvisApp, session: { registerActivity(activity: ActivityRegistration): void }): void {
-  void app.addListener("activityToken", ({ activityId, token, environment }) => {
-    session.registerActivity({ activityId, kind: "build", token, environment: environment === "sandbox" ? "sandbox" : "production" });
+/** A token Apple gave one of the app's Live Activities; a long process's names it with `kind` and `ref`. */
+export interface ActivityToken {
+  activityId: string;
+  token: string;
+  environment: string;
+  kind?: string;
+  ref?: string;
+}
+
+/** Hands the server every token Apple gives the app's Live Activities, so it can move them while the app sleeps. */
+export function followLiveActivities(app: JarvisApp, session: { registerActivity(activity: ActivityRegistration): void }): void {
+  void app.addListener("activityToken", ({ activityId, token, environment, kind, ref }) => {
+    const target = environment === "sandbox" ? "sandbox" : "production";
+    if (kind === "work" && ref) session.registerActivity({ activityId, kind: "work", ref, token, environment: target });
+    else session.registerActivity({ activityId, kind: "build", token, environment: target });
   });
 }
 

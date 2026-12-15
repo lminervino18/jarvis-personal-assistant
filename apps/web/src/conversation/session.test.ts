@@ -381,9 +381,14 @@ describe("Session Live Activity for Construir", () => {
 
   it("sends the activity's token now, or once the connection is back", () => {
     const { session, socket, connect } = setup();
+    const work = { activityId: "W1", kind: "work", ref: "video:v1", token: "cd".repeat(32), environment: "production" } as const;
     session.registerActivity(activity);
+    session.registerActivity(work);
     connect();
-    expect(socket().json().filter((message) => message.type === "activity.register")).toEqual([{ type: "activity.register", ...activity }]);
+    expect(socket().json().filter((message) => message.type === "activity.register")).toEqual([
+      { type: "activity.register", ...activity },
+      { type: "activity.register", ...work },
+    ]);
     session.registerActivity({ ...activity, token: "ef".repeat(32) });
     expect(socket().last("activity.register")).toEqual({ type: "activity.register", ...activity, token: "ef".repeat(32) });
   });
