@@ -10,6 +10,7 @@ struct JarvisWidgets: WidgetBundle {
         AgentsWidget()
         IdeaWidget()
         BuildLiveActivity()
+        WorkLiveActivity()
         CallLiveActivity()
         if #available(iOS 26.0, *) {
             TimerLiveActivity()

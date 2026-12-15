@@ -137,6 +137,9 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(liveActivity("Té").waitForExistence(timeout: 10), "the timer does not count down on the Lock Screen")
         allowLiveActivities()
         shot("47-temporizador-bloqueo", settle: 1)
+        XCTAssertTrue(springboardText("Resumen del viaje").waitForExistence(timeout: 20), "the video being made has no Live Activity")
+        XCTAssertTrue(springboardText("Armando el video").exists, "the video's Live Activity does not say what it is doing")
+        shot("48-video-bloqueo", settle: 0.5)
         springboard.swipeUp()
     }
 

@@ -53,6 +53,11 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             self?.notifyListeners("activityToken", data: data, retainUntilConsumed: true)
         }
         DispatchQueue.main.async {
+            WorkActivities.shared.onToken = { [weak self] activityId, token, ref in
+                let data = ["activityId": activityId, "token": token, "environment": Self.apnsEnvironment, "kind": "work", "ref": ref]
+                self?.notifyListeners("activityToken", data: data, retainUntilConsumed: true)
+            }
+            WorkActivities.shared.start()
             BuildActivities.shared.resume()
             CallActivity.shared.endLeftovers()
             NativeCall.shared.onStatus = { [weak self] status in

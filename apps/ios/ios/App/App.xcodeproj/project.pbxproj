@@ -52,6 +52,10 @@
 		7A10C0012F00000F00000004 /* JarvisAlarm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000F00000003 /* JarvisAlarm.swift */; };
 		7A10C0012F00000F00000005 /* JarvisAlarm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000F00000003 /* JarvisAlarm.swift */; };
 		7A10C0012F00000F00000007 /* TimerLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000F00000006 /* TimerLiveActivity.swift */; };
+		7A10C0012F00001000000002 /* WorkActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00001000000001 /* WorkActivityAttributes.swift */; };
+		7A10C0012F00001000000003 /* WorkActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00001000000001 /* WorkActivityAttributes.swift */; };
+		7A10C0012F00001000000005 /* WorkActivities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00001000000004 /* WorkActivities.swift */; };
+		7A10C0012F00001000000007 /* WorkLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00001000000006 /* WorkLiveActivity.swift */; };
 		7A10C0012F00000600000014 /* CallActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000004 /* CallActivity.swift */; };
 		7A10C0012F00000600000015 /* CallActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000005 /* CallActivityAttributes.swift */; };
 		7A10C0012F00000600000016 /* CallActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000600000005 /* CallActivityAttributes.swift */; };
@@ -150,6 +154,9 @@
 		7A10C0012F00000F00000001 /* PhoneActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneActions.swift; sourceTree = "<group>"; };
 		7A10C0012F00000F00000003 /* JarvisAlarm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisAlarm.swift; sourceTree = "<group>"; };
 		7A10C0012F00000F00000006 /* TimerLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerLiveActivity.swift; sourceTree = "<group>"; };
+		7A10C0012F00001000000001 /* WorkActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkActivityAttributes.swift; sourceTree = "<group>"; };
+		7A10C0012F00001000000004 /* WorkActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkActivities.swift; sourceTree = "<group>"; };
+		7A10C0012F00001000000006 /* WorkLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkLiveActivity.swift; sourceTree = "<group>"; };
 		7A10C0012F00000600000004 /* CallActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallActivity.swift; sourceTree = "<group>"; };
 		7A10C0012F00000600000005 /* CallActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallActivityAttributes.swift; sourceTree = "<group>"; };
 		7A10C0012F00000600000006 /* CallIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallIntents.swift; sourceTree = "<group>"; };
@@ -233,6 +240,8 @@
 				7A10C0012F00000E00000001 /* ContactPicker.swift */,
 				7A10C0012F00000F00000001 /* PhoneActions.swift */,
 				7A10C0012F00000F00000003 /* JarvisAlarm.swift */,
+				7A10C0012F00001000000001 /* WorkActivityAttributes.swift */,
+				7A10C0012F00001000000004 /* WorkActivities.swift */,
 				7A10C0012F00000600000001 /* CallAudio.swift */,
 				7A10C0012F00000600000002 /* CallConnection.swift */,
 				7A10C0012F00000600000004 /* CallActivity.swift */,
@@ -272,6 +281,7 @@
 				7A10C0012F00000400000006 /* BuildLiveActivity.swift */,
 				7A10C0012F00000600000007 /* CallLiveActivity.swift */,
 				7A10C0012F00000F00000006 /* TimerLiveActivity.swift */,
+				7A10C0012F00001000000006 /* WorkLiveActivity.swift */,
 				7A10C0012F0000030000000B /* Info.plist */,
 			);
 			path = JarvisWidgets;
@@ -485,6 +495,8 @@
 				7A10C0012F00000E00000002 /* ContactPicker.swift in Sources */,
 				7A10C0012F00000F00000002 /* PhoneActions.swift in Sources */,
 				7A10C0012F00000F00000004 /* JarvisAlarm.swift in Sources */,
+				7A10C0012F00001000000002 /* WorkActivityAttributes.swift in Sources */,
+				7A10C0012F00001000000005 /* WorkActivities.swift in Sources */,
 				7A10C0012F00000600000014 /* CallActivity.swift in Sources */,
 				7A10C0012F00000600000015 /* CallActivityAttributes.swift in Sources */,
 				7A10C0012F00000600000017 /* CallIntents.swift in Sources */,
@@ -517,6 +529,8 @@
 				7A10C0012F00000600000019 /* CallLiveActivity.swift in Sources */,
 				7A10C0012F00000F00000005 /* JarvisAlarm.swift in Sources */,
 				7A10C0012F00000F00000007 /* TimerLiveActivity.swift in Sources */,
+				7A10C0012F00001000000003 /* WorkActivityAttributes.swift in Sources */,
+				7A10C0012F00001000000007 /* WorkLiveActivity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
