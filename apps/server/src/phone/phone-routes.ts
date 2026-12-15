@@ -11,8 +11,8 @@ import type { Transfer, TransferStore } from "../transfers/transfer-store.js";
 
 /** The name of the token the iPhone app keeps for its extensions; a new one replaces the old. */
 export const PHONE_APP_NAME = "App del iPhone";
-/** What the app's token is for: sending what the owner shares, and the widgets' glance at Construir. */
-export const PHONE_SCOPES: DeviceScope[] = ["capture", "glance"];
+/** What the app's token is for: sending what the owner shares, the widgets' glance at Construir, and stopping Construir from its Live Activity. */
+export const PHONE_SCOPES: DeviceScope[] = ["capture", "glance", "build"];
 
 const PHONE_RATE_LIMIT = { max: 30, timeWindow: "1 minute" };
 const IDEMPOTENCY_MS = 10 * 60_000;
@@ -51,6 +51,8 @@ export interface PhoneRoutesDeps {
   share(turn: ShareTurn): void;
   /** Construir as its Live Activity shows it, when this server runs Construir. */
   glance?(): BuildActivityContent;
+  /** Stops Construir, as its «Detener» does in the web. */
+  stopBuild?(): void;
   now?(): Date;
 }
 
@@ -80,6 +82,13 @@ export function registerPhoneRoutes(app: FastifyInstance, helpers: RouteHelpers,
   app.get("/api/phone/glance", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
     if (!deps.devices.authorize(bearerToken(request), "glance", now())) return reply.code(401).send({ error: "unauthorized" });
     return { build: deps.glance?.() ?? null, at: now().toISOString() };
+  });
+
+  app.post("/api/phone/build/stop", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
+    if (!deps.devices.authorize(bearerToken(request), "build", now())) return reply.code(401).send({ error: "unauthorized" });
+    if (!deps.stopBuild) return reply.code(404).send({ error: "no_build" });
+    deps.stopBuild();
+    return reply.code(202).send({ stopped: true });
   });
 
   app.post("/api/phone/capture", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {

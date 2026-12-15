@@ -672,7 +672,7 @@ const app = await buildApp({
       transfersDir,
       attachments,
       share: (turn) => void shareTurn(turn),
-      ...(buildChat ? { glance: () => buildActivityContent(buildChat.state()) } : {}),
+      ...(buildChat ? { glance: () => buildActivityContent(buildChat.state()), stopBuild: () => buildChat.stop() } : {}),
     });
     media?.resume();
     driveUploads?.start();

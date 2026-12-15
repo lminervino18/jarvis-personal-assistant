@@ -18,7 +18,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup(build?: BuildActivityContent) {
+async function setup(build?: BuildActivityContent, stops: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-phone-"));
   const db = openMigratedDatabase(":memory:");
   const devices = new DeviceStore(db);
@@ -32,7 +32,7 @@ async function setup(build?: BuildActivityContent) {
     transfersDir: dir,
     attachments,
     share: (turn) => turns.push(turn),
-    ...(build ? { glance: () => build } : {}),
+    ...(build ? { glance: () => build, stopBuild: () => stops.push("stop") } : {}),
     now: () => NOW,
   });
   const base = await app.listen({ port: 0, host: "127.0.0.1" });
@@ -58,6 +58,19 @@ describe("the widgets' glance", () => {
     const old = env.devices.create("App del iPhone", NOW, ["capture"]).token;
     expect((await env.call("/api/phone/glance", { headers: { authorization: `Bearer ${old}` } })).status).toBe(401);
     expect((await env.call("/api/phone/glance", { headers: OWNER })).status).toBe(401);
+  });
+
+  it("stops Construir from its Live Activity with the app's token and nothing else", async () => {
+    const stops: string[] = [];
+    const env = await setup({ status: "working", activity: "", done: 0, total: 0 }, stops);
+    const token = await env.newToken();
+    const stop = (headers: Record<string, string>) => env.call("/api/phone/build/stop", { method: "POST", headers });
+    expect((await stop({ authorization: `Bearer ${token}` })).status).toBe(202);
+    expect((await stop(OWNER)).status).toBe(401);
+    expect((await stop({ authorization: `Bearer ${env.devices.create("App del iPhone", NOW, ["capture", "glance"]).token}` })).status).toBe(401);
+    expect(stops).toEqual(["stop"]);
+    const withoutBuild = await setup();
+    expect((await withoutBuild.call("/api/phone/build/stop", { method: "POST", headers: { authorization: `Bearer ${await withoutBuild.newToken()}` } })).status).toBe(404);
   });
 
   it("asks the app for a new token when its own lacks the glance", async () => {
