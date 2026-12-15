@@ -55,9 +55,27 @@ final class JarvisUITests: XCTestCase {
         try buildActivity()
     }
 
+    /// «Buen día», as the owner's alarm automation runs it, opens the app in a call where JARVIS speaks first.
+    func test7DayStart() throws {
+        let input = try callInput()
+        app.launchArguments = ["-JarvisLaunchAction", "morning"]
+        app.launchEnvironment["JARVIS_CALL_INPUT"] = input.path
+        app.launch()
+        let microphone = springboard.alerts.buttons["Allow"]
+        if microphone.waitForExistence(timeout: 10) { microphone.tap() }
+        let hangUp = app.buttons["Colgar"]
+        XCTAssertTrue(hangUp.waitForExistence(timeout: 30), "«Buen día» did not open the call")
+        shot("38-buen-dia", settle: 3)
+        hangUp.tap()
+        let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Recibido: Buen día")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 20), "JARVIS never got «Buen día»")
+        shot("39-buen-dia-chat")
+    }
+
     /// Turns on «Pedir Face ID al abrir» and opens the app again: it stays covered until a face is
-    /// read. The workflow enrolls a face in the simulator and matches it when a test asks.
-    func test7LockWithFaceID() throws {
+    /// read. The workflow enrolls a face in the simulator and matches it when a test asks. It runs
+    /// last, since the lock stays on.
+    func test8LockWithFaceID() throws {
         try launchSignedIn()
         open("Configuración")
         let lock = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "al abrir")).firstMatch
