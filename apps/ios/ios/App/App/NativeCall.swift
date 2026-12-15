@@ -113,7 +113,9 @@ final class NativeCall {
         self.audio = audio
         self.connection = connection
         closing = false
-        session = CallSession(link: connection, speaker: audio, detectors: sileroDetectors(model)) { [weak self] in self?.changed($0) }
+        let transcriber = PhoneTranscription.shared.transcriber(queue: queue)
+        Self.log.notice("call transcribes on the \(transcriber == nil ? "server" : "iPhone", privacy: .public)")
+        session = CallSession(link: connection, speaker: audio, detectors: sileroDetectors(model), transcriber: transcriber) { [weak self] in self?.changed($0) }
         connection.connect()
         Self.log.notice("call started")
         return .success(())

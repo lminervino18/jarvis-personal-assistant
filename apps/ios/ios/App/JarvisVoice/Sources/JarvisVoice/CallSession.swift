@@ -20,6 +20,16 @@ public protocol CallSpeaker: AnyObject {
     func duck(_ ducked: Bool)
 }
 
+/// Transcribes the owner's utterances on the phone, one at a time, so the server does not have to. It
+/// calls `done` on the queue the session runs on; text for an utterance that was cancelled is harmless.
+public protocol CallTranscriber: AnyObject {
+    func begin(turnId: UUID)
+    func feed(_ frame: [Int16])
+    /// What it heard of the current utterance up to now; `final` also ends the utterance.
+    func checkpoint(final: Bool, done: @escaping (String) -> Void)
+    func cancel()
+}
+
 public enum CallEnd: String {
     case hangup, farewell, signedOut, unavailable
 }
@@ -51,6 +61,7 @@ public final class CallSession: VoiceLoopHandlers {
 
     private weak var link: CallLink?
     private let speaker: CallSpeaker
+    private let transcriber: CallTranscriber?
     private let onChange: (CallStatus) -> Void
     private var loop: VoiceLoop?
     private var conversationId: String?
@@ -68,9 +79,10 @@ public final class CallSession: VoiceLoopHandlers {
     private var pendingWords: String?
     public private(set) var inputLevel: Float = 0
 
-    public init(link: CallLink, speaker: CallSpeaker, detectors: @escaping DetectorFactory, onChange: @escaping (CallStatus) -> Void) {
+    public init(link: CallLink, speaker: CallSpeaker, detectors: @escaping DetectorFactory, transcriber: CallTranscriber? = nil, onChange: @escaping (CallStatus) -> Void) {
         self.link = link
         self.speaker = speaker
+        self.transcriber = transcriber
         self.onChange = onChange
         loop = VoiceLoop(handlers: self, detectors: detectors)
         publish()
@@ -119,6 +131,7 @@ public final class CallSession: VoiceLoopHandlers {
     public func disconnected() {
         conversationId = nil
         loop?.cancel()
+        transcriber?.cancel()
         captureTurn = nil
         bargeCandidate = nil
         speaker.stop()
@@ -192,6 +205,7 @@ public final class CallSession: VoiceLoopHandlers {
             if let captureTurn { interrupt("user_stop", target: captureTurn) }
             captureTurn = nil
             loop?.cancel()
+            transcriber?.cancel()
         }
         publish()
     }
@@ -232,8 +246,10 @@ public final class CallSession: VoiceLoopHandlers {
             "type": "audio.begin", "conversationId": conversationId, "turnId": turnId.wire, "format": Self.input, "replyMode": replyMode,
         ]
         if overReply { begin["duringPlayback"] = true }
+        if transcriber != nil { begin["transcriber"] = "device" }
         guard link?.send(begin) == true else { return false }
         captureTurn = turnId
+        transcriber?.begin(turnId: turnId)
         if overReply {
             bargeCandidate = turnId
             speaker.duck(true)
@@ -244,18 +260,26 @@ public final class CallSession: VoiceLoopHandlers {
 
     public func voiceFrame(_ frame: [Int16]) {
         guard let captureTurn else { return }
-        if link?.sendAudio(turnId: captureTurn, pcm: AudioFrame.bytes(of: frame)) == true { return }
+        if link?.sendAudio(turnId: captureTurn, pcm: AudioFrame.bytes(of: frame)) == true {
+            transcriber?.feed(frame)
+            return
+        }
         loop?.cancel()
+        transcriber?.cancel()
         self.captureTurn = nil
         publish()
     }
 
     public func voiceHint() {
-        if let captureTurn { link?.send(["type": "audio.pause", "turnId": captureTurn.wire, "tentative": true]) }
+        guard let captureTurn else { return }
+        link?.send(["type": "audio.pause", "turnId": captureTurn.wire, "tentative": true])
+        transcribe(captureTurn, final: false)
     }
 
     public func voicePaused() {
-        if let captureTurn { link?.send(["type": "audio.pause", "turnId": captureTurn.wire]) }
+        guard let captureTurn else { return }
+        link?.send(["type": "audio.pause", "turnId": captureTurn.wire])
+        transcribe(captureTurn, final: false)
     }
 
     public func voiceResumed() {
@@ -303,6 +327,7 @@ public final class CallSession: VoiceLoopHandlers {
     private func utteranceClosed(_ turnId: UUID) {
         guard captureTurn == turnId else { return }
         loop?.cancel()
+        transcriber?.cancel()
         captureTurn = nil
         if bargeCandidate == turnId { return }
         activeTurn = turnId
@@ -315,9 +340,19 @@ public final class CallSession: VoiceLoopHandlers {
         hint = nil
         loop?.cancel()
         link?.send(["type": "audio.end", "turnId": turnId.wire, "reason": reason])
+        transcribe(turnId, final: true)
         activeTurn = turnId
         serverState = "transcribing"
         publish()
+    }
+
+    /// Sends what the phone heard of `turnId`, when it transcribes the call itself.
+    private func transcribe(_ turnId: UUID, final: Bool) {
+        transcriber?.checkpoint(final: final) { [weak self] text in
+            var message: [String: Any] = ["type": "audio.transcript", "turnId": turnId.wire, "text": String(text.prefix(4000))]
+            if final { message["final"] = true }
+            self?.link?.send(message)
+        }
     }
 
     private func interrupt(_ reason: String, target: UUID? = nil) {
@@ -339,6 +374,7 @@ public final class CallSession: VoiceLoopHandlers {
     private func finish(_ reason: CallEnd) {
         guard ended == nil else { return }
         loop?.cancel()
+        transcriber?.cancel()
         captureTurn = nil
         link?.send(["type": "call.state", "active": false])
         ended = reason

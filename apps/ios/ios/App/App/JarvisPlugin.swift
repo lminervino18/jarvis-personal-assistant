@@ -34,6 +34,8 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pickContacts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runPhoneAction", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "locationSharing", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "phoneTranscription", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setPhoneTranscription", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setLocationSharing", returnType: CAPPluginReturnPromise),
     ]
 
@@ -58,6 +60,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
                 self?.notifyListeners("activityToken", data: data, retainUntilConsumed: true)
             }
             WorkActivities.shared.start()
+            PhoneTranscription.shared.prepare()
             BuildActivities.shared.resume()
             CallActivity.shared.endLeftovers()
             NativeCall.shared.onStatus = { [weak self] status in
@@ -75,7 +78,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan", "spotlight", "lock", "contacts"],
+            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription"],
             "phoneActions": PhoneActions.kinds,
         ])
     }
@@ -271,6 +274,15 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func locationSharing(_ call: CAPPluginCall) {
         Task { @MainActor in call.resolve(PhoneActions.shared.locationSharing()) }
+    }
+
+    @objc func phoneTranscription(_ call: CAPPluginCall) {
+        Task { call.resolve(await PhoneTranscription.shared.status()) }
+    }
+
+    @objc func setPhoneTranscription(_ call: CAPPluginCall) {
+        let on = call.getBool("enabled") ?? true
+        Task { call.resolve(await PhoneTranscription.shared.setEnabled(on)) }
     }
 
     @objc func setLocationSharing(_ call: CAPPluginCall) {

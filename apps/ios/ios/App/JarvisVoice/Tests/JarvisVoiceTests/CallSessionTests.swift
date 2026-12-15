@@ -43,6 +43,21 @@ private final class FakeSpeaker: CallSpeaker {
     func duck(_ ducked: Bool) { self.ducked = ducked }
 }
 
+private final class FakeTranscriber: CallTranscriber {
+    var begun: [UUID] = []
+    var frames = 0
+    var checkpoints: [Bool] = []
+    var cancels = 0
+
+    func begin(turnId: UUID) { begun.append(turnId) }
+    func feed(_ frame: [Int16]) { frames += 1 }
+    func checkpoint(final: Bool, done: @escaping (String) -> Void) {
+        checkpoints.append(final)
+        done(final ? "Poneme una alarma a las siete" : "Poneme una alarma")
+    }
+    func cancel() { cancels += 1 }
+}
+
 final class CallSessionTests: XCTestCase {
     private let link = FakeLink()
     private let speaker = FakeSpeaker()
@@ -114,6 +129,50 @@ final class CallSessionTests: XCTestCase {
         feed(probability(0.05), 10)
         XCTAssertEqual(link.audio.count, sentAudio)
         XCTAssertEqual(phases, [.connecting, .listening, .hearing, .thinking])
+    }
+
+    func testTranscribesOnThePhoneAndSendsTheWordsAtEveryPause() throws {
+        let transcriber = FakeTranscriber()
+        let session = CallSession(link: link, speaker: speaker, detectors: probabilityDetectors, transcriber: transcriber) { _ in }
+        session.connected(conversationId: conversation, tts: true, speakerCheck: false)
+        for _ in 0..<20 { session.microphone(probability(0.05)) }
+        for _ in 0..<20 { session.microphone(probability(0.9)) }
+        let begin = try XCTUnwrap(link.last("audio.begin"))
+        XCTAssertEqual(begin["transcriber"] as? String, "device")
+        let turnId = try XCTUnwrap(captured)
+        XCTAssertEqual(transcriber.begun, [turnId])
+        XCTAssertEqual(transcriber.frames, link.audio.count)
+        for _ in 0..<25 { session.microphone(probability(0.05)) }
+        let words = link.sent.filter { $0["type"] as? String == "audio.transcript" }
+        XCTAssertEqual(words.map { $0["text"] as? String }, ["Poneme una alarma", "Poneme una alarma"])
+        XCTAssertEqual(words.map { $0["turnId"] as? String }, [turnId.wire, turnId.wire])
+        XCTAssertTrue(words.allSatisfy { $0["final"] == nil })
+        session.receive(["type": "state", "state": "transcribing", "turnId": turnId.wire])
+        XCTAssertEqual(transcriber.cancels, 1)
+    }
+
+    func testSendsThePhonesWholeUtteranceWhenTheOwnerTapsListo() throws {
+        let transcriber = FakeTranscriber()
+        let session = CallSession(link: link, speaker: speaker, detectors: probabilityDetectors, transcriber: transcriber) { _ in }
+        session.connected(conversationId: conversation, tts: true, speakerCheck: false)
+        for _ in 0..<20 { session.microphone(probability(0.05)) }
+        for _ in 0..<20 { session.microphone(probability(0.9)) }
+        session.finishUtterance()
+        XCTAssertEqual(Array(link.types.suffix(2)), ["audio.end", "audio.transcript"])
+        let words = try XCTUnwrap(link.last("audio.transcript"))
+        XCTAssertEqual(words["text"] as? String, "Poneme una alarma a las siete")
+        XCTAssertEqual(words["final"] as? Bool, true)
+        XCTAssertEqual(transcriber.checkpoints, [true])
+        XCTAssertEqual(transcriber.cancels, 0)
+    }
+
+    func testAsksTheServerToTranscribeWhenThePhoneDoesNot() throws {
+        connect()
+        feed(probability(0.05), 20)
+        feed(probability(0.9), 20)
+        XCTAssertNil(try XCTUnwrap(link.last("audio.begin"))["transcriber"])
+        feed(probability(0.05), 25)
+        XCTAssertNil(link.last("audio.transcript"))
     }
 
     func testPlaysTheReplyAndListensAgainWhenItDrains() {
