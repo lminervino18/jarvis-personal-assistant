@@ -28,6 +28,7 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
   return {
     info: async () => ({ apnsEnvironment: "sandbox", version: "1.0", build: "42" }),
     pushStatus: async () => ({ status: "granted" }),
+    takeOpened: async () => Promise.reject(new Error("an app without takeOpened")),
     enablePush: async () => ({ token: TOKEN }),
     setBadge: async () => {},
     startBuildActivity: async () => ({ activityId: "A1" }),
@@ -89,8 +90,9 @@ describe("notification taps in the app", () => {
     vi.useFakeTimers();
     let emit: (data: { url: string }) => void = () => {};
     listenForNotificationTaps(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }));
-    await Promise.resolve();
+    await vi.runAllTimersAsync();
     emit({ url: "/agenda" });
+    await vi.runAllTimersAsync();
     const first: string[] = [];
     const second: string[] = [];
     const stopFirst = onNotificationTap((url) => first.push(url));
@@ -99,9 +101,31 @@ describe("notification taps in the app", () => {
     expect([first, second]).toEqual([["/agenda"], ["/agenda"]]);
     stopSecond();
     emit({ url: "/trabajo" });
+    await vi.runAllTimersAsync();
     expect([first, second]).toEqual([["/agenda", "/trabajo"], ["/agenda"]]);
     stopFirst();
     vi.useRealTimers();
+  });
+
+  it("opens the tap a reloaded page takes from the app as it starts, and only once", async () => {
+    let held: string | undefined = "/agenda";
+    let emit: (data: { url: string }) => void = () => {};
+    const app = fakeApp({
+      takeOpened: async () => {
+        const url = held;
+        held = undefined;
+        return url ? { url } : {};
+      },
+      addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }),
+    });
+    const opened: string[] = [];
+    const stop = onNotificationTap((url) => opened.push(url));
+    listenForNotificationTaps(app);
+    await vi.waitFor(() => expect(opened).toEqual(["/agenda"]));
+    emit({ url: "/agenda" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(opened).toEqual(["/agenda"]);
+    stop();
   });
 });
 

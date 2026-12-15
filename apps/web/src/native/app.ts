@@ -34,6 +34,8 @@ export interface AppCallStatus {
 export interface JarvisApp {
   info(): Promise<{ apnsEnvironment: string; version: string; build: string; features?: string[] }>;
   pushStatus(): Promise<{ status: "granted" | "denied" | "prompt" }>;
+  /** The path a notification tap asked to open that no page took yet; taking it clears it. */
+  takeOpened(): Promise<{ url?: string }>;
   enablePush(): Promise<{ token: string }>;
   setBadge(options: { count: number }): Promise<void>;
   startBuildActivity(options: { request: string }): Promise<{ activityId: string }>;
@@ -93,6 +95,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
   return {
     info: () => invoke("info"),
     pushStatus: () => invoke("pushStatus"),
+    takeOpened: () => invoke("takeOpened"),
     enablePush: () => invoke("enablePush"),
     setBadge: (options) => invoke("setBadge", options),
     startBuildActivity: (options) => invoke("startBuildActivity", options),
@@ -143,12 +146,22 @@ export async function nativePushStatus(app: JarvisApp): Promise<"on" | "blocked"
   return status === "granted" ? "on" : status === "denied" ? "blocked" : "off";
 }
 
-/** Listens for notification taps once, before the app renders, so the tap that opened the app is kept for it. */
+/**
+ * Listens for notification taps once, before the app renders, so the tap that opened the app is kept for it.
+ * The app holds each tap until a page takes it: a page that iOS reloaded while the app was in the
+ * background takes it as it starts. Older app versions only send the event.
+ */
 export function listenForNotificationTaps(app: JarvisApp): void {
-  void app.addListener("pushOpened", ({ url }) => {
-    if (tapListeners.size === 0) pendingTap = url;
-    for (const listener of tapListeners) listener(url);
-  });
+  void app.addListener("pushOpened", ({ url }) => void takeTap(app, url));
+  void takeTap(app);
+}
+
+async function takeTap(app: JarvisApp, sent?: string): Promise<void> {
+  const taken = await app.takeOpened().catch(() => undefined);
+  const url = taken ? taken.url : sent;
+  if (!url) return;
+  if (tapListeners.size === 0) pendingTap = url;
+  for (const listener of tapListeners) listener(url);
 }
 
 /** Calls back on every notification tap; one that opened the app reaches everyone who subscribes in that first render. */
@@ -164,13 +177,13 @@ function deliverPendingTap(): void {
   if (url !== undefined) for (const listener of tapListeners) listener(url);
 }
 
-/** Starts a call when the owner asks for one from outside the app: Siri, the Control Center or Back Tap. */
 /** What JARVIS is asked when the owner's automations run «Buen día» and «Cierre del día»: the call opens with it, so JARVIS speaks first. */
 export const DAY_OPENERS: Record<string, string> = {
   morning: "Buen día. Contame cómo viene mi día: la agenda, los recordatorios y lo que quedó pendiente.",
   evening: "Cierro el día. Decime qué tengo mañana y qué quedó pendiente de hoy.",
 };
 
+/** Starts a call when the owner asks for one from outside the app: Siri, the Control Center, Back Tap or an automation. */
 export function listenForAppActions(app: JarvisApp, session: { requestCall(opener?: string): void }): void {
   void app.addListener("appAction", ({ action }) => {
     if (action === "call") session.requestCall();
