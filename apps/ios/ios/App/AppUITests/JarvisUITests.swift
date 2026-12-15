@@ -195,10 +195,15 @@ final class JarvisUITests: XCTestCase {
         let password = app.secureTextFields.firstMatch
         XCTAssertTrue(password.waitForExistence(timeout: 90), "the login never appeared")
         shot("02-login")
-        password.tap()
-        password.typeText(try environment("JARVIS_PASSWORD"))
+        let secret = try environment("JARVIS_PASSWORD")
+        let enter = app.buttons["Entrar"]
+        for _ in 0..<3 where !enter.isEnabled {
+            password.tap()
+            password.typeText(secret)
+            _ = enter.wait(for: \.isEnabled, toEqual: true, timeout: 5)
+        }
         shot("03-login-keyboard")
-        app.buttons["Entrar"].tap()
+        enter.tap()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the chat never opened")
         shot("04-home")
     }
@@ -292,10 +297,12 @@ final class JarvisUITests: XCTestCase {
     private func openFromNotification() {
         XCUIDevice.shared.press(.home)
         markReadyForPush()
-        let banner = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "agenda de hoy")).firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 30), "the notification never showed")
+        let notice = springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "agenda de hoy")).firstMatch
+        if !notice.waitForExistence(timeout: 20) { openNotificationCenter() }
+        XCTAssertTrue(notice.waitForExistence(timeout: 15), "the notification never showed")
         shot("31-aviso", settle: 0.6)
-        banner.tap()
+        notice.tap()
+        if !app.wait(for: .runningForeground, timeout: 5), notice.exists { notice.tap() }
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the notification did not open the app")
         XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 30), "the notification did not open the agenda")
         shot("32-agenda-desde-aviso")
@@ -516,6 +523,11 @@ final class JarvisUITests: XCTestCase {
     private func phoneReport() -> String {
         guard let dir = ProcessInfo.processInfo.environment["JARVIS_SHOTS"] else { return "" }
         return (try? String(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("phone-actions.txt"), encoding: .utf8)) ?? ""
+    }
+
+    private func openNotificationCenter() {
+        let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.005))
+        top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
     }
 
     private func markReadyForPush() {
