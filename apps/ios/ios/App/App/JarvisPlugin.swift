@@ -30,6 +30,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "clearSpotlight", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "appLock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setAppLock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickContacts", returnType: CAPPluginReturnPromise),
     ]
 
     private static var apnsEnvironment: String {
@@ -65,7 +66,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan", "spotlight", "lock"],
+            "features": ["call", "scan", "spotlight", "lock", "contacts"],
         ])
     }
 
@@ -194,6 +195,22 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func clearSpotlight(_ call: CAPPluginCall) {
         SpotlightIndex.clear { _ in call.resolve() }
+    }
+
+    /// The contacts the owner taps in the system's picker; none when they close it.
+    @objc func pickContacts(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let presenter = self.bridge?.viewController else { return call.reject("No pude abrir los contactos.", "unavailable") }
+            let opened = ContactPicker.shared.pick(from: presenter) { picked in
+                let contacts: [[String: Any]] = picked.map { contact in
+                    var entry: [String: Any] = ["name": contact.name, "phones": contact.phones, "emails": contact.emails]
+                    if let nickname = contact.nickname { entry["nickname"] = nickname }
+                    return entry
+                }
+                call.resolve(["contacts": contacts])
+            }
+            if !opened { call.reject("Ya hay contactos abiertos.", "busy") }
+        }
     }
 
     @objc func appLock(_ call: CAPPluginCall) {
