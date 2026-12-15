@@ -71,6 +71,31 @@ final class CallSessionTests: XCTestCase {
         (link.last("audio.begin")?["turnId"] as? String).flatMap(UUID.init(uuidString:))
     }
 
+    func testSaysTheOpenerOnceConnectedSoTheReplyIsSpoken() throws {
+        session.say("Buen día. Contame cómo viene mi día.")
+        XCTAssertNil(link.last("user.text"))
+        connect()
+        let opener = try XCTUnwrap(link.last("user.text"))
+        XCTAssertEqual(opener["conversationId"] as? String, conversation)
+        XCTAssertEqual(opener["text"] as? String, "Buen día. Contame cómo viene mi día.")
+        XCTAssertEqual(opener["replyMode"] as? String, "voice")
+        XCTAssertEqual(session.status.phase, .thinking)
+        let turnId = try XCTUnwrap((opener["turnId"] as? String).flatMap(UUID.init(uuidString:)))
+        _ = reply(turnId)
+        XCTAssertEqual(speaker.turnId, turnId)
+        XCTAssertEqual(session.status.phase, .speaking)
+    }
+
+    func testCutsTheReplyPlayingToSayTheNextOpener() throws {
+        connect()
+        let playing = reply()
+        session.say("Cierro el día.")
+        XCTAssertEqual(link.last("turn.cancel")?["turnId"] as? String, playing.wire)
+        XCTAssertEqual(link.last("turn.cancel")?["reason"] as? String, "superseded")
+        XCTAssertNil(speaker.turnId)
+        XCTAssertEqual(link.last("user.text")?["text"] as? String, "Cierro el día.")
+    }
+
     func testStreamsAnUtteranceAndLetsTheServerCloseItAtAPause() throws {
         connect()
         XCTAssertEqual(link.last("call.state")?["active"] as? Bool, true)

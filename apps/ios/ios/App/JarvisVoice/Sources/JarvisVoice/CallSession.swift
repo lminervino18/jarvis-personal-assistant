@@ -65,6 +65,7 @@ public final class CallSession: VoiceLoopHandlers {
     private var ended: CallEnd?
     private var hint: String?
     private var published: CallStatus?
+    private var pendingWords: String?
     public private(set) var inputLevel: Float = 0
 
     public init(link: CallLink, speaker: CallSpeaker, detectors: @escaping DetectorFactory, onChange: @escaping (CallStatus) -> Void) {
@@ -87,6 +88,30 @@ public final class CallSession: VoiceLoopHandlers {
         self.speakerCheck = speakerCheck
         serverState = "idle"
         link?.send(["type": "call.state", "active": true])
+        publish()
+        if let words = pendingWords {
+            pendingWords = nil
+            say(words)
+        }
+    }
+
+    /// Sends `words` as the owner's turn, as if said aloud, so the reply is spoken; a reply playing
+    /// is cut, and before the connection is ready the words wait for it.
+    public func say(_ words: String) {
+        guard ended == nil else { return }
+        guard let conversationId else {
+            pendingWords = words
+            return
+        }
+        if activeTurn != nil || speaker.turnId != nil { interrupt("superseded") }
+        let turnId = UUID()
+        let message: [String: Any] = ["type": "user.text", "conversationId": conversationId, "turnId": turnId.wire, "text": words, "replyMode": replyMode]
+        guard link?.send(message) == true else {
+            pendingWords = words
+            return
+        }
+        activeTurn = turnId
+        serverState = "thinking"
         publish()
     }
 

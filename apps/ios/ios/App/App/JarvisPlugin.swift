@@ -126,8 +126,9 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             return call.reject("Falta la conversación.", "bad_request")
         }
         let server = URL(string: "/", relativeTo: origin)?.absoluteURL ?? origin
+        let opener = call.getString("opener").map { String($0.prefix(2_000)) }
         DispatchQueue.main.async {
-            NativeCall.shared.start(server: server, conversationId: conversationId) { result in
+            NativeCall.shared.start(server: server, conversationId: conversationId, opener: opener) { result in
                 switch result {
                 case .success: call.resolve()
                 case .failure(let error): call.reject(error.message, error.code)

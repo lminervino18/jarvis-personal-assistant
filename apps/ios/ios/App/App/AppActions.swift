@@ -5,7 +5,7 @@ final class AppActions {
     static let shared = AppActions()
 
     enum Action: String {
-        case call
+        case call, morning, evening
     }
 
     private var pending: Action?

@@ -54,14 +54,18 @@ final class NativeCall {
         }
     }
 
-    /// Joins `conversationId` on `server` in a call; a call already running is kept.
-    func start(server: URL, conversationId: String, completion: @escaping (Result<Void, StartError>) -> Void) {
+    /// Joins `conversationId` on `server` in a call; a call already running is kept. `opener` is said
+    /// for the owner once the call is up, or in the call already running, so JARVIS speaks first.
+    func start(server: URL, conversationId: String, opener: String? = nil, completion: @escaping (Result<Void, StartError>) -> Void) {
         let visible = UIApplication.shared.applicationState == .active
         AVAudioApplication.requestRecordPermission { granted in
             guard granted else { return DispatchQueue.main.async { completion(.failure(.denied)) } }
             self.queue.async {
                 let result = self.open(server: server, conversationId: conversationId)
-                if case .success = result { self.showLevels(visible) }
+                if case .success = result {
+                    self.showLevels(visible)
+                    if let opener { self.session?.say(opener) }
+                }
                 DispatchQueue.main.async { completion(result) }
             }
         }
