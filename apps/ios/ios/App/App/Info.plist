@@ -41,6 +41,8 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>JARVIS te pide Face ID al abrirse, si lo activás en Configuración.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>JARVIS usa la cámara cuando escaneás un papel para mandárselo.</string>
 	<key>NSMicrophoneUsageDescription</key>

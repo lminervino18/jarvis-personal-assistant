@@ -5,11 +5,18 @@ import CoreSpotlight
 @main
 struct CapacitorApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var lock = AppLock.shared
 
     var body: some Scene {
         WindowGroup {
             CapacitorView()
                 .ignoresSafeArea()
+                .accessibilityHidden(lock.covered)
+                .overlay {
+                    if lock.covered { LockCover(lock: lock) }
+                }
+                .onChange(of: scenePhase, initial: true) { _, phase in lock.sceneChanged(to: phase) }
                 .onOpenURL { url in
                     if url.scheme == "jarvis" {
                         PushCenter.shared.open(url.path.isEmpty ? "/" : url.path)

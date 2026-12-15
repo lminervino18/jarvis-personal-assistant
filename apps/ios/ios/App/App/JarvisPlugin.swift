@@ -28,6 +28,8 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "scanDocument", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "indexSpotlight", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearSpotlight", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "appLock", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setAppLock", returnType: CAPPluginReturnPromise),
     ]
 
     private static var apnsEnvironment: String {
@@ -63,7 +65,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan", "spotlight"],
+            "features": ["call", "scan", "spotlight", "lock"],
         ])
     }
 
@@ -191,6 +193,27 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func clearSpotlight(_ call: CAPPluginCall) {
         SpotlightIndex.clear { _ in call.resolve() }
+    }
+
+    @objc func appLock(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let lock = AppLock.shared
+            let status = lock.status()
+            call.resolve(["biometry": status.biometry, "available": status.available, "enabled": lock.enabled])
+        }
+    }
+
+    @objc func setAppLock(_ call: CAPPluginCall) {
+        let on = call.getBool("enabled") ?? false
+        DispatchQueue.main.async {
+            AppLock.shared.setEnabled(on) { changed in
+                if changed {
+                    call.resolve(["enabled": on])
+                } else {
+                    call.reject("No se pudo confirmar que sos vos.", "not_confirmed")
+                }
+            }
+        }
     }
 
     private static func payload(_ status: CallStatus) -> [String: Any] {
