@@ -1,3 +1,4 @@
+import OSLog
 import UIKit
 import UserNotifications
 
@@ -28,6 +29,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     private var waiting: [(Result<String, Error>) -> Void] = []
     private var attempt = 0
     private static let keepTap: TimeInterval = 60
+    private static let log = Logger(subsystem: "com.lminervino18.jarvis", category: "push")
     private var pending: (url: String, at: Date)?
 
     var onOpen: ((String) -> Void)? {
@@ -111,6 +113,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     /// Opens a JARVIS path in the web app. The path also waits a minute for a page to take it: iOS may
     /// have reloaded the page while the app was in the background, and the event goes to the old one.
     func open(_ url: String) {
+        Self.log.notice("tap opens \(url, privacy: .public)")
         pending = (url, Date())
         onOpen?(url)
     }
@@ -119,6 +122,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     func takeOpened() -> String? {
         defer { pending = nil }
         guard let pending, Date().timeIntervalSince(pending.at) < Self.keepTap else { return nil }
+        Self.log.notice("a page took the tap")
         return pending.url
     }
 }

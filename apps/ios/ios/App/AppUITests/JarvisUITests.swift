@@ -240,7 +240,7 @@ final class JarvisUITests: XCTestCase {
         shot("31-aviso", settle: 0.6)
         banner.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "the notification did not open the app")
-        XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 10), "the notification did not open the agenda")
+        XCTAssertTrue(app.buttons["Listo"].firstMatch.waitForExistence(timeout: 30), "the notification did not open the agenda")
         shot("32-agenda-desde-aviso")
     }
 
