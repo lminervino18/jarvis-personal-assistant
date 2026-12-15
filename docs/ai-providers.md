@@ -42,6 +42,7 @@ Cada elección en Codex y Antigravity se valida dinámicamente contra el catálo
 - Usa `codex app-server` oficial por stdio (en producción aislado en el contenedor `codex-sidecar` unido por socket Unix privado `/codex-bridge/bridge.sock`).
 - Preflight obligatorio con `account/read` (`type=chatgpt`) y `account/rateLimits/read`: acepta uso incluido autorizado o créditos ChatGPT **ya existentes** (nunca compra créditos ni usa `OPENAI_API_KEY`).
 - `CodexRuntime` y `CodexAgentBackend` usan `model/list`, esfuerzo por rol (`low`/`medium`/`high`), captura de métricas de tokens cuando se reportan y parsing resiliente de JSON estructurado.
+- En el chat, cualquier ítem de Codex fuera de texto, razonamiento, plan, búsqueda web y herramientas de JARVIS corta el turno. La única excepción es que Codex liste sus propios recursos MCP (`list_mcp_resources`, `list_mcp_resource_templates` del servidor `codex`), que con todos los servidores MCP apagados siempre devuelve una lista vacía. El 2026-12-15 eso cortó un pedido del dueño con «problema del proveedor».
 - Las herramientas de desarrollo (`tasks/codex-agent-tools.ts`) confinan rutas sin symlinks y ejecutan comandos dentro de Bubblewrap con `/tmp` privado (`tmpfs`) y credenciales enmascaradas.
 
 ### Google Antigravity (`agy` CLI — Google AI Pro)

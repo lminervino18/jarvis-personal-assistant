@@ -14,6 +14,13 @@ import { CompletionAnswer, resolveCodexModel, RuntimeCompletionError, type Codex
 type Message = { id?: number | string; method?: string; result?: Record<string, unknown>; error?: { code?: number; message?: string; data?: Record<string, unknown> }; params?: Record<string, unknown> };
 const execFileAsync = promisify(execFile);
 
+const RESOURCE_LISTINGS = new Set(["list_mcp_resources", "list_mcp_resource_templates"]);
+
+/** Codex's own listing of MCP resources: with every MCP server turned off it can only answer an empty list. */
+function isResourceListing(item: Record<string, unknown> | undefined): boolean {
+  return item?.type === "mcpToolCall" && item.server === "codex" && RESOURCE_LISTINGS.has(String(item.tool));
+}
+
 export function safeCodexEnv(): NodeJS.ProcessEnv {
   const allowed = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "CODEX_HOME", "TMPDIR"];
   return Object.fromEntries(allowed.filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
@@ -275,6 +282,7 @@ export class CodexRuntime implements ModelRuntime {
             yield { type: "tool_start", toolUseId: String(item?.id ?? "web-search"), name: "web_search" };
             continue;
           }
+          if (isResourceListing(item)) continue;
           if (kind && !["agentMessage", "reasoning", "userMessage", "plan", "dynamicToolCall", ...(this.options.webSearch ? ["webSearch"] : [])].includes(kind)) {
             yield { type: "tool_start", toolUseId: String(item?.id ?? "unknown"), name: kind };
             yield { type: "error", code: "internal", message: `Codex attempted ${kind} outside JARVIS policy`, sessionId };

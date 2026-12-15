@@ -10,7 +10,7 @@ import { CodexConnection, CodexRuntime } from "./codex-runtime.js";
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-function fakeCodex(allowed: boolean, invokeTool = false, inspectImage = false, threadFailure?: string): { binary: string; cwd: string } {
+function fakeCodex(allowed: boolean, invokeTool = false, inspectImage = false, threadFailure?: string, startedItem?: object): { binary: string; cwd: string } {
   const cwd = mkdtempSync(join(tmpdir(), "jarvis-codex-test-"));
   dirs.push(cwd);
   const binary = join(cwd, "fake-codex");
@@ -43,6 +43,8 @@ rl.on('line', (line) => {
       send({method:'item/agentMessage/delta',params:{threadId:'thread-1',delta:'Voy a buscar los enlaces.'}});
       send({method:'item/started',params:{threadId:'thread-1',item:{type:'webSearch',id:'web-1'}}});
     }
+    const started=${JSON.stringify(startedItem ?? null)};
+    if (started) send({method:'item/started',params:{threadId:'thread-1',item:started}});
     send({method:'item/agentMessage/delta',params:{threadId:'thread-1',delta:'listo'}});
     send({method:'turn/completed',params:{threadId:'thread-1',turn:{id:'turn-1',status:'completed'}}});
   }
@@ -99,6 +101,18 @@ describe("CodexRuntime", () => {
     expect(invoked).toBe(1);
     expect(events.map((event) => event.type)).toEqual(["session", "tool_start", "tool_run", "tool_end", "text_delta", "result"]);
     expect(events.at(-1)).toMatchObject({ text: "12:00" });
+  });
+
+  it("lets Codex list its empty MCP resources but stops any other MCP tool", async () => {
+    const run = async (item: object) => {
+      const runtime = new CodexRuntime({ ...fakeCodex(true, false, false, undefined, item), systemPrompt: () => "JARVIS" });
+      const events = [];
+      for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "ordená el drive", replyMode: "text", signal: new AbortController().signal })) events.push(event);
+      return events.at(-1);
+    };
+    expect(await run({ type: "mcpToolCall", id: "mcp-1", server: "codex", tool: "list_mcp_resources", arguments: {} })).toMatchObject({ type: "result", text: "listo" });
+    expect(await run({ type: "mcpToolCall", id: "mcp-2", server: "codex", tool: "read_mcp_resource", arguments: {} })).toMatchObject({ type: "error", code: "internal" });
+    expect(await run({ type: "mcpToolCall", id: "mcp-3", server: "google_drive", tool: "list_mcp_resources", arguments: {} })).toMatchObject({ type: "error", code: "internal" });
   });
 
   it("passes image attachments as temporary localImage inputs and deletes them", async () => {
