@@ -56,7 +56,9 @@ Firma armada el 2026-12-15 en el repositorio privado `jarvis-signing`:
 - Cada tres horas un job barato en Ubuntu busca una build nueva de `main` y firma solo si no tiene la etiqueta `testflight/<build>`.
 - Todo lo que corre está escrito en el archivo del workflow. El token de GitHub de JARVIS tiene solo el permiso `repo`, sin `workflow`, así que puede leer ese repositorio pero no cambiar lo que se ejecuta con los secretos.
 
-Falta la clave de App Store Connect del dueño: individual, rol Developer, limitada a JARVIS. `altool` y `xcodebuild` no aceptan claves individuales; por eso la subida usa la API REST (`buildUploads`), que sí. Antes de cada subida el workflow lista `GET /v1/apps` y rechaza la clave si ve otra app. Con la clave cargada (variable `ASC_KEY_ID`, secreto `ASC_KEY`), la primera subida confirma el checksum que pide Apple al cerrar el archivo.
+Clave de App Store Connect (2026-12-15): el dueño no puede usar la web de App Store Connect, así que el titular hizo una clave de equipo con rol Developer en lugar de una individual. Una clave de equipo ve todas las apps de la cuenta, así que el workflow solo actúa sobre JARVIS y, antes de cada subida, pide un reporte financiero: si no recibe 403, la clave tiene más que el rol Developer y no se usa. `altool` y `xcodebuild` no aceptan claves individuales; la subida usa la API REST (`buildUploads`), que sirve para las dos.
+
+Primera subida, 2026-12-15: la build 40 (commit 9d7285a) se firmó, pasó las comprobaciones, App Store Connect aceptó el checksum MD5 y quedó `VALID` e `IN_BETA_TESTING` en el grupo interno «JARVIS», que recibe todas las builds.
 
 ## Distribución
 
@@ -106,14 +108,14 @@ push a main con apps/ios/** ─► CI compila sin firmar
 - **La clave APNs** va al `.env` del servidor por el mismo camino que los demás secretos (`docs/deploy.md`), nunca por el chat ni por Git.
 - **Alternativa: Xcode Cloud de la empresa.** Ningún secreto sale de Apple y trae 25 horas de compilación por mes con la membresía. La empresa tendría que conectar el repositorio a su cuenta y la configuración inicial puede requerir una Mac. Queda como opción si la empresa prefiere que la firma no salga de su cuenta.
 
-**A verificar en la primera firma:** que firmar el archivo compilado con firma ad hoc conserve los permisos (push, App Group). El archivo ya los lleva (`archive-entitlements.mjs`) y el workflow los comprueba después de firmar. Si no los conserva, el entorno de firma compila desde el mismo commit después de comprobar que el proyecto no tiene fases de script ni paquetes con plugins de compilación, y genera antes los pesos del detector de voz con `apps/ios/scripts/silero-weights.mjs`.
+**Verificado en la primera firma:** firmar el archivo compilado con firma ad hoc conserva los permisos (push, App Group, TestFlight) en la app y en sus dos extensiones. El workflow los lee con PlistBuddy, porque `plutil` corta la ruta en los puntos de la clave del App Group.
 
 ## Tipos de cambio
 
 | Cambio | Ejemplo | Cómo llega |
 | --- | --- | --- |
 | Web o servidor | una pantalla, una herramienta | deploy de siempre; la app lo ve al recargar |
-| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila, el dueño aprueba la firma, TestFlight la instala |
+| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila, la revisión de cada tres horas la firma y la sube, TestFlight la instala |
 | Capacidad nueva | App Group, HealthKit | la empresa actualiza el App ID; después, versión nueva |
 | Contrato compartido | un campo nuevo de la pasarela | primero el servidor, compatible con versiones viejas; después, la app |
 
