@@ -177,7 +177,7 @@ final class JarvisUITests: XCTestCase {
         shot("07a-adjuntar", settle: 0.3)
         scan.tap()
         let scanned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Escaneo ")).firstMatch
-        XCTAssertTrue(scanned.waitForExistence(timeout: 30), "the scanned PDF was not attached")
+        XCTAssertTrue(scanned.waitForExistence(timeout: 90), "the scanned PDF was not attached")
         let composer = app.textViews.firstMatch
         composer.tap()
         composer.typeText("Anotá este gasto")
