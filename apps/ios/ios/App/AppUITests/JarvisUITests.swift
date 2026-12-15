@@ -327,7 +327,9 @@ final class JarvisUITests: XCTestCase {
 
         XCUIDevice.shared.press(.home)
         shot("25-isla-llamada", settle: 1.5)
-        XCTAssertTrue(liveActivity("JARVIS ·").waitForExistence(timeout: 10), "the call's Live Activity did not start")
+        let callActivity = liveActivity("JARVIS ·")
+        allowLiveActivities()
+        XCTAssertTrue(callActivity.waitForExistence(timeout: 20), "the call's Live Activity did not start")
         shot("26-actividad-llamada", settle: 0.6)
         try speak(into: input, as: "2")
         XCTAssertTrue(springboardText("Te escucho").waitForExistence(timeout: 15), "the call did not hear the owner in the background")
