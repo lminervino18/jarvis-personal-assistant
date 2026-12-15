@@ -206,18 +206,16 @@ final class JarvisUITests: XCTestCase {
         photos.launch()
         let thumbnails = photos.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Photo"))
         XCTAssertTrue(thumbnails.firstMatch.waitForExistence(timeout: 15), "Photos shows no photo")
-        var picked: XCUIElement?
-        for _ in 0..<15 {
+        let share = photos.buttons["Share"].firstMatch
+        for _ in 0..<5 where !share.exists {
             for label in ["Continue", "Not Now"] where photos.buttons[label].isHittable {
                 photos.buttons[label].tap()
             }
-            picked = thumbnails.allElementsBoundByIndex.last { $0.isHittable }
-            if picked != nil { break }
-            Thread.sleep(forTimeInterval: 1)
+            let newest = try XCTUnwrap(thumbnails.allElementsBoundByIndex.last, "Photos shows no photo")
+            newest.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = share.waitForExistence(timeout: 3)
         }
-        try XCTUnwrap(picked, "no photo can be opened").tap()
-        let share = photos.buttons["Share"].firstMatch
-        XCTAssertTrue(share.waitForExistence(timeout: 10), "the photo has no Share button")
+        XCTAssertTrue(share.exists, "the shared photo did not open")
         shot("17-foto")
         share.tap()
         let jarvis = shareTarget()
