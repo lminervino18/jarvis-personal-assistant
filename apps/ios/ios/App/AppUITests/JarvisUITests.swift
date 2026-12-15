@@ -259,7 +259,7 @@ final class JarvisUITests: XCTestCase {
 
         app.activate()
         open("Archivos")
-        let photo = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", ".jp")).firstMatch
+        let photo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Ver ", "desde el celu")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "the shared photo is not in Archivos")
         shot("21-archivos-con-la-foto")
         close("Archivos")
