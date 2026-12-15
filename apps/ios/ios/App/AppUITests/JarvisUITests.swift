@@ -19,10 +19,12 @@ final class JarvisUITests: XCTestCase {
     }
 
     func testWalkThroughTheApp() throws {
+        app.launchEnvironment["JARVIS_SCAN_IMAGE"] = try environment("JARVIS_SCAN_IMAGE")
         app.launch()
         shot("01-launch", settle: 0.4)
         try logIn()
         chat()
+        scanPaper()
         for (index, section) in sections.enumerated() {
             open(section)
             shot(String(format: "%02d-%@", 8 + index, slug(section)))
@@ -59,6 +61,28 @@ final class JarvisUITests: XCTestCase {
         let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Recibido: Hola JARVIS")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the reply never arrived")
         shot("07-reply")
+    }
+
+    /// Scans the synthetic receipt (`apps/ios/fixtures/scan-page.jpg`, handed to the app in place of the camera) and sends it in the chat.
+    private func scanPaper() {
+        app.buttons["Adjuntar o usar Archivos"].tap()
+        let scan = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Escanear papel")).firstMatch
+        XCTAssertTrue(scan.waitForExistence(timeout: 10), "the attach menu offers no scanner")
+        shot("07a-adjuntar", settle: 0.3)
+        scan.tap()
+        let scanned = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Escaneo ")).firstMatch
+        XCTAssertTrue(scanned.waitForExistence(timeout: 30), "the scanned PDF was not attached")
+        let composer = app.textViews.firstMatch
+        composer.tap()
+        composer.typeText("Anotá este gasto")
+        let send = app.buttons["Enviar"]
+        let uploaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter.wait(for: [uploaded], timeout: 30), .completed, "the scanned PDF never finished uploading")
+        shot("07b-escaneo-adjunto")
+        send.tap()
+        let reply = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Recibido: Anotá este gasto")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 30), "JARVIS never answered the scanned paper")
+        shot("07c-escaneo-respuesta")
     }
 
     private func settings() {
