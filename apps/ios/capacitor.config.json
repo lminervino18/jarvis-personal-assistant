@@ -11,7 +11,8 @@
     "backgroundColor": "#04060b",
     "contentInset": "never",
     "scrollEnabled": false,
-    "allowsLinkPreview": false
+    "allowsLinkPreview": false,
+    "handleApplicationNotifications": false
   },
   "plugins": {
     "CapacitorCookies": { "disabled": true },
