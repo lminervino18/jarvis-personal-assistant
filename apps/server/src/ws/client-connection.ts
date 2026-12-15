@@ -19,6 +19,7 @@ import {
 } from "@jarvis/contracts";
 import type { WebSocket } from "ws";
 import type { ConversationStore } from "../conversation/conversation-store.js";
+import type { PhoneActions } from "../phone/phone-actions.js";
 import type { ConversationHub, Subscriber } from "../conversation/hub.js";
 import type { ConversationOrchestrator, Logger } from "../conversation/orchestrator.js";
 import { turnLooksComplete } from "../voice/end-of-turn.js";
@@ -89,6 +90,8 @@ export interface ConnectionDeps {
   speaker?: Pick<SpeakerCheck, "matches" | "enrolled">;
   /** Keeps a count of what each call heard and why it ended. */
   calls?: Pick<CallLog, "record">;
+  /** Hands the iPhone app the actions JARVIS asks of it, and takes its answers. */
+  phone?: Pick<PhoneActions, "attach" | "settle">;
 }
 
 interface Capture {
@@ -155,6 +158,7 @@ export class ClientConnection implements Subscriber {
   private seq = 0;
   private conversationId?: string;
   private unsubscribe?: () => void;
+  private detachPhone?: () => void;
   private outputFormat: AudioFormat | null = null;
   private sendHistory = true;
   private inCall = false;
@@ -195,6 +199,7 @@ export class ClientConnection implements Subscriber {
     clearInterval(this.reauthTimer);
     clearInterval(this.buildWatch?.timer);
     this.unsubscribe?.();
+    this.detachPhone?.();
     for (const capture of this.captures.values()) {
       clearTimeout(capture.timer);
       capture.controller.abort();
@@ -310,6 +315,13 @@ export class ClientConnection implements Subscriber {
         this.deps.onActivityRegister?.(activity);
         return;
       }
+      case "phone.ready":
+        this.detachPhone?.();
+        this.detachPhone = this.deps.phone?.attach({ kinds: new Set(message.kinds), send: (action) => this.send({ type: "phone.action", ...action }) });
+        return;
+      case "phone.result":
+        this.deps.phone?.settle(message.id, message.ok ? { ok: true, result: message.result ?? {} } : { ok: false, error: message.error ?? "No dijo por qué." });
+        return;
       case "task.action":
         return this.onTaskAction(message);
       case "call.state":

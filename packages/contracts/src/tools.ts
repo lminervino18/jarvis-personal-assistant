@@ -247,6 +247,22 @@ export const toolInputs = {
   reminders_cancel: {
     reminderId: EntityId,
   },
+  phone_alarm_set: {
+    at: IsoWithOffset.optional().describe("hora a la que suena la alarma; para despertarse o una hora fija"),
+    minutes: z.number().positive().max(1440).optional().describe("temporizador: suena dentro de estos minutos"),
+    label: z.string().trim().min(1).max(60).optional(),
+  },
+  phone_alarm_list: {},
+  phone_alarm_cancel: {
+    alarmId: EntityId,
+  },
+  phone_reminder_place: {
+    text: z.string().trim().min(1).max(200),
+    on: z.enum(["arrive", "leave"]).describe("al llegar o al salir del lugar"),
+    address: z.string().trim().min(3).max(300).optional().describe("dirección del lugar, completa para encontrarla en el mapa"),
+    here: z.boolean().optional().describe("true para el lugar donde está el iPhone ahora"),
+  },
+  phone_location: {},
   youtube_search: {
     query: z.string().min(1).max(200),
     maxResults: z.number().int().min(1).max(5).optional(),
@@ -650,6 +666,9 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "reminders_create",
   "reminders_update",
   "reminders_cancel",
+  "phone_alarm_set",
+  "phone_alarm_cancel",
+  "phone_reminder_place",
   "task_create",
   "task_feedback",
   "task_control",

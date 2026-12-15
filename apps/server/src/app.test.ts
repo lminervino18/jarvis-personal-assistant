@@ -13,6 +13,7 @@ import { ConversationHub } from "./conversation/hub.js";
 import { ConversationOrchestrator } from "./conversation/orchestrator.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase } from "./db/database.js";
+import { PhoneActions } from "./phone/phone-actions.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
 import { LiveActivityStore } from "./push/live-activities.js";
 import { ScriptedRuntime, type ScriptedReply } from "./runtime/scripted-runtime.js";
@@ -43,6 +44,7 @@ async function startServer(dataDir: string, runtime: ScriptedRuntime, webDistDir
   const store = new ConversationStore(db);
   const hub = new ConversationHub();
   const logger = pino({ level: "silent" });
+  const phone = new PhoneActions(db);
   const app = await buildApp({
     config,
     logger,
@@ -62,6 +64,7 @@ async function startServer(dataDir: string, runtime: ScriptedRuntime, webDistDir
     tts: unavailableTts,
     onDeviceRegister: (device) => new ApnsDeviceStore(db).save(device),
     onActivityRegister: ({ activityId, ...activity }) => new LiveActivityStore(db).register({ id: activityId, ...activity }),
+    phone,
     orchestrator: new ConversationOrchestrator({
       store,
       hub,
@@ -82,7 +85,7 @@ async function startServer(dataDir: string, runtime: ScriptedRuntime, webDistDir
     await app.close();
     db.close();
   };
-  return { app, db, port, stop };
+  return { app, db, port, stop, phone };
 }
 
 async function login(port: number): Promise<string> {
@@ -357,6 +360,28 @@ describe("server", () => {
     expect(new LiveActivityStore(server.db).open()).toEqual([
       { id: "4F2B-77", kind: "build", token: "2b".repeat(32), environment: "sandbox", createdAt: expect.any(String), worked: false },
     ]);
+  });
+
+  it("hands the iPhone app the phone actions it runs, missed ones first, and takes its answers", async () => {
+    const server = await startServer(tempDir(), new ScriptedRuntime());
+    cleanups.push(server.stop);
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    const missed = await server.phone.run("alarm", { at: tomorrow.toISOString() }, { waitMs: 10, expiresAt: tomorrow });
+    const client = await TestClient.connect(server.port, await login(server.port));
+    cleanups.push(() => client.close());
+    await client.hello();
+    client.send({ type: "phone.ready", kinds: ["alarm", "location"] });
+    await client.waitFor("phone.action", (m) => m.id === missed.id && m.kind === "alarm");
+    client.send({ type: "phone.result", id: missed.id, ok: true, result: { scheduled: true } });
+
+    const reading = server.phone.run("location", {}, { waitMs: 5000 });
+    const asked = await client.waitFor("phone.action", (m) => m.kind === "location");
+    client.send({ type: "phone.result", id: asked.id, ok: true, result: { latitude: -34.6, longitude: -58.4 } });
+    expect(await reading).toMatchObject({ state: "done", result: { latitude: -34.6, longitude: -58.4 } });
+    expect(server.phone.find(missed.id)?.state).toBe("done");
+
+    client.send({ type: "phone.ready", kinds: ["nothing"] });
+    await client.waitFor("error", (m) => m.code === "bad_request");
   });
 
   it("skips the history page for clients that opt out in hello", async () => {

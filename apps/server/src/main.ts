@@ -102,6 +102,7 @@ import { AppStore } from "./apps/app-store.js";
 import { SystemMessageFeed } from "./push/live-feed.js";
 import { AgendaStatusSource, PushStatusSource } from "./push/status.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
+import { PhoneActions } from "./phone/phone-actions.js";
 import { registerPhoneRoutes, type ShareTurn } from "./phone/phone-routes.js";
 import { buildActivityContent, LiveActivityStore } from "./push/live-activities.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
@@ -214,9 +215,12 @@ const media =
 const mediaChoices = media ? new MediaChoices(db, media) : undefined;
 const driveUploads = gmail.drive ? new DriveUploads({ db, client: gmail.drive.client, store: transfers, transfersDir, dir: join(config.dataDir, "drive-uploads") }) : undefined;
 
+const phoneActions = new PhoneActions(db);
+
 const services: ToolServices = {
   db,
   timezone: config.timezone,
+  phone: phoneActions,
   backupRetentionDays: Number(process.env.BACKUP_RETENTION_DAYS ?? 30),
   answeringChats: new Set<string>(),
   statusSources: [gmail.statusSource, whatsapp, youtube, connections.statusSource, ...(gmail.driveStatus ? [gmail.driveStatus] : []), ...(gmail.calendarStatus ? [gmail.calendarStatus] : [])],
@@ -736,6 +740,7 @@ const app = await buildApp({
   onPushSubscribe: async (subscription, userAgent) => pushSubscriptions.save(subscription, userAgent),
   onDeviceRegister: (device) => apnsDevices.save(device),
   onActivityRegister: ({ activityId, ...activity }) => liveActivities.register({ id: activityId, ...activity }),
+  phone: phoneActions,
   orchestrator,
 });
 

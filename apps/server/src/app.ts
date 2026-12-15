@@ -40,6 +40,7 @@ export interface AppDeps {
   /** The owner's voiceprint, for dropping other voices in calls. */
   speaker?: ConnectionDeps["speaker"];
   calls?: ConnectionDeps["calls"];
+  phone?: ConnectionDeps["phone"];
   /** Lets integration modules add their own routes (OAuth callbacks, device gateway). */
   registerRoutes?(app: FastifyInstance, helpers: RouteHelpers): Promise<void> | void;
 }
@@ -154,6 +155,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         build: deps.build,
         speaker: deps.speaker,
         calls: deps.calls,
+        phone: deps.phone,
       });
     },
   );

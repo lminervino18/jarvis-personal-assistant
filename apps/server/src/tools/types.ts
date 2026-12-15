@@ -21,12 +21,15 @@ import type { VideoStore } from "../videos/video-store.js";
 import type { EditStore } from "../edits/edit-store.js";
 import type { ChatStudies } from "../integrations/whatsapp/chat-study.js";
 import type { VoiceNoteMaker } from "../voice/voice-note.js";
+import type { PhoneActions } from "../phone/phone-actions.js";
 import type { WebServices } from "./web-tools.js";
 
 /** Per-turn security state: records whether third-party sources were read in the turn. */
 export interface TurnSecurityState {
   tainted: boolean;
   taintSources: Set<string>;
+  /** True when the owner wrote this turn; their location is only read for them. */
+  ownerAuthored?: boolean;
   authorizeWrite?: (tool: ToolName, input: unknown) => Promise<boolean>;
 }
 
@@ -88,6 +91,8 @@ export interface ToolServices {
   answeringChats?: Set<string>;
   /** The name the videos' spoken intro uses («el asistente personal de …»). */
   ownerName?: string;
+  /** What JARVIS asks the owner's iPhone to do: alarms, reminders with a place, the current location. */
+  phone?: PhoneActions;
 }
 
 export interface PlayerCommand {

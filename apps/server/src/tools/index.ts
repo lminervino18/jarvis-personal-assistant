@@ -10,6 +10,7 @@ import { gmailTools } from "./gmail-tools.js";
 import { integrationsStatus, whatsappLinkQr } from "./integrations-tools.js";
 import { memoryTools } from "./memory-tools.js";
 import { pageTools } from "./page-tools.js";
+import { phoneTools } from "./phone-tools.js";
 import { remindersTools } from "./reminders-tools.js";
 import { taskTools } from "./task-tools.js";
 import { videoTools } from "./video-tools.js";
@@ -34,6 +35,7 @@ export const allTools: readonly AnyToolDefinition[] = [
   ...calendarTools,
   ...agreementsTools,
   ...remindersTools,
+  ...phoneTools,
   ...gmailTools,
   ...youtubeTools,
   ...whatsappTools,

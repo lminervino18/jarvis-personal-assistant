@@ -127,6 +127,27 @@ export const ActivityRegisterMessage = z.object({
   environment: z.enum(["sandbox", "production"]),
 });
 
+/** What JARVIS can ask the iPhone app to do: alarms and timers, Apple reminders tied to a place, and one reading of where the owner is. */
+export const PhoneActionKind = z.enum(["alarm", "timer", "alarm_cancel", "place_reminder", "location"]);
+export type PhoneActionKind = z.infer<typeof PhoneActionKind>;
+
+const PhoneValues = z.record(z.string().max(40), z.union([z.string().max(500), z.number(), z.boolean()]));
+
+/** Sent by the iPhone app once connected: the phone actions this version can run. */
+export const PhoneReadyMessage = z.object({
+  type: z.literal("phone.ready"),
+  kinds: z.array(PhoneActionKind).max(10),
+});
+
+/** The iPhone app's answer to a `phone.action`. */
+export const PhoneResultMessage = z.object({
+  type: z.literal("phone.result"),
+  id: Id,
+  ok: z.boolean(),
+  result: PhoneValues.optional(),
+  error: z.string().max(300).optional(),
+});
+
 /** An owner decision on a task card. It never goes through the model. */
 export const TaskActionMessage = z.object({
   type: z.literal("task.action"),
@@ -225,6 +246,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   PushSubscribeMessage,
   DeviceRegisterMessage,
   ActivityRegisterMessage,
+  PhoneReadyMessage,
+  PhoneResultMessage,
   TaskActionMessage,
   BuildListMessage,
   BuildRequestMessage,
@@ -353,6 +376,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   /** What changed in Construir since the last `build.chat` or `build.update`: messages are replaced by id. */
   ServerBase.extend({ type: z.literal("build.update"), messages: z.array(BuildChatMessage).max(300), state: BuildChatState }),
   ServerBase.extend({ type: z.literal("pong"), t: z.number() }),
+  ServerBase.extend({ type: z.literal("phone.action"), id: Id, kind: PhoneActionKind, payload: PhoneValues }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
