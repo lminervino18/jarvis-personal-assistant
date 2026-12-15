@@ -71,8 +71,6 @@ jobs:
           xcrun simctl ui "$device" appearance light
           xcrun simctl keychain "$device" add-root-cert "$TLS_DIR/ca.pem"
           xcrun simctl addmedia "$device" apps/ios/fixtures/share-photo.jpg
-          xcrun simctl spawn "$device" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1 || true
-          xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit.enrollmentChanged || true
           echo "DEVICE=$device" >> "$GITHUB_ENV"
       - name: Walk through the app
         run: |
@@ -89,6 +87,12 @@ jobs:
           ) &
           (
             while true; do
+              if [ -f shots/faceid-enroll ]; then
+                rm -f shots/faceid-enroll
+                xcrun simctl spawn "$DEVICE" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1 >> shots/faceid.log 2>&1
+                xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit.enrollmentChanged >> shots/faceid.log 2>&1
+                echo "$(date +%T) face enrolled" >> shots/faceid.log
+              fi
               if [ -f shots/faceid-match ]; then
                 rm -f shots/faceid-match
                 xcrun simctl spawn "$DEVICE" notifyutil -p com.apple.BiometricKit_Sim.pearl.match >> shots/faceid.log 2>&1

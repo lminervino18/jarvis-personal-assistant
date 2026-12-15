@@ -98,9 +98,11 @@ final class JarvisUITests: XCTestCase {
     }
 
     /// Turns on «Pedir Face ID al abrir» and opens the app again: it stays covered until a face is
-    /// read. The workflow enrolls a face in the simulator and matches it when a test asks. It runs
-    /// last, since the lock stays on.
+    /// read. The workflow enrolls a face in the simulator and matches it when this test asks; earlier,
+    /// an enrolled face lets iOS ask for it to fill the password. It runs last, since the lock stays on.
     func test9LockWithFaceID() throws {
+        save("", as: "faceid-enroll")
+        Thread.sleep(forTimeInterval: 3)
         try launchSignedIn()
         open("Configuración")
         let lock = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "al abrir")).firstMatch
