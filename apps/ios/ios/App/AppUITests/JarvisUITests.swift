@@ -108,6 +108,7 @@ final class JarvisUITests: XCTestCase {
         }
         XCTAssertTrue(logout.isHittable, "the end of Configuración cannot be reached")
         XCTAssertTrue(app.staticTexts["App para iPhone"].exists, "Configuración does not show the app's version")
+        XCTAssertTrue(app.buttons["Revocar App del iPhone"].exists, "Configuración does not list the share access")
         shot("16-configuracion-abajo")
         close("Configuración")
     }
