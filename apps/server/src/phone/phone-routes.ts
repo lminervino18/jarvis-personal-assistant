@@ -5,11 +5,14 @@ import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { MAX_ATTACHMENT_BYTES, type AttachmentStore } from "../attachments/attachment-store.js";
 import { bearerToken } from "../devices/device-gateway.js";
-import type { DeviceStore } from "../devices/device-store.js";
+import type { DeviceScope, DeviceStore } from "../devices/device-store.js";
+import type { BuildActivityContent } from "../push/live-activities.js";
 import type { Transfer, TransferStore } from "../transfers/transfer-store.js";
 
 /** The name of the token the iPhone app keeps for its extensions; a new one replaces the old. */
 export const PHONE_APP_NAME = "App del iPhone";
+/** What the app's token is for: sending what the owner shares, and the widgets' glance at Construir. */
+export const PHONE_SCOPES: DeviceScope[] = ["capture", "glance"];
 
 const PHONE_RATE_LIMIT = { max: 30, timeWindow: "1 minute" };
 const IDEMPOTENCY_MS = 10 * 60_000;
@@ -46,6 +49,8 @@ export interface PhoneRoutesDeps {
   transfersDir: string;
   attachments: AttachmentStore;
   share(turn: ShareTurn): void;
+  /** Construir as its Live Activity shows it, when this server runs Construir. */
+  glance?(): BuildActivityContent;
   now?(): Date;
 }
 
@@ -62,12 +67,19 @@ export function registerPhoneRoutes(app: FastifyInstance, helpers: RouteHelpers,
   app.post("/api/phone/token", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
     deps.devices.revokeNamed(PHONE_APP_NAME, now());
-    const { token } = deps.devices.create(PHONE_APP_NAME, now(), ["capture"]);
+    const { token } = deps.devices.create(PHONE_APP_NAME, now(), PHONE_SCOPES);
     return reply.code(201).send({ token });
   });
 
   app.get("/api/phone/check", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
-    return capturer(request) ? reply.code(204).send() : reply.code(401).send({ error: "unauthorized" });
+    const device = deps.devices.authenticate(bearerToken(request), now());
+    const current = device?.scopes && PHONE_SCOPES.every((scope) => device.scopes?.includes(scope));
+    return current ? reply.code(204).send() : reply.code(401).send({ error: "unauthorized" });
+  });
+
+  app.get("/api/phone/glance", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
+    if (!deps.devices.authorize(bearerToken(request), "glance", now())) return reply.code(401).send({ error: "unauthorized" });
+    return { build: deps.glance?.() ?? null, at: now().toISOString() };
   });
 
   app.post("/api/phone/capture", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {

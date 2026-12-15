@@ -26,7 +26,8 @@ async function revokeDevice(id: string): Promise<boolean> {
 }
 
 function kind(device: DeviceAccess): string {
-  return device.scopes ? "Compartir con JARVIS" : "Terminal de voz";
+  if (!device.scopes) return "Terminal de voz";
+  return device.scopes.includes("glance") ? "Compartir y widgets" : "Compartir con JARVIS";
 }
 
 /** When the device last reached JARVIS, in the owner's own time zone. */

@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
 
 /** What a phone token may do over HTTP. A device without scopes is a voice terminal with the full socket. */
-export type DeviceScope = "capture";
+export type DeviceScope = "capture" | "glance";
 
 export interface DeviceRecord {
   id: string;

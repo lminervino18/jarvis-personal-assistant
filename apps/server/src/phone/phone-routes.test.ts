@@ -8,6 +8,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import { DeviceStore } from "../devices/device-store.js";
 import { TransferStore } from "../transfers/transfer-store.js";
 import { PHONE_APP_NAME, registerPhoneRoutes, type ShareTurn } from "./phone-routes.js";
+import type { BuildActivityContent } from "../push/live-activities.js";
 
 const OWNER = { cookie: "session=owner" };
 const NOW = new Date("2026-12-14T20:00:00Z");
@@ -17,7 +18,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup() {
+async function setup(build?: BuildActivityContent) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-phone-"));
   const db = openMigratedDatabase(":memory:");
   const devices = new DeviceStore(db);
@@ -31,6 +32,7 @@ async function setup() {
     transfersDir: dir,
     attachments,
     share: (turn) => turns.push(turn),
+    ...(build ? { glance: () => build } : {}),
     now: () => NOW,
   });
   const base = await app.listen({ port: 0, host: "127.0.0.1" });
@@ -46,6 +48,25 @@ async function setup() {
   };
   return { db, devices, transfers, attachments, turns, call, newToken, share, phoneFile };
 }
+
+describe("the widgets' glance", () => {
+  it("shows Construir as its Live Activity does, only to a token that carries the glance", async () => {
+    const env = await setup({ status: "working", activity: "Corriendo los tests", done: 2, total: 5 });
+    const token = await env.newToken();
+    const glance = await env.call("/api/phone/glance", { headers: { authorization: `Bearer ${token}` } });
+    expect(await glance.json()).toEqual({ build: { status: "working", activity: "Corriendo los tests", done: 2, total: 5 }, at: NOW.toISOString() });
+    const old = env.devices.create("App del iPhone", NOW, ["capture"]).token;
+    expect((await env.call("/api/phone/glance", { headers: { authorization: `Bearer ${old}` } })).status).toBe(401);
+    expect((await env.call("/api/phone/glance", { headers: OWNER })).status).toBe(401);
+  });
+
+  it("asks the app for a new token when its own lacks the glance", async () => {
+    const env = await setup();
+    const old = env.devices.create("App del iPhone", NOW, ["capture"]).token;
+    expect((await env.call("/api/phone/check", { headers: { authorization: `Bearer ${old}` } })).status).toBe(401);
+    expect((await env.call("/api/phone/check", { headers: { authorization: `Bearer ${await env.newToken()}` } })).status).toBe(204);
+  });
+});
 
 describe("the phone's token", () => {
   it("is given only with the owner's session, and a new one replaces the old", async () => {

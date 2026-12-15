@@ -101,7 +101,7 @@ import { SystemMessageFeed } from "./push/live-feed.js";
 import { AgendaStatusSource, PushStatusSource } from "./push/status.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
 import { registerPhoneRoutes, type ShareTurn } from "./phone/phone-routes.js";
-import { LiveActivityStore } from "./push/live-activities.js";
+import { buildActivityContent, LiveActivityStore } from "./push/live-activities.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
@@ -666,7 +666,14 @@ const app = await buildApp({
       ...(mediaChoices ? { choices: mediaChoices } : {}),
       phoneUploader: (request) => devices.authorize(bearerToken(request), "capture") !== undefined,
     });
-    registerPhoneRoutes(instance, helpers, { devices, transfers, transfersDir, attachments, share: (turn) => void shareTurn(turn) });
+    registerPhoneRoutes(instance, helpers, {
+      devices,
+      transfers,
+      transfersDir,
+      attachments,
+      share: (turn) => void shareTurn(turn),
+      ...(buildChat ? { glance: () => buildActivityContent(buildChat.state()) } : {}),
+    });
     media?.resume();
     driveUploads?.start();
     setInterval(() => {

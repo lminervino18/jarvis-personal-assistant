@@ -11,6 +11,7 @@ describe("DevicesGroup", () => {
     expect(html).toContain("App del iPhone");
     expect(html).toContain("Compartir con JARVIS · Todavía sin usar");
     expect(html).toContain("Terminal de voz");
+    expect(renderToStaticMarkup(<DevicesGroup initialDevices={[{ ...phone, scopes: ["capture", "glance"] }]} />)).toContain("Compartir y widgets");
     expect(html).toContain('aria-label="Revocar App del iPhone"');
     expect(html).toContain('aria-label="Revocar ARC"');
   });
