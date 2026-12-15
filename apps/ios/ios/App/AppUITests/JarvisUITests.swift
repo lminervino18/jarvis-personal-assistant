@@ -55,6 +55,36 @@ final class JarvisUITests: XCTestCase {
         try buildActivity()
     }
 
+    /// Turns on «Pedir Face ID al abrir» and opens the app again: it stays covered until a face is
+    /// read. The workflow enrolls a face in the simulator and matches it when a test asks.
+    func test7LockWithFaceID() throws {
+        try launchSignedIn()
+        open("Configuración")
+        let lock = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "al abrir")).firstMatch
+        XCTAssertTrue(lock.waitForExistence(timeout: 15), "Configuración does not offer the lock")
+        for _ in 0..<6 where !lock.isHittable {
+            app.swipeUp()
+        }
+        guard lock.label.contains("Face ID"), lock.isEnabled else {
+            throw XCTSkip("the simulator offers no Face ID: «\(lock.label)»")
+        }
+        shot("40-bloqueo-apagado")
+        lock.tap()
+        allowFaceID()
+        matchFace { (lock.value as? String) == "1" }
+        XCTAssertEqual(lock.value as? String, "1", "the lock did not turn on")
+        shot("41-bloqueo-encendido")
+        app.terminate()
+        app.launch()
+        let cover = app.descendants(matching: .any)["jarvis-lock"]
+        XCTAssertTrue(cover.waitForExistence(timeout: 15), "the app opened without asking for Face ID")
+        shot("42-bloqueada", settle: 0.4)
+        matchFace { !cover.exists }
+        XCTAssertTrue(cover.waitForNonExistence(timeout: 10), "Face ID did not unlock the app")
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the chat did not show after unlocking")
+        shot("43-desbloqueada")
+    }
+
     /// Opens the app on the chat, signing in again only when the session from the first test was lost.
     private func launchSignedIn() throws {
         app.launchEnvironment["JARVIS_SCAN_IMAGE"] = try environment("JARVIS_SCAN_IMAGE")
@@ -138,6 +168,28 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Revocar App del iPhone"].exists, "Configuración does not list the share access")
         shot("16-configuracion-abajo")
         close("Configuración")
+    }
+
+    private func allowFaceID() {
+        for source in [springboard, app] {
+            let allow = source.alerts.buttons["OK"]
+            if allow.waitForExistence(timeout: 5) {
+                shot("40b-permiso-face-id", settle: 0.3)
+                allow.tap()
+                return
+            }
+        }
+    }
+
+    /// Asks the workflow to show the simulator a matching face, again while `done` is still false.
+    private func matchFace(until done: () -> Bool) {
+        for _ in 0..<4 {
+            Thread.sleep(forTimeInterval: 2)
+            if done() { return }
+            save("", as: "faceid-match")
+            Thread.sleep(forTimeInterval: 2)
+            if done() { return }
+        }
     }
 
     private func openFromNotification() {
