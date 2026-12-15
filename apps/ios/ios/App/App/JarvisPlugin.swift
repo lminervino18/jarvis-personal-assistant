@@ -14,6 +14,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pushStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "takeOpened", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enablePush", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setBadge", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startBuildActivity", returnType: CAPPluginReturnPromise),
@@ -72,6 +73,12 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func pushStatus(_ call: CAPPluginCall) {
         PushCenter.shared.status { call.resolve(["status": $0]) }
+    }
+
+    @objc func takeOpened(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            call.resolve(PushCenter.shared.takeOpened().map { ["url": $0] } ?? [:])
+        }
     }
 
     @objc func enablePush(_ call: CAPPluginCall) {

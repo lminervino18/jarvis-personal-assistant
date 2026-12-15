@@ -27,12 +27,12 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
 
     private var waiting: [(Result<String, Error>) -> Void] = []
     private var attempt = 0
-    private var pendingURL: String?
+    private static let keepTap: TimeInterval = 60
+    private var pending: (url: String, at: Date)?
 
     var onOpen: ((String) -> Void)? {
         didSet {
-            guard let onOpen, let url = pendingURL else { return }
-            pendingURL = nil
+            guard let onOpen, let url = pending?.url else { return }
             onOpen(url)
         }
     }
@@ -108,8 +108,17 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Opens a JARVIS path in the web app, now or as soon as it listens.
+    /// Opens a JARVIS path in the web app. The path also waits a minute for a page to take it: iOS may
+    /// have reloaded the page while the app was in the background, and the event goes to the old one.
     func open(_ url: String) {
-        if let onOpen { onOpen(url) } else { pendingURL = url }
+        pending = (url, Date())
+        onOpen?(url)
+    }
+
+    /// The path a tap asked to open in the last minute that no page took yet; taking it clears it.
+    func takeOpened() -> String? {
+        defer { pending = nil }
+        guard let pending, Date().timeIntervalSince(pending.at) < Self.keepTap else { return nil }
+        return pending.url
     }
 }
