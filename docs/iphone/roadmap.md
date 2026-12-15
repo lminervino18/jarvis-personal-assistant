@@ -70,6 +70,8 @@ Estado al 2026-12-14: actividad en vivo de Construir (en main). Cada pedido que 
 - `buen-dia`, `cierre-del-dia`, `alarmas-reales`, `recordatorios-apple`, `agenda-en-calendario`
 - `spotlight`, `contactos`, `ubicacion-puntual`, `salud-en-resumen`, `airpods-conectar`, `esp32-bluetooth` (cuando exista el ARC)
 
+Estado al 2026-12-15: `spotlight` (archivos y publicaciones en la búsqueda del iPhone), y `buen-dia` y `cierre-del-dia` como acciones para las automatizaciones; `airpods-conectar` usa «Hablar con JARVIS». `agenda-en-calendario` ya llega por el calendario «JARVIS» de Google (`google-calendar-sync.ts`) si esa cuenta está en el iPhone; escribirlo además por EventKit lo duplicaría. Faltan, porque necesitan la cola `phone_actions` o mensajes nuevos en `packages/contracts` (dueño único): `alarmas-reales`, `recordatorios-apple` con lugar, `ubicacion-puntual` y la actividad en vivo de creaciones (`live_activities.kind`). `contactos` va aparte.
+
 Fuera del plan por decisión o por el modelo de iPhone: ver `decisions.md`.
 
 ## Reclasificación del plan anterior
