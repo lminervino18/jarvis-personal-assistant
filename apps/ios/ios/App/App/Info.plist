@@ -41,6 +41,8 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>JARVIS usa la cámara cuando escaneás un papel para mandárselo.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>JARVIS usa el micrófono cuando le hablás o estás en una llamada con él.</string>
 	<key>UISupportedInterfaceOrientations~ipad</key>

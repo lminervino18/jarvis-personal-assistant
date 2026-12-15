@@ -24,6 +24,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "finishUtterance", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopReply", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "callStatus", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "scanDocument", returnType: CAPPluginReturnPromise),
     ]
 
     private static var apnsEnvironment: String {
@@ -59,7 +60,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call"],
+            "features": ["call", "scan"],
         ])
     }
 
@@ -153,6 +154,22 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func callStatus(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             call.resolve(NativeCall.shared.status.map(Self.payload) ?? ["active": false])
+        }
+    }
+
+    @objc func scanDocument(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let presenter = self.bridge?.viewController else { return call.reject("No pude abrir el escáner.", "unavailable") }
+            DocumentScanner.shared.scan(from: presenter) { result in
+                switch result {
+                case .success(let document?):
+                    call.resolve(["pdf": document.pdf.base64EncodedString(), "pages": document.pages])
+                case .success(nil):
+                    call.resolve([:])
+                case .failure:
+                    call.reject("No pude escanear el papel.", "scan_failed")
+                }
+            }
         }
     }
 
