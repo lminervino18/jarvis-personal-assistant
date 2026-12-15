@@ -49,7 +49,14 @@ Para prenderla, cuando la app esté instalada y haya un token real:
 2. Dejar el `.p8` en el servidor fuera del repositorio y del volumen de datos, legible solo por el worker, y montarlo en `/run/secrets/apns.p8`.
 3. Cargar `APNS_KEY_ID`, `APNS_TEAM_ID` y `APNS_KEY_FILE` en el entorno y recrear el worker.
 
-Falta para TestFlight: el certificado Apple Distribution (CSR del dueño, `.cer` del titular) y los perfiles App Store de cada App ID.
+Firma armada el 2026-12-15 en el repositorio privado `jarvis-signing`:
+- El titular devolvió el certificado Apple Distribution de JARVIS y los perfiles App Store de la app, la extensión de compartir y los widgets, con `aps-environment` de producción y TestFlight. El `.p12` tiene la clave que corresponde al certificado (vence el 2027-12-15).
+- Están como secretos del entorno `testflight`, que solo acepta la rama `main`. GitHub no permite aprobación por toque en un repositorio privado del plan gratis, y la decisión del 2026-12-11 tampoco la pide.
+- El workflow toma el archivo que deja el job `archive` de `ios.yml` en `main`, lo firma con `xcodebuild -exportArchive`, comprueba en cada parte la firma de distribución, el App Group, `get-task-allow` apagado y `aps-environment` de producción, y lo sube con la API de subida de builds de App Store Connect.
+- Cada tres horas un job barato en Ubuntu busca una build nueva de `main` y firma solo si no tiene la etiqueta `testflight/<build>`.
+- Todo lo que corre está escrito en el archivo del workflow. El token de GitHub de JARVIS tiene solo el permiso `repo`, sin `workflow`, así que puede leer ese repositorio pero no cambiar lo que se ejecuta con los secretos.
+
+Falta la clave de App Store Connect del dueño: individual, rol Developer, limitada a JARVIS. `altool` y `xcodebuild` no aceptan claves individuales; por eso la subida usa la API REST (`buildUploads`), que sí. Antes de cada subida el workflow lista `GET /v1/apps` y rechaza la clave si ve otra app. Con la clave cargada (variable `ASC_KEY_ID`, secreto `ASC_KEY`), la primera subida confirma el checksum que pide Apple al cerrar el archivo.
 
 ## Distribución
 
@@ -99,7 +106,7 @@ push a main con apps/ios/** ─► CI compila sin firmar
 - **La clave APNs** va al `.env` del servidor por el mismo camino que los demás secretos (`docs/deploy.md`), nunca por el chat ni por Git.
 - **Alternativa: Xcode Cloud de la empresa.** Ningún secreto sale de Apple y trae 25 horas de compilación por mes con la membresía. La empresa tendría que conectar el repositorio a su cuenta y la configuración inicial puede requerir una Mac. Queda como opción si la empresa prefiere que la firma no salga de su cuenta.
 
-**A verificar en la etapa E:** que firmar un archivo compilado sin firma conserve los permisos (push, App Group). Si no los conserva, el entorno de firma compila desde el mismo commit después de comprobar que el proyecto no tiene fases de script ni paquetes con plugins de compilación, y genera antes los pesos del detector de voz con `apps/ios/scripts/silero-weights.mjs`.
+**A verificar en la primera firma:** que firmar el archivo compilado con firma ad hoc conserve los permisos (push, App Group). El archivo ya los lleva (`archive-entitlements.mjs`) y el workflow los comprueba después de firmar. Si no los conserva, el entorno de firma compila desde el mismo commit después de comprobar que el proyecto no tiene fases de script ni paquetes con plugins de compilación, y genera antes los pesos del detector de voz con `apps/ios/scripts/silero-weights.mjs`.
 
 ## Tipos de cambio
 
