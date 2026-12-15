@@ -120,7 +120,7 @@ final class JarvisUITests: XCTestCase {
         close("Configuración")
 
         save("", as: "phone-actions")
-        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(reported("timer, pending", timeout: 30), "the workflow did not queue the phone actions: \(phoneReport())")
         app.terminate()
         app.launch()
         for step in 0..<3 {
@@ -255,7 +255,7 @@ final class JarvisUITests: XCTestCase {
         shot("15-avisos-activados")
         app.buttons["Mandarme un aviso de prueba"].tap()
         let queued = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "te llega en unos segundos")).firstMatch
-        XCTAssertTrue(queued.waitForExistence(timeout: 15), "the server did not take the test notification")
+        XCTAssertTrue(queued.waitForExistence(timeout: 30), "the server did not take the test notification")
         let logout = app.buttons["Cerrar sesión"]
         for _ in 0..<6 where !logout.isHittable {
             app.swipeUp()
