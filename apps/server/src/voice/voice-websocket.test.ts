@@ -283,7 +283,7 @@ describe("voice over the WebSocket with fixture providers", () => {
     client.begin(conversationId, turnId, { transcriber: "device" });
     client.sendFrames(turnId, 1);
     client.send({ type: "audio.pause", turnId });
-    client.send({ type: "audio.transcript", turnId, text: "Poneme una alarma a las siete." });
+    client.send({ type: "audio.transcript", turnId, text: "Poneme una alarma a las siete.", audioMs: 1000 });
     const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
     expect(final.text).toBe("Poneme una alarma a las siete.");
     await client.waitFor("turn.end", (m) => m.turnId === turnId);

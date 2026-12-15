@@ -24,10 +24,10 @@ describe("DeviceCapture", () => {
     const device = new DeviceCapture(server, 16000);
     device.push(new Uint8Array(32000));
     const pause = device.peek();
-    device.hear(" Poneme una alarma ", false);
+    device.hear(" Poneme una alarma ", 1000, false);
     expect(await pause).toMatchObject({ text: "Poneme una alarma", provider: "iphone", audioMs: 1000 });
     const end = device.finish();
-    device.hear("Poneme una alarma a las siete", true);
+    device.hear("Poneme una alarma a las siete", 1000, true);
     expect((await end).text).toBe("Poneme una alarma a las siete");
     expect(server.pushed).toHaveLength(1);
     expect(server.peek).not.toHaveBeenCalled();
@@ -36,7 +36,7 @@ describe("DeviceCapture", () => {
 
   it("uses the final text that came before the server asked for it", async () => {
     const device = new DeviceCapture(serverCapture(), 16000);
-    device.hear("Listo", true);
+    device.hear("Listo", 0, true);
     expect((await device.finish()).text).toBe("Listo");
     expect((await device.peek()).text).toBe("Listo");
   });
@@ -50,7 +50,17 @@ describe("DeviceCapture", () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect((await pause).text).toBe("lo que oyó el server");
     expect((await end).text).toBe("todo lo que oyó el server");
-    device.hear("tarde", true);
+    device.hear("tarde", 0, true);
+  });
+
+  it("ignores a late text for an earlier pause and waits for the one that covers the latest audio", async () => {
+    const device = new DeviceCapture(serverCapture(), 16000);
+    device.push(new Uint8Array(16000));
+    device.push(new Uint8Array(16000));
+    const pause = device.peek();
+    device.hear("Poneme", 500, false);
+    device.hear("Poneme una alarma", 1000, false);
+    expect((await pause).text).toBe("Poneme una alarma");
   });
 
   it("leaves the part said by others to the server, which can cut the audio", async () => {
@@ -64,9 +74,9 @@ describe("DeviceCapture", () => {
     vi.useFakeTimers();
     const device = new DeviceCapture(serverCapture(), 16000, 1500);
     const end = device.finish();
-    device.hear("a medias", false);
+    device.hear("a medias", 0, false);
     await vi.advanceTimersByTimeAsync(100);
-    device.hear("a medias y completo", true);
+    device.hear("a medias y completo", 0, true);
     expect((await end).text).toBe("a medias y completo");
   });
 });

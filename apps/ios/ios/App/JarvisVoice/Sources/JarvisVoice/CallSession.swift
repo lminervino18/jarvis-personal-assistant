@@ -70,6 +70,8 @@ public final class CallSession: VoiceLoopHandlers {
     private var serverState = "idle"
     private var activeTurn: UUID?
     private var captureTurn: UUID?
+    /// Samples of the current utterance the server got, which is what each of the phone's texts covers.
+    private var captureSamples = 0
     private var bargeCandidate: UUID?
     private var silenced: [UUID] = []
     private var muted = false
@@ -249,6 +251,7 @@ public final class CallSession: VoiceLoopHandlers {
         if transcriber != nil { begin["transcriber"] = "device" }
         guard link?.send(begin) == true else { return false }
         captureTurn = turnId
+        captureSamples = 0
         transcriber?.begin(turnId: turnId)
         if overReply {
             bargeCandidate = turnId
@@ -261,6 +264,7 @@ public final class CallSession: VoiceLoopHandlers {
     public func voiceFrame(_ frame: [Int16]) {
         guard let captureTurn else { return }
         if link?.sendAudio(turnId: captureTurn, pcm: AudioFrame.bytes(of: frame)) == true {
+            captureSamples += frame.count
             transcriber?.feed(frame)
             return
         }
@@ -348,8 +352,9 @@ public final class CallSession: VoiceLoopHandlers {
 
     /// Sends what the phone heard of `turnId`, when it transcribes the call itself.
     private func transcribe(_ turnId: UUID, final: Bool) {
+        let audioMs = captureSamples * 1000 / 16000
         transcriber?.checkpoint(final: final) { [weak self] text in
-            var message: [String: Any] = ["type": "audio.transcript", "turnId": turnId.wire, "text": String(text.prefix(4000))]
+            var message: [String: Any] = ["type": "audio.transcript", "turnId": turnId.wire, "text": String(text.prefix(4000)), "audioMs": audioMs]
             if final { message["final"] = true }
             self?.link?.send(message)
         }

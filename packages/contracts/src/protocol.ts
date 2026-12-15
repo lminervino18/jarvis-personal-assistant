@@ -57,11 +57,15 @@ export const AudioBeginMessage = z.object({
   transcriber: z.literal("device").optional(),
 });
 
-/** What the phone heard up to a pause, or the whole utterance when `final`, for a capture it transcribes. */
+/**
+ * What the phone heard up to a pause, or the whole utterance when `final`, for a capture it transcribes.
+ * `audioMs` is how much of the utterance's audio the text covers, so a late text never answers a later pause.
+ */
 export const AudioTranscriptMessage = z.object({
   type: z.literal("audio.transcript"),
   turnId: Id,
   text: z.string().max(4000),
+  audioMs: z.number().int().min(0).max(3_600_000),
   final: z.boolean().optional(),
 });
 

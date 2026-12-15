@@ -146,6 +146,11 @@ final class CallSessionTests: XCTestCase {
         let words = link.sent.filter { $0["type"] as? String == "audio.transcript" }
         XCTAssertEqual(words.map { $0["text"] as? String }, ["Poneme una alarma", "Poneme una alarma"])
         XCTAssertEqual(words.map { $0["turnId"] as? String }, [turnId.wire, turnId.wire])
+        let covered = words.compactMap { $0["audioMs"] as? Int }
+        XCTAssertEqual(covered.count, 2)
+        XCTAssertGreaterThan(covered[0], 0)
+        XCTAssertLessThanOrEqual(covered[0], covered[1])
+        XCTAssertLessThanOrEqual(covered[1], link.audio.count * 20)
         XCTAssertTrue(words.allSatisfy { $0["final"] == nil })
         session.receive(["type": "state", "state": "transcribing", "turnId": turnId.wire])
         XCTAssertEqual(transcriber.cancels, 1)

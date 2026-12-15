@@ -279,7 +279,7 @@ export class ClientConnection implements Subscriber {
       case "audio.pause":
         return message.tentative ? this.onTentativePause(message.turnId) : this.onAudioPause(message.turnId);
       case "audio.transcript":
-        return this.captures.get(message.turnId)?.device?.hear(message.text, message.final === true);
+        return this.captures.get(message.turnId)?.device?.hear(message.text, message.audioMs, message.final === true);
       case "audio.resume":
         return this.onAudioResume(message.turnId);
       case "turn.cancel": {

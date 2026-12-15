@@ -3,6 +3,8 @@ import type { SpeechCapture, TranscriptResult } from "./types.js";
 
 /** How long the server waits for the phone's text before transcribing the audio itself. */
 const DEVICE_WAIT_MS = 1500;
+/** Slack between the audio the phone says a text covers and what the server received, in ms. */
+const COVERAGE_SLACK_MS = 60;
 const PROVIDER = "iphone";
 
 /**
@@ -13,7 +15,7 @@ const PROVIDER = "iphone";
 export class DeviceCapture implements SpeechCapture {
   private bytes = 0;
   private final?: string;
-  private waiters: { final: boolean; resolve: (text: string) => void }[] = [];
+  private waiters: { final: boolean; needMs: number; resolve: (text: string) => void }[] = [];
 
   constructor(
     private readonly fallback: SpeechCapture,
@@ -21,8 +23,11 @@ export class DeviceCapture implements SpeechCapture {
     private readonly waitMs = DEVICE_WAIT_MS,
   ) {}
 
-  /** Takes the phone's text: a pause's answers the oldest pending peek, the final one everything still waiting. */
-  hear(text: string, final: boolean): void {
+  /**
+   * Takes the phone's text: a pause's answers the oldest peek it covers, so a late text for an earlier
+   * pause is ignored; the final one answers everything still waiting.
+   */
+  hear(text: string, audioMs: number, final: boolean): void {
     const words = text.trim();
     if (final) {
       this.final = words;
@@ -31,7 +36,7 @@ export class DeviceCapture implements SpeechCapture {
       for (const waiter of waiting) waiter.resolve(words);
       return;
     }
-    const peek = this.waiters.find((waiter) => !waiter.final);
+    const peek = this.waiters.find((waiter) => !waiter.final && audioMs + COVERAGE_SLACK_MS >= waiter.needMs);
     if (!peek) return;
     this.waiters = this.waiters.filter((waiter) => waiter !== peek);
     peek.resolve(words);
@@ -66,6 +71,7 @@ export class DeviceCapture implements SpeechCapture {
     return new Promise<TranscriptResult>((resolve, reject) => {
       const waiter = {
         final,
+        needMs: pcmDurationMs(this.bytes, this.sampleRate),
         resolve: (text: string) => {
           clearTimeout(timer);
           resolve(this.result(text, performance.now() - startedAt));
