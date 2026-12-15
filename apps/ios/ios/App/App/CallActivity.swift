@@ -1,9 +1,11 @@
 import ActivityKit
 import JarvisVoice
+import OSLog
 
 /// Shows the call on the Lock Screen and in the Dynamic Island while it runs. Main queue only.
 final class CallActivity {
     static let shared = CallActivity()
+    private static let log = Logger(subsystem: "com.lminervino18.jarvis", category: "call-activity")
 
     private var activity: Activity<CallActivityAttributes>?
     private var shown: CallActivityAttributes.ContentState?
@@ -25,13 +27,21 @@ final class CallActivity {
             Task { await activity.update(content) }
             return
         }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        activity = try? Activity.request(attributes: CallActivityAttributes(startedAt: .now), content: content, pushType: nil)
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            return Self.log.notice("call Live Activity off for the app")
+        }
+        do {
+            activity = try Activity.request(attributes: CallActivityAttributes(startedAt: .now), content: content, pushType: nil)
+            Self.log.notice("call Live Activity started")
+        } catch {
+            Self.log.error("call Live Activity failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func end() {
         shown = nil
         guard let activity else { return }
+        Self.log.notice("call Live Activity ended")
         self.activity = nil
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
     }

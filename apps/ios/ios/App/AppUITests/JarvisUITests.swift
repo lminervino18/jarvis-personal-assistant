@@ -15,6 +15,8 @@ final class JarvisUITests: XCTestCase {
     override func record(_ issue: XCTIssue) {
         let test = name.split(separator: " ").last.map { String($0.dropLast()) } ?? "test"
         save(app.debugDescription, as: "failure-\(test)-tree.txt")
+        save(springboard.debugDescription, as: "failure-\(test)-springboard.txt")
+        shot("failure-\(test)", settle: 0)
         if photos.state == .runningForeground { save(photos.debugDescription, as: "failure-\(test)-photos-tree.txt") }
         super.record(issue)
     }

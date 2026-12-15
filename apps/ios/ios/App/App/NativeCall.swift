@@ -115,7 +115,7 @@ final class NativeCall {
         closing = false
         session = CallSession(link: connection, speaker: audio, detectors: sileroDetectors(model)) { [weak self] in self?.changed($0) }
         connection.connect()
-        Self.log.info("call started")
+        Self.log.notice("call started")
         return .success(())
     }
 

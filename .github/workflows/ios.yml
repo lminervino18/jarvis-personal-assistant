@@ -117,6 +117,7 @@ jobs:
         if: always()
         run: |
           xcrun simctl spawn "$DEVICE" log show --last 20m --predicate 'process == "App" OR process == "JarvisShare"' --style compact > shots/app.log 2>&1 || true
+          xcrun simctl spawn "$DEVICE" log show --last 30m --info --predicate 'subsystem == "com.lminervino18.jarvis"' --style compact > shots/jarvis.log 2>&1 || true
           xcrun simctl spawn "$DEVICE" log show --last 20m --predicate 'subsystem == "com.apple.UserNotifications" AND eventMessage CONTAINS "jarvis"' --style compact > shots/notifications.log 2>&1 || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
