@@ -1,5 +1,6 @@
 import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
+import { DevicesGroup } from "./DevicesGroup.js";
 import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { RowIcon, SettingsSection } from "./SettingsParts.js";
@@ -159,6 +160,12 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       {!demo && (
         <SettingsSection title="Conexiones" caption="Las cuentas que Jarvis puede usar por vos.">
           <ConnectionsGroup />
+        </SettingsSection>
+      )}
+
+      {!demo && (
+        <SettingsSection title="Dispositivos" caption="Los que entran a Jarvis con su propio acceso, sin tu sesión.">
+          <DevicesGroup />
         </SettingsSection>
       )}
 
