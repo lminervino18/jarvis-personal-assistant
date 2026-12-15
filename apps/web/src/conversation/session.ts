@@ -116,7 +116,8 @@ export interface SessionDeps {
 export interface NativeCall {
   /** False when this version of the app cannot run the call. */
   supported(): Promise<boolean>;
-  start(conversationId: string): Promise<void>;
+  /** Joins the conversation in a call; `opener` is said for the owner once it is up, or in the call already running. */
+  start(conversationId: string, opener?: string): Promise<void>;
   end(): void;
   setMuted(muted: boolean): void;
   finishUtterance(): void;
@@ -198,6 +199,7 @@ export class Session {
   private speakerOn = readSpeakerPreference();
   private callActive = false;
   private callRequested = false;
+  private callOpener: string | undefined;
   private pendingLiveActivity: ActivityRegistration | undefined;
   private callMuted = false;
   private appCall: NativeCallState | null = null;
@@ -347,10 +349,10 @@ export class Session {
     await this.openMicrophone(INITIAL_LISTEN_MS);
   }
 
-  /** Hands-free conversation: the microphone stays open and every reply is spoken until the call ends. */
-  async startCall(): Promise<void> {
+  /** Hands-free conversation: the microphone stays open and every reply is spoken until the call ends. `opener` is sent as the owner's first turn, so JARVIS speaks first. */
+  async startCall(opener?: string): Promise<void> {
     if (this.callActive) return;
-    if (this.deps.nativeCall && (await this.startAppCall(this.deps.nativeCall))) return;
+    if (this.deps.nativeCall && (await this.startAppCall(this.deps.nativeCall, opener))) return;
     this.engine?.stopClip?.();
     this.callActive = true;
     this.callMuted = false;
@@ -359,24 +361,37 @@ export class Session {
     if (!this.micOpen) this.callActive = false;
     this.client.send({ type: "call.state", active: this.callActive });
     if (this.callActive) this.holdScreen();
+    if (this.callActive && opener) this.sendText(opener);
     this.emit();
   }
 
-  /** Starts a call as soon as the connection allows: the app can be asked for one before it connects. */
-  requestCall(): void {
-    if (this.callActive) return;
+  /** Starts a call as soon as the connection allows: the app can be asked for one before it connects. With a call running, `opener` is said in it. */
+  requestCall(opener?: string): void {
+    if (this.callActive) {
+      if (opener) this.sayInCall(opener);
+      return;
+    }
+    this.callOpener = opener;
     if (this.status === "ready") this.startRequestedCall();
     else this.callRequested = true;
   }
 
   private startRequestedCall(): void {
     this.callRequested = false;
-    if (this.capabilities?.stt) void this.startCall();
+    const opener = this.callOpener;
+    this.callOpener = undefined;
+    if (this.capabilities?.stt) void this.startCall(opener);
     else this.setNotice("warning", "Las llamadas no están disponibles ahora.");
   }
 
+  private sayInCall(opener: string): void {
+    const conversationId = this.client.conversationId;
+    if (!this.appCall) this.sendText(opener);
+    else if (conversationId) void this.deps.nativeCall?.start(conversationId, opener).catch(() => undefined);
+  }
+
   /** Inside the iPhone app the call runs natively; answers false when this version of the app cannot. */
-  private async startAppCall(native: NativeCall): Promise<boolean> {
+  private async startAppCall(native: NativeCall, opener?: string): Promise<boolean> {
     const conversationId = this.client.conversationId;
     if (!conversationId || !(await native.supported().catch(() => false))) return false;
     if (this.callActive) return true;
@@ -385,7 +400,7 @@ export class Session {
     this.appCallEnding = false;
     this.appCallChanged({ active: true, state: "connecting", muted: false, capturing: false, hint: null });
     try {
-      await native.start(conversationId);
+      await native.start(conversationId, opener);
     } catch (error) {
       this.leaveAppCall();
       const message = (error as { message?: unknown } | null)?.message;

@@ -9,6 +9,7 @@ import {
   followNativeCall,
   isNativeApp,
   listenForAppActions,
+  DAY_OPENERS,
   listenForNotificationTaps,
   nativeApp,
   nativeCall,
@@ -142,6 +143,10 @@ describe("actions the owner starts outside the app", () => {
     expect(requestCall).not.toHaveBeenCalled();
     emit({ action: "call" });
     expect(requestCall).toHaveBeenCalledTimes(1);
+    emit({ action: "morning" });
+    expect(requestCall).toHaveBeenLastCalledWith(DAY_OPENERS.morning);
+    emit({ action: "evening" });
+    expect(requestCall).toHaveBeenLastCalledWith(DAY_OPENERS.evening);
   });
 });
 

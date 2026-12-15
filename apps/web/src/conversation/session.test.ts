@@ -201,6 +201,14 @@ describe("Session call asked from outside the app", () => {
     expect(session.getSnapshot().callActive).toBe(true);
   });
 
+  it("opens the call with the owner's first turn, so JARVIS speaks first", async () => {
+    const { session, socket, connect } = setup();
+    session.requestCall("Buen día. Contame cómo viene mi día.");
+    connect(true);
+    await vi.waitFor(() => expect(socket().last("user.text")).toMatchObject({ text: "Buen día. Contame cómo viene mi día.", replyMode: "voice" }));
+    expect(session.getSnapshot().callActive).toBe(true);
+  });
+
   it("says so when the server cannot take calls, instead of opening a dead one", () => {
     const { session, connect } = setup();
     connect(false);
@@ -227,9 +235,22 @@ describe("Session call run by the iPhone app", () => {
     const { session, socket, connect } = setup({ nativeCall });
     connect(true);
     await session.startCall();
-    expect(nativeCall.start).toHaveBeenCalledWith(CONVERSATION);
+    expect(nativeCall.start).toHaveBeenCalledWith(CONVERSATION, undefined);
     expect(session.getSnapshot()).toMatchObject({ callActive: true, micOpen: false, state: "connecting" });
     expect(socket().last("call.state")).toBeUndefined();
+  });
+
+  it("hands the app the first turn, also for a call already running", async () => {
+    const nativeCall = appCall();
+    const { session, connect } = setup({ nativeCall });
+    connect(true);
+    session.requestCall("Buen día.");
+    await vi.waitFor(() => expect(nativeCall.start).toHaveBeenCalledWith(CONVERSATION, "Buen día."));
+    session.appCallChanged(listening);
+    session.requestCall("Cierro el día.");
+    expect(nativeCall.start).toHaveBeenLastCalledWith(CONVERSATION, "Cierro el día.");
+    session.requestCall();
+    expect(nativeCall.start).toHaveBeenCalledTimes(2);
   });
 
   it("shows what the app reports: state, levels, mute and the hint", async () => {

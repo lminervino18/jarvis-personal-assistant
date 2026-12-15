@@ -39,7 +39,7 @@ export interface JarvisApp {
   startBuildActivity(options: { request: string }): Promise<{ activityId: string }>;
   shareReady(): Promise<{ ready: boolean }>;
   keepShareToken(options: { token: string }): Promise<void>;
-  startCall(options: { conversationId: string }): Promise<void>;
+  startCall(options: { conversationId: string; opener?: string }): Promise<void>;
   endCall(): Promise<void>;
   setCallMuted(options: { muted: boolean }): Promise<void>;
   finishUtterance(): Promise<void>;
@@ -162,9 +162,16 @@ function deliverPendingTap(): void {
 }
 
 /** Starts a call when the owner asks for one from outside the app: Siri, the Control Center or Back Tap. */
-export function listenForAppActions(app: JarvisApp, session: { requestCall(): void }): void {
+/** What JARVIS is asked when the owner's automations run «Buen día» and «Cierre del día»: the call opens with it, so JARVIS speaks first. */
+export const DAY_OPENERS: Record<string, string> = {
+  morning: "Buen día. Contame cómo viene mi día: la agenda, los recordatorios y lo que quedó pendiente.",
+  evening: "Cierro el día. Decime qué tengo mañana y qué quedó pendiente de hoy.",
+};
+
+export function listenForAppActions(app: JarvisApp, session: { requestCall(opener?: string): void }): void {
   void app.addListener("appAction", ({ action }) => {
     if (action === "call") session.requestCall();
+    else if (DAY_OPENERS[action]) session.requestCall(DAY_OPENERS[action]);
   });
 }
 
@@ -200,7 +207,7 @@ export function nativeCall(app: JarvisApp): NativeCall {
   const ignore = () => undefined;
   return {
     supported: () => (supported ??= app.info().then((info) => info.features?.includes("call") === true, () => false)),
-    start: (conversationId) => app.startCall({ conversationId }),
+    start: (conversationId, opener) => app.startCall({ conversationId, ...(opener ? { opener } : {}) }),
     end: () => void app.endCall().catch(ignore),
     setMuted: (muted) => void app.setCallMuted({ muted }).catch(ignore),
     finishUtterance: () => void app.finishUtterance().catch(ignore),
