@@ -179,7 +179,7 @@ function deliverPendingTap(): void {
 
 /** What JARVIS is asked when the owner's automations run «Buen día» and «Cierre del día»: the call opens with it, so JARVIS speaks first. */
 export const DAY_OPENERS: Record<string, string> = {
-  morning: "Buen día. Contame cómo viene mi día: la agenda, los recordatorios y lo que quedó pendiente.",
+  morning: "Buen día. Contame cómo viene mi día: qué hicieron los agentes a la noche, la agenda, los recordatorios, lo que quedó pendiente y las noticias más importantes de hoy.",
   evening: "Cierro el día. Decime qué tengo mañana y qué quedó pendiente de hoy.",
 };
 
