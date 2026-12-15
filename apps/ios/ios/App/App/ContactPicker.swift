@@ -13,17 +13,22 @@ final class ContactPicker: NSObject, CNContactPickerDelegate {
         let emails: [String]
     }
 
-    private var completion: (([Picked]) -> Void)?
+    enum Failure: Error {
+        case busy
+        case notShown
+    }
 
-    /// Shows the picker over `presenter`; answers false while another pick is open.
-    func pick(from presenter: UIViewController, completion: @escaping ([Picked]) -> Void) -> Bool {
-        guard self.completion == nil else { return false }
-        self.completion = completion
+    private var completion: ((Result<[Picked], Failure>) -> Void)?
+
+    /// Shows the picker over `presenter`; fails while another pick is open or when iOS does not show it.
+    func pick(from presenter: UIViewController, completion: @escaping (Result<[Picked], Failure>) -> Void) {
+        guard self.completion == nil else { return completion(.failure(.busy)) }
         let picker = CNContactPickerViewController()
         picker.delegate = self
         picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0 OR emailAddresses.@count > 0")
         presenter.present(picker, animated: true)
-        return true
+        guard picker.presentingViewController != nil else { return completion(.failure(.notShown)) }
+        self.completion = completion
     }
 
     func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
@@ -37,7 +42,7 @@ final class ContactPicker: NSObject, CNContactPickerDelegate {
     private func finish(_ picked: [Picked]) {
         let completion = self.completion
         self.completion = nil
-        completion?(picked)
+        completion?(.success(picked))
     }
 
     private static func picked(_ contact: CNContact) -> Picked? {

@@ -9,6 +9,7 @@ final class DocumentScanner: NSObject, VNDocumentCameraViewControllerDelegate {
     enum Failure: Error {
         case unsupported
         case busy
+        case notShown
     }
 
     private var completion: ((Result<ScannedDocument?, Error>) -> Void)?
@@ -23,10 +24,11 @@ final class DocumentScanner: NSObject, VNDocumentCameraViewControllerDelegate {
         }
         #endif
         guard VNDocumentCameraViewController.isSupported else { return completion(.failure(Failure.unsupported)) }
-        self.completion = completion
         let camera = VNDocumentCameraViewController()
         camera.delegate = self
         presenter.present(camera, animated: true)
+        guard camera.presentingViewController != nil else { return completion(.failure(Failure.notShown)) }
+        self.completion = completion
     }
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
