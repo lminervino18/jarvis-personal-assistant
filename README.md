@@ -4,7 +4,7 @@
 
 # J.A.R.V.IS
 
-A personal assistant for one person, powered by Claude. You talk to it by text or voice from an app on your phone or computer, or by writing «@jarvis» in any WhatsApp chat. It answers, remembers what you tell it and gets things done: a reminder, a message, a video, a web page, even a change to its own code.
+A personal assistant for one person, powered by Claude. You talk to it by text or voice from the web app, the iPhone app, or by writing «@jarvis» in any WhatsApp chat. It answers, remembers what you tell it and gets things done: a reminder, a message, a video, a web page, even a change to its own code.
 
 <p align="center">
   <img src="assets/screenshots/home-desktop.png" alt="Home screen on a computer, with the sections sidebar" width="100%">
@@ -22,6 +22,14 @@ A personal assistant for one person, powered by Claude. You talk to it by text o
 - Chat, dictation and full voice calls in a robotic JARVIS voice. You can interrupt it mid-sentence.
 - Remembers what you tell it, and forgets it when you ask.
 - Searches the web with sources, draws charts and tables, and plays YouTube in the chat.
+
+**iPhone app**
+- A native app, installed privately through TestFlight, that wraps the web app and adds what a web page cannot do.
+- Voice calls that keep going with the screen locked and show in the Dynamic Island, started from a widget, Control Center, the Lock Screen, the Action button or Siri.
+- Notifications you can answer from the Lock Screen, sharing from any app, a paper scanner, a contact picker and an optional Face ID lock.
+- Real alarms and timers, reminders when you get to a place, and your location read once when a request needs it, never tracked.
+- Live Activities while long work runs: Construir, tasks, videos and apps.
+- Several of these are still being checked on a real iPhone; [docs/iphone/roadmap.md](docs/iphone/roadmap.md) keeps the state of each.
 
 **Agenda**
 - Events, reminders and agreements («quedamos el viernes a las 20»).
@@ -47,6 +55,17 @@ A personal assistant for one person, powered by Claude. You talk to it by text o
 
 **Work for you**
 - Delegated tasks: background agents plan, do and review work in your repositories.
-- Construir: you change JARVIS itself from the chat. A reviewer agent checks the change, and it publishes itself.
+- Construir: you change JARVIS itself from the chat. A reviewer agent checks the change, and it publishes itself. It also watches the server and can restart services or roll back.
+- Clients: finds freelance project requests that fit your profile, applies by mail and answers the clients, and hands you the conversation when it needs you.
+
+**Choose the engine**
+- Claude, OpenAI (Codex) and Antigravity. Configuración sets which one goes first for talking and for creating, and another takes over when one runs out.
+
+## How it runs
+
+- One server runs everything: the assistant (Fastify and SQLite), a worker for reminders, notifications and maintenance, and a container for the agents. CI builds the images, and the server only pulls them.
+- The clients are thin: the web app (a PWA), the iPhone app, WhatsApp and, later, a small voice terminal.
+- Every night it backs up, encrypted and off-site, and cleans what expired.
+- Start with [docs/architecture.md](docs/architecture.md); deploys are in [docs/deploy.md](docs/deploy.md) and the iPhone app in [docs/iphone/](docs/iphone/README.md).
 
 <sub>Personal project, MIT licensed, built with Claude through the Agent SDK. Not affiliated with Marvel or Anthropic. Technical docs are in [docs/](docs/).</sub>
