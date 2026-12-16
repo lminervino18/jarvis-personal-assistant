@@ -76,6 +76,36 @@ construir_status() {
   ' 2>/dev/null || true
 }
 
+# Chat turns the running server still has open. Turns older than the server were cut by an earlier
+# restart and never close, so they do not count. Empty when the server or the database is not there.
+open_chat_turns() {
+  local server started
+  server=$(docker compose ps -q server 2>/dev/null) || return 0
+  [ -n "$server" ] || return 0
+  started=$(docker inspect --format '{{.State.StartedAt}}' "$server" 2>/dev/null) || return 0
+  docker compose exec -T -e SERVER_STARTED="$started" server node -e '
+    const Database = require("better-sqlite3");
+    const db = new Database(require("node:path").join(process.env.DATA_DIR ?? "/data", "jarvis.db"), { readonly: true, fileMustExist: true });
+    const since = new Date(process.env.SERVER_STARTED).toISOString();
+    process.stdout.write(String(db.prepare("SELECT count(*) AS open FROM turns WHERE ended_at IS NULL AND started_at > ?").get(since).open));
+  ' 2>/dev/null || true
+}
+
+# A deploy restarts the server, which would cut an answer JARVIS is still giving, and a cut chat turn
+# is never answered. Waits for the chat to go quiet up to JARVIS_CHAT_WAIT_SECONDS, then deploys anyway.
+wait_for_chat() {
+  local limit=${JARVIS_CHAT_WAIT_SECONDS:-300} waited=0 open
+  while open=$(open_chat_turns) && [ -n "$open" ] && [ "$open" != 0 ]; do
+    if [ "$waited" -ge "$limit" ]; then
+      printf 'deploy: the chat still has %s open turns after %s s; deploying anyway\n' "$open" "$waited" >&2
+      return
+    fi
+    if [ "$waited" -eq 0 ]; then printf 'deploy: waiting for JARVIS to finish answering in the chat\n'; fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+
 # A deploy restarts the agent runner, which would cut Construir in the middle of a turn. Waits for
 # it up to JARVIS_BUILD_WAIT_MINUTES, then deploys anyway: Construir resumes the turn on restart.
 wait_for_construir() {
@@ -132,6 +162,7 @@ deploy() {
     build_images "$tag"
   fi
   wait_for_construir
+  wait_for_chat
   switch_tag "$tag"
   prune
 }
