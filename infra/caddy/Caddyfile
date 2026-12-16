@@ -20,11 +20,13 @@
 	}
 }
 
+# Use the Compose container name, not the generic "server" alias: another shared network
+# also has a service named server, and Docker DNS can resolve it instead of JARVIS.
 {$JARVIS_DOMAIN} {
 	@compressible not path /ws /ws/*
 	encode @compressible zstd gzip
 
-	reverse_proxy server:8080 {
+	reverse_proxy jarvis-server-1:8080 {
 		transport http {
 			dial_timeout 5s
 		}
@@ -61,7 +63,7 @@
 	handle {
 		encode zstd gzip
 
-		reverse_proxy server:8081 {
+		reverse_proxy jarvis-server-1:8081 {
 			transport http {
 				dial_timeout 5s
 			}
