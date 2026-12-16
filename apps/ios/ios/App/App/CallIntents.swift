@@ -1,8 +1,11 @@
 import AppIntents
 
-/// What the call's Live Activity asks of the call, on the main queue. The app answers it; the widgets extension only draws the buttons.
+/// What the call's Live Activity and the talk intent ask of the call, on the main queue. The app answers it; the widgets extension only draws the buttons.
 final class CallControls {
     static let shared = CallControls()
+
+    /// Starts a call without opening the app; set by the app at launch, nil in the widgets extension.
+    var start: (@MainActor () async throws -> Void)?
 
     enum Command {
         case hangUp

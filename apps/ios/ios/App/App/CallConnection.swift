@@ -4,7 +4,7 @@ import os
 import WebKit
 
 /// The call's own WebSocket to `/ws`, signed in with the web view's session cookie and joined to the
-/// chat's conversation: the protocol of `packages/contracts/src/protocol.ts`, as the web speaks it.
+/// chat's conversation, or to the one the server has open when the call starts without the web: the protocol of `packages/contracts/src/protocol.ts`, as the web speaks it.
 /// It reconnects by itself until it is closed or the session is no longer valid. Runs on `queue`.
 final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
     enum Event {
@@ -21,7 +21,7 @@ final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
     private static let outputs: [[String: Any]] = [24000, 16000, 22050, 48000].map { ["encoding": "pcm_s16le", "sampleRate": $0, "channels": 1] }
 
     private let server: URL
-    private let conversationId: String
+    private var conversationId: String?
     private let queue: DispatchQueue
     private let onEvent: (Event) -> Void
     private var session: URLSession?
@@ -31,7 +31,7 @@ final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
     private var attempts = 0
     private var pinger: DispatchSourceTimer?
 
-    init(server: URL, conversationId: String, queue: DispatchQueue, onEvent: @escaping (Event) -> Void) {
+    init(server: URL, conversationId: String?, queue: DispatchQueue, onEvent: @escaping (Event) -> Void) {
         self.server = server
         self.conversationId = conversationId
         self.queue = queue
@@ -83,14 +83,14 @@ final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
         guard webSocketTask === task else { return }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        let hello: [String: Any] = [
+        var hello: [String: Any] = [
             "type": "hello",
             "protocol": 1,
             "client": ["kind": "web", "version": String("ios-\(version)".prefix(40))],
             "audio": ["input": [Self.input], "output": Self.outputs],
-            "conversationId": conversationId,
             "history": false,
         ]
+        if let conversationId { hello["conversationId"] = conversationId }
         guard let data = try? JSONSerialization.data(withJSONObject: hello), let text = String(data: data, encoding: .utf8) else { return }
         webSocketTask.send(.string(text)) { [weak self] error in
             if error != nil { self?.drop(webSocketTask) }
@@ -163,6 +163,7 @@ final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
             guard let id = message["conversationId"] as? String else { return }
             let capabilities = message["capabilities"] as? [String: Any] ?? [:]
             let format = capabilities["outputFormat"] as? [String: Any]
+            conversationId = id
             ready = true
             attempts = 0
             keepAlive()
