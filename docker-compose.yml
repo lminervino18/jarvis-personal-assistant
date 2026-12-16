@@ -90,6 +90,10 @@ services:
     command: ["node", "dist/worker.js"]
     environment:
       WORK_DIR: /work
+    volumes:
+      - jarvis-data:/data
+      - work-data:/work
+      - ${JARVIS_SECRETS_DIR:-/etc/jarvis/secrets}:/run/secrets:ro
     healthcheck:
       test: ["CMD", "node", "-e", "const t=Number(require('fs').readFileSync('/tmp/worker-heartbeat','utf8'));process.exit(Date.now()-t<60000?0:1)"]
       interval: 30s

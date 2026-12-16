@@ -68,7 +68,10 @@ install -m 600 /dev/null /opt/jarvis/.env
 JARVIS_DOMAIN=jarvis.example.com
 ACME_EMAIL=owner@example.com
 BACKUP_RETENTION_DAYS=30
+JARVIS_SECRETS_DIR=/home/deploy/jarvis-secrets
 ```
+
+`JARVIS_SECRETS_DIR` is the folder the worker mounts read-only at `/run/secrets` (default `/etc/jarvis/secrets`). It holds only the APNs key, `apns.p8`. Keep the folder `700` and owned by `deploy`, and the file `444` so the worker's user can read it through the mount; nothing else on the host can reach it.
 
 `/etc/jarvis/jarvis.env` (server, worker, bridge). Generate the values on your own computer, not on the server:
 
