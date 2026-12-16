@@ -7,7 +7,7 @@ import { TranscriptionRow } from "./TranscriptionRow.js";
 import { ContactsRow } from "./ContactsRow.js";
 import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
-import { RowIcon, SettingsSection } from "./SettingsParts.js";
+import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useDialogFocus } from "../hooks.js";
 import type { PushResult } from "../conversation/session.js";
@@ -37,7 +37,7 @@ function VoiceRow({ onTrain }: { onTrain(): void }) {
           <RowIcon glyph="mic" tone="violet" />
           <span>Reconocer mi voz</span>
         </span>
-        <button type="button" className="row-link" onClick={onTrain}>
+        <button type="button" className="pill-button" onClick={onTrain}>
           {enrolled ? "Volver a entrenar" : "Entrenar"}
         </button>
       </div>
@@ -52,6 +52,14 @@ const pushLabel: Record<PushStatus, string> = {
   blocked: "Bloqueadas",
   off: "Desactivadas",
   on: "Activadas",
+};
+
+const pushDot: Record<PushStatus, DotStatus> = {
+  install: "warning",
+  unsupported: "idle",
+  blocked: "off",
+  off: "off",
+  on: "on",
 };
 
 const pushHelp: Record<PushStatus, string> = {
@@ -117,7 +125,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
   return (
     <>
       {showVoice && (
-        <SettingsSection title="Voz" caption="Cómo te escucho y cómo te hablo.">
+        <SettingsSection id="voice" title="Voz" caption="Cómo te escucho y cómo te hablo" glyph="mic" tone="violet">
           {speech && (
             <div className="group">
               <label className="row">
@@ -135,27 +143,33 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
         </SettingsSection>
       )}
 
-      <SettingsSection title="Notificaciones" caption="Para que no te pierdas lo importante.">
+      {!demo && (
+        <SettingsSection id="engines" title="Motores" caption="Qué inteligencia trabaja en cada cosa" glyph="chip" tone="cyan">
+          <AIGroup />
+        </SettingsSection>
+      )}
+
+      <SettingsSection id="notifications" title="Notificaciones" caption="Qué te aviso y cómo te llega" glyph="bell" tone="orange">
         <div className="group">
           <div className="row">
             <span className="row-lead">
               <RowIcon glyph="bell" tone="orange" />
-              <span>Avisos en el teléfono</span>
+              <span className="row-name">
+                Avisos en el teléfono
+                {push && <StatusDot status={pushDot[push]} label={pushLabel[push]} />}
+              </span>
             </span>
-            <span className="row-value" data-status={push ?? "off"}>
-              {push ? pushLabel[push] : "…"}
-            </span>
+            {push === "off" && (
+              <button type="button" className="pill-button" aria-label="Activar notificaciones" disabled={busy || !online} onClick={() => void enablePush()}>
+                {busy ? "Activando…" : "Activar"}
+              </button>
+            )}
+            {push === "on" && !demo && (
+              <button type="button" className="pill-button" aria-label="Mandarme un aviso de prueba" disabled={busy || !online} onClick={() => void sendTest()}>
+                {busy ? "Mandando…" : "Probar"}
+              </button>
+            )}
           </div>
-          {push === "off" && (
-            <button type="button" className="row row-action" disabled={busy || !online} onClick={() => void enablePush()}>
-              {busy ? "Activando…" : "Activar notificaciones"}
-            </button>
-          )}
-          {push === "on" && !demo && (
-            <button type="button" className="row row-action" disabled={busy || !online} onClick={() => void sendTest()}>
-              {busy ? "Mandando…" : "Mandarme un aviso de prueba"}
-            </button>
-          )}
           <p className="group-footer" role="status">
             {message ?? (push ? pushHelp[push] : "")}
           </p>
@@ -164,26 +178,20 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       </SettingsSection>
 
       {!demo && (
-        <SettingsSection title="Conexiones" caption="Las cuentas que Jarvis puede usar por vos.">
+        <SettingsSection id="connections" title="Conexiones" caption="Las cuentas que JARVIS usa por vos" glyph="link" tone="green">
           <ConnectionsGroup />
           {app && <ContactsRow app={app} />}
         </SettingsSection>
       )}
 
       {!demo && (
-        <SettingsSection title="Dispositivos" caption="Los que entran a Jarvis con su propio acceso, sin tu sesión.">
+        <SettingsSection id="devices" title="Dispositivos" caption="Los que entran con su propio acceso" glyph="devices" tone="blue">
           <DevicesGroup />
         </SettingsSection>
       )}
 
-      {!demo && (
-        <SettingsSection title="Inteligencia artificial" caption="Qué motor usa Jarvis para cada cosa, y qué pasa cuando uno se queda sin cuota.">
-          <AIGroup />
-        </SettingsSection>
-      )}
-
       {onLogout && (
-        <SettingsSection title="Cuenta">
+        <SettingsSection id="account" title="Cuenta" caption={app ? "Face ID, ubicación y sesión" : "Tu sesión"} glyph="person" tone="gray">
           {app && <AppLockRow app={app} />}
           {app && <LocationRow app={app} />}
           <div className="group">

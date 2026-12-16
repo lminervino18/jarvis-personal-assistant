@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import { Glyph, type RowGlyph } from "./SettingsParts.js";
 import { fetchNotificationLevels, saveNotificationLevel, type NotificationCategory, type NotificationLevel, type NotificationLevels } from "../notifications/api.js";
 
 const CATEGORIES: { id: NotificationCategory; name: string; hint: string }[] = [
@@ -13,11 +14,48 @@ const CATEGORIES: { id: NotificationCategory; name: string; hint: string }[] = [
   { id: "studies", name: "Lecturas de chats", hint: "Cuando termino de leerlos" },
 ];
 
-const LEVELS: { id: NotificationLevel; label: string }[] = [
-  { id: "sound", label: "Suena" },
-  { id: "quiet", label: "En silencio" },
-  { id: "off", label: "Nunca" },
+const LEVELS: { id: NotificationLevel; label: string; short: string; glyph: RowGlyph }[] = [
+  { id: "sound", label: "Suena", short: "Suena", glyph: "bell" },
+  { id: "quiet", label: "En silencio", short: "Silencio", glyph: "moon" },
+  { id: "off", label: "Nunca", short: "Nunca", glyph: "bellOff" },
 ];
+
+/** Three ways an alert can arrive, side by side: the chosen one lights up in its color and says its name. */
+function LevelPicker({ name, level, onChoose }: { name: string; level: NotificationLevel; onChoose(level: NotificationLevel): void }) {
+  const move = (event: KeyboardEvent<HTMLSpanElement>) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const index = LEVELS.findIndex((option) => option.id === level);
+    const next = LEVELS[(index + step + LEVELS.length) % LEVELS.length];
+    if (!next) return;
+    onChoose(next.id);
+    const group = event.currentTarget;
+    window.setTimeout(() => group.querySelector<HTMLElement>(`[data-level="${next.id}"]`)?.focus(), 0);
+  };
+  return (
+    <span className="level-picker" role="radiogroup" aria-label={`Cómo te llega: ${name}`} onKeyDown={move}>
+      {LEVELS.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="radio"
+          className="level-option"
+          data-level={option.id}
+          aria-checked={option.id === level}
+          aria-label={option.label}
+          tabIndex={option.id === level ? 0 : -1}
+          onClick={() => option.id !== level && onChoose(option.id)}
+        >
+          <Glyph glyph={option.glyph} size={15} />
+          <span className="level-label" aria-hidden="true">
+            {option.short}
+          </span>
+        </button>
+      ))}
+    </span>
+  );
+}
 
 const HELP = "«En silencio» llega igual, pero sin sonido ni vibración. «Nunca» no te lo manda.";
 
@@ -51,19 +89,13 @@ export function NotificationLevelsGroup({ initialLevels }: { initialLevels?: Not
   return (
     <div className="group">
       {CATEGORIES.map(({ id, name, hint }) => (
-        <label key={id} className="row notify-level">
+        <div key={id} className="row notify-level">
           <span className="notify-level-name">
             <span>{name}</span>
             <small>{hint}</small>
           </span>
-          <select className="notify-level-value" data-level={levels[id]} value={levels[id]} onChange={(event) => void choose(id, event.target.value as NotificationLevel)}>
-            {LEVELS.map((level) => (
-              <option key={level.id} value={level.id}>
-                {level.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <LevelPicker name={name} level={levels[id]} onChoose={(level) => void choose(id, level)} />
+        </div>
       ))}
       <p className="group-footer" role="status">
         {failed ? "No pude guardarlo. Probá de nuevo." : HELP}

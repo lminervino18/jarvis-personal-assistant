@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MODEL_PROVIDERS, providerEnabledKey, type ModelProviderId, type ProviderEnabledKey } from "@jarvis/contracts";
 import { resetLabel } from "./UsageGroup.js";
+import { StatusDot, type DotStatus } from "./SettingsParts.js";
 
 export type ProviderId = ModelProviderId;
 type AntigravityFamily = "auto" | "gemini" | "claude";
@@ -185,6 +186,8 @@ export function engineStatus(state: ProviderVisualState, enabled: boolean): Lane
   if (!enabled) return { status: "off", text: "Apagado" };
   return state.tone === "connected" ? { status: "connected", text: "Disponible" } : { status: state.exhausted ? "exhausted" : "warning", text: "No disponible" };
 }
+
+const ENGINE_DOT: Record<Lane["status"], DotStatus> = { connected: "on", warning: "warning", exhausted: "warning", off: "off" };
 
 export interface Lane {
   status: "connected" | "warning" | "exhausted" | "off";
@@ -501,7 +504,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
       )}
 
       <header className="ai-engines-head">
-        <h4>Motores</h4>
+        <h4>Encendido y cuotas</h4>
         <small>Prendé o apagá cada uno. Un motor apagado no se usa ni se puede elegir como prioridad.</small>
       </header>
       <div className="ai-card ai-providers-card">
@@ -522,11 +525,9 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
                   <span className="connection-name">
                     <span className="ai-provider-title">
                       <span className="connection-account">{PROVIDER_NAME[id]}</span>
+                      <StatusDot status={ENGINE_DOT[simple.status]} label={simple.text} />
                       {isActive && <span className="ai-live-tag">En uso</span>}
                     </span>
-                    <small className="ai-lane" data-status={simple.status}>
-                      {simple.text}
-                    </small>
                   </span>
                   <Chevron open={isOpen} />
                 </button>

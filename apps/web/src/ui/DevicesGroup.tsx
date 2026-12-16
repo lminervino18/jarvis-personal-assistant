@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RowIcon } from "./SettingsParts.js";
+import { RowIcon, StatusDot } from "./SettingsParts.js";
 
 /** A device with its own access (`GET /api/devices`): the iPhone app's share token or a voice terminal. */
 export interface DeviceAccess {
@@ -76,8 +76,11 @@ export function DevicesGroup({ initialDevices }: { initialDevices?: DeviceAccess
         <div key={device.id} className="row connection-row">
           <RowIcon glyph="phone" tone={device.scopes ? "green" : "violet"} />
           <span className="connection-name">
-            <span className="connection-account">{device.name}</span>
-            <small className="connection-status" data-status="connected">
+            <span className="connection-account-line">
+              <span className="connection-account">{device.name}</span>
+              <StatusDot status="on" label="Con acceso" />
+            </span>
+            <small className="connection-note">
               {kind(device)} · {lastUse(device)}
             </small>
           </span>

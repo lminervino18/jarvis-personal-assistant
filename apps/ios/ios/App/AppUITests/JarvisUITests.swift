@@ -79,6 +79,7 @@ final class JarvisUITests: XCTestCase {
         try launchSignedIn()
         open("Configuración")
         let choose = app.buttons["Elegir contactos del iPhone"]
+        reveal(choose, in: "Conexiones")
         XCTAssertTrue(choose.waitForExistence(timeout: 15), "Configuración does not offer the iPhone's contacts")
         for _ in 0..<4 where !choose.isHittable {
             app.swipeUp()
@@ -104,6 +105,7 @@ final class JarvisUITests: XCTestCase {
         try launchSignedIn()
         open("Configuración")
         let location = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "dónde estoy")).firstMatch
+        reveal(location, in: "Cuenta")
         XCTAssertTrue(location.waitForExistence(timeout: 15), "Configuración does not offer the location")
         for _ in 0..<6 where !location.isHittable {
             app.swipeUp()
@@ -154,6 +156,7 @@ final class JarvisUITests: XCTestCase {
         try launchSignedIn()
         open("Configuración")
         let lock = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "al abrir")).firstMatch
+        reveal(lock, in: "Cuenta")
         XCTAssertTrue(lock.waitForExistence(timeout: 15), "Configuración does not offer the lock")
         for _ in 0..<6 where !lock.isHittable {
             app.swipeUp()
@@ -248,6 +251,7 @@ final class JarvisUITests: XCTestCase {
         open("Configuración")
         shot("13-configuracion")
         let enable = app.buttons["Activar notificaciones"]
+        reveal(enable, in: "Notificaciones")
         XCTAssertTrue(enable.waitForExistence(timeout: 10), "notifications are not offered")
         let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: enable)
         XCTAssertEqual(XCTWaiter.wait(for: [online], timeout: 60), .completed, "JARVIS stayed offline in Configuración")
@@ -256,12 +260,15 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 20), "iOS never asked for notifications")
         shot("14-permiso", settle: 0.4)
         allow.tap()
-        XCTAssertTrue(app.staticTexts["Activadas"].waitForExistence(timeout: 30), "notifications did not turn on")
+        let test = app.buttons["Mandarme un aviso de prueba"]
+        XCTAssertTrue(test.waitForExistence(timeout: 30), "notifications did not turn on")
         shot("15-avisos-activados")
-        app.buttons["Mandarme un aviso de prueba"].tap()
+        test.tap()
         let queued = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "te llega en unos segundos")).firstMatch
         XCTAssertTrue(queued.waitForExistence(timeout: 30), "the server did not take the test notification")
+        reveal(app.buttons["Revocar App del iPhone"], in: "Dispositivos")
         let logout = app.buttons["Cerrar sesión"]
+        reveal(logout, in: "Cuenta")
         for _ in 0..<6 where !logout.isHittable {
             app.swipeUp()
         }
@@ -479,6 +486,20 @@ final class JarvisUITests: XCTestCase {
         guard prompt.waitForExistence(timeout: 3) else { return }
         shot("28b-permiso-actividades", settle: 0.2)
         springboard.buttons.matching(NSPredicate(format: "label == %@", "Allow")).firstMatch.tap()
+    }
+
+    /// Opens the Configuración section that holds `element`. A closed section keeps its controls out of reach;
+    /// one left open by an earlier test may still be loading them, so a tap that closed it opens it again.
+    private func reveal(_ element: XCUIElement, in section: String) {
+        if element.waitForExistence(timeout: 3) { return }
+        let header = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", section)).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 15), "Configuración has no \(section) section")
+        for _ in 0..<6 where !header.isHittable {
+            app.swipeUp()
+        }
+        header.tap()
+        if element.waitForExistence(timeout: 10) { return }
+        header.tap()
     }
 
     private func spreadActivityStack() {

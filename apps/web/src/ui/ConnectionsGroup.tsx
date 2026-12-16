@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CardActions } from "../cards/actions.js";
 import { CardView } from "../cards/Cards.js";
+import { StatusDot, type DotStatus } from "./SettingsParts.js";
 import { disconnect, fetchConnections, GITHUB_CONNECT_URL, gmailConnectUrl, unlinkWhatsApp, wakeWhatsApp, type ConnectionsState } from "../connections/api.js";
 
 const GMAIL_LABELS = [
@@ -19,6 +20,8 @@ const NO_ACTIONS: CardActions = {
 type Provider = "github" | "gmail-personal" | "gmail-work" | "drive" | "calendar" | "whatsapp";
 type Step = "idle" | "armed" | "busy";
 type Status = "connected" | "warning" | "off";
+
+const DOT: Record<Status, DotStatus> = { connected: "on", warning: "warning", off: "off" };
 
 const ARMED_MS = 4000;
 const WHATSAPP_POLL_MS = 3000;
@@ -54,16 +57,25 @@ function whatsappText(whatsapp: NonNullable<ConnectionsState["whatsapp"]>, asked
   return whatsappStatus[whatsapp.status]?.text ?? whatsapp.status;
 }
 
-/** One account, laid out the same for every service: logo, account, status underneath, and one small button. */
+/**
+ * One account, laid out the same for every service: logo, account with its status as a colored dot, and one small
+ * button. A line underneath appears only when the status says more than connected or not.
+ */
 function ConnectionRow({ logo, app, account, status, statusText, action }: { logo: string; app: string; account?: string | null; status: Status; statusText?: string; action?: ReactNode }) {
+  const said = statusText ?? STATUS_TEXT[status];
   return (
     <div className="row connection-row">
       <img className="connection-logo" src={`/logos/${logo}.png`} alt={app} width={30} height={30} data-on={status === "connected"} />
       <span className="connection-name">
-        <span className="connection-account">{account || app}</span>
-        <small className="connection-status" data-status={status}>
-          {statusText ?? STATUS_TEXT[status]}
-        </small>
+        <span className="connection-account-line">
+          <span className="connection-account">{account || app}</span>
+          <StatusDot status={DOT[status]} label={said} />
+        </span>
+        {said !== STATUS_TEXT[status] && (
+          <small className="connection-note" data-status={status}>
+            {said}
+          </small>
+        )}
       </span>
       {action}
     </div>
