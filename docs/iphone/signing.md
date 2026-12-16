@@ -52,8 +52,8 @@ Prendida el 2026-12-16 con el primer token real (la build 40 instalada en el iPh
 Firma armada el 2026-12-15 en el repositorio privado `jarvis-signing`:
 - El titular devolvió el certificado Apple Distribution de JARVIS y los perfiles App Store de la app, la extensión de compartir y los widgets, con `aps-environment` de producción y TestFlight. El `.p12` tiene la clave que corresponde al certificado (vence el 2027-12-15).
 - Están como secretos del entorno `testflight`, que solo acepta la rama `main`. GitHub no permite aprobación por toque en un repositorio privado del plan gratis, y la decisión del 2026-12-11 tampoco la pide.
-- El workflow toma el archivo que deja el job `archive` de `ios.yml` en `main`, lo firma con `xcodebuild -exportArchive`, comprueba en cada parte la firma de distribución, el App Group, `get-task-allow` apagado y `aps-environment` de producción, y lo sube con la API de subida de builds de App Store Connect.
-- Cada tres horas un job barato en Ubuntu busca una build nueva de `main` y firma solo si no tiene la etiqueta `testflight/<build>`.
+- El workflow toma el archivo que deja el job `archive` de `ios.yml` en `main`, lo firma con `xcodebuild -exportArchive` en macOS y comprueba en cada parte la firma de distribución, el App Group, `get-task-allow` apagado y `aps-environment` de producción. Un job Linux verifica el SHA-256 del IPA firmado y lo sube con la API de App Store Connect.
+- Cada 30 minutos un job barato en Ubuntu busca una build nueva de `main` y consulta primero a Apple. Si la subida ya está procesándose, no reserva macOS ni vuelve a subirla; cuando Apple la completa, deja la etiqueta `testflight/<build>`.
 - Todo lo que corre está escrito en el archivo del workflow. El token de GitHub de JARVIS tiene solo el permiso `repo`, sin `workflow`, así que puede leer ese repositorio pero no cambiar lo que se ejecuta con los secretos.
 
 Clave de App Store Connect (2026-12-15): el dueño no puede usar la web de App Store Connect, así que el titular hizo una clave de equipo con rol Developer en lugar de una individual. Una clave de equipo ve todas las apps de la cuenta, así que el workflow solo actúa sobre JARVIS y, antes de cada subida, pide un reporte financiero: si no recibe 403, la clave tiene más que el rol Developer y no se usa. `altool` y `xcodebuild` no aceptan claves individuales; la subida usa la API REST (`buildUploads`), que sirve para las dos.
@@ -93,18 +93,21 @@ No hace falta: rol Admin ni Account Holder, acceso a otras apps, certificados ex
 repositorio público (agentes)          entorno de firma (sin agentes)            Apple
 ────────────────────────────          ──────────────────────────────            ─────
 push a main con apps/ios/** ─► CI compila sin firmar
-                                 (macos-26, gratis)
-                                 archivo + SHA ───────► espera el toque del dueño
-                                                        exporta y firma con
-                                                        firma administrada por Apple ─► TestFlight
-                                                        clave App Store Connect                │
-                                                        (secreto del entorno)                  ▼
-                                                                                    iPhone del dueño
+                                 (macOS)     ───────► Linux comprueba si la build ya está en Apple
+                                                        │ solo si falta
+                                                        ▼
+                                                     macOS firma y comprueba permisos
+                                                        │ IPA + SHA-256
+                                                        ▼
+                                                     Linux sube y consulta Apple ─► TestFlight
+                                                     (clave de App Store Connect)       │
+                                                                                         ▼
+                                                                                   iPhone del dueño
 ```
 
 - **Compilar** corre en el repositorio público, sin secretos, en los runners macOS gratuitos (el repositorio es público). Ya existe: `.github/workflows/ios.yml`.
-- **Firmar y subir** corre en un repositorio privado aparte, fuera del alcance del token que usan los agentes para publicar, con un entorno protegido de GitHub: solo `main`, aprobación del dueño por toque y la clave de App Store Connect como secreto del entorno. Ese paso no ejecuta código del repositorio público: toma el archivo ya compilado, lo firma con `xcodebuild -exportArchive` y lo sube.
-- **Firma administrada por Apple:** la clave privada del certificado no sale de Apple. El secreto sensible es la clave de App Store Connect, porque permite pedir firmas.
+- **Firmar y subir** corre en un repositorio privado aparte, fuera del alcance del token que usan los agentes para publicar, con un entorno protegido de GitHub que solo acepta `main`. No ejecuta código del repositorio público: macOS firma el archivo ya compilado y Linux hace la subida y los reintentos de consulta, sin volver a firmar por un 500 transitorio de Apple.
+- **Certificado de distribución:** la clave privada del `.p12` solo vive en los secretos del entorno de firma. La clave de App Store Connect también está ahí, limitada al rol Developer y comprobada antes de usarla.
 - **La clave APNs** va al `.env` del servidor por el mismo camino que los demás secretos (`docs/deploy.md`), nunca por el chat ni por Git.
 - **Alternativa: Xcode Cloud de la empresa.** Ningún secreto sale de Apple y trae 25 horas de compilación por mes con la membresía. La empresa tendría que conectar el repositorio a su cuenta y la configuración inicial puede requerir una Mac. Queda como opción si la empresa prefiere que la firma no salga de su cuenta.
 
@@ -115,7 +118,7 @@ push a main con apps/ios/** ─► CI compila sin firmar
 | Cambio | Ejemplo | Cómo llega |
 | --- | --- | --- |
 | Web o servidor | una pantalla, una herramienta | deploy de siempre; la app lo ve al recargar |
-| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila, la revisión de cada tres horas la firma y la sube, TestFlight la instala |
+| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila, macOS solo firma, Linux sube y comprueba el estado en Apple cada 30 minutos; TestFlight la instala |
 | Capacidad nueva | App Group, HealthKit | la empresa actualiza el App ID; después, versión nueva |
 | Contrato compartido | un campo nuevo de la pasarela | primero el servidor, compatible con versiones viejas; después, la app |
 

@@ -3,7 +3,7 @@ name: ios
 on:
   push:
     branches: [main, "feat/ios-*"]
-    paths: ["apps/ios/**", "apps/web/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**"]
   workflow_dispatch:
 
 permissions:
