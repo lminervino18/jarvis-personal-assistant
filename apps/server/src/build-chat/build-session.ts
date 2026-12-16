@@ -826,7 +826,8 @@ export class BuildSession {
     const now = this.now();
     if (publication.status === "published") {
       store.update({ reportedTaskId: state.shipTaskId, resetNeeded: true, failedShips: 0 }, now);
-      store.post("system", `La publicación «${publication.commitTitle}» terminó bien: ya está en producción${publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : ""}.`, now);
+      const native = tasks.get(state.shipTaskId)?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
+      store.post("system", `La publicación «${publication.commitTitle}» terminó bien: ${native ? "el servidor ya está en producción" : "ya está en producción"}${publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : ""}.${native ? " El cambio nativo del iPhone llegará por TestFlight cuando Apple procese la nueva build; todavía no está instalado." : ""}`, now);
       return;
     }
     const failed = state.failedShips + 1;

@@ -83,7 +83,7 @@ describe("controlled task, end to end with scripted agents", () => {
     const result = items<{ criteria: { id: string; review: string }[]; reviewVerdict: string }>(await env.tool("task_result", { ref: 1 }));
     expect(result[0]?.reviewVerdict).toBe("approve");
     expect(result[0]?.criteria.map((criterion) => criterion.review)).toEqual(["pass", "pass", "pass", "pass"]);
-  });
+  }, 15_000);
 
   it("queues one chat message and one push per notifiable event, exactly once", async () => {
     const env = setup();

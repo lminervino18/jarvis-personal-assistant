@@ -312,7 +312,7 @@ export class TaskService {
       patch.status === "published"
         ? project
           ? `${patch.message ?? `La tarea #${task.ref} está publicada.`}${patch.url ? ` ${patch.url}` : ""}`
-          : `La tarea #${task.ref} está publicada en producción${patch.commitSha ? ` (commit ${patch.commitSha})` : ""}.`
+          : `La tarea #${task.ref} está publicada en producción${patch.commitSha ? ` (commit ${patch.commitSha})` : ""}.${task.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/")) ? " La versión nativa del iPhone aún tiene que llegar por TestFlight." : ""}`
         : `No se pudo publicar la tarea #${task.ref}${patch.message ? `: ${patch.message}` : "."}`;
     this.store.addEvent(task.id, patch.status === "published" ? "published" : "publish_failed", message, task.source !== BUILD_CHAT_SOURCE, now);
     this.store.update(task.id, {}, now);

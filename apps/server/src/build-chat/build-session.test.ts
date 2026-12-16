@@ -432,6 +432,21 @@ describe("Construir as a conversation", () => {
     expect(env.service.view().state.publication).toBeUndefined();
   });
 
+  it("does not imply that native iPhone changes are installed when the server deploy succeeds", async () => {
+    const env = setup([]);
+    env.store.update({ baseCommit: "base123" }, env.at());
+    await env.session.ship({ commitTitle: "feat(ios): add a native browser", summary: "Navegador del iPhone" });
+    const taskId = env.store.state().shipTaskId!;
+    const task = env.tasks.require(taskId);
+    env.tasks.update(taskId, { evidence: { ...task.evidence!, changedFiles: ["apps/ios/ios/App/App/MarketBrowser.swift"] } }, env.at());
+    const publication = env.tasks.createPublication(taskId, "feat(ios): add a native browser", env.at())!;
+    env.tasks.updatePublication(publication.id, { status: "published", step: "deploy", commitSha: "abc1234def" }, env.at());
+    mkdirSync(join(env.workspace, ".git"), { recursive: true });
+    await env.session.tick();
+    expect(env.prompts.at(-1)).toContain("El cambio nativo del iPhone llegará por TestFlight");
+    expect(env.prompts.at(-1)).toContain("todavía no está instalado");
+  });
+
   it("sends a failed publication back to the agent, and gives up after three in a row", async () => {
     const env = setup([]);
     env.store.update({ baseCommit: "base123" }, env.at());
