@@ -641,6 +641,7 @@ ownerMention.turn = async (request) => {
 };
 const pendingRecovery = new PendingTurnRecovery({ pending: pendingTurns, store, hub, orchestrator, sendWhatsApp: (id, jid, text) => new WhatsAppOutbox(db).enqueue({ id, chatJid: jid, text }, new Date()), log: logger });
 setInterval(() => void pendingRecovery.runOnce().catch((error: unknown) => logger.warn({ err: String(error).slice(0, 200) }, "pending AI turn scan failed")), 30_000).unref();
+pendingRecovery.resumeInterrupted();
 void pendingRecovery.runOnce();
 const devices = new DeviceStore(db);
 

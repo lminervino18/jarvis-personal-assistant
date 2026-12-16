@@ -14,10 +14,38 @@ export interface PendingTurnRecoveryDeps {
   now?: () => Date;
 }
 
+const RESUME_WINDOW_MS = 15 * 60_000;
+const UNCERTAIN_NOTICE = "Un reinicio del servidor cortó tu pedido mientras lo estaba haciendo. No lo repito solo para no hacerlo dos veces: fijate si quedó hecho y, si no, pedímelo de nuevo.";
+const STALE_NOTICE = "Un reinicio del servidor cortó tu pedido y no lo retomé solo. Si todavía lo necesitás, mandámelo de nuevo.";
+
 /** Retries provider-exhausted turns without changing their idempotency key or losing delivery. */
 export class PendingTurnRecovery {
   private running = false;
   constructor(private readonly deps: PendingTurnRecoveryDeps) {}
+
+  /**
+   * Run once at startup, before this process starts any turn. The owner's latest turn in a chat, cut by a
+   * restart less than 15 minutes ago, with no attachment and no action left half done, goes back to the
+   * retry queue under its own id. Any other cut turn is closed; the owner is told when it was their last
+   * message, so they can check a half-done action or send it again.
+   */
+  resumeInterrupted(now = new Date()): void {
+    const { pending, store, hub } = this.deps;
+    for (const turn of store.interruptedTurns(now)) {
+      const uncertain = pending.hasUncertainEffect(turn.id);
+      const fresh = now.getTime() - Date.parse(turn.startedAt) <= RESUME_WINDOW_MS;
+      if (turn.ownerText !== undefined && turn.latest && fresh && !uncertain && !turn.attachments && turn.channel !== "whatsapp") {
+        pending.enqueue({ id: turn.id, conversationId: turn.conversationId, text: turn.ownerText, inputMode: turn.inputMode, replyMode: turn.replyMode, attachments: [] }, 0, "interrupted by a restart", now);
+        this.deps.log.warn({ turnId: turn.id }, "resuming a turn a restart cut");
+        continue;
+      }
+      store.finishTurn(turn.id, { status: "failed", errorCode: "interrupted", tainted: turn.tainted, usedTools: uncertain }, {});
+      this.deps.log.warn({ turnId: turn.id, uncertain, fresh, latest: turn.latest }, "closed a turn a restart cut");
+      if (turn.ownerText === undefined || !turn.latest) continue;
+      const item = store.appendMessage({ conversationId: turn.conversationId, turnId: null, role: "system", content: uncertain ? UNCERTAIN_NOTICE : STALE_NOTICE });
+      hub.emit(turn.conversationId, { type: "history", conversationId: turn.conversationId, items: [item], hasMore: false });
+    }
+  }
 
   async runOnce(): Promise<void> {
     if (this.running) return;

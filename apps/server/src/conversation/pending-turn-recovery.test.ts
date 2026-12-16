@@ -127,3 +127,86 @@ it("still announces an expired request when WhatsApp delivery fails", async () =
     expect(errors).toHaveLength(1);
   } finally { db.close(); }
 });
+
+function restartedServer(answer = "En Tokio son las 3 de la mañana.") {
+  const db = openMigratedDatabase(":memory:");
+  const clock = { time: Date.now() };
+  const now = () => new Date(clock.time);
+  const store = new ConversationStore(db);
+  const hub = new ConversationHub();
+  const pending = new PendingTurnStore(db);
+  const prompts: string[] = [];
+  const runtime: ModelRuntime = { name: "fixture", async *runTurn(input) {
+    prompts.push(input.text);
+    yield { type: "text_delta", text: answer };
+    yield { type: "result", sessionId: "after-restart", text: answer, durationMs: 1, numTurns: 1, usage };
+  } };
+  const orchestrator = new ConversationOrchestrator({ store, hub, runtime, toolRegistry: new TurnToolRegistry(), pendingTurns: pending, services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] }, tools: allTools, builtinTools: [], ownerName: "Lorenzo", sessionMaxTurns: 40, now, log: silent });
+  const recovery = new PendingTurnRecovery({ pending, store, hub, orchestrator, sendWhatsApp: () => {}, log: silent, now });
+  const cutTurn = (conversationId: string, text: string, startedAt: Date) => {
+    const id = crypto.randomUUID();
+    store.startTurn({ id, conversationId, inputMode: "text", replyMode: "text" });
+    db.prepare("UPDATE turns SET started_at = ? WHERE id = ?").run(startedAt.toISOString(), id);
+    store.appendMessage({ conversationId, turnId: id, role: "user", content: text, ownerAuthenticated: true });
+    return id;
+  };
+  const systemNotes = (conversationId: string) => (db.prepare("SELECT content FROM messages WHERE conversation_id = ? AND role = 'system'").pluck().all(conversationId) as string[]);
+  return { db, clock, now, store, pending, prompts, recovery, cutTurn, systemNotes };
+}
+
+it("answers again the owner's last message a restart cut, without writing it twice", async () => {
+  const { db, clock, now, store, pending, prompts, recovery, cutTurn, systemNotes } = restartedServer();
+  try {
+    const conversation = store.create();
+    const turnId = cutTurn(conversation.id, "¿Qué hora es en Tokio?", new Date(clock.time - 60_000));
+    recovery.resumeInterrupted(now());
+    expect(pending.status(turnId)).toBe("queued");
+    clock.time += 11_000;
+    await recovery.runOnce();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("¿Qué hora es en Tokio?");
+    expect(store.getTurn(turnId)?.status).toBe("completed");
+    expect(store.turnMessages(turnId).map((item) => item.role)).toEqual(["user", "assistant"]);
+    expect(pending.status(turnId)).toBeUndefined();
+    expect(systemNotes(conversation.id)).toEqual([]);
+  } finally { db.close(); }
+});
+
+it("closes a cut turn that left an action half done and asks the owner to check it", async () => {
+  const { db, clock, now, store, pending, prompts, recovery, cutTurn, systemNotes } = restartedServer();
+  try {
+    const conversation = store.create();
+    const turnId = cutTurn(conversation.id, "Poneme una alarma a las 7", new Date(clock.time - 5_000));
+    db.prepare("INSERT INTO tool_executions (idempotency_key, tool, turn_id, result_json, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(`${turnId}:alarm`, "phone_alarm_set", turnId, JSON.stringify({ inProgress: true }), now().toISOString());
+    recovery.resumeInterrupted(now());
+    clock.time += 60_000;
+    await recovery.runOnce();
+    expect(prompts).toEqual([]);
+    expect(pending.status(turnId)).toBeUndefined();
+    expect(db.prepare("SELECT status, error_code, ended_at IS NOT NULL AS ended FROM turns WHERE id = ?").get(turnId)).toEqual({ status: "failed", error_code: "interrupted", ended: 1 });
+    expect(systemNotes(conversation.id)).toEqual([expect.stringContaining("fijate si quedó hecho")]);
+  } finally { db.close(); }
+});
+
+it("closes old and superseded cut turns instead of answering them late", async () => {
+  const { db, clock, now, store, pending, prompts, recovery, cutTurn, systemNotes } = restartedServer();
+  try {
+    const old = store.create();
+    const oldTurn = cutTurn(old.id, "¿Llueve mañana?", new Date(clock.time - 20 * 60_000));
+    const busy = store.create();
+    const superseded = cutTurn(busy.id, "Contame un chiste", new Date(clock.time - 90_000));
+    const answered = cutTurn(busy.id, "Mejor no, decime la hora", new Date(clock.time - 60_000));
+    store.finishTurn(answered, { status: "completed", tainted: false, usedTools: false }, {});
+    recovery.resumeInterrupted(now());
+    clock.time += 60_000;
+    await recovery.runOnce();
+    expect(prompts).toEqual([]);
+    for (const id of [oldTurn, superseded]) {
+      expect(store.getTurn(id)?.status).toBe("failed");
+      expect(pending.status(id)).toBeUndefined();
+    }
+    expect(systemNotes(old.id)).toEqual([expect.stringContaining("mandámelo de nuevo")]);
+    expect(systemNotes(busy.id)).toEqual([]);
+  } finally { db.close(); }
+});

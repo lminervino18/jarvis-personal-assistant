@@ -49,6 +49,20 @@ function clipMiddle(text: string, max: number): string {
   return `${clean.slice(0, head)} … ${clean.slice(clean.length - (max - head))}`;
 }
 
+/** A turn a restart cut, with the owner's message that opened it when there is one. */
+export interface InterruptedTurn {
+  id: string;
+  conversationId: string;
+  inputMode: ReplyMode;
+  replyMode: ReplyMode;
+  startedAt: string;
+  channel: string | null;
+  tainted: boolean;
+  ownerText?: string;
+  attachments: boolean;
+  latest: boolean;
+}
+
 export interface TurnMetrics {
   sttMs?: number;
   firstTextMs?: number;
@@ -193,6 +207,24 @@ export class ConversationStore {
          VALUES (?, ?, ?, ?, 'running', ?, ?)`,
       )
       .run(input.id, input.conversationId, input.inputMode, input.replyMode, new Date().toISOString(), input.sttMs ?? null);
+  }
+
+  /** Turns still running that started before `before`, outside the retry queue: a restart cut them. */
+  interruptedTurns(before: Date): InterruptedTurn[] {
+    const rows = this.db.prepare(`SELECT t.id, t.conversation_id, t.input_mode, t.reply_mode, t.started_at, t.tainted, c.channel, m.content, m.cards_json,
+        NOT EXISTS (SELECT 1 FROM turns later WHERE later.conversation_id = t.conversation_id AND later.started_at > t.started_at) AS latest
+      FROM turns t JOIN conversations c ON c.id = t.conversation_id
+      LEFT JOIN messages m ON m.rid = (SELECT rid FROM messages WHERE turn_id = t.id AND role = 'user' AND owner_authenticated = 1 ORDER BY rid LIMIT 1)
+      WHERE t.status = 'running' AND t.ended_at IS NULL AND t.started_at < ? AND t.id NOT IN (SELECT id FROM pending_ai_turns)
+      ORDER BY t.started_at`).all(before.toISOString()) as {
+        id: string; conversation_id: string; input_mode: ReplyMode; reply_mode: ReplyMode; started_at: string; tainted: number;
+        channel: string | null; content: string | null; cards_json: string | null; latest: number;
+      }[];
+    return rows.map((row) => ({
+      id: row.id, conversationId: row.conversation_id, inputMode: row.input_mode, replyMode: row.reply_mode, startedAt: row.started_at,
+      channel: row.channel, tainted: row.tainted === 1, ...(row.content === null ? {} : { ownerText: row.content }),
+      attachments: row.cards_json !== null && parseCards(row.cards_json).length > 0, latest: row.latest === 1,
+    }));
   }
 
   /** Reopen a durable turn after provider failure or a crash before finishTurn. */
