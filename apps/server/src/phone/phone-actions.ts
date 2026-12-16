@@ -97,7 +97,7 @@ export class PhoneActions {
     const answer = await new Promise<PhoneAnswer | undefined>((resolve) => {
       this.waiting.set(id, resolve);
       timer = setTimeout(() => resolve(undefined), options.waitMs);
-      for (const link of targets) link.send({ id, kind, payload });
+      for (const link of kind === "market_read" ? targets.slice(0, 1) : targets) link.send({ id, kind, payload });
     });
     clearTimeout(timer);
     this.waiting.delete(id);

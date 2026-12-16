@@ -102,8 +102,18 @@ export class WebReader {
     this.now = options.now ?? Date.now;
   }
 
-  async read(url: string, options: { render?: boolean } = {}): Promise<WebResult> {
+  async read(url: string, options: { render?: boolean; fresh?: boolean } = {}): Promise<WebResult> {
     if (!parsePublicUrl(url)) throw new WebError("invalid_url");
+    if (options.fresh) {
+      const page = await this.fetchPage(url, { timeoutMs: 5000, maxBytes: DIRECT_MAX_BYTES, allowTruncated: true }).catch((error: unknown) => {
+        if (error instanceof FetchError) throw new WebError(error.reason);
+        throw error;
+      });
+      if (!isHtml(page)) return this.plain(page);
+      const read = readHtml(decodeHtml(page.body, page.contentType), page.url, page.status, page.headers);
+      if (read.blocked) return { kind: "blocked", url: page.url, status: page.status, reason: read.blocked, rendered: false };
+      return fromRead(page.url, page.status, read);
+    }
     const key = `${options.render ? "r" : "d"} ${url}`;
     const cached = this.cache.get(key);
     if (cached && this.now() - cached.at < CACHE_TTL_MS) return cached.value;

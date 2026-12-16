@@ -148,8 +148,8 @@ export const ActivityRegisterMessage = z.object({
   environment: z.enum(["sandbox", "production"]),
 });
 
-/** What JARVIS can ask the iPhone app to do: alarms and timers, Apple reminders tied to a place, and one reading of where the owner is. */
-export const PhoneActionKind = z.enum(["alarm", "timer", "alarm_cancel", "place_reminder", "location"]);
+/** What JARVIS can ask the iPhone app to do: alarms and timers, Apple reminders tied to a place, one reading of where the owner is, and reading Mercado Libre Argentina listings and products. */
+export const PhoneActionKind = z.enum(["alarm", "timer", "alarm_cancel", "place_reminder", "location", "market_read"]);
 export type PhoneActionKind = z.infer<typeof PhoneActionKind>;
 
 const PhoneValues = z.record(z.string().max(40), z.union([z.string().max(500), z.number(), z.boolean()]));

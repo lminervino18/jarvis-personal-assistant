@@ -68,7 +68,7 @@ const VIDEO_HOSTS: [RegExp, string][] = [
 ];
 
 const BOT_MARKERS = /just a moment|checking your browser|cf-browser-verification|cf-chl|attention required|enable javascript and cookies|verify (that )?you are (a )?human|are you a robot|captcha|unusual traffic|access denied|request blocked|px-captcha|datadome|incapsula|pardon our interruption|bot detection|acceso denegado|verificando (que )?(sos|eres) (un )?humano/i;
-const LOGIN_MARKERS = /sign in to|log in to|login to continue|please (sign|log) in|inici(a|á) sesi(o|ó)n para|ingres(a|á) para continuar|you must be logged in/i;
+const LOGIN_MARKERS = /sign in to|log in to|login to continue|please (sign|log) in|inici(a|á) sesi(o|ó)n para|ingres(a|á) para continuar|ingres(a|á) a tu cuenta|you must be logged in/i;
 
 export function decodeEntities(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (whole, name: string) => {

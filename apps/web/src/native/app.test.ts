@@ -144,7 +144,8 @@ describe("the bridge Capacitor injects into the app", () => {
     vi.stubGlobal("window", {
       Capacitor: {
         isNativePlatform: () => true,
-        nativePromise: async (...args: unknown[]) => (calls.push(args), args[1] === "pushStatus" ? { status: "granted" } : undefined),
+        nativePromise: async (...args: unknown[]) =>
+          (calls.push(args), args[1] === "pushStatus" ? { status: "granted" } : args[1] === "marketSession" ? { connected: true } : undefined),
         nativeCallback: (...args: unknown[]) => (calls.push(args.slice(0, 3)), (deliver = args[3] as typeof deliver), "cb-1"),
       },
     });
@@ -152,6 +153,7 @@ describe("the bridge Capacitor injects into the app", () => {
     const { nativeApp: freshApp } = await import("./app.js");
     const app = freshApp();
     await expect(app?.pushStatus()).resolves.toEqual({ status: "granted" });
+    await expect(app?.marketSession?.({ action: "status" })).resolves.toEqual({ connected: true });
     const opened: string[] = [];
     const handle = await app?.addListener("pushOpened", ({ url }) => opened.push(url));
     deliver({ url: "/agenda" });
@@ -159,6 +161,7 @@ describe("the bridge Capacitor injects into the app", () => {
     expect(opened).toEqual(["/agenda"]);
     expect(calls).toEqual([
       ["Jarvis", "pushStatus", {}],
+      ["Jarvis", "marketSession", { action: "status" }],
       ["Jarvis", "addListener", { eventName: "pushOpened" }],
       ["Jarvis", "removeListener", { callbackId: "cb-1", eventName: "pushOpened" }],
     ]);

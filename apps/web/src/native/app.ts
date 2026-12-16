@@ -61,6 +61,8 @@ export interface JarvisApp {
   setAppLock(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
   /** Runs what JARVIS asks the iPhone to do; the answer always comes, with `error` when it could not. */
   runPhoneAction(options: Parameters<PhoneHandler["run"]>[0]): Promise<PhoneAnswer>;
+  /** Checks, connects or clears the non-cached Mercado Libre session stored in this iPhone's Keychain. */
+  marketSession?(options: { action: "status" | "connect" | "disconnect" }): Promise<{ connected: boolean }>;
   /** Whether JARVIS may read where the iPhone is, which the owner turns on in Configuración. */
   locationSharing(): Promise<LocationSharing>;
   /** Asks iOS for the location permission when turning it on. */
@@ -126,6 +128,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     appLock: () => invoke("appLock"),
     setAppLock: (options) => invoke("setAppLock", options),
     runPhoneAction: (options) => invoke("runPhoneAction", options),
+    marketSession: (options) => invoke("marketSession", options),
     locationSharing: () => invoke("locationSharing"),
     setLocationSharing: (options) => invoke("setLocationSharing", options),
     phoneTranscription: () => invoke("phoneTranscription"),

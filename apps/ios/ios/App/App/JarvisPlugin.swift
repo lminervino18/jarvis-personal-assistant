@@ -33,6 +33,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setAppLock", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pickContacts", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "runPhoneAction", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "marketSession", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "locationSharing", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "phoneTranscription", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPhoneTranscription", returnType: CAPPluginReturnPromise),
@@ -271,6 +272,21 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         let payload = (call.getObject("payload") ?? [:]).mapValues { $0 as Any }
         Task { @MainActor in
             call.resolve(await PhoneActions.shared.run(id: id, kind: kind, payload: payload))
+        }
+    }
+
+    @objc func marketSession(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            switch call.getString("action") {
+            case "connect":
+                guard let presenter = self.presenter() else { return call.reject("No pude abrir Mercado Libre.") }
+                MarketLogin.open(from: presenter) { connected in call.resolve(["connected": connected]) }
+            case "disconnect":
+                guard MarketSession.clear() else { return call.reject("No se pudo borrar la sesión.") }
+                call.resolve(["connected": false])
+            default:
+                call.resolve(["connected": !MarketSession.cookies().isEmpty])
+            }
         }
     }
 

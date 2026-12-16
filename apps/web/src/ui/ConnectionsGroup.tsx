@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CardActions } from "../cards/actions.js";
 import { CardView } from "../cards/Cards.js";
-import { StatusDot, type DotStatus } from "./SettingsParts.js";
+import { nativeApp } from "../native/app.js";
+import { RowIcon, StatusDot, type DotStatus } from "./SettingsParts.js";
 import { disconnect, fetchConnections, GITHUB_CONNECT_URL, gmailConnectUrl, unlinkWhatsApp, wakeWhatsApp, type ConnectionsState } from "../connections/api.js";
 
 const GMAIL_LABELS = [
@@ -82,6 +83,45 @@ function ConnectionRow({ logo, app, account, status, statusText, action }: { log
   );
 }
 
+function MarketConnection() {
+  const [connected, setConnected] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const app = nativeApp();
+    if (!app?.marketSession) return;
+    void app.info().then(async (info) => {
+      if (info.phoneActions?.includes("market_read")) setConnected((await app.marketSession?.({ action: "status" }))?.connected);
+    }).catch(() => undefined);
+  }, []);
+  if (connected === undefined) return null;
+  async function change() {
+    setBusy(true);
+    setError(false);
+    try {
+      const result = await nativeApp()?.marketSession?.({ action: connected ? "disconnect" : "connect" });
+      if (result) setConnected(result.connected);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="row connection-row">
+      <RowIcon glyph="link" tone="orange" />
+      <span className="connection-name">
+        <span className="connection-account-line">
+          <span className="connection-account">Mercado Libre</span>
+          <StatusDot status={connected ? "on" : "off"} label={connected ? "Sesión guardada" : "Sin conectar"} />
+        </span>
+        <small className="connection-note">{error ? "No se pudo cambiar la sesión." : connected ? "Sesión guardada en este iPhone" : "Solo para consultar productos"}</small>
+      </span>
+      <button type="button" className="connection-button" disabled={busy} onClick={() => void change()}>{busy ? "Esperá…" : connected ? "Desconectar" : "Conectar"}</button>
+    </div>
+  );
+}
+
 function ConnectButton({ href, label = "Conectar" }: { href: string; label?: string }) {
   return (
     <a className="connection-button" href={href}>
@@ -157,6 +197,7 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
   if (state === "loading") {
     return (
       <div className="group">
+        <MarketConnection />
         <p className="row row-muted">Cargando conexiones…</p>
       </div>
     );
@@ -164,6 +205,7 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
   if (state === "failed") {
     return (
       <div className="group">
+        <MarketConnection />
         <div className="row">
           <span className="row-muted">No pude ver las conexiones.</span>
           <button type="button" className="row-link" onClick={() => (setState("loading"), refresh())}>
@@ -182,6 +224,7 @@ export function ConnectionsGroup({ initialState }: { initialState?: ConnectionsS
 
   return (
     <div className="group">
+      <MarketConnection />
       {whatsapp && whatsappShown && (
         <ConnectionRow
           logo="whatsapp"

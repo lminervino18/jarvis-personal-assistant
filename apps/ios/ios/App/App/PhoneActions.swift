@@ -18,7 +18,7 @@ final class PhoneActions {
 
     /// The kinds this iPhone runs; alarms need iOS 26.
     nonisolated static var kinds: [String] {
-        var kinds = ["place_reminder", "location"]
+        var kinds = ["place_reminder", "location", "market_read"]
         if #available(iOS 26.0, *) { kinds += ["alarm", "timer", "alarm_cancel"] }
         return kinds
     }
@@ -36,7 +36,7 @@ final class PhoneActions {
         running[id] = task
         let answer = await task.value
         running[id] = nil
-        if kind != "location" { remember(id, answer) }
+        if kind != "location" && kind != "market_read" { remember(id, answer) }
         Self.log.info("\(kind, privacy: .public) \(answer["ok"] as? Bool == true ? "done" : "refused", privacy: .public)")
         return answer
     }
@@ -63,6 +63,8 @@ final class PhoneActions {
                 result = kind == "alarm_cancel" ? try Alarms.cancel(alarmId) : try await Alarms.set(alarmId, timer: kind == "timer", payload: payload)
             case "place_reminder":
                 result = try await placeReminder(payload)
+            case "market_read":
+                result = try await MarketBrowser.read(payload)
             case "location":
                 result = try await currentPlace()
             default:

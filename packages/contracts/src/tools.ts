@@ -592,6 +592,10 @@ export const toolInputs = {
     meetingAt: z.iso.datetime({ offset: true }).optional().describe("Cuándo es la reunión, con zona horaria; la agenda con su Meet"),
   },
   web_read: {
+    mercadoLibre: z.string().trim().min(1).max(100).optional().describe("Búsqueda en Mercado Libre Argentina. Usá la URL https://listado.mercadolibre.com.ar/ y poné acá el producto"),
+    maxPesos: z.number().int().positive().max(9999999999).optional().describe("Precio máximo en pesos para mercadoLibre"),
+    cheapestFirst: z.boolean().optional().describe("Ordenar mercadoLibre por menor precio"),
+    scroll: z.number().int().min(0).max(3).optional().describe("Pantallas a bajar en Mercado Libre en el iPhone"),
     url: z.string().trim().min(8).max(2000).describe("Link de la página (http o https)"),
     render: z.boolean().optional().describe("true para forzar la lectura con navegador del lado de Jina cuando la lectura rápida salió incompleta"),
     maxChars: z.number().int().min(500).max(40_000).optional().describe("Largo máximo del texto devuelto; 12000 por defecto"),

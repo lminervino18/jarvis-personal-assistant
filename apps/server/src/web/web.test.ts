@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync, brotliCompressSync } from "node:zlib";
@@ -13,6 +14,8 @@ import { DownloadError } from "../downloads/media-downloader.js";
 import { readHtml } from "./html-reader.js";
 import { JinaReader, looksPrivate, parseRendered } from "./jina-reader.js";
 import { FetchError, decode, isPrivateAddress, parsePublicUrl, safeFetch, type FetchedPage } from "./safe-fetch.js";
+import { PhoneActions } from "../phone/phone-actions.js";
+import { marketPage } from "./market.js";
 import { WebReader } from "./web-reader.js";
 import type { WebServices } from "../tools/web-tools.js";
 
@@ -218,6 +221,131 @@ describe("web tools", () => {
     const call = (name: string, input: object) => runTool(ctx, toolsByName.get(name as never) as AnyToolDefinition, input);
     return { call, store, ctx };
   }
+
+  it("limits phone navigation to clean Argentine product and listing links", () => {
+    expect(marketPage(new URL("https://www.mercadolibre.com.ar/producto/p/MLA123456?tracking=1#x"), {})).toBe("https://www.mercadolibre.com.ar/p/MLA123456");
+    for (const url of ["https://www.mercadolibre.com.ar/account", "https://listado.mercadolibre.com.ar.evil.example/test", "https://www.mercadolibre.com.ar:8080/p/MLA123456", "http://listado.mercadolibre.com.ar/test"]) {
+      expect(marketPage(new URL(url), {})).toBeUndefined();
+    }
+  });
+
+  it("retains seller, variation and pagination without routing unsupported market links to the generic reader", async () => {
+    const base = "https://www.mercadolibre.com.ar/p/MLA123456";
+    const article = "https://articulo.mercadolibre.com.ar/MLA-123456-camara-_JM";
+    expect(marketPage(new URL(base + "?variation=6789#position=4&wid=MLA987654"), {})).toBe(base + "?pdp_filters=item_id%3AMLA987654&variation=6789");
+    expect(marketPage(new URL(base + "?pdp_filters=item_id:MLA987654|item_id:MLA987654#is_advertising=true&searchVariation=MLA53189752"), {})).toBe(base + "?pdp_filters=item_id%3AMLA987654");
+    expect(marketPage(new URL(article + "?variation=123"), {})).toBe(article + "?variation=123");
+    expect(marketPage(new URL(base + "?pdp_filters=item_id:MLA123456#wid=MLA987654"), {})).toBeUndefined();
+    expect(marketPage(new URL(base + "?pdp_filters=item_id:MLA123456|item_id:MLA987654"), {})).toBeUndefined();
+    const next = "https://listado.mercadolibre.com.ar/camara_Desde_51";
+    let reads = 0;
+    const { call } = setup({ reader: { read: async (url, options) => {
+      reads++;
+      expect(url).toBe(next);
+      expect(options).toEqual({ fresh: true });
+      return { kind: "text", url, status: 200, contentType: "text/plain", text: "cámara" };
+    } } });
+    expect(await call("web_read", { url: next, render: true })).toMatchObject({ ok: true });
+    for (const url of [base + "?variation=abc", next + "_Otro", article + "#wid=MLA654321"]) {
+      expect(await call("web_read", { url, render: true })).toMatchObject({ ok: false });
+    }
+    expect(reads).toBe(1);
+  });
+
+  it("runs the phone extractor after scrolling and keeps the specific seller offer", () => {
+    const swift = readFileSync(new URL("../../../ios/ios/App/App/MarketBrowser.swift", import.meta.url), "utf8");
+    const script = swift.split('private static let extract = #"""')[1]?.split('"""#')[0];
+    if (!script) throw new Error("missing extraction script");
+    const advance = swift.split('private static let advance = #"""')[1]?.split('"""#')[0];
+    if (!advance) throw new Error("missing scroll script");
+    expect(runInNewContext(advance, { scrollY: 900, innerHeight: 800, window: { scrollBy: () => undefined } })).toBe(false);
+    const rows = Array.from({ length: 23 }, (_, index) => ({
+      innerText: "Producto " + index,
+      parentElement: { closest: () => null },
+      getBoundingClientRect: () => ({ bottom: (index - 19) * 50 }),
+      querySelector: () => ({ href: "https://www.mercadolibre.com.ar/test/p/MLA123456?pdp_filters=item_id%3AMLA123456789&variation=345&tracking=discard#wid=MLA123456789" }),
+    }));
+    const result: string = runInNewContext(script, {
+      URL, URLSearchParams, location: { hostname: "listado.mercadolibre.com.ar" },
+      document: { querySelector: () => null, querySelectorAll: () => rows },
+    });
+    expect(result).toContain("Producto 22");
+    expect(result).not.toContain("Producto 19");
+    expect(result).not.toContain("tracking");
+    expect(result.split("\n")[1]).toBe("https://www.mercadolibre.com.ar/p/MLA123456?pdp_filters=item_id%3AMLA123456789&variation=345");
+    expect(marketPage(new URL(result.split("\n")[1] as string), {})).toBe("https://www.mercadolibre.com.ar/p/MLA123456?pdp_filters=item_id%3AMLA123456789&variation=345");
+  });
+
+  it("waits for price and installments across successive phone snapshots", () => {
+    const swift = readFileSync(new URL("../../../ios/ios/App/App/MarketBrowser.swift", import.meta.url), "utf8");
+    const script = swift.split('private static let extract = #"""')[1]?.split('"""#')[0];
+    if (!script) throw new Error("missing extraction script");
+    const nodes: Record<string, { innerText: string }> = { "h1.ui-pdp-title": { innerText: "Producto" } };
+    const snapshot = (code: string) => runInNewContext(code, {
+      location: { hostname: "www.mercadolibre.com.ar" },
+      document: { querySelector: (key: string) => nodes[key], querySelectorAll: (key: string) => key.startsWith(".ui-pdp-price") ? Object.values(nodes).slice(1) : [] },
+    });
+    expect(snapshot(script)).toBe("");
+    nodes[".ui-pdp-price"] = { innerText: "$ 150" };
+    expect(snapshot(script)).toBe("");
+    expect(snapshot(script.replace("const finalPass = false", "const finalPass = true"))).toContain("$ 150");
+    nodes[".ui-pdp-promotions"] = { innerText: "3 cuotas" };
+    expect(snapshot(script)).toBe("Producto\n$ 150\n3 cuotas");
+  });
+
+  it("does not trust external rendering or a phone redirect to another product", async () => {
+    const input = { url: "https://www.mercadolibre.com.ar/p/MLA123456", render: true };
+    const { call, ctx } = setup({ reader: { read: async (url, options) => {
+      expect(options).toEqual({ fresh: true });
+      return { kind: "text", url: url.replace("123456", "123457"), status: 200, contentType: "text/plain", text: "otro" };
+    } } });
+    expect(await call("web_read", input)).toMatchObject({ ok: false });
+    const phone = new PhoneActions(ctx.services.db);
+    ctx.services.phone = phone;
+    phone.attach({ kinds: new Set(["market_read"]), send(action) {
+      phone.settle(action.id, { ok: true, result: { page: "https://www.mercadolibre.com.ar/p/MLA123457", part0: "otro" } });
+    } });
+    expect(await call("web_read", input)).toMatchObject({ ok: false });
+  });
+
+  it("rejects a changed public offer and keeps unrelated login errors generic", async () => {
+    const { call } = setup({ reader: new WebReader({ fetchPage: async () => page({ url: "https://www.mercadolibre.com.ar/p/MLA123456", contentType: "text/html", html: ARTICLE }) }) });
+    expect(await call("web_read", { url: "https://www.mercadolibre.com.ar/p/MLA123456?pdp_filters=item_id:MLA123456789" })).toMatchObject({ ok: false });
+    const wall = setup({ reader: new WebReader({ fetchPage: async (url) => page({ url, contentType: "text/html", html: "<html><body><h1>¡Hola! Para continuar, ingresá a tu cuenta</h1></body></html>" }) }) });
+    expect(JSON.stringify(await wall.call("web_read", { url: "https://www.mercadolibre.com.ar/p/MLA123456" }))).toContain("Configuración › Conexiones › Mercado Libre");
+    const other = setup({ reader: { read: async (url) => ({ url, kind: "blocked", status: 401, reason: "login", rendered: false }) } });
+    expect(JSON.stringify(await other.call("web_read", { url: "https://shop.example.com/product" }))).not.toContain("Mercado Libre");
+  });
+
+  it("uses one live phone, with no stored action or untrusted extra fields", async () => {
+    const { call, ctx } = setup();
+    const phone = new PhoneActions(ctx.services.db);
+    ctx.services.phone = phone;
+    let sends = 0;
+    phone.attach({ kinds: new Set(["market_read"]), send(action) {
+      sends++;
+      expect(action.payload).toEqual({ url: "https://listado.mercadolibre.com.ar/camara-4k_OrderId_PRICE_PriceRange_0-300000", scroll: 2 });
+      phone.settle(action.id, { ok: true, result: { page: action.payload.url as string, part0: "Foto", part1: " 4k", extra: "ignored" } });
+    } });
+    phone.attach({ kinds: new Set(["market_read"]), send() { sends++; } });
+    const result = await call("web_read", { url: "https://listado.mercadolibre.com.ar/", mercadoLibre: "Cámara 4K", maxPesos: 300000, cheapestFirst: true, scroll: 2 });
+    expect(result).toMatchObject({ ok: true, items: [{ via: "iphone", part: "Foto 4k" }] });
+    expect(JSON.stringify(result)).not.toContain("ignored");
+    expect(ctx.security.tainted).toBe(true);
+    expect(sends).toBe(1);
+    expect(ctx.services.db.prepare("SELECT * FROM phone_actions").all()).toEqual([]);
+  });
+
+  it("reads public listings fresh without a phone and refuses misplaced filters", async () => {
+    let reads = 0;
+    const { call } = setup({ reader: new WebReader({ fetchPage: async (url) => {
+      reads++;
+      return page({ url, contentType: "text/html", html: ARTICLE });
+    } }) });
+    for (let i = 0; i < 2; i++) expect(await call("web_read", { url: "https://listado.mercadolibre.com.ar/camara" })).toMatchObject({ ok: true });
+    expect(reads).toBe(2);
+    expect(await call("web_read", { url: "https://other.example.com/", mercadoLibre: "abc" })).toMatchObject({ ok: false });
+  });
 
   it("web_read returns the page with notes for images and a note that it is third-party content", async () => {
     const { call } = setup();
