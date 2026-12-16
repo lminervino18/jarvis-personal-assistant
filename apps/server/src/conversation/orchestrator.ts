@@ -65,6 +65,7 @@ export interface StartTurnInput {
   text: string;
   /** Original text from an authenticated owner channel, before adding any context. */
   authenticatedText?: string;
+  whatsappPageContext?: string[];
   /** The turn carries content from third parties (something shared from the phone), so its writes are verified from the start. */
   thirdParty?: boolean;
   inputMode: ReplyMode;
@@ -545,6 +546,7 @@ export class ConversationOrchestrator {
     const assistantReply = store.lastAssistantReply(conversationId, turnId);
     security.authorizeWrite = (tool, args) => authorizeOwnerWrite(this.deps.runtime, {
       current: authenticatedText ?? "", previous, assistantReply, whatsappChatId: input.delivery?.chatJid,
+      whatsappPageContext: input.whatsappPageContext,
       ownerLinks: ownerLinks(args, (text) => store.ownerMessagesWith(text)), tool, args,
     }, signal);
     if (!prepared) this.deps.toolRegistry.register(turnId, toolset);

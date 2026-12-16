@@ -121,6 +121,7 @@ export interface MentionRequest {
   /** The last messages up to the one that called Jarvis, oldest first. */
   lines: ChatLine[];
   mention: ChatLine;
+  pageContext?: string[];
   /** Someone else's call: older messages of this chat that share words with it, dated, oldest first. */
   earlier?: string[];
   /** Someone else's call: what Jarvis may tell them about the owner. */
@@ -262,6 +263,18 @@ export class WhatsAppWatcher {
     );
   }
 
+  private pageContext(row: Row): string[] {
+    const since = new Date(Date.parse(row.ts_utc) - 60 * 60_000).toISOString();
+    const lines = this.deps.db.prepare(
+      `SELECT substr(text, 1, 500) AS body FROM wa_messages
+       WHERE chat_jid = ? AND ts_utc >= ? AND (ts_utc, rid) < (?, ?)
+         AND source = 'baileys' AND from_me = 1 AND deleted = 0 AND kind = 'text'
+         AND text != '' AND text NOT LIKE ?
+       ORDER BY ts_utc DESC, rid DESC LIMIT 12`,
+    ).all(row.chat_jid, since, row.ts_utc, row.rid, `${JARVIS_MARK}%`) as { body: string }[];
+    return lines.reverse().map((line) => line.body);
+  }
+
   private async answer(row: Row, now: Date): Promise<void> {
     const person = this.person(row);
     if (!this.allowedToReply(row.chat_jid, person, now)) return;
@@ -284,7 +297,7 @@ export class WhatsAppWatcher {
       isGroup: row.chat_jid.endsWith("@g.us"),
       lines: recent.map(line),
       mention: line(row),
-      ...(ownerCall ? {} : { earlier: this.earlier(row, recent[0]?.rid ?? row.rid), owner: this.ownerNews(person, now) }),
+      ...(ownerCall ? { pageContext: this.pageContext(row) } : { earlier: this.earlier(row, recent[0]?.rid ?? row.rid), owner: this.ownerNews(person, now) }),
     };
     const write = ownerCall ? this.deps.ownerTurn : this.deps.reply;
     let text: string | undefined;

@@ -613,7 +613,7 @@ ownerMention.turn = async (request) => {
   const note = (answer: string | undefined) => orchestrator.addNote(store.resolveOrCreate().id, whatsappCallNote(request, answer));
   services.answeringChats?.add(request.chatId);
   try {
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), authenticatedText: request.mention.text, inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), delivery: { kind: "whatsapp", chatJid: request.chatId } });
+    await orchestrator.startTurn({ conversationId: conversation.id, turnId, text: ownerMentionPrompt(request), authenticatedText: request.mention.text, whatsappPageContext: request.pageContext, inputMode: "text", replyMode: "text", inputEndedAt: performance.now(), delivery: { kind: "whatsapp", chatJid: request.chatId } });
   } catch (error) {
     note(undefined);
     throw error;

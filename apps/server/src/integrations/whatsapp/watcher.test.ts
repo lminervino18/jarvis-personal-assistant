@@ -172,10 +172,19 @@ describe("watching WhatsApp", () => {
       speak: async () => ({ data: Buffer.from("OggS") }),
     });
     await watcher.tick();
+    env.message(GROUP, "Viejo", { fromMe: true, at: new Date(now.getTime() - 7_200_000) });
+    env.message(MARTI, "Otro chat", { fromMe: true });
+    env.message(GROUP, "Texto ajeno");
+    env.message(GROUP, `${JARVIS_MARK} Respuesta`, { fromMe: true });
+    env.message(GROUP, "Marcá los puntos fuertes", { fromMe: true });
     env.message(GROUP, "@jarvis hacé un tricount", { fromMe: true });
+    env.message(GROUP, "Posterior", { fromMe: true });
+    env.message(GROUP, "Descripción demorada", { fromMe: true, at: new Date(now.getTime() - 60_000) });
     await watcher.tick();
     expect(asked[0]).toMatchObject({ chatId: GROUP, chatName: "Los pibes", isGroup: true, mention: { fromOwner: true } });
     expect(env.sent()).toEqual([{ chat: GROUP, text: `${JARVIS_MARK} Flor → Loren: $13.495\n\nAlias Loren: lminervino18` }]);
+    expect(asked[0]?.pageContext).toEqual(["Descripción demorada", "Marcá los puntos fuertes"]);
+    expect(ownerMentionPrompt(asked[0]!)).not.toContain("Marcá los puntos fuertes");
     expect(ownerMentionPrompt(asked[0]!)).not.toContain("Los pibes");
     expect(ownerMentionPrompt(asked[0]!)).toContain("[audio] o [texto]");
     expect(ownerMentionPrompt(asked[0]!)).toContain("formato de WhatsApp");
