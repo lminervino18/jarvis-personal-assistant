@@ -44,10 +44,10 @@ Clave APNs, probada con un token falso:
 - sandbox la rechaza (`BadEnvironmentKeyInToken`): es solo de producción, como se pidió;
 - el límite al tema de JARVIS no se puede ver con un token falso, porque APNs contesta `BadDeviceToken` para cualquier tema.
 
-Para prenderla, cuando la app esté instalada y haya un token real:
-1. Mandar al token real con otro tema del equipo. `TopicDisallowed` confirma que está limitada a JARVIS; `DeviceTokenNotForTopic` indica que sirve para todo el equipo, y entonces no se usa y se pide otra.
-2. Dejar el `.p8` en el servidor fuera del repositorio y del volumen de datos, legible solo por el worker, y montarlo en `/run/secrets/apns.p8`.
-3. Cargar `APNS_KEY_ID`, `APNS_TEAM_ID` y `APNS_KEY_FILE` en el entorno y recrear el worker.
+Prendida el 2026-12-16 con el primer token real (la build 40 instalada en el iPhone del dueño):
+- Un envío a ese token con el tema de otra app del equipo devolvió `TopicDisallowed`, así que la clave está limitada a JARVIS.
+- El `.p8` vive en `/home/deploy/jarvis-secrets/apns.p8`, fuera del repositorio y del volumen de datos; solo el worker lo monta, de solo lectura, en `/run/secrets` (`JARVIS_SECRETS_DIR`, ver `docs/deploy.md`).
+- `APNS_KEY_ID`, `APNS_TEAM_ID` y `APNS_KEY_FILE` están en `/etc/jarvis/jarvis.env`. Un aviso de prueba enviado desde el worker volvió 200.
 
 Firma armada el 2026-12-15 en el repositorio privado `jarvis-signing`:
 - El titular devolvió el certificado Apple Distribution de JARVIS y los perfiles App Store de la app, la extensión de compartir y los widgets, con `aps-environment` de producción y TestFlight. El `.p12` tiene la clave que corresponde al certificado (vence el 2027-12-15).

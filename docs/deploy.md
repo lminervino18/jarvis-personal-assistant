@@ -71,7 +71,7 @@ BACKUP_RETENTION_DAYS=30
 JARVIS_SECRETS_DIR=/home/deploy/jarvis-secrets
 ```
 
-`JARVIS_SECRETS_DIR` is the folder the worker mounts read-only at `/run/secrets` (default `/etc/jarvis/secrets`). It holds only the APNs key, `apns.p8`. Keep the folder `700` and owned by `deploy`, and the file `444` so the worker's user can read it through the mount; nothing else on the host can reach it.
+`JARVIS_SECRETS_DIR` is the folder the worker mounts read-only at `/run/secrets` (default `/etc/jarvis/secrets`). It holds only the APNs key, `apns.p8`. Keep it inside `deploy`'s home (`700`), the folder `711` and the file `444`: the worker's user must cross the folder and read the file through the mount, and nobody else on the host can reach the home.
 
 `/etc/jarvis/jarvis.env` (server, worker, bridge). Generate the values on your own computer, not on the server:
 
