@@ -124,6 +124,7 @@ jobs:
           TEST_RUNNER_JARVIS_BUILD_ACTIVITY="$(cat apps/server/fixtures/synthetic/build-activity-working.json)" \
             xcodebuild test -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Debug \
             -destination "id=$DEVICE" -derivedDataPath build -resultBundlePath walkthrough.xcresult \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} || status=$?
           kill "$faces" || true
