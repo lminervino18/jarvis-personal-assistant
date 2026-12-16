@@ -17,6 +17,7 @@ write_var() {
 }
 
 host_runner_installer=/usr/local/sbin/jarvis-agent-runner-install
+workspace_caddy=/opt/workspace/attach-caddy.sh
 build_cache_limit=${JARVIS_BUILD_CACHE_LIMIT:-10GB}
 registry=${JARVIS_REGISTRY:-ghcr.io/lminervino18}
 ci_images=(jarvis jarvis-video jarvis-agent-runner jarvis-warp jarvis-backup)
@@ -26,6 +27,22 @@ bridge_fingerprint() {
   local content
   content=$(docker run --rm --entrypoint sh "$1" -c 'cat /app/dist/whatsapp-bridge.js /app/node_modules/baileys/package.json' 2>/dev/null) || return 0
   if [ -n "$content" ]; then printf '%s' "$content" | sha256sum | cut -d' ' -f1; fi
+}
+
+# The workspace (its own installation, see docs/deploy.md) shares this Caddy and starts it with one more
+# site. When that fails Caddy starts with the sites of JARVIS alone, so a deploy never depends on it.
+start_services() {
+  local services=("$@")
+  if [ ! -x "$workspace_caddy" ]; then
+    docker compose up -d --wait "${services[@]}"
+    return
+  fi
+  mapfile -t services < <(printf '%s\n' "${services[@]}" | grep -vx caddy)
+  docker compose up -d --wait "${services[@]}"
+  if ! "$workspace_caddy"; then
+    printf 'deploy: could not add the workspace to Caddy; starting it without that site\n' >&2
+    docker compose up -d --wait caddy
+  fi
 }
 
 # Every reconnection is a new login for WhatsApp, and many in a day make it drop the session, so a
@@ -46,7 +63,7 @@ switch_tag() {
     mapfile -t services < <(printf '%s\n' "${services[@]}" | grep -vx whatsapp-bridge)
     printf 'deploy: WhatsApp bridge unchanged, left running\n'
   fi
-  docker compose up -d --wait "${services[@]}"
+  start_services "${services[@]}"
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
 
