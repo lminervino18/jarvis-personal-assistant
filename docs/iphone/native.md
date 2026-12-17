@@ -55,7 +55,7 @@ Revisado en el código de `apps/web` y de Capacitor 9.1.1:
 | Detección de modo instalado | `hooks.ts:91`, `welcome.ts:29`, `pwa/platform.ts:17` | La app no es «standalone» para la web: se trata como un modo más. |
 | Micrófono | `audio/engine.ts:201` | `getUserMedia` funciona en `WKWebView` desde iOS 14.3; el permiso lo concede el filtro solo al marco principal. |
 | Wake lock | `conversation/session.ts` | A probar en `WKWebView`; si no está, `isIdleTimerDisabled` nativo durante la llamada. |
-| Hápticos | `haptics.ts` | Mejor con el plugin nativo de hápticos. |
+| Hápticos | `haptics.ts` | Al deslizar para fijar el micrófono en ambos chats, la app da un toque nativo suave. Pendiente de probar en dispositivo. |
 | Área segura arriba | pantalla de entrada (visto en el simulador) | El logo queda debajo de la Dynamic Island: en la PWA lo tapa la barra de estado opaca, en la app no. La web tiene que respetar `env(safe-area-inset-top)` cuando corre en la app. |
 | Teclado | campos de texto (visto en el simulador) | `WKWebView` agrega la barra de formulario (anterior, siguiente, listo) sobre el teclado; se oculta desde el código nativo. |
 

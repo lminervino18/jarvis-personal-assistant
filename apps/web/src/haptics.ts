@@ -1,3 +1,5 @@
+import { nativeApp } from "./native/app.js";
+
 let switchLabel: HTMLLabelElement | null = null;
 
 /**
@@ -7,9 +9,20 @@ let switchLabel: HTMLLabelElement | null = null;
  */
 export function haptic(kind: "tap" | "lock" | "cancel" = "tap"): void {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(kind === "lock" ? [10, 35, 24] : kind === "cancel" ? 28 : 12);
+    navigator.vibrate(kind === "lock" ? 18 : kind === "cancel" ? 28 : 12);
     return;
   }
+  if (kind === "lock" && typeof window !== "undefined" && window.navigator?.userAgent?.includes("MicLockHaptic/1")) {
+    const impact = nativeApp()?.micLockHaptic?.();
+    if (impact) {
+      void impact.catch(switchTick);
+      return;
+    }
+  }
+  switchTick();
+}
+
+function switchTick(): void {
   if (typeof document === "undefined") return;
   if (!switchLabel) {
     switchLabel = document.createElement("label");
@@ -23,5 +36,4 @@ export function haptic(kind: "tap" | "lock" | "cancel" = "tap"): void {
     document.body.appendChild(switchLabel);
   }
   switchLabel.click();
-  if (kind === "lock") setTimeout(() => switchLabel?.click(), 70);
 }

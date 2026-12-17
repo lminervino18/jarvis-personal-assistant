@@ -62,6 +62,7 @@ export interface JarvisApp {
   /** Runs what JARVIS asks the iPhone to do; the answer always comes, with `error` when it could not. */
   runPhoneAction(options: Parameters<PhoneHandler["run"]>[0]): Promise<PhoneAnswer>;
   /** Checks, connects or clears the non-cached Mercado Libre session stored in this iPhone's Keychain. */
+  micLockHaptic?(): Promise<void>;
   marketSession?(options: { action: "status" | "connect" | "disconnect" }): Promise<{ connected: boolean }>;
   /** Whether JARVIS may read where the iPhone is, which the owner turns on in Configuración. */
   locationSharing(): Promise<LocationSharing>;
@@ -128,6 +129,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     appLock: () => invoke("appLock"),
     setAppLock: (options) => invoke("setAppLock", options),
     runPhoneAction: (options) => invoke("runPhoneAction", options),
+    micLockHaptic: () => invoke("micLockHaptic"),
     marketSession: (options) => invoke("marketSession", options),
     locationSharing: () => invoke("locationSharing"),
     setLocationSharing: (options) => invoke("setLocationSharing", options),

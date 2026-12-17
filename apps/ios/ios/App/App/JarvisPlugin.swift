@@ -1,5 +1,7 @@
+import AVFAudio
 import Capacitor
 import JarvisVoice
+import UIKit
 import UserNotifications
 import WidgetKit
 
@@ -12,6 +14,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "JarvisPlugin"
     let jsName = "Jarvis"
     let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "micLockHaptic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pushStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeOpened", returnType: CAPPluginReturnPromise),
@@ -42,6 +45,23 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private static var apnsEnvironment: String {
         Bundle.main.infoDictionary?["JarvisAPNsEnvironment"] as? String ?? "production"
+    }
+
+    @objc func micLockHaptic(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let session = AVAudioSession.sharedInstance()
+            let restore = !session.allowHapticsAndSystemSoundsDuringRecording
+            if restore {
+                try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+            }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            if restore {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    try? session.setAllowHapticsAndSystemSoundsDuringRecording(false)
+                }
+            }
+            call.resolve()
+        }
     }
 
     override func load() {
