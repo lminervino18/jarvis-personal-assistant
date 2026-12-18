@@ -111,7 +111,7 @@ describe("a task as a project", () => {
     const env = setup();
     const task = env.create();
     const project = env.project(task.id);
-    expect(project).toMatchObject({ id: `task:${task.id}`, kind: "task", ref: 1, state: "pending", actions: ["stop"] });
+    expect(project).toMatchObject({ id: `task:${task.id}`, kind: "task", ref: 1, state: "pending", actions: ["stop", "cancel"] });
     expect(shape(project)).toEqual(["plan-1:pending*", "execute-1:pending", "review-1:pending"]);
     expect(project.history.map((event) => event.kind)).toEqual(["created"]);
   });
@@ -160,7 +160,7 @@ describe("a task as a project", () => {
     await env.runner().runUntilIdle();
 
     const waiting = env.project(task.id);
-    expect(waiting).toMatchObject({ state: "blocked", blocker: { kind: "question", message: "¿Qué IVA aplica?" }, actions: [] });
+    expect(waiting).toMatchObject({ state: "blocked", blocker: { kind: "question", message: "¿Qué IVA aplica?" }, actions: ["cancel"] });
     expect(shape(waiting)).toEqual(["plan-1:completed", "plan-2:blocked*", "execute-1:pending", "review-1:pending"]);
     expect(waiting.steps[0]?.outcome).toBe("La tarea #1 necesita una respuesta tuya.");
 
@@ -198,7 +198,7 @@ describe("a task as a project", () => {
     expect(project.steps[1]?.outcome).toBe("La tarea #1 falló.");
   });
 
-  it("blocks on an approval, shows it, and offers no retry that would skip the owner's decision", async () => {
+  it("blocks on an approval, shows it, and offers the decision itself instead of a retry that would skip it", async () => {
     const base = agents();
     const env = setup({
       ...base,
@@ -210,7 +210,8 @@ describe("a task as a project", () => {
     const task = env.create();
     await env.runner().runUntilIdle();
     const project = env.project(task.id);
-    expect(project).toMatchObject({ state: "blocked", blocker: { kind: "approval", message: "Desplegar a staging" }, actions: [] });
+    expect(project).toMatchObject({ state: "blocked", blocker: { kind: "approval", message: "Desplegar a staging" }, actions: ["approve", "reject", "cancel"] });
+    expect(project.blocker?.approvalId).toBe(env.store.require(task.id).blocker?.approvalId);
     expect(project.approvals).toEqual([{ description: "Desplegar a staging", status: "pending", requestedAt: "2026-12-18T15:00:00.000Z" }]);
     expect(shape(project)).toEqual(["plan-1:completed", "execute-1:completed", "execute-2:blocked*", "review-1:pending"]);
     expect(project.steps[1]?.outcome).toBe("La tarea #1 necesita tu aprobación.");
@@ -222,10 +223,10 @@ describe("a task as a project", () => {
     const runner = env.runner();
     runner.tick();
     env.service.control(1, "pause", undefined, env.clock.now);
-    expect(env.project(task.id)).toMatchObject({ state: "running", paused: true, blocker: { kind: "paused" }, actions: ["resume"] });
+    expect(env.project(task.id)).toMatchObject({ state: "running", paused: true, blocker: { kind: "paused" }, actions: ["resume", "cancel"] });
     await runner.runUntilIdle();
     const stopped = env.project(task.id);
-    expect(stopped).toMatchObject({ state: "blocked", paused: true, actions: ["resume"] });
+    expect(stopped).toMatchObject({ state: "blocked", paused: true, actions: ["resume", "cancel"] });
     expect(shape(stopped)).toEqual(["plan-1:blocked*", "execute-1:pending", "review-1:pending"]);
     expect(stopped.steps[0]?.attempts.map((attempt) => attempt.state)).toEqual(["cancelled"]);
   });
@@ -272,15 +273,19 @@ describe("what the owner can do with a task", () => {
   const blocked = (kind: TaskBlockerKind) => task("awaiting_owner", { blocker: { kind, message: "x" } });
 
   it("stops what is queued or running, resumes it when stopped, and retries only what the runner can get past alone", () => {
-    expect(projectActions(task("queued"))).toEqual(["stop"]);
-    expect(projectActions(task("running"))).toEqual(["stop"]);
-    expect(projectActions(task("running", { paused: true }))).toEqual(["resume"]);
+    expect(projectActions(task("queued"))).toEqual(["stop", "cancel"]);
+    expect(projectActions(task("running"))).toEqual(["stop", "cancel"]);
+    expect(projectActions(task("running", { paused: true }))).toEqual(["resume", "cancel"]);
     expect(projectActions(task("failed"))).toEqual(["retry"]);
-    expect(projectActions(blocked("error"))).toEqual(["retry"]);
-    expect(projectActions(blocked("review_limit"))).toEqual(["retry"]);
-    expect(projectActions(blocked("usage_limit"))).toEqual(["retry"]);
-    expect(projectActions(blocked("question"))).toEqual([]);
-    expect(projectActions(blocked("approval"))).toEqual([]);
+    expect(projectActions(blocked("error"))).toEqual(["retry", "cancel"]);
+    expect(projectActions(blocked("review_limit"))).toEqual(["retry", "cancel"]);
+    expect(projectActions(blocked("usage_limit"))).toEqual(["retry", "cancel"]);
+  });
+
+  it("answers an approval from here, leaves a question to the chat, and cancels only what is still alive", () => {
+    expect(projectActions(blocked("approval"))).toEqual(["approve", "reject", "cancel"]);
+    expect(projectActions(blocked("question"))).toEqual(["cancel"]);
+    for (const status of ["ready", "accepted", "failed", "cancelled"] as const) expect(projectActions(task(status))).not.toContain("cancel");
     for (const status of ["ready", "accepted", "cancelled"] as const) expect(projectActions(task(status))).toEqual([]);
   });
 });

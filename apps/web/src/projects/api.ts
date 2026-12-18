@@ -10,10 +10,15 @@ export type ActionOutcome = { ok: boolean; message: string };
 
 const UNREACHABLE = "No pude hablar con el servidor. Probá de nuevo en un rato.";
 
-/** Asks the server to stop, resume or retry a task; it checks again that the action is allowed. */
+/**
+ * Asks the server to stop, resume, retry or cancel a task, or to approve or reject the approval it waits on;
+ * the server checks again that the action is allowed and that the approval is still that one.
+ */
 export async function sendProjectAction(project: Project, action: ProjectAction): Promise<ActionOutcome> {
   const taskId = project.id.replace(/^task:/, "");
-  const response = await fetch(`/api/projects/tasks/${encodeURIComponent(taskId)}/${action}`, { method: "POST", credentials: "same-origin" }).catch(() => null);
+  const approvalId = action === "approve" || action === "reject" ? project.blocker?.approvalId : undefined;
+  const payload = approvalId ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ approvalId }) } : {};
+  const response = await fetch(`/api/projects/tasks/${encodeURIComponent(taskId)}/${action}`, { method: "POST", credentials: "same-origin", ...payload }).catch(() => null);
   if (!response) return { ok: false, message: UNREACHABLE };
   const body = (await response.json().catch(() => ({}))) as { message?: string };
   return { ok: response.ok, message: body.message ?? (response.ok ? "Listo." : UNREACHABLE) };

@@ -285,6 +285,9 @@ export const projectActionPresentations: Record<ProjectAction, StatePresentation
   stop: { label: "Detener", glyph: "pause", tone: "orange" },
   resume: { label: "Reanudar", glyph: "play", tone: "cyan" },
   retry: { label: "Reintentar", glyph: "retry", tone: "blue" },
+  approve: { label: "Aprobar", glyph: "check", tone: "green" },
+  reject: { label: "Rechazar", glyph: "cross", tone: "orange" },
+  cancel: { label: "Cancelar", glyph: "cross", tone: "red" },
 };
 
 /** The reviewer's verdict on one criterion. */

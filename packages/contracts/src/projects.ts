@@ -17,7 +17,8 @@ export type PublishChannel = z.infer<typeof PublishChannel>;
 export const ProjectBlockerKind = z.enum([...TaskBlockerKind.options, "paused"]);
 export type ProjectBlockerKind = z.infer<typeof ProjectBlockerKind>;
 
-export const ProjectAction = z.enum(["stop", "resume", "retry"]);
+/** What the owner can do with a task from Proyectos; approving or rejecting answers the approval the task waits on. */
+export const ProjectAction = z.enum(["stop", "resume", "retry", "approve", "reject", "cancel"]);
 export type ProjectAction = z.infer<typeof ProjectAction>;
 
 const Line = z.string().max(600);
@@ -94,7 +95,7 @@ export const Project = z.object({
   title: z.string().max(400),
   state: ProjectState,
   paused: z.boolean(),
-  blocker: z.object({ kind: ProjectBlockerKind, message: Text.optional() }).optional(),
+  blocker: z.object({ kind: ProjectBlockerKind, message: Text.optional(), approvalId: z.uuid().optional() }).optional(),
   error: Text.optional(),
   retryAt: At.optional(),
   createdAt: At,

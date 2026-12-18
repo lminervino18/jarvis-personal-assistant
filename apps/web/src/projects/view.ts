@@ -77,7 +77,7 @@ export function blockerHint(project: Project): string | undefined {
     case "question":
       return "Contestale a JARVIS en el chat y sigue sola.";
     case "approval":
-      return "Aprobalo o rechazalo desde la tarjeta de la tarea en el chat.";
+      return "Aprobalo o rechazalo desde acá o desde la tarjeta de la tarea en el chat.";
     case "paused":
       return "Tocá Reanudar para que siga desde donde quedó.";
     default:

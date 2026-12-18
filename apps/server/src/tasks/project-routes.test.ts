@@ -29,7 +29,7 @@ async function setup() {
   await app.ready();
   const task = store.create({ title: "Informe de ventas", request: "un pedido sintético", budgetUsd: 5 }, NOW);
   const list = async () => (await app.inject({ method: "GET", url: "/api/projects", headers: owner })).json<ProjectsView>();
-  const act = (id: string, action: string) => app.inject({ method: "POST", url: `/api/projects/tasks/${id}/${action}`, headers: owner });
+  const act = (id: string, action: string, payload?: object) => app.inject({ method: "POST", url: `/api/projects/tasks/${id}/${action}`, headers: owner, ...(payload ? { payload } : {}) });
   return { app, store, task, list, act };
 }
 
@@ -61,7 +61,7 @@ describe("project routes", () => {
     const { store, task, list, act } = await setup();
     expect((await act(task.id, "stop")).statusCode).toBe(200);
     expect(store.require(task.id).paused).toBe(true);
-    expect((await list()).projects[0]).toMatchObject({ state: "blocked", blocker: { kind: "paused" }, actions: ["resume"] });
+    expect((await list()).projects[0]).toMatchObject({ state: "blocked", blocker: { kind: "paused" }, actions: ["resume", "cancel"] });
     expect((await act(task.id, "stop")).statusCode).toBe(409);
     expect((await act(task.id, "resume")).statusCode).toBe(200);
     expect(store.require(task.id).paused).toBe(false);
@@ -90,5 +90,47 @@ describe("project routes", () => {
     store.update(task.id, { status: "awaiting_owner", phase: "execute", blocker: { kind: "error", message: "El agente agotó los turnos permitidos sin terminar." } }, NOW);
     expect((await act(task.id, "retry")).statusCode).toBe(200);
     expect(store.require(task.id)).toMatchObject({ status: "queued", phase: "execute" });
+  });
+
+  it("approves or rejects only the approval the task waits for, the same way the chat card does", async () => {
+    const { store, task, list, act } = await setup();
+    const waitFor = () => {
+      const approvalId = store.createApproval(task.id, "deploy", "Desplegar a staging", NOW);
+      store.update(task.id, { status: "awaiting_owner", phase: "execute", blocker: { kind: "approval", message: "Desplegar a staging", approvalId } }, NOW);
+      return approvalId;
+    };
+    expect((await act(task.id, "approve", { approvalId: "00000000-0000-4000-8000-000000000000" })).statusCode).toBe(409);
+    const approvalId = waitFor();
+    expect((await list()).projects[0]).toMatchObject({ blocker: { kind: "approval", approvalId }, actions: ["approve", "reject", "cancel"] });
+    expect((await act(task.id, "approve")).statusCode).toBe(409);
+    expect((await act(task.id, "approve", { approvalId: "00000000-0000-4000-8000-000000000000" })).statusCode).toBe(409);
+    expect((await act(task.id, "approve", { approvalId: "no" })).statusCode).toBe(400);
+    expect(store.require(task.id).status).toBe("awaiting_owner");
+
+    const approved = await act(task.id, "approve", { approvalId });
+    expect(approved.json()).toEqual({ ok: true, message: "Aprobación registrada." });
+    expect(store.require(task.id)).toMatchObject({ status: "queued", phase: "execute", blocker: undefined });
+    expect(store.approvals(task.id)).toMatchObject([{ status: "approved" }]);
+    expect((await act(task.id, "reject", { approvalId })).statusCode).toBe(409);
+
+    const second = waitFor();
+    expect((await act(task.id, "reject", { approvalId: second })).statusCode).toBe(200);
+    expect(store.approvals(task.id).map((approval) => approval.status)).toEqual(["approved", "rejected"]);
+    expect(store.require(task.id).pendingFeedback.at(-1)).toMatch(/^El dueño rechazó: Desplegar a staging/);
+  });
+
+  it("cancels a task that is still alive, but not one that already ended", async () => {
+    const { store, task, list, act } = await setup();
+    store.update(task.id, { status: "awaiting_owner", blocker: { kind: "question", message: "¿Qué horario usa?" } }, NOW);
+    expect((await list()).projects[0]?.actions).toEqual(["cancel"]);
+    expect((await act(task.id, "cancel")).json()).toEqual({ ok: true, message: "Cancelé la tarea #1." });
+    expect(store.require(task.id).status).toBe("cancelled");
+    expect((await list()).projects[0]?.actions).toEqual([]);
+    expect((await act(task.id, "cancel")).statusCode).toBe(409);
+
+    const failed = store.create({ title: "Otra", request: "x", budgetUsd: 5 }, NOW);
+    store.update(failed.id, { status: "failed", blocker: { kind: "error", message: "x" }, finishedAt: NOW.toISOString() }, NOW);
+    expect((await act(failed.id, "cancel")).statusCode).toBe(409);
+    expect(store.require(failed.id).status).toBe("failed");
   });
 });

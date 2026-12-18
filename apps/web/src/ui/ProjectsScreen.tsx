@@ -215,15 +215,17 @@ interface CardProps {
   busy: boolean;
   notice?: ActionOutcome;
   onAction(project: Project, action: ProjectAction): void;
+  onOpenChat(): void;
 }
 
-function ProjectCard({ project, now, busy, notice, onAction }: CardProps) {
+function ProjectCard({ project, now, busy, notice, onAction, onOpenChat }: CardProps) {
   const [open, setOpen] = useState(() => isActive(project));
   const headId = useId();
   const bodyId = useId();
   const look = projectStates[project.state];
   const { done, total } = progressOf(project);
   const resultHref = safeHref(project.result?.url);
+  const asks = project.blocker?.kind === "question";
   return (
     <section className="set-section project" data-open={open} data-tone={look.tone}>
       <h3 className="set-head">
@@ -293,8 +295,13 @@ function ProjectCard({ project, now, busy, notice, onAction }: CardProps) {
               </Detail>
             )}
             <History project={project} now={now} />
-            {(project.actions.length > 0 || resultHref) && (
+            {(project.actions.length > 0 || resultHref || asks) && (
               <div className="project-actions">
+                {asks && (
+                  <button type="button" className="tone-pill" data-tone="cyan" aria-label={`Abrir el chat para contestar la pregunta de ${project.title}`} onClick={onOpenChat}>
+                    Abrir el chat
+                  </button>
+                )}
                 {project.actions.map((action) => {
                   const button = projectActionPresentations[action];
                   return (
@@ -388,6 +395,7 @@ export function ProjectsScreen({ onClose, embedded, initial, now }: Props) {
   }, [embedded, onClose]);
 
   const act = async (project: Project, action: ProjectAction) => {
+    if (action === "cancel" && !confirm(`¿Cancelar «${project.title}»? Se frena lo que esté haciendo y no sigue más.`)) return;
     setBusy(project.id);
     const outcome = await sendProjectAction(project, action);
     setNotices((current) => ({ ...current, [project.id]: outcome }));
@@ -434,7 +442,7 @@ export function ProjectsScreen({ onClose, embedded, initial, now }: Props) {
           <ul className="project-list" aria-label="Proyectos">
             {projects.map((project) => (
               <li key={project.id}>
-                <ProjectCard project={project} now={at} busy={busy === project.id} notice={notices[project.id]} onAction={(target, action) => void act(target, action)} />
+                <ProjectCard project={project} now={at} busy={busy === project.id} notice={notices[project.id]} onAction={(target, action) => void act(target, action)} onOpenChat={onClose} />
               </li>
             ))}
           </ul>

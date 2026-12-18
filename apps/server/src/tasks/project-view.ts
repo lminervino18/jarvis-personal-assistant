@@ -50,12 +50,14 @@ function byAttention(a: Project, b: Project): number {
   return active || b.updatedAt.localeCompare(a.updatedAt);
 }
 
-/** What the owner can do with a task from Proyectos; the route refuses anything else. */
+/** What the owner can do with a task from Proyectos; the route refuses anything else. A question is answered in the chat. */
 export function projectActions(task: Task): ProjectAction[] {
-  if (task.status === "queued" || task.status === "running") return [task.paused ? "resume" : "stop"];
+  if (task.status === "queued" || task.status === "running") return [task.paused ? "resume" : "stop", "cancel"];
   if (task.status === "failed") return ["retry"];
-  if (task.status === "awaiting_owner" && task.blocker && RESUMABLE_BLOCKERS.has(task.blocker.kind)) return ["retry"];
-  return [];
+  if (task.status !== "awaiting_owner") return [];
+  if (task.blocker?.kind === "approval") return ["approve", "reject", "cancel"];
+  if (task.blocker && RESUMABLE_BLOCKERS.has(task.blocker.kind)) return ["retry", "cancel"];
+  return ["cancel"];
 }
 
 /**
@@ -77,7 +79,7 @@ export function taskProject(records: TaskRecords): Project {
     title: line(task.title),
     state,
     paused: task.paused,
-    ...(blocker ? { blocker: { kind: blocker.kind, ...("message" in blocker ? { message: text(blocker.message) } : {}) } } : {}),
+    ...(blocker ? { blocker: { kind: blocker.kind, ...("message" in blocker ? { message: text(blocker.message) } : {}), ...("approvalId" in blocker && blocker.approvalId ? { approvalId: blocker.approvalId } : {}) } } : {}),
     ...errorOf(task, publications.at(-1)),
     ...(task.status === "queued" && task.notBefore ? { retryAt: task.notBefore } : {}),
     createdAt: task.createdAt,

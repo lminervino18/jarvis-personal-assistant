@@ -27,7 +27,7 @@ const running = project("task:a", "Informe de ventas", "running", [
   plan,
   step("execute", 1, "running", { current: true, startedAt: "2026-12-18T17:05:00Z", attempts: [{ state: "running", startedAt: "2026-12-18T17:05:00Z" }] }),
   step("review", 1, "pending"),
-], { actions: ["stop"] });
+], { actions: ["stop", "cancel"] });
 
 const failed = project("task:b", "Migrar la base", "failed", [
   plan,
@@ -44,9 +44,10 @@ const failed = project("task:b", "Migrar la base", "failed", [
 const blocked = project("task:c", "Bot de turnos", "blocked", [plan, step("plan", 2, "blocked", { current: true }), step("execute", 1, "pending")], {
   ref: 3,
   blocker: { kind: "question", message: "¿Qué horario usa el consultorio?" },
+  actions: ["cancel"],
 });
 
-const pending = project("task:d", "Landing", "pending", [step("plan", 1, "pending", { current: true })], { ref: 4, actions: ["stop"] });
+const pending = project("task:d", "Landing", "pending", [step("plan", 1, "pending", { current: true })], { ref: 4, actions: ["stop", "cancel"] });
 
 const done = project("task:e", "Corregir el descuento", "completed", [
   plan,
@@ -121,6 +122,27 @@ describe("Proyectos", () => {
     expect(html.match(/aria-label="Reintentar [^"]+"/g)).toEqual(['aria-label="Reintentar Migrar la base"']);
     expect(html).toContain('href="/api/tasks/5/files?path=CHANGES.md" target="_blank" rel="noopener noreferrer" aria-label="Abrir el resultado de Corregir el descuento"');
     expect(html).toContain("Historial (2)");
+    expect(html.match(/aria-label="Cancelar [^"]+"/g)).toEqual(['aria-label="Cancelar Informe de ventas"', 'aria-label="Cancelar Bot de turnos"', 'aria-label="Cancelar Landing"']);
+    expect(html).not.toContain("Aprobar");
+  });
+
+  it("answers an approval from here and sends a question to the chat", () => {
+    const approval = project("task:g", "Deploy a staging", "blocked", [plan, step("execute", 2, "blocked", { current: true })], {
+      ref: 7,
+      blocker: { kind: "approval", message: "Desplegar a staging", approvalId: "00000000-0000-4000-8000-000000000001" },
+      approvals: [{ description: "Desplegar a staging", status: "pending", requestedAt: "2026-12-18T17:40:00Z" }],
+      actions: ["approve", "reject", "cancel"],
+    });
+    const html = render({ initial: { runnerOnline: true, projects: [approval, blocked, done] } });
+    expect(html.match(/aria-label="(?:Aprobar|Rechazar|Cancelar) [^"]+"/g)).toEqual([
+      'aria-label="Aprobar Deploy a staging"',
+      'aria-label="Rechazar Deploy a staging"',
+      'aria-label="Cancelar Deploy a staging"',
+      'aria-label="Cancelar Bot de turnos"',
+    ]);
+    expect(html).toContain("Aprobalo o rechazalo desde acá o desde la tarjeta de la tarea en el chat.");
+    expect(html.match(/>Abrir el chat</g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Abrir el chat para contestar la pregunta de Bot de turnos"');
   });
 
   it("warns when the runner is down and something waits for it", () => {
