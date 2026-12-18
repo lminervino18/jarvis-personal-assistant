@@ -157,11 +157,11 @@ export class TaskRunner {
       if (task?.status !== "running") continue;
       const attempts = task.attempts + 1;
       if (attempts >= limits.maxAttempts) {
-        this.fail(task, `Se interrumpió ${attempts} veces seguidas durante la fase ${run.phase}.`);
+        this.fail(task, run, `Se interrumpió ${attempts} veces seguidas durante la fase ${run.phase}.`);
         continue;
       }
       store.update(task.id, { status: "queued", attempts }, this.now(), ["running"]);
-      store.addEvent(task.id, "interrupted", `La fase ${run.phase} se interrumpió y se reintenta.`, false, this.now());
+      store.addEvent(task.id, "interrupted", `La fase ${run.phase} se interrumpió y se reintenta.`, false, this.now(), { run: run.id });
     }
   }
 
@@ -173,7 +173,7 @@ export class TaskRunner {
     }, limits.heartbeatMs);
     try {
       const paths = await this.deps.layout.prepare(task, store.attachments(task.id));
-      store.addEvent(task.id, "phase_started", `Empezó la fase ${run.phase}.`, false, this.now());
+      store.addEvent(task.id, "phase_started", `Empezó la fase ${run.phase}.`, false, this.now(), { run: run.id });
       if (run.phase === "plan") await this.plan(task, run, paths, controller.signal);
       else if (run.phase === "execute") await this.executePhase(task, run, paths, controller.signal);
       else await this.review(task, run, paths, controller.signal);
@@ -241,15 +241,15 @@ export class TaskRunner {
     const questions = spec.data.blockingQuestions;
     const planned: TaskPatch = { spec: spec.data, plannerSessionId: result.sessionId ?? null };
     if (questions.length > 0) {
-      this.block(task, planned, { kind: "question", message: questions.join("\n") }, "necesita una respuesta tuya");
+      this.block(task, run, planned, { kind: "question", message: questions.join("\n") }, "necesita una respuesta tuya", { spec: spec.data });
       return;
     }
-    this.advance(task, { ...planned, phase: "execute" }, "planned", "Plan listo con criterios de aceptación.");
+    this.advance(task, run, { ...planned, phase: "execute" }, "planned", "Plan listo con criterios de aceptación.", { spec: spec.data });
   }
 
   private async executePhase(task: Task, run: TaskRun, paths: TaskPaths, signal: AbortSignal): Promise<void> {
     const { store, layout } = this.deps;
-    if (!task.spec) return this.advance(task, { phase: "plan" }, "replan", "Falta el plan; se vuelve a planificar.");
+    if (!task.spec) return this.advance(task, run, { phase: "plan" }, "replan", "Falta el plan; se vuelve a planificar.");
     const consumed = task.pendingFeedback.length;
     const guidance = [
       ...(task.review?.verdict === "changes" ? reviewFeedback(task.review) : []),
@@ -280,20 +280,20 @@ export class TaskRunner {
     const approval = report.data.approvalsNeeded[0];
     if (approval) {
       const approvalId = store.createApproval(task.id, approval.kind, approval.description, this.now());
-      this.block(task, { ...patch, phase: "execute" }, { kind: "approval", message: approval.description, approvalId }, "necesita tu aprobación");
+      this.block(task, run, { ...patch, phase: "execute" }, { kind: "approval", message: approval.description, approvalId }, "necesita tu aprobación");
       return;
     }
     if (report.data.status === "blocked") {
       const message = report.data.questions.join("\n") || report.data.summary;
-      this.block(task, { ...patch, phase: "execute" }, { kind: "question", message }, "necesita una respuesta tuya");
+      this.block(task, run, { ...patch, phase: "execute" }, { kind: "question", message }, "necesita una respuesta tuya");
       return;
     }
-    this.advance(task, { ...patch, phase: "review" }, "executed", `Iteración ${iteration} terminada; pasa a revisión.`);
+    this.advance(task, run, { ...patch, phase: "review" }, "executed", `Iteración ${iteration} terminada; pasa a revisión.`);
   }
 
   private async review(task: Task, run: TaskRun, paths: TaskPaths, signal: AbortSignal): Promise<void> {
     const { layout, store, limits } = this.deps;
-    if (!task.spec || !task.report || !task.evidence) return this.advance(task, { phase: "execute" }, "reexecute", "Falta el informe; se vuelve a ejecutar.");
+    if (!task.spec || !task.report || !task.evidence) return this.advance(task, run, { phase: "execute" }, "reexecute", "Falta el informe; se vuelve a ejecutar.");
     const reviewDir = await layout.reviewCopy(task.id, task.iteration);
     try {
       const result = await this.runAgent(task, run, {
@@ -311,18 +311,18 @@ export class TaskRunner {
       const verdict = review.data;
       const current = store.require(task.id);
       if (verdict.verdict === "approve" && current.pendingFeedback.length > 0) {
-        this.advance(task, { review: verdict, phase: "execute", fixRounds: 0 }, "reviewed", "Revisión aprobada, pero hay pedidos nuevos del dueño.");
+        this.advance(task, run, { review: verdict, phase: "execute", fixRounds: 0 }, "reviewed", "Revisión aprobada, pero hay pedidos nuevos del dueño.");
       } else if (verdict.verdict === "approve") {
-        this.settle(task, { review: verdict, phase: null, status: "ready", blocker: null }, "ready", `La tarea #${task.ref} está lista para revisar.`);
+        this.settle(task, run, { review: verdict, phase: null, status: "ready", blocker: null }, "ready", `La tarea #${task.ref} está lista para revisar.`);
       } else if (verdict.verdict === "blocked") {
-        this.block(task, { review: verdict, phase: "execute" }, { kind: "question", message: verdict.summary }, "necesita una respuesta tuya");
+        this.block(task, run, { review: verdict, phase: "execute" }, { kind: "question", message: verdict.summary }, "necesita una respuesta tuya");
       } else if (task.fixRounds < limits.maxFixRounds) {
         const fixRounds = task.fixRounds + 1;
         const fresh = fixRounds > limits.maxResumedFixRounds ? { executorSessionId: null } : {};
-        this.advance(task, { review: verdict, phase: "execute", fixRounds, ...fresh }, "changes_requested", "El revisor pidió cambios; se corrige.");
+        this.advance(task, run, { review: verdict, phase: "execute", fixRounds, ...fresh }, "changes_requested", "El revisor pidió cambios; se corrige.");
       } else {
         const message = `No pasó la revisión después de ${task.fixRounds} correcciones. ${verdict.summary}`;
-        this.block(task, { review: verdict, phase: "execute" }, { kind: "review_limit", message }, "no pasó la revisión");
+        this.block(task, run, { review: verdict, phase: "execute" }, { kind: "review_limit", message }, "no pasó la revisión");
       }
     } finally {
       rmSync(reviewDir, { recursive: true, force: true });
@@ -333,29 +333,29 @@ export class TaskRunner {
     return result.error ? result : { ...result, error: { code: "invalid_output", message: "El informe no respeta el formato esperado" } };
   }
 
-  private advance(task: Task, patch: TaskPatch, kind: string, message: string): void {
+  private advance(task: Task, run: TaskRun, patch: TaskPatch, kind: string, message: string, data?: object): void {
     const { store } = this.deps;
     if (store.update(task.id, { ...patch, status: "queued", attempts: 0, notBefore: null, blocker: null }, this.now(), ["running"])) {
-      store.addEvent(task.id, kind, message, false, this.now());
+      store.addEvent(task.id, kind, message, false, this.now(), { run: run.id, ...data });
     }
   }
 
-  private block(task: Task, patch: TaskPatch, blocker: TaskBlocker, what: string): void {
-    this.settle(task, { ...patch, status: "awaiting_owner", blocker }, blocker.kind, `La tarea #${task.ref} ${what}.`);
+  private block(task: Task, run: TaskRun, patch: TaskPatch, blocker: TaskBlocker, what: string, data?: object): void {
+    this.settle(task, run, { ...patch, status: "awaiting_owner", blocker }, blocker.kind, `La tarea #${task.ref} ${what}.`, data);
   }
 
-  private settle(task: Task, patch: TaskPatch, kind: string, message: string): void {
+  private settle(task: Task, run: TaskRun, patch: TaskPatch, kind: string, message: string, data?: object): void {
     const { store } = this.deps;
     if (store.update(task.id, { ...patch, attempts: 0, notBefore: null }, this.now(), ["running"])) {
-      store.addEvent(task.id, kind, message, true, this.now());
+      store.addEvent(task.id, kind, message, true, this.now(), { run: run.id, ...data });
     }
   }
 
-  private fail(task: Task, message: string): void {
+  private fail(task: Task, run: TaskRun, message: string): void {
     const { store } = this.deps;
     const patch: TaskPatch = { status: "failed", blocker: { kind: "error", message }, finishedAt: this.now().toISOString() };
     if (store.update(task.id, patch, this.now(), ["running", "queued"])) {
-      store.addEvent(task.id, "failed", `La tarea #${task.ref} falló.`, true, this.now(), { message });
+      store.addEvent(task.id, "failed", `La tarea #${task.ref} falló.`, true, this.now(), { run: run.id, message });
     }
   }
 
@@ -376,22 +376,22 @@ export class TaskRunner {
     const session = this.sessionPatch(run, result);
     if (error.code === "cancelled") {
       store.update(task.id, { status: "queued", ...session }, this.now(), ["running"]);
-      store.addEvent(task.id, "paused", `La fase ${run.phase} se detuvo.`, false, this.now());
+      store.addEvent(task.id, "paused", `La fase ${run.phase} se detuvo.`, false, this.now(), { run: run.id });
       return;
     }
     if (error.code === "usage_limit") {
       const notBefore = new Date(this.now().getTime() + (error.retryAfterMs ?? USAGE_LIMIT_WAIT_MS));
       store.update(task.id, { status: "queued", notBefore: notBefore.toISOString(), ...session }, this.now(), ["running"]);
-      store.addEvent(task.id, "usage_limit", `Se agotó el uso del plan; la tarea sigue sola a las ${this.clock(notBefore)}.`, false, this.now());
+      store.addEvent(task.id, "usage_limit", `Se agotó el uso del plan; la tarea sigue sola a las ${this.clock(notBefore)}.`, false, this.now(), { run: run.id });
       return;
     }
     const attempts = current.attempts + 1;
     if (retryableAgentErrors.has(error.code) || error.code === "invalid_output") {
-      if (attempts >= limits.maxAttempts) return this.fail(current, `${error.code}: ${error.message}`);
+      if (attempts >= limits.maxAttempts) return this.fail(current, run, `${error.code}: ${error.message}`);
       const notBefore = new Date(this.now().getTime() + RETRY_BASE_MS * 2 ** (attempts - 1)).toISOString();
       const patch: TaskPatch = { status: "queued", attempts, notBefore, ...session };
       store.update(task.id, patch, this.now(), ["running"]);
-      store.addEvent(task.id, "retry", `Falló la fase ${run.phase} (${error.code}); reintento ${attempts}.`, false, this.now());
+      store.addEvent(task.id, "retry", `Falló la fase ${run.phase} (${error.code}); reintento ${attempts}.`, false, this.now(), { run: run.id });
       return;
     }
     const messages: Record<string, string> = {
@@ -399,6 +399,6 @@ export class TaskRunner {
       auth: "Las credenciales de Claude para los agentes no son válidas.",
       model_policy: error.message,
     };
-    this.block(task, {}, { kind: "error", message: messages[error.code] ?? error.message }, "se frenó por un error");
+    this.block(task, run, {}, { kind: "error", message: messages[error.code] ?? error.message }, "se frenó por un error");
   }
 }
