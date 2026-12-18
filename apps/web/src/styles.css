@@ -29,6 +29,7 @@
   --surface-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
   --surface-edge: rgba(255, 255, 255, 0.08);
   --surface-shine: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --surface-inset: rgba(0, 0, 0, 0.2);
   --radius-xl: 24px;
   --radius-lg: 20px;
   --radius-md: 16px;
@@ -826,10 +827,6 @@ button {
   overflow-wrap: anywhere;
   margin: 8px 0 0;
   padding: 14px 16px;
-  border: 0.5px solid rgba(255, 255, 255, 0.1);
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.055);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   color: var(--label);
   font-size: 15px;
   text-align: left;
@@ -5016,7 +5013,7 @@ button.activity-head:focus-visible {
 }
 
 .work-empty {
-  margin: 0 4px 4px;
+  margin: 0;
   color: var(--tertiary);
   font-size: 13px;
   font-weight: 500;
@@ -5031,22 +5028,36 @@ button.activity-head:focus-visible {
 }
 
 .work-event a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 650;
   text-decoration: none;
 }
 
 .work-chip {
-  min-height: 34px;
-  padding: 0 12px;
-  border: 0.5px solid var(--glass-edge);
-  border-radius: 17px;
-  background: rgba(255, 255, 255, 0.06);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0.5px solid var(--surface-edge);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--surface-shine);
   color: var(--label);
   font: inherit;
-  font-size: 13px;
-  font-weight: 560;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.work-chip:active {
+  transform: scale(0.95);
 }
 
 .work-week {
@@ -5063,7 +5074,7 @@ button.activity-head:focus-visible {
 
 .work-days {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -5071,33 +5082,35 @@ button.activity-head:focus-visible {
 
 .work-day {
   display: grid;
-  gap: 8px;
-  padding: 12px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
+  gap: 10px;
+  padding: 14px 16px;
 }
 
 .work-day[data-today="true"] {
-  box-shadow: inset 0 0 0 1px var(--accent);
+  --tone: var(--tone-cyan);
+  border-color: color-mix(in srgb, var(--tone) 36%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 9%, rgba(255, 255, 255, 0.06)), rgba(255, 255, 255, 0.03));
 }
 
 .work-day h3 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 650;
-  text-transform: capitalize;
+}
+
+.work-day[data-today="true"] h3 {
+  color: var(--tone);
 }
 
 .work-event {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  align-items: baseline;
-  gap: 10px;
-  padding: 8px 10px;
-  border-left: 3px solid var(--fill-strong);
-  border-radius: 10px;
-  background: var(--grouped);
-  font-size: 14px;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 8px 6px 14px;
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  font-size: 15px;
 }
 
 .work-event-time {
@@ -5547,7 +5560,7 @@ button.activity-head:focus-visible {
 .set-body .ai-card {
   border: 0.5px solid rgba(255, 255, 255, 0.06);
   border-radius: 18px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--surface-inset);
   box-shadow: none;
 }
 
@@ -5562,10 +5575,10 @@ button.activity-head:focus-visible {
 .group,
 .ai-card {
   overflow: hidden;
-  border: 0.5px solid rgba(255, 255, 255, 0.08);
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.04));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
 }
 
 .ai-section > * + * {
@@ -5726,11 +5739,12 @@ button.activity-head:focus-visible {
 .transfer-upload,
 .transfer-download,
 .transfer-links,
+.work-day,
 .card {
-  border: 0.5px solid rgba(255, 255, 255, 0.08);
-  border-radius: 20px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.04));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
 }
 
 .transfer-drop {
@@ -5751,11 +5765,6 @@ button.activity-head:focus-visible {
   font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-
-.work-chip,
-.button {
-  border-radius: 999px;
 }
 
 @media (max-width: 459px) {
@@ -6117,7 +6126,7 @@ button.activity-head:focus-visible {
 .project-step {
   border: 0.5px solid var(--surface-edge);
   border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.18);
+  background: var(--surface-inset);
 }
 
 .project-step[data-current="true"] {
