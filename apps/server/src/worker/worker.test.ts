@@ -530,6 +530,22 @@ describe("outbox dispatcher", () => {
     ]);
   });
 
+  it("puts a message meant for a conversation there while it is open, and in the latest one otherwise", async () => {
+    const db = openMigratedDatabase(":memory:");
+    const insert = db.prepare("INSERT INTO conversations (id, status, channel, created_at, updated_at) VALUES (?, ?, ?, ?, ?)");
+    insert.run("asked", "active", null, "2026-10-01T00:00:00.000Z", "2026-10-01T00:00:00.000Z");
+    insert.run("closed", "archived", null, "2026-10-02T00:00:00.000Z", "2026-10-02T00:00:00.000Z");
+    insert.run("whatsapp", "active", "whatsapp", "2026-10-03T00:00:00.000Z", "2026-10-03T00:00:00.000Z");
+    insert.run("recent", "active", null, "2026-10-24T14:00:00.000Z", "2026-10-24T14:00:00.000Z");
+    const outbox = new Outbox(db);
+    for (const conversationId of ["closed", "whatsapp", "gone", "asked"]) {
+      outbox.enqueue({ kind: "chat_message", dedupeKey: `download:${conversationId}:chat`, payload: { text: `para ${conversationId}`, cards: [], conversationId } }, NOW);
+      await dispatcher(db).runOnce(NOW);
+    }
+    const landed = Object.fromEntries(systemMessages(db).map((message) => [message.content, message.conversation_id]));
+    expect(landed).toEqual({ "para asked": "asked", "para closed": "recent", "para whatsapp": "recent", "para gone": "recent" });
+  });
+
   it("starts a conversation when the owner has none yet", async () => {
     const db = openMigratedDatabase(":memory:");
     addReminder(db, { text: "Primero", due: minutesFrom(NOW, -1) });

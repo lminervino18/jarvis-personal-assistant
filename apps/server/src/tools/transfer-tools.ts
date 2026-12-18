@@ -203,7 +203,7 @@ export const transferFromLink = defineTool({
           },
         } : {}),
       }));
-      const jobs = media.downloadBeelupCameras(link.url, format, requests, send);
+      const jobs = media.downloadBeelupCameras(link.url, format, requests, send, ctx.conversationId);
       const items = chosen.map((camera, index) => {
         const job = jobs[index]!;
         return {
@@ -229,6 +229,7 @@ export const transferFromLink = defineTool({
       format,
       ...(input.sendTo ? { send: sendRequest(ctx, input.sendTo) } : {}),
       ...(input.driveTo ? { drive: { ...(input.driveTo.folderPath ? { folderPath: input.driveTo.folderPath } : {}), ...(input.driveTo.name ? { name: input.driveTo.name } : {}) } } : {}),
+      conversationId: ctx.conversationId,
     });
     if (!job) return fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.");
     return ok(SOURCE, [{ id: job.id, site: job.site, format: FORMAT_NAMES[format], status: job.status, ...(job.send ? { sendTo: job.send.name } : {}) }], {
@@ -314,6 +315,7 @@ export const transferEdit = defineTool({
         keepSource: input.keepSource ?? Boolean(input.transferId),
       },
       ...(input.sendTo ? { send: sendRequest(ctx, input.sendTo) } : {}),
+      conversationId: ctx.conversationId,
     });
     if (!job) return fail("not_found", "No pude encontrar ese video.");
     return ok(SOURCE, [{ id: job.id, site: job.site, status: job.status, ...(job.send ? { sendTo: job.send.name } : {}) }], {
@@ -341,7 +343,7 @@ export const transferConvert = defineTool({
   async execute(ctx, input) {
     const media = services(ctx)?.media;
     if (!media) return fail("disabled", "Convertir archivos no está instalado en el servidor.");
-    const job = media.convert(input.transferId, input.format, input.sendTo ? sendRequest(ctx, input.sendTo) : undefined);
+    const job = media.convert(input.transferId, input.format, input.sendTo ? sendRequest(ctx, input.sendTo) : undefined, ctx.conversationId);
     if (!job) return fail("not_found", "Ese archivo ya no está en Archivos.");
     return ok(SOURCE, [{ id: job.id, format: FORMAT_NAMES[input.format], status: job.status, ...(job.send ? { sendTo: job.send.name } : {}) }], {
       note: "La conversión está en marcha; al terminar queda como archivo nuevo en Archivos y le llega una notificación al dueño. No afirmes que ya terminó.",

@@ -176,6 +176,15 @@ describe("transfer_from_link", () => {
     await env.media.stop();
   });
 
+  it("tells the owner in this conversation when the download ends", async () => {
+    const env = setup();
+    const result = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://x.com/a/status/1" });
+    const [job] = env.media.recent();
+    expect(job).toMatchObject({ conversationId: "conv-1" });
+    expect(result).toMatchObject({ ok: true, items: [{ id: job?.id }] });
+    await env.media.stop();
+  });
+
   it("lists available Beelup cameras before downloading when there are several, and downloads one or every camera as chosen", async () => {
     const twoCameras: BeelupCameras = {
       title: "Cancha Norte / Sábado 16:00",

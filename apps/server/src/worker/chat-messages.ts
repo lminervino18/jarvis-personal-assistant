@@ -6,8 +6,11 @@ import { toZonedIso } from "../util/time.js";
 
 const MAX_LISTED = 10;
 
-/** A system message to append to the most recently active conversation. */
-export const ChatPayload = z.object({ text: z.string(), cards: z.array(Card) });
+/**
+ * A system message for the owner's chat: into `conversationId` while that conversation is still open,
+ * otherwise into the most recently active one.
+ */
+export const ChatPayload = z.object({ text: z.string(), cards: z.array(Card), conversationId: z.string().max(100).optional() });
 export type ChatPayload = z.infer<typeof ChatPayload>;
 
 export function reminderMessage(reminder: Reminder, late: boolean): ChatPayload {

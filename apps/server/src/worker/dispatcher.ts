@@ -88,7 +88,7 @@ export class OutboxDispatcher {
     this.deps.db
       .transaction(() => {
         if (!this.outbox.markSent(entry, now)) return;
-        const conversation = this.conversations.resolveOrCreate();
+        const conversation = this.conversations.ownerConversation(payload.conversationId);
         this.conversations.appendMessage({ conversationId: conversation.id, turnId: null, role: "system", content: payload.text, cards: payload.cards });
       })
       .immediate();

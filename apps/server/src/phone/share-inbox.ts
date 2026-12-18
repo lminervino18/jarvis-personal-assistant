@@ -250,8 +250,8 @@ export class ShareInbox {
     const [shared] = linksIn(share.text ?? "");
     if (!shared) return this.finish(row.id, "failed", { error: "no_link" });
     const link = await resolveLink(shared, this.deps.fetchPage);
-    const queued = this.queueDownload(link);
     const conversationId = this.conversation(row);
+    const queued = this.queueDownload(link, conversationId);
     const words = [DOWNLOAD_WORDS, link.url, share.note].filter(Boolean).join("\n");
     const item = this.deps.db.transaction(() => {
       const owner = this.deps.conversations.appendMessage({ conversationId, turnId: null, role: "user", content: words, ownerAuthenticated: true });
@@ -264,7 +264,7 @@ export class ShareInbox {
     if (queued.job) this.deps.note?.(conversationId, `[el dueño tocó «Descargar» en el iPhone para ${link.url}: ya está en la cola de descargas, no la pidas de nuevo]`);
   }
 
-  private queueDownload(link: ResolvedLink): { job?: MediaJob; card?: Card; text: string; error?: string } {
+  private queueDownload(link: ResolvedLink, conversationId: string): { job?: MediaJob; card?: Card; text: string; error?: string } {
     if (link.problem) return { text: LINK_PROBLEMS[link.problem], error: link.problem };
     const unsupported = { text: `Solo bajo videos de YouTube, X, Instagram o partidos de Beelup, y este link es de ${hostOf(link.url)}. Si querés que lo mire, mandalo con «Mandar a JARVIS».`, error: "unsupported" };
     if (!siteOf(link.url)) return unsupported;
@@ -277,7 +277,7 @@ export class ShareInbox {
       const text = earlier.status === "done" ? "Ese link ya lo bajé hace un rato: está en Archivos." : "Ese link ya lo estoy bajando; te aviso cuando esté en Archivos.";
       return { job: earlier, card: downloadCard(earlier, file), text };
     }
-    const job = media.download({ url: link.url, format: PHONE_FORMAT });
+    const job = media.download({ url: link.url, format: PHONE_FORMAT, conversationId });
     if (!job) return unsupported;
     return { job, card: downloadCard(job, undefined), text: `Lo bajo de ${job.site} para el iPhone; queda en Archivos y te aviso cuando esté.` };
   }

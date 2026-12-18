@@ -55,6 +55,8 @@ export interface MediaJob {
   retryAt?: string;
   error?: string;
   transferId?: string;
+  /** The owner's conversation the request came from, where its notice goes while it stays open. */
+  conversationId?: string;
   createdAt: string;
 }
 
@@ -74,6 +76,7 @@ interface Row {
   not_before: string | null;
   error: string | null;
   transfer_id: string | null;
+  conversation_id: string | null;
   created_at: string;
 }
 
@@ -121,6 +124,7 @@ function toJob(row: Row): MediaJob {
     ...(row.status === "queued" && row.not_before ? { retryAt: row.not_before } : {}),
     ...(row.error ? { error: row.error } : {}),
     ...(row.transfer_id ? { transferId: row.transfer_id } : {}),
+    ...(row.conversation_id ? { conversationId: row.conversation_id } : {}),
     createdAt: row.created_at,
   };
 }
@@ -193,6 +197,17 @@ interface Made {
   cameraLabel?: string;
 }
 
+interface NewJob {
+  source: JobSource;
+  target: string;
+  site: string;
+  format: MediaFormat;
+  send: SendRequest | undefined;
+  edit?: EditSpec;
+  drive?: DriveSpec;
+  conversationId?: string;
+}
+
 /** A video fetched from a link, before it becomes a Archivos file. */
 interface Fetched {
   path: string;
@@ -256,8 +271,8 @@ export class MediaQueue {
   }
 
   /** Queues a download by link or by YouTube search; undefined when the link is not a YouTube, X, Instagram or Beelup page. */
-  download(input: { url?: string; search?: string; format: MediaFormat; camera?: BeelupCameraId; send?: SendRequest; drive?: DriveSpec }): MediaJob | undefined {
-    const extra = { format: input.format, send: input.send, ...(input.drive ? { drive: input.drive } : {}) };
+  download(input: { url?: string; search?: string; format: MediaFormat; camera?: BeelupCameraId; send?: SendRequest; drive?: DriveSpec; conversationId?: string }): MediaJob | undefined {
+    const extra = { format: input.format, send: input.send, ...(input.drive ? { drive: input.drive } : {}), ...(input.conversationId ? { conversationId: input.conversationId } : {}) };
     if (input.search) return this.insert({ source: "search", target: input.search, site: "YouTube", ...extra });
     const link = input.url ? siteOf(input.url) : undefined;
     if (!link) return undefined;
@@ -265,7 +280,7 @@ export class MediaQueue {
     return this.insert({ source: "link", target, site: link.site, ...extra });
   }
 
-  downloadBeelupCameras(url: string, format: MediaFormat, cameras: readonly { id: BeelupCameraId; drive?: DriveSpec }[], send?: SendRequest): MediaJob[] {
+  downloadBeelupCameras(url: string, format: MediaFormat, cameras: readonly { id: BeelupCameraId; drive?: DriveSpec }[], send?: SendRequest, conversationId?: string): MediaJob[] {
     const ids = this.deps.db.transaction(() => cameras.map(({ id, drive }) => this.insertRow({
       source: "link",
       target: beelupCameraUrl(url, id),
@@ -273,6 +288,7 @@ export class MediaQueue {
       format,
       send,
       ...(drive ? { drive } : {}),
+      ...(conversationId ? { conversationId } : {}),
     })))();
     const jobs = ids.map((id) => this.get(id)!);
     void this.pump();
@@ -280,14 +296,14 @@ export class MediaQueue {
   }
 
   /** Queues the conversion of a Archivos file; undefined when the file is gone. */
-  convert(transferId: string, format: ConvertFormat, send?: SendRequest): MediaJob | undefined {
+  convert(transferId: string, format: ConvertFormat, send?: SendRequest, conversationId?: string): MediaJob | undefined {
     if (!this.deps.store.get(transferId, this.now())) return undefined;
-    return this.insert({ source: "transfer", target: transferId, site: CONVERSION_SITE, format, send });
+    return this.insert({ source: "transfer", target: transferId, site: CONVERSION_SITE, format, send, ...(conversationId ? { conversationId } : {}) });
   }
 
   /** Queues a cut of a video from a link, a YouTube search or Archivos; undefined when the source is not valid. */
-  edit(input: { url?: string; search?: string; transferId?: string; format: "iphone" | "mp3"; edit: EditSpec; send?: SendRequest }): MediaJob | undefined {
-    const common = { format: input.format, send: input.send, edit: input.edit };
+  edit(input: { url?: string; search?: string; transferId?: string; format: "iphone" | "mp3"; edit: EditSpec; send?: SendRequest; conversationId?: string }): MediaJob | undefined {
+    const common = { format: input.format, send: input.send, edit: input.edit, ...(input.conversationId ? { conversationId: input.conversationId } : {}) };
     if (input.transferId) return this.deps.store.get(input.transferId, this.now()) ? this.insert({ source: "transfer", target: input.transferId, site: CONVERSION_SITE, ...common }) : undefined;
     if (input.search) return this.insert({ source: "search", target: input.search, site: "YouTube", ...common });
     const link = input.url ? siteOf(input.url) : undefined;
@@ -342,18 +358,32 @@ export class MediaQueue {
     while (this.running) await new Promise((resolve) => setTimeout(resolve, 10));
   }
 
-  private insert(job: { source: JobSource; target: string; site: string; format: MediaFormat; send: SendRequest | undefined; edit?: EditSpec; drive?: DriveSpec }): MediaJob | undefined {
+  private insert(job: NewJob): MediaJob | undefined {
     const id = this.insertRow(job);
     void this.pump();
     return this.get(id);
   }
 
-  private insertRow(job: { source: JobSource; target: string; site: string; format: MediaFormat; send: SendRequest | undefined; edit?: EditSpec; drive?: DriveSpec }): string {
+  private insertRow(job: NewJob): string {
     const id = randomUUID();
     const at = this.now().toISOString();
     this.deps.db
-      .prepare("INSERT INTO media_jobs (id, source, target, site, format, send_json, edit_json, drive_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)")
-      .run(id, job.source, job.target, job.site, job.format, job.send ? JSON.stringify(job.send) : null, job.edit ? JSON.stringify(job.edit) : null, job.drive ? JSON.stringify(job.drive) : null, at, at);
+      .prepare(
+        "INSERT INTO media_jobs (id, source, target, site, format, send_json, edit_json, drive_json, conversation_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+      )
+      .run(
+        id,
+        job.source,
+        job.target,
+        job.site,
+        job.format,
+        job.send ? JSON.stringify(job.send) : null,
+        job.edit ? JSON.stringify(job.edit) : null,
+        job.drive ? JSON.stringify(job.drive) : null,
+        job.conversationId ?? null,
+        at,
+        at,
+      );
     return id;
   }
 
@@ -553,6 +583,6 @@ export class MediaQueue {
   private notify(job: MediaJob, push: string, chat: string): void {
     const at = this.now();
     this.outbox.enqueue({ kind: "push", dedupeKey: `download:${job.id}:push`, payload: { title: NOTIFICATION_TITLE, category: "downloads", body: push, tag: `download:${job.id}`, url: "/transferencias" } }, at);
-    this.outbox.enqueue({ kind: "chat_message", dedupeKey: `download:${job.id}:chat`, payload: { text: chat, cards: [] } }, at);
+    this.outbox.enqueue({ kind: "chat_message", dedupeKey: `download:${job.id}:chat`, payload: { text: chat, cards: [], ...(job.conversationId ? { conversationId: job.conversationId } : {}) } }, at);
   }
 }

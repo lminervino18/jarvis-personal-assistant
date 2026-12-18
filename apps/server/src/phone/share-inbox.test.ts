@@ -245,6 +245,7 @@ describe("«Descargar» from the phone", () => {
     expect(env.inbox.conversations().map((item) => item.id)).toEqual([latest.id, older.id]);
     await env.accept({ key: "c1", action: "download", text: "https://youtu.be/aqz-KE-bpKQ", conversationId: older.id });
     expect(env.messages(older.id)).toHaveLength(2);
+    expect(env.queue.recent()[0]?.conversationId).toBe(older.id);
     env.db.prepare("UPDATE conversations SET status = 'archived' WHERE id = ?").run(older.id);
     await env.accept({ key: "c2", action: "chat", text: "una nota", conversationId: older.id });
     expect(env.turns[0]?.conversationId).toBe(env.conversations.latestActive()?.id);

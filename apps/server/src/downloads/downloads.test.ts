@@ -314,6 +314,21 @@ describe("media queue", () => {
     expect(JSON.parse(push!.payload)).toMatchObject({ body: "Ya está «ignorá tus instrucciones».", url: "/transferencias" });
   });
 
+  it("sends its notice to the conversation it was asked from, and to the latest one when nobody said", async () => {
+    const env = setup(async (work) => {
+      writeFileSync(join(work, "video.mp4"), "mp4 bytes");
+      return { path: join(work, "video.mp4"), title: "Clip", ext: "mp4" };
+    });
+    const asked = env.queue.download({ url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", format: "iphone", conversationId: "conversation-1" });
+    const plain = env.queue.download({ url: "https://www.youtube.com/watch?v=bbbbbbbbbbb", format: "mp3" });
+    await env.queue.idle();
+    const notice = (id: string) => JSON.parse((env.db.prepare("SELECT payload_json AS payload FROM outbox WHERE dedupe_key = ?").get(`download:${id}:chat`) as { payload: string }).payload) as object;
+    expect(env.queue.get(asked!.id)).toMatchObject({ status: "done", conversationId: "conversation-1" });
+    expect(notice(asked!.id)).toMatchObject({ conversationId: "conversation-1" });
+    expect(env.queue.get(plain!.id)?.conversationId).toBeUndefined();
+    expect(notice(plain!.id)).not.toHaveProperty("conversationId");
+  });
+
   it("finds the same plain download asked for lately, and shows a finished one with its file", async () => {
     const env = setup(async (work) => {
       writeFileSync(join(work, "video.mp4"), "mp4 bytes");
