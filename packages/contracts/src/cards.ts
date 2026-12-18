@@ -241,6 +241,26 @@ export const AppCard = z.object({
   updatedAt: IsoDateTime,
 });
 
+/** A video or song JARVIS downloads into Archivos from a link the owner sent: its progress, then the file. */
+export const DownloadCard = z.object({
+  kind: z.literal("download"),
+  jobId: z.uuid(),
+  /** YouTube, X, Instagram or Beelup. */
+  site: z.string().max(40),
+  url: z.url(),
+  format: MediaFormat,
+  status: z.enum(["queued", "running", "done", "failed", "cancelled"]),
+  progress: z.number().min(0).max(1),
+  /** What a long job is doing now («Bajando»). */
+  stage: z.string().max(60).optional(),
+  /** When a download the site blocked is tried again. */
+  retryAt: IsoDateTime.optional(),
+  /** The file in Archivos, while it is still there. */
+  file: z.object({ transferId: z.uuid(), name: z.string().max(200), size: z.number().int().nonnegative() }).optional(),
+  error: z.string().max(300).optional(),
+});
+export type DownloadCard = z.infer<typeof DownloadCard>;
+
 export const EditStatus = z.enum(["queued", "analyze", "plan", "prepare", "render", "verify", "ready", "failed", "cancelled"]);
 export type EditStatus = z.infer<typeof EditStatus>;
 
@@ -280,6 +300,7 @@ export const Card = z.discriminatedUnion("kind", [
   AttachmentCard,
   VideoCard,
   EditCard,
+  DownloadCard,
   MediaChoiceCard,
   PersonChoiceCard,
   AppCard,
