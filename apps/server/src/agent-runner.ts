@@ -6,7 +6,7 @@ import { createLogger } from "./logger.js";
 import { AppBuilder } from "./apps/app-builder.js";
 import { AppStore } from "./apps/app-store.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
-import { BuildSession } from "./build-chat/build-session.js";
+import { BuildSessions } from "./build-chat/build-sessions.js";
 import { OpsSpool } from "./ops/server-ops.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
 import { CodexAgentBackend } from "./tasks/codex-agent-backend.js";
@@ -80,12 +80,11 @@ const backend = new AgentProviderRouter(
 const taskStore = new TaskStore(db);
 const layout = new WorkLayout(config.workDir);
 const runner = new TaskRunner({ store: taskStore, layout, backend, limits: config.limits, log: logger, timezone: config.timezone });
-const build = new BuildSession({
-  store: new BuildChatStore(db),
+const build = new BuildSessions({
+  chats: new BuildChatStore(db),
+  maxRunning: Math.min(4, Math.max(1, Number(process.env.BUILD_MAX_RUNNING ?? 2) || 2)),
   tasks: taskStore,
   layout,
-  workspace: join(config.workDir, "build", "repo"),
-  projectDir: join(layout.projectsDir, "jarvis"),
   model: config.agent.models.executor,
   reviewerModel: config.agent.models.reviewer,
   env: { ...agentEnvironment(config.agent), CI: "true" },

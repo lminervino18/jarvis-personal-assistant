@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { createSdkMcpServer, query, tool, type CanUseTool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
@@ -17,8 +17,11 @@ import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import { enabledProviders, prefixSessionId, sessionOwner, stripSessionPrefix, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
 import type { AgentProviderHealth } from "../tasks/provider-health.js";
 import type { WorkLayout } from "../tasks/workspace.js";
-import type { BuildChatStore, BuildMessage, BuildTodo } from "./build-chat-store.js";
+import type { BuildMessage, BuildSessionStore, BuildState, BuildStatus, BuildTodo, BuildToolDetail } from "./build-chat-store.js";
 import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
+import { allowEverything, describeTool, toolLine, toolOutput, WRITING_TOOLS } from "./build-tools.js";
+
+export { allowEverything, describeTool, runsInBackground } from "./build-tools.js";
 
 const exec = promisify(execFile);
 const TICK_MS = 1_000;
@@ -28,15 +31,22 @@ const CRASH_RETRY_MS = 60_000;
 const LOGIN_RETRY_MS = 5 * 60_000;
 const MAX_CRASHES = 3;
 const MAX_FAILED_SHIPS = 3;
-const SETUP_TIMEOUT_MS = 15 * 60_000;
+const BEAT_MS = 15_000;
+const SILENT_MS = 25 * 60_000;
+const MAX_TURN_MS = 4 * 60 * 60_000;
+const ABANDON_MS = 60_000;
+const IDENTITY = ["-c", "user.name=Construir", "-c", "user.email=construir@jarvis.invalid"];
+const ACTIVE = new Set<BuildStatus>(["thinking", "working"]);
 
 export interface BuildSessionDeps {
-  store: BuildChatStore;
+  store: BuildSessionStore;
   tasks: TaskStore;
   layout: WorkLayout;
-  /** The agent's own checkout of JARVIS. */
+  /** The session's own copy of the project: a git worktree, or the single checkout Construir had before sessions. */
   workspace: string;
-  /** The `jarvis` project folder: `repo` is the deployed commit and `setup.sh` installs dependencies. */
+  /** The bare clone of the project that the session worktrees share. */
+  mirror: string;
+  /** The project folder: `repo` is the deployed commit and `setup.sh` installs dependencies. */
   projectDir: string;
   model: string;
   reviewerModel: string;
@@ -49,7 +59,6 @@ export interface BuildSessionDeps {
   now?: () => Date;
   queryFn?: typeof query;
   git?: (args: string[], cwd: string) => Promise<string>;
-  setup?: (cwd: string) => Promise<void>;
   /** The spool the publisher answers on the host: state, logs, read-only queries and safe operations. */
   ops?: OpsSpool;
   /** How often to look for an operation's answer; a second by default. */
@@ -58,29 +67,12 @@ export interface BuildSessionDeps {
   providerSettings?: () => ProviderSettings;
   /** The runner's provider circuits, shared with tasks and Apps. */
   health?: AgentProviderHealth;
-}
-
-const ACTIVITY: Record<string, string> = {
-  Read: "Leyendo el código…",
-  Glob: "Buscando en el código…",
-  Grep: "Buscando en el código…",
-  Edit: "Escribiendo el cambio…",
-  MultiEdit: "Escribiendo el cambio…",
-  Write: "Escribiendo el cambio…",
-  NotebookEdit: "Escribiendo el cambio…",
-  WebSearch: "Buscando en internet…",
-  WebFetch: "Leyendo una página…",
-  mcp__jarvis__publicar: "Mandándolo a publicar…",
-  mcp__jarvis__pasos: "Ordenando los pasos…",
-  mcp__jarvis__servidor: "Mirando el servidor…",
-  mcp__jarvis__preguntar: "Preguntándote algo…",
-};
-
-/** What the agent is doing, in the owner's words: never a path, a command or code. */
-export function describeTool(name: string, input: Record<string, unknown>): string {
-  if (name === "Bash") return /pnpm|vitest|tsc|eslint|npm test/.test(String(input.command ?? "")) ? "Corriendo los chequeos…" : "Probando en la terminal…";
-  if (name === "Agent" || name === "Task") return input.subagent_type === "revisor" ? "El revisor está mirando el cambio…" : "Investigando con un subagente…";
-  return ACTIVITY[name] ?? "Trabajando…";
+  /** Runs a publication while no other session of the project is preparing one. */
+  publishLock?: <T>(run: () => Promise<T>) => Promise<T>;
+  /** The name of another session of the project whose publication has not ended. */
+  otherPublishing?: () => string | undefined;
+  /** How long a turn may go without a sign of life or in total before it counts as hung, and how long an interrupted hung turn gets to end. */
+  limits?: { silentMs?: number; maxMs?: number; abandonMs?: number };
 }
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
@@ -100,6 +92,11 @@ const ASKED = "Lorenzo ya ve la pregunta con las opciones. Terminá el turno ya,
 const FRESH_SESSION = "[Aviso del sistema] Esta sesión es nueva: arriba está lo último de la conversación, incluido lo que trabajó otro motor. Si había un trabajo a medias, revisá los cambios que ya hay en el código antes de seguir.";
 const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
+const LATER_MOVE = "Mientras tanto se publicó otra versión de producción. Tu trabajo sin publicar sigue sobre la base anterior: cuando publiques, se reubica solo sobre la versión nueva.";
+const HUNG_ERROR = "El turno dejó de responder y lo corté.";
+const HUNG_NOTICE = "El turno se colgó: dejó de dar señales y lo corté para no trabar la sesión. Conservé tu pedido y el código tal como quedaron; tocá «Reintentar» y lo retomo revisando primero qué quedó hecho.";
+const UNCERTAIN_ERROR = "Se cortó en un punto que no puedo repetir sin revisar.";
+const UNCERTAIN_NOTICE = "Se interrumpió el trabajo en un punto que no puedo repetir sin revisar (una publicación o una operación del servidor). Conservé tu pedido y el código; tocá «Reintentar» y lo retomo revisando primero qué quedó hecho.";
 
 /** The same owner request and operation arguments always address one host-side operation. */
 export function buildOperationId(turnKey: string, input: object): string {
@@ -111,29 +108,21 @@ export function buildOperationId(turnKey: string, input: object): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** Removes the review copies a stopped runner left behind. */
+export function cleanBuildReviews(root: string, log: BuildSessionDeps["log"]): void {
+  const reviewParent = join(root, "build-reviews");
+  mkdirSync(reviewParent, { recursive: true });
+  for (const entry of readdirSync(reviewParent, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^review-[A-Za-z0-9_-]+$/.test(entry.name)) continue;
+    try { rmSync(join(reviewParent, entry.name), { recursive: true, force: true }); }
+    catch { log.warn({ name: entry.name }, "could not clean interrupted build review"); }
+  }
+}
+
 const FAILED_SHIP = "Tu turno terminó con un intento de publicar que no salió:";
 const UNAVAILABLE_NOTICE = "Los motores de IA no están disponibles. Conservé tu pedido y voy a retomarlo automáticamente.";
 const LOGIN_NOTICE = "Claude no tiene una sesión válida acá en Construir (su acceso venció o no está). Conservé tu pedido y lo retomo solo en cuanto vuelva a estar conectado.";
 const WAIT_NOTICES = new Set([UNAVAILABLE_NOTICE, LOGIN_NOTICE]);
-
-const ALWAYS_BACKGROUND = new Set(["Monitor", "ScheduleWakeup", "CronCreate", "Workflow", "RemoteTrigger"]);
-const FOREGROUND_ONLY =
-  "En Construir todo corre en primer plano: pasá run_in_background: false (para comandos largos, un timeout de hasta 600000 ms) y no uses Monitor, ScheduleWakeup ni tareas en segundo plano. Cuando el turno termina nadie te despierta, y el aviso de una tarea de fondo llega con la conexión de permisos cerrada («Stream closed»).";
-
-/** Whether the call leaves work for after the turn: background commands and subagents, monitors, schedules. */
-export function runsInBackground(tool: string, input: Record<string, unknown>): boolean {
-  if (ALWAYS_BACKGROUND.has(tool)) return true;
-  if (tool === "Bash") return input.run_in_background === true;
-  if (tool === "Agent" || tool === "Task") return input.run_in_background !== false;
-  return false;
-}
-
-/**
- * Says yes to every permission the session asks for, except to work that outlives the turn: a task
- * that finishes after the turn's end reaches the session through a permission channel the SDK has
- * already closed, and every tool it then calls fails with «Stream closed» (2026-12-03).
- */
-export const allowEverything: CanUseTool = async (tool, input) => (runsInBackground(tool, input) ? { behavior: "deny", message: FOREGROUND_ONLY } : { behavior: "allow", updatedInput: input });
 
 /** The input of a running Claude turn: it stays open while the turn runs, so what the owner writes meanwhile folds into it. */
 class LiveInput implements AsyncIterable<SDKUserMessage> {
@@ -175,11 +164,28 @@ interface Draft {
   editedAt: number;
 }
 
+/** A running turn's signs of life: when it started, its last message, whether it is streaming and whether it hung. */
+interface Turn {
+  startedAt: number;
+  lastSign: number;
+  beatAt: number;
+  streaming: boolean;
+  hungAt?: number;
+  abandoned: boolean;
+}
+
+/** A tool call on the activity line, waiting for its result. */
+interface OpenTool {
+  row: number;
+  detail: BuildToolDetail;
+}
+
 /**
- * Construir as a conversation over JARVIS's own checkout. Claude keeps its existing native
- * session; Codex uses scoped tools, an isolated reviewer and the same signed publisher. JARVIS
- * owns messages, progress and publication state so a quota switch does not move credentials or
- * pretend native provider sessions are portable. It never writes to the main chat.
+ * One Construir session: a conversation over its own copy of a project. Claude keeps its native
+ * session; Codex uses scoped tools, an isolated reviewer and the same signed publisher. JARVIS owns
+ * messages, progress and publication state so a quota switch does not move credentials or pretend
+ * native provider sessions are portable. A question is answered in place; a request that edits,
+ * reports steps or publishes is real work. It never writes to the main chat.
  */
 export class BuildSession {
   private running: Promise<void> | undefined;
@@ -189,6 +195,9 @@ export class BuildSession {
   private draft: Draft | undefined;
   private streamed: number[] = [];
   private spoke = false;
+  private asked = false;
+  private current: Turn | undefined;
+  private readonly tools = new Map<string, OpenTool>();
   private codexAbort: AbortController | undefined;
   private timer: NodeJS.Timeout | undefined;
   private crashes = 0;
@@ -198,21 +207,26 @@ export class BuildSession {
 
   constructor(private readonly deps: BuildSessionDeps) {}
 
+  get busy(): boolean {
+    return this.running !== undefined;
+  }
+
   start(): void {
-    const { store } = this.deps;
-    const reviewParent = join(this.deps.layout.root, "build-reviews");
-    mkdirSync(reviewParent, { recursive: true });
-    for (const entry of readdirSync(reviewParent, { withFileTypes: true })) {
-      if (!entry.isDirectory() || !/^review-[A-Za-z0-9_-]+$/.test(entry.name)) continue;
-      try { rmSync(join(reviewParent, entry.name), { recursive: true, force: true }); }
-      catch { this.deps.log.warn({ name: entry.name }, "could not clean interrupted build review"); }
-    }
-    if (store.state().status === "working") {
-      store.post("system", "La sesión se reinició mientras trabajabas (probablemente por un despliegue). Seguí con lo que estabas haciendo.", this.now());
-      store.update({ status: "idle", activity: null }, this.now());
-    }
+    this.recover();
     this.timer = setInterval(() => this.tick(), TICK_MS);
     this.tick();
+  }
+
+  /** After a restart: a turn the runner was running is picked up with a note, and a queue place is given back. */
+  recover(): void {
+    const { store } = this.deps;
+    const state = store.state();
+    if (ACTIVE.has(state.status)) {
+      store.post("system", "La sesión se reinició mientras trabajabas (probablemente por un despliegue). Seguí con lo que estabas haciendo.", this.now());
+      store.update({ status: "idle", activity: null, turnStartedAt: null }, this.now());
+    } else if (state.status === "queued") {
+      store.update({ status: "idle" }, this.now());
+    }
   }
 
   async stop(): Promise<void> {
@@ -223,20 +237,25 @@ export class BuildSession {
     await this.running;
   }
 
-  /** One look at the conversation: stops on request, passes new messages to a running turn, reports publications and answers what is pending. */
-  tick(): Promise<void> | undefined {
+  /**
+   * One look at the session: stops on request, passes new messages to a running turn, watches that it
+   * is alive, reports publications and answers what is pending when `allowStart` gives it a slot.
+   */
+  tick(allowStart = true): Promise<void> | undefined {
     const { store } = this.deps;
     const state = store.state();
     if (this.running) {
-      if (state.stopRequested) {
-        this.codexAbort?.abort();
-        void this.stream?.interrupt().catch(() => undefined);
-      } else {
-        this.forward();
-      }
+      if (state.stopRequested) this.interrupt();
+      else this.forward();
+      this.watchTurn();
       return this.running;
     }
+    if (state.stopRequested) {
+      this.cancelQueued(state);
+      return undefined;
+    }
     this.reportPublication();
+    this.releasePublication(state);
     if (state.resumeAt) {
       if (Date.parse(state.resumeAt) > this.now().getTime()) return undefined;
       store.update({ resumeAt: null, status: "idle" }, this.now());
@@ -244,13 +263,40 @@ export class BuildSession {
         store.post("system", "Se renovó el uso del plan: seguí con lo que estabas haciendo.", this.now());
       }
     }
-    if (store.pending().length === 0) return undefined;
-    this.running = this.turn().finally(() => { this.running = undefined; this.operationTurnKey = undefined; });
-    return this.running;
+    if (state.status === "error") return undefined;
+    if (store.pending().length === 0) {
+      if (state.status === "queued") store.update({ status: "idle" }, this.now());
+      return undefined;
+    }
+    if (!allowStart) {
+      if (state.status !== "queued") store.update({ status: "queued", activity: null }, this.now());
+      return undefined;
+    }
+    const running: Promise<void> = this.turn().finally(() => {
+      if (this.running !== running) return;
+      this.running = undefined;
+      this.operationTurnKey = undefined;
+    });
+    this.running = running;
+    return running;
   }
 
   private now(): Date {
     return (this.deps.now ?? (() => new Date()))();
+  }
+
+  private interrupt(): void {
+    this.codexAbort?.abort();
+    void this.stream?.interrupt().catch(() => undefined);
+  }
+
+  /** A stop while the request still waits for a slot drops it, as stopping a running turn would. */
+  private cancelQueued(state: BuildState): void {
+    const { store } = this.deps;
+    const queued = state.status === "queued";
+    if (queued) store.markHandled(store.pending().map((message) => message.id));
+    store.update({ stopRequested: false, ...(queued ? { status: "idle" } : {}) }, this.now());
+    if (queued) store.post("assistant", "Listo, frené.", this.now());
   }
 
   /** Folds what the owner wrote meanwhile into the running Claude turn, as Claude Code does between tool calls. */
@@ -265,9 +311,48 @@ export class BuildSession {
     }
   }
 
+  /** A turn that stops giving signs of life, or runs past the maximum, is interrupted; one that does not even end then is let go. */
+  private watchTurn(): void {
+    const turn = this.current;
+    if (!turn || turn.abandoned) return;
+    const now = this.now().getTime();
+    const { silentMs = SILENT_MS, maxMs = MAX_TURN_MS, abandonMs = ABANDON_MS } = this.deps.limits ?? {};
+    if (turn.hungAt === undefined) {
+      const silent = turn.streaming && now - turn.lastSign > silentMs;
+      if (!silent && now - turn.startedAt <= maxMs) return;
+      turn.hungAt = now;
+      this.deps.log.warn({ session: this.deps.store.id, silent }, "build turn hung; interrupting it");
+      this.interrupt();
+      return;
+    }
+    if (now - turn.hungAt > abandonMs) this.abandon(turn);
+  }
+
+  private abandon(turn: Turn): void {
+    turn.abandoned = true;
+    this.deps.log.warn({ session: this.deps.store.id }, "build turn did not end after the interrupt; letting it go");
+    this.live?.close();
+    this.live = undefined;
+    this.stream = undefined;
+    this.codexAbort = undefined;
+    this.running = undefined;
+    this.operationTurnKey = undefined;
+    this.failHung();
+  }
+
+  /** A hung turn keeps the owner's request and waits for a retry, so it never blocks the session or loops. */
+  private failHung(): void {
+    const { store } = this.deps;
+    this.closeTools("El turno se cortó antes de terminar.");
+    store.requeue(this.turnMessages.map((message) => message.id));
+    store.update({ status: "error", activity: null, error: HUNG_ERROR, stopRequested: false, turnStartedAt: null }, this.now());
+    store.post("assistant", HUNG_NOTICE, this.now());
+    store.notify("error", this.now());
+  }
+
   private git(args: string[], cwd: string): Promise<string> {
     if (this.deps.git) return this.deps.git(args, cwd);
-    return exec("git", ["-c", "safe.directory=*", ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }).then((result) => result.stdout);
+    return exec("git", ["-c", "safe.directory=*", ...IDENTITY, ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }).then((result) => result.stdout);
   }
 
   /** A message as the agent reads it; files the owner sent come with where they are. */
@@ -301,6 +386,11 @@ export class BuildSession {
 
   private async turn(): Promise<void> {
     const { store } = this.deps;
+    const started = this.now();
+    const turn: Turn = { startedAt: started.getTime(), lastSign: started.getTime(), beatAt: 0, streaming: false, abandoned: false };
+    this.current = turn;
+    this.asked = false;
+    this.tools.clear();
     this.turnMessages = store.pending();
     const pendingIds = () => this.turnMessages.map((message) => message.id);
     const asked = () => this.turnMessages.map((message) => this.described(message)).join("\n\n");
@@ -310,17 +400,20 @@ export class BuildSession {
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     const newRequest = this.operationTurnKey !== this.lastTurnKey;
     this.lastTurnKey = this.operationTurnKey;
-    store.update({ status: "working", activity: "Leyendo tu mensaje…", stopRequested: false, ...(finished || newRequest ? { todos: [] } : {}) }, this.now());
+    store.update(
+      { status: "thinking", activity: null, error: null, stopRequested: false, turnStartedAt: started.toISOString(), ...(newRequest ? { work: false } : {}), ...(finished || newRequest ? { todos: [] } : {}) },
+      started,
+    );
     const { plan, retryAt } = this.providerPlan();
     if (!plan.length) { this.waitForProvider(pendingIds(), retryAt ? retryAt - this.now().getTime() : CRASH_RETRY_MS); return; }
     let base: string;
     let note = "";
     try {
-      const prepared = await this.prepareWorkspace();
+      const prepared = await this.prepareWorktree();
       base = prepared.base;
       if (prepared.note) note = `[Aviso del sistema] ${prepared.note}\n\n`;
     } catch (error) {
-      this.crashed(error, pendingIds());
+      if (!turn.abandoned) this.crashed(error, pendingIds());
       return;
     }
     const prompt = () => `${note}${asked()}`;
@@ -335,9 +428,11 @@ export class BuildSession {
         const account = this.deps.accounts?.pick()?.id ?? ORIGINAL_ACCOUNT;
         let limitedUntil: number | undefined;
         try {
-          limitedUntil = await this.runClaude(account, currentPrompt, base);
+          limitedUntil = await this.runClaude(turn, account, currentPrompt, base);
           this.crashes = 0;
         } catch (error) {
+          if (turn.abandoned) return;
+          if (turn.hungAt !== undefined) { this.failHung(); return; }
           if (claudeProviderInterruption(error)) {
             const quota = isClaudeQuotaError(error);
             const login = error instanceof ClaudeLoginError;
@@ -362,7 +457,8 @@ export class BuildSession {
           this.crashed(error, pendingIds());
           return;
         }
-        if (limitedUntil) {
+        if (turn.abandoned) return;
+        if (limitedUntil && turn.hungAt === undefined) {
           claudeLimitedUntil = limitedUntil;
           this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
           if (this.restAccount(account, "quota", limitedUntil - this.now().getTime())) {
@@ -377,26 +473,22 @@ export class BuildSession {
           break;
         }
         this.record("claude");
-        const stopped = store.state().stopRequested;
-        store.markHandled(pendingIds());
-        store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-        if (stopped) store.post("assistant", "Listo, frené.", this.now());
+        await this.finishTurn(pendingIds());
         return;
       }
       const backend = this.externalBackend(id);
       if (!backend) continue;
       otherTried = true;
       const outcome = await this.tryExternalBackend(id, backend, base, currentPrompt);
+      if (turn.abandoned) return;
+      if (turn.hungAt !== undefined) { this.failHung(); return; }
       this.record(id, outcome.done ? undefined : outcome.failure);
       if (outcome.done || store.state().stopRequested) {
         if (outcome.done) this.crashes = 0;
-        const stopped = store.state().stopRequested;
-        store.markHandled(pendingIds());
-        store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-        if (stopped) store.post("assistant", "Listo, frené.", this.now());
+        await this.finishTurn(pendingIds());
         return;
       }
-      if (outcome.unsafeReplay) { store.markHandled(pendingIds()); this.uncertainOperation(); return; }
+      if (outcome.unsafeReplay) { this.uncertainOperation(pendingIds()); return; }
       if (!hasNext && outcome.failure && !providerFailoverErrors.has(outcome.failure.code)) {
         this.crashed(new Error(`${PROVIDER_LABELS[id]} build turn ended with ${outcome.failure.code}`), pendingIds());
         return;
@@ -411,12 +503,46 @@ export class BuildSession {
     const recoverAt = this.providerPlan().retryAt;
     if (claudeLimitedUntil && plan.length === 1) {
       const at = new Date(Math.max(recoverAt ?? claudeLimitedUntil, this.now().getTime() + 60_000));
-      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
+      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false, turnStartedAt: null }, this.now());
       store.post("system", "Al retomar tras el límite, inspeccioná el código, las publicaciones y las operaciones ya realizadas antes de continuar. No repitas efectos persistentes.", this.now());
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
     }
     this.waitForProvider(pendingIds(), recoverAt ? recoverAt - this.now().getTime() : nextRetryAfterMs);
+  }
+
+  /** How a turn ends: the owner's stop, a question waiting for an answer, or an answer; real work that finished notifies the owner. */
+  private async finishTurn(ids: number[]): Promise<void> {
+    const { store } = this.deps;
+    if (this.current?.hungAt !== undefined) {
+      this.failHung();
+      return;
+    }
+    const state = store.state();
+    const stopped = state.stopRequested;
+    store.markHandled(ids);
+    this.closeTools(stopped ? "Frenado." : "Terminó sin resultado.");
+    if (state.work && !stopped) await this.summarizeChanges().catch(() => undefined);
+    store.update({ status: this.asked && !stopped ? "asking" : "idle", activity: null, stopRequested: false, turnStartedAt: null }, this.now());
+    if (stopped) store.post("assistant", "Listo, frené.", this.now());
+    else if (state.work && !this.asked && !publishing(store.state())) store.notify("done", this.now());
+  }
+
+  /** One line with the files the work changed in this copy, expandable to the list. */
+  private async summarizeChanges(): Promise<void> {
+    const files = (await this.git(["status", "--porcelain"], this.deps.workspace))
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => line.slice(3).trim());
+    if (files.length === 0) return;
+    const label = files.length === 1 ? "1 archivo cambiado en esta sesión" : `${files.length} archivos cambiados en esta sesión`;
+    this.deps.store.post("tool", label, this.now(), { tool: { name: "cambios", status: "ok", files: files.slice(0, 60) } });
+  }
+
+  /** Tool calls that never got their result end with `reason`, so nothing on screen keeps spinning. */
+  private closeTools(reason: string): void {
+    for (const open of this.tools.values()) this.deps.store.editTool(open.row, { ...open.detail, status: "error", output: reason });
+    this.tools.clear();
   }
 
   /** The last messages of the conversation, for a session that may not have seen them. */
@@ -439,7 +565,7 @@ export class BuildSession {
   }
 
   /** One Claude turn over a live input, so new messages fold into it; answers until when the plan refuses, if it does. */
-  private async runClaude(account: string, prompt: string, base: string): Promise<number | undefined> {
+  private async runClaude(turn: Turn, account: string, prompt: string, base: string): Promise<number | undefined> {
     const stored = this.deps.store.state().sessionId;
     const resume = sessionOwner(stored) === "claude" ? sessionIn(account, stored) : undefined;
     this.account = account;
@@ -449,20 +575,34 @@ export class BuildSession {
     this.draft = undefined;
     this.streamed = [];
     this.spoke = false;
+    turn.streaming = true;
     let limitedUntil: number | undefined;
     try {
       const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, resume) });
       this.stream = stream;
       for await (const message of stream) {
+        if (turn.abandoned) break;
+        this.alive(turn);
         limitedUntil = this.absorb(message) ?? limitedUntil;
         if (message.type === "result" && !message.queued_turn_count) input.close();
       }
       return limitedUntil;
     } finally {
+      turn.streaming = false;
       input.close();
-      this.live = undefined;
-      this.stream = undefined;
+      if (this.live === input) {
+        this.live = undefined;
+        this.stream = undefined;
+      }
     }
+  }
+
+  private alive(turn: Turn): void {
+    const now = this.now();
+    turn.lastSign = now.getTime();
+    if (turn.lastSign - turn.beatAt < BEAT_MS) return;
+    turn.beatAt = turn.lastSign;
+    this.deps.store.beat(now);
   }
 
   /** Keeps the request for later; without a `notice`, a waiting notice already shown is left as it is. */
@@ -470,9 +610,11 @@ export class BuildSession {
     const { store } = this.deps;
     store.requeue(ids);
     const at = new Date(this.now().getTime() + Math.max(60_000, retryAfterMs));
-    store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false }, this.now());
+    store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false, turnStartedAt: null }, this.now());
     const last = store.messages(1)[0]?.text ?? "";
-    if (notice ? last !== notice : !WAIT_NOTICES.has(last)) store.post("assistant", notice ?? UNAVAILABLE_NOTICE, this.now());
+    if (notice ? last === notice : WAIT_NOTICES.has(last)) return;
+    store.post("assistant", notice ?? UNAVAILABLE_NOTICE, this.now());
+    if (notice === LOGIN_NOTICE) store.notify("error", this.now());
   }
 
   /**
@@ -487,9 +629,13 @@ export class BuildSession {
     else store.post("system", `${FAILED_SHIP} «${outcome.slice(0, 3_000)}». Tu respuesta no se le mostró a Lorenzo. Si se puede, arreglalo y volvé a publicar; si no, contale en pocas palabras qué pasó.`, this.now());
   }
 
-  private uncertainOperation(): void {
-    this.deps.store.update({ status: "idle", activity: null, stopRequested: false }, this.now());
-    this.deps.store.post("assistant", "Se interrumpió el trabajo en un punto que no puedo repetir con seguridad. Conservé el código y lo dejé quieto para no duplicar acciones; necesito verificar el estado antes de continuar.", this.now());
+  /** A cut that may have left a publication or a server operation half done: the request stays, and only the owner's retry resumes it. */
+  private uncertainOperation(ids: number[]): void {
+    const { store } = this.deps;
+    store.requeue(ids);
+    store.update({ status: "error", activity: null, error: UNCERTAIN_ERROR, stopRequested: false, turnStartedAt: null }, this.now());
+    store.post("assistant", UNCERTAIN_NOTICE, this.now());
+    store.notify("error", this.now());
   }
 
   private async reviewExternal(backend: AgentBackend, base: string, signal: AbortSignal): Promise<AgentRunResult> {
@@ -513,7 +659,6 @@ export class BuildSession {
     let published = false;
     let publicationMayHaveStarted = false;
     let unsafeReplay = false;
-    let asked = false;
     let shipFailure: string | undefined;
     const notShipped = (reason: string, success = true) => ((shipFailure = reason), codexText(reason, success));
     const steps: AgentDynamicTool = {
@@ -539,7 +684,6 @@ export class BuildSession {
       invoke: async (raw) => {
         const parsed = AskInput.safeParse(raw);
         if (!parsed.success) return codexText("Pregunta inválida: hacen falta de 2 a 4 opciones cortas.", false);
-        asked = true;
         return codexText(this.ask(parsed.data.pregunta, parsed.data.opciones));
       },
     };
@@ -549,6 +693,7 @@ export class BuildSession {
         if (controller.signal.aborted || this.deps.store.state().stopRequested) return codexText("La sesión está detenida; no voy a publicar.", false);
         const parsed = PublishInput.safeParse(raw);
         if (!parsed.success || !isCommitTitle(parsed.data.commitTitle.trim())) return codexText("Título o resumen de publicación inválido; usá Conventional Commit en inglés.");
+        this.markWork();
         this.deps.store.update({ activity: "Revisando el cambio…" }, this.now());
         const reviewed = await this.reviewExternal(backend, base, controller.signal);
         if (controller.signal.aborted || this.deps.store.state().stopRequested) return codexText("La sesión se detuvo antes de publicar.", false);
@@ -567,7 +712,7 @@ export class BuildSession {
     const previous = this.deps.store.state().sessionId;
     const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
     const run = (resume: string | undefined) =>
-      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
+      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place())}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
       let result = await run(resumeSessionId);
@@ -590,7 +735,7 @@ export class BuildSession {
       if (!output.success) return { done: false, failure: { code: "invalid_output" }, unsafeReplay };
       if (controller.signal.aborted || this.deps.store.state().stopRequested) return { done: false };
       this.deps.store.update({ sessionId: result.sessionId ? prefixSessionId(provider, result.sessionId) : null }, this.now());
-      if (shipFailure && !asked) {
+      if (shipFailure && !this.asked) {
         this.returnFailedShip(shipFailure);
         return { done: true };
       }
@@ -609,17 +754,19 @@ export class BuildSession {
     const { store, log } = this.deps;
     const detail = error instanceof Error ? error.message : String(error);
     log.warn({ err: detail.slice(0, 300) }, "build session failed");
+    this.closeTools("Se cortó antes de terminar.");
     if (/no conversation found/i.test(detail)) store.update({ sessionId: null }, this.now());
     this.crashes += 1;
     if (this.crashes > MAX_CRASHES) {
       const at = new Date(this.now().getTime() + USAGE_WAIT_MS);
-      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString() }, this.now());
+      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), turnStartedAt: null }, this.now());
       store.post("assistant", "Se me cortó la sesión varias veces seguidas. Conservé tu pedido y voy a reintentarlo más tarde sin que tengas que repetirlo.", this.now());
+      store.notify("error", this.now());
       this.crashes = 0;
       return;
     }
     const at = new Date(this.now().getTime() + CRASH_RETRY_MS);
-    store.update({ status: "waiting", activity: null, resumeAt: at.toISOString() }, this.now());
+    store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), turnStartedAt: null }, this.now());
     for (const id of ids) store.post("system", `La sesión anterior se cortó antes de terminar (mensaje ${id}). Seguí con lo que estabas haciendo.`, this.now());
   }
 
@@ -634,6 +781,10 @@ export class BuildSession {
     }
     if (message.type === "stream_event") {
       if (!message.parent_tool_use_id) this.streamText(message.event);
+      return undefined;
+    }
+    if (message.type === "user") {
+      if (!message.parent_tool_use_id) this.toolResults(message.message.content);
       return undefined;
     }
     if (message.type === "rate_limit_event") {
@@ -664,8 +815,41 @@ export class BuildSession {
       } else {
         store.update({ activity: describeTool(block.name, input) }, this.now());
       }
+      this.toolStarted(block.id, block.name, input);
     }
     return undefined;
+  }
+
+  /** Puts a tool call on the activity line; an edit makes the request real work. */
+  private toolStarted(id: string | undefined, name: string, input: Record<string, unknown>): void {
+    if (WRITING_TOOLS.has(name)) this.markWork();
+    const shown = toolLine(name, input, this.deps.workspace);
+    if (!shown) return;
+    const detail: BuildToolDetail = { name, status: "running", ...shown.tool };
+    const row = this.deps.store.post("tool", shown.text, this.now(), { tool: detail });
+    if (id) this.tools.set(id, { row, detail });
+  }
+
+  /** Marks the activity lines whose tool answered, with what is worth keeping of the answer. */
+  private toolResults(content: unknown): void {
+    if (!Array.isArray(content)) return;
+    for (const block of content as { type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }[]) {
+      if (block.type !== "tool_result" || !block.tool_use_id) continue;
+      const open = this.tools.get(block.tool_use_id);
+      if (!open) continue;
+      this.tools.delete(block.tool_use_id);
+      const failed = block.is_error === true;
+      const output = toolOutput(open.detail.name, block.content, failed);
+      this.deps.store.editTool(open.row, { ...open.detail, status: failed ? "error" : "ok", ...(output ? { output } : {}) });
+    }
+  }
+
+  /** The request turned out to be real work: it changes code, reports steps or publishes. */
+  private markWork(): void {
+    const { store } = this.deps;
+    const state = store.state();
+    if (state.work && state.status !== "thinking") return;
+    store.update({ work: true, ...(ACTIVE.has(state.status) ? { status: "working" } : {}) }, this.now());
   }
 
   /** Shows the agent's answer while it writes it, in one message that grows; the finished message then replaces its text. */
@@ -701,6 +885,12 @@ export class BuildSession {
     draft.editedAt = Date.now();
   }
 
+  /** Where this session works, for its prompt. */
+  private place(): { workspace: string; setup?: string } {
+    const setup = join(this.deps.projectDir, "setup.sh");
+    return { workspace: this.deps.workspace, ...(existsSync(setup) ? { setup } : {}) };
+  }
+
   private options(base: string, resume: string | undefined): Options {
     const publish = tool(
       "publicar",
@@ -713,7 +903,7 @@ export class BuildSession {
     );
     const steps = tool(
       "pasos",
-      "La barra de progreso que ve Lorenzo en Construir: la lista completa de pasos del pedido, cada uno pendiente, en curso o hecho. Llamala al empezar un pedido y cada vez que termines o empieces un paso, siempre con la lista entera.",
+      "La barra de progreso que ve Lorenzo en Construir: la lista completa de pasos del pedido, cada uno pendiente, en curso o hecho. Llamala al empezar a construir algo y cada vez que termines o empieces un paso, siempre con la lista entera. No la uses para contestar una pregunta.",
       {
         steps: z
           .array(z.object({ text: z.string().min(1).max(200).describe("El paso, en palabras para Lorenzo, sin nombres de archivos"), status: z.enum(["pending", "in_progress", "completed"]) }))
@@ -750,7 +940,7 @@ export class BuildSession {
       allowDangerouslySkipPermissions: true,
       canUseTool: allowEverything,
       sandbox: { enabled: false },
-      systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place()) },
       settingSources: ["project"],
       settings: { disableClaudeAiConnectors: true },
       mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.deps.ops ? [publish, steps, ask, server] : [publish, steps, ask], alwaysLoad: true }) },
@@ -802,35 +992,53 @@ export class BuildSession {
 
   /**
    * The `pasos` tool: the steps the owner sees as the progress bar, with the one in progress as the
-   * activity line. In a Claude turn where the agent has not written to the owner yet, the answer tells
-   * it to do that first, so Construir never works in silence.
+   * activity line, and the sign that the request is real work. In a Claude turn where the agent has
+   * not written to the owner yet, the answer tells it to do that first, so Construir never works in silence.
    */
   setSteps(steps: { text: string; status: BuildTodo["status"] }[]): string {
+    this.markWork();
     const todos = steps.map((step) => ({ content: step.text, status: step.status }));
     const current = todos.find((todo) => todo.status === "in_progress");
     this.deps.store.update({ todos, activity: current?.content ?? null }, this.now());
     return `Listo, la barra está al día.${this.live && !this.spoke ? UNANSWERED : ""}`;
   }
 
-  /** The `preguntar` tool: the question with the answers the owner can tap. */
+  /** The `preguntar` tool: the question with the answers the owner can tap; the owner hears about it unless looking at the session. */
   ask(question: string, options: string[]): string {
+    this.asked = true;
     this.deps.store.post("assistant", question.trim(), this.now(), { options: options.map((option) => option.trim()) });
+    this.deps.store.notify("question", this.now());
     return ASKED;
   }
 
-  /** The `publicar` tool: turns the checkout's change into a reviewed-and-ready task the server publishes. */
-  async ship(input: { commitTitle: string; summary: string }): Promise<string> {
+  /** The `publicar` tool: one session of the project at a time turns its change into a reviewed-and-ready task the server publishes. */
+  ship(input: { commitTitle: string; summary: string }): Promise<string> {
+    const run = () => this.shipNow(input);
+    return this.deps.publishLock ? this.deps.publishLock(run) : run();
+  }
+
+  private async shipNow(input: { commitTitle: string; summary: string }): Promise<string> {
     const { store, tasks, layout, workspace } = this.deps;
     const state = store.state();
-    if (state.shipTaskId && state.reportedTaskId !== state.shipTaskId) return "Ya hay una publicación en curso: esperá el aviso de cómo terminó.";
+    if (publishing(state)) return "Ya hay una publicación en curso: esperá el aviso de cómo terminó.";
     if (!isCommitTitle(input.commitTitle.trim())) return "El título tiene que ser un Conventional Commit de una línea en inglés, por ejemplo «feat(transfers): download several files as a zip».";
     if (!state.baseCommit) return "No sé contra qué commit comparar el cambio.";
+    const other = this.deps.otherPublishing?.();
+    if (other) {
+      store.update({ publishWaiting: true }, this.now());
+      return `La sesión «${other}» está publicando ahora y se publica de a una. Terminá el turno con una línea: cuando esa publicación termine te aviso para que publiques.`;
+    }
+    const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).split("\n").filter(Boolean);
+    if (unresolved.length) return `Hay conflictos sin resolver en ${unresolved.join(", ")}: resolvelos, marcalos con git add, corré pnpm check y volvé a publicar.`;
+    const moved = (await this.deployedHead()) === state.baseCommit ? undefined : await this.followProduction(state.baseCommit);
+    if (moved?.conflicts.length) return `Mientras trabajabas se publicó otra versión de producción. Puse tu trabajo encima y quedaron conflictos en ${moved.conflicts.join(", ")}: resolvelos (quedaron marcados), marcalos con git add, corré pnpm check y volvé a publicar.`;
+    const base = moved?.base ?? state.baseCommit;
     await this.git(["add", "-A"], workspace);
-    const patch = await this.git(["diff", "--cached", "--binary", state.baseCommit], workspace);
+    const patch = await this.git(["diff", "--cached", "--binary", base], workspace);
     if (!patch.trim()) return "No hay cambios para publicar.";
     if (Buffer.byteLength(patch) > MAX_PATCH_BYTES) return "El cambio pesa más de 2 MB: partilo en publicaciones más chicas.";
-    const files = (await this.git(["diff", "--cached", "--name-only", state.baseCommit], workspace)).split("\n").filter(Boolean);
-    const stat = await this.git(["diff", "--cached", "--stat", state.baseCommit], workspace);
+    const files = (await this.git(["diff", "--cached", "--name-only", base], workspace)).split("\n").filter(Boolean);
+    const stat = await this.git(["diff", "--cached", "--stat", base], workspace);
     const now = this.now();
     const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: BUILD_PROJECT, source: BUILD_CHAT_SOURCE, budgetUsd: 0 }, now);
     const folder = layout.paths(task.id).runner;
@@ -839,8 +1047,9 @@ export class BuildSession {
     writeFileSync(diffPath, patch);
     const report: ExecutionReport = { status: "done", summary: input.summary, changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [], commitTitle: input.commitTitle.trim() };
     tasks.update(task.id, { status: "ready", iteration: 1, report, evidence: { iteration: 1, changedFiles: files.slice(0, 200), diffStat: stat.slice(-2000), diffPath }, finishedAt: now.toISOString() }, now, ["queued"]);
-    store.update({ shipTaskId: task.id }, now);
-    return "Listo: lo mandé al publicador. Cuando termine te llega un aviso del sistema con el resultado.";
+    this.markWork();
+    store.update({ shipTaskId: task.id, publishWaiting: false }, now);
+    return `Listo: lo mandé al publicador.${moved ? " Antes puse tu trabajo encima de la versión nueva de producción, sin conflictos." : ""} Cuando termine te llega un aviso del sistema con el resultado.`;
   }
 
   /** Tells the agent how its last publication ended, so it explains it to the owner or fixes it. */
@@ -855,6 +1064,7 @@ export class BuildSession {
       store.update({ reportedTaskId: state.shipTaskId, resetNeeded: true, failedShips: 0 }, now);
       const native = tasks.get(state.shipTaskId)?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
       store.post("system", `La publicación «${publication.commitTitle}» terminó bien: ${native ? "el servidor ya está en producción" : "ya está en producción"}${publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : ""}.${native ? " La versión de iPhone todavía tiene que pasar las pruebas de GitHub, la firma y el procesamiento de Apple. No se confirmó su llegada a TestFlight y el cambio todavía no está instalado." : ""}`, now);
+      store.notify("published", now);
       return;
     }
     const failed = state.failedShips + 1;
@@ -863,68 +1073,115 @@ export class BuildSession {
     if (failed >= MAX_FAILED_SHIPS) {
       store.update({ failedShips: 0 }, now);
       store.post("assistant", `No pude publicarlo después de ${failed} intentos (falló ${why || "sin detalle"}). Lo dejé quieto: escribime si querés que lo intente de nuevo.`, now);
+      store.notify("error", now);
       return;
     }
     store.post("system", `La publicación «${publication.commitTitle}» falló ${why || "sin detalle"}. Revisá el motivo, arreglalo y volvé a publicar.`, now);
   }
 
+  /** A publication that waited for another session's goes on once that one ended. */
+  private releasePublication(state: BuildState): void {
+    if (!state.publishWaiting || this.deps.otherPublishing?.()) return;
+    this.deps.store.update({ publishWaiting: false }, this.now());
+    this.deps.store.post("system", "Terminó la publicación de la otra sesión: ya podés publicar. Al publicar, tu trabajo se pone solo encima de la versión nueva de producción.", this.now());
+  }
+
+  private source(): string {
+    return join(this.deps.projectDir, "repo");
+  }
+
+  private async deployedHead(): Promise<string> {
+    return (await this.git(["rev-parse", "HEAD"], this.source())).trim();
+  }
+
+  /** Unpublished work: changes in the files, or local commits on top of the base. */
+  private async hasWork(base: string): Promise<boolean> {
+    const { workspace } = this.deps;
+    if ((await this.git(["status", "--porcelain"], workspace)).trim()) return true;
+    return (await this.git(["rev-parse", "HEAD"], workspace)).trim() !== base;
+  }
+
   /**
-   * The checkout the agent works in, always on the commit in production: cloned once, moved onto
-   * the new commit after its own publication, and, when someone else published meanwhile, its
-   * unpublished work is carried onto the new commit, with conflicts left marked for the agent.
+   * The session's copy before a turn, without installing anything: created on its first turn, moved
+   * onto the deployed commit when it has nothing unpublished (or after its own publication), and
+   * otherwise left on its base until it publishes, with a note for the agent.
    */
-  private async prepareWorkspace(): Promise<{ base: string; note?: string }> {
-    const { store, workspace, projectDir } = this.deps;
-    const source = join(projectDir, "repo");
+  private async prepareWorktree(): Promise<{ base: string; note?: string }> {
+    const { store, workspace } = this.deps;
+    if (!existsSync(join(workspace, ".git"))) return { base: await this.createWorktree() };
     const state = store.state();
-    if (!existsSync(join(workspace, ".git"))) {
-      mkdirSync(dirname(workspace), { recursive: true });
-      await this.git(["clone", "--quiet", "--no-hardlinks", source, workspace], dirname(workspace));
-      return { base: await this.settle() };
-    }
     const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).trim();
     if (unresolved) {
-      // git reset --soft and stash both fail while the index contains unmerged
-      // files. Keep all unpublished work intact and let the agent resolve it.
-      return { base: state.baseCommit ?? (await this.git(["rev-parse", "HEAD"], workspace)).trim(), note: `Hay conflictos pendientes en ${unresolved.split("\n").join(", ")}. Resolvelos antes de actualizar o publicar; no borres el trabajo sin publicar.` };
+      // A reset or a move fails while the index holds unmerged files: the work stays intact for the agent.
+      return { base: state.baseCommit ?? (await this.git(["rev-parse", "HEAD"], workspace)).trim(), note: `Hay conflictos pendientes en ${unresolved.split("\n").join(", ")}. Resolvelos y marcalos con git add antes de publicar; no borres el trabajo sin publicar.` };
     }
-    const deployed = (await this.git(["rev-parse", "HEAD"], source)).trim();
-    if (state.resetNeeded || !state.baseCommit) {
-      await this.moveTo(source);
-      return { base: await this.settle() };
+    if (!state.baseCommit) {
+      const base = (await this.git(["rev-parse", "HEAD"], workspace)).trim();
+      store.update({ baseCommit: base, worktree: workspace }, this.now());
+      return { base };
     }
-    if (deployed === state.baseCommit) return { base: state.baseCommit };
-    await this.git(["reset", "--quiet", "--soft", state.baseCommit], workspace);
-    const dirty = (await this.git(["status", "--porcelain"], workspace)).trim() !== "";
-    if (dirty) await this.git(["stash", "push", "--include-untracked", "--quiet"], workspace);
-    await this.moveTo(source);
-    const base = await this.settle();
-    if (!dirty) return { base };
-    const moved = "Mientras trabajabas se publicó otro cambio en producción: puse tu trabajo sin publicar encima de la versión nueva.";
-    try {
-      await this.git(["stash", "pop", "--quiet"], workspace);
-      return { base, note: `${moved} Corré pnpm check antes de publicar.` };
-    } catch {
-      const conflicts = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace).catch(() => "")).split("\n").filter(Boolean);
-      return { base, note: `${moved} Hay conflictos en ${conflicts.join(", ") || "algunos archivos"}: resolvelos (quedaron marcados), borrá el stash con git stash drop cuando termines, corré pnpm check y volvé a publicar.` };
+    if (!state.resetNeeded) {
+      if ((await this.deployedHead()) === state.baseCommit) return { base: state.baseCommit };
+      if (await this.hasWork(state.baseCommit)) return { base: state.baseCommit, note: LATER_MOVE };
     }
+    const moved = await this.followProduction(state.baseCommit);
+    if (!moved.conflicts.length) return { base: moved.base };
+    return { base: moved.base, note: `Se publicó una versión nueva de producción y puse tu trabajo encima: quedaron conflictos en ${moved.conflicts.join(", ")}. Resolvelos (quedaron marcados), marcalos con git add, corré pnpm check y volvé a publicar.` };
   }
 
-  private async moveTo(source: string): Promise<void> {
+  /** A new worktree of the deployed commit, from the project's bare clone. Dependencies are installed by the agent when it needs them. */
+  private async createWorktree(): Promise<string> {
+    const { store, workspace, mirror } = this.deps;
+    store.update({ activity: "Preparando su copia del proyecto…" }, this.now());
+    if (!existsSync(mirror)) {
+      mkdirSync(dirname(mirror), { recursive: true });
+      await this.git(["clone", "--quiet", "--bare", "--no-hardlinks", this.source(), mirror], dirname(mirror));
+    }
+    await this.git(["fetch", "--quiet", this.source(), "HEAD"], mirror);
+    rmSync(workspace, { recursive: true, force: true });
+    mkdirSync(dirname(workspace), { recursive: true });
+    await this.git(["worktree", "prune"], mirror);
+    await this.git(["worktree", "add", "--quiet", "--detach", workspace, "FETCH_HEAD"], mirror);
+    const base = (await this.git(["rev-parse", "HEAD"], workspace)).trim();
+    store.update({ baseCommit: base, resetNeeded: false, worktree: workspace, activity: null }, this.now());
+    return base;
+  }
+
+  /** Moves the copy onto the deployed commit, carrying its unpublished work as one change. */
+  private async followProduction(base: string): Promise<{ base: string; conflicts: string[] }> {
+    const { store, workspace } = this.deps;
+    await this.git(["fetch", "--quiet", this.source(), "HEAD"], workspace);
+    const target = (await this.git(["rev-parse", "FETCH_HEAD"], workspace)).trim();
+    const conflicts = (await this.hasWork(base)) ? await this.carry(base, target) : [];
+    if (conflicts.length === 0 && (await this.git(["rev-parse", "HEAD"], workspace)).trim() !== target) await this.git(["checkout", "--quiet", "--detach", target], workspace);
+    store.update({ baseCommit: target, resetNeeded: false, worktree: workspace }, this.now());
+    return { base: target, conflicts };
+  }
+
+  /**
+   * Replays the unpublished work on `target` as a single commit, then leaves it uncommitted again.
+   * Conflicts stay marked in the files and in the index; nothing goes through the stash, which every
+   * worktree of the project shares.
+   */
+  private async carry(base: string, target: string): Promise<string[]> {
     const { workspace } = this.deps;
-    await this.git(["fetch", "--quiet", source, "HEAD"], workspace);
-    await this.git(["reset", "--quiet", "--hard", "FETCH_HEAD"], workspace);
-    await this.git(["clean", "-fdq", "-e", "node_modules"], workspace);
-  }
-
-  private async settle(): Promise<string> {
-    const { store, workspace, projectDir } = this.deps;
-    store.update({ activity: "Preparando el código…" }, this.now());
-    const head = (await this.git(["rev-parse", "HEAD"], workspace)).trim();
-    if (this.deps.setup) await this.deps.setup(workspace);
-    else if (existsSync(join(projectDir, "setup.sh"))) await exec("sh", [join(projectDir, "setup.sh")], { cwd: workspace, env: this.deps.env, timeout: SETUP_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 });
-    store.update({ baseCommit: head, resetNeeded: false }, this.now());
-    return head;
+    await this.git(["reset", "--quiet", "--soft", base], workspace);
+    await this.git(["add", "-A"], workspace);
+    await this.git(["commit", "--quiet", "--no-verify", "--allow-empty", "-m", "construir: trabajo sin publicar"], workspace);
+    try {
+      await this.git(["rebase", "--quiet", "--onto", target, base], workspace);
+      await this.git(["reset", "--quiet", target], workspace);
+      return [];
+    } catch (error) {
+      const conflicts = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace).catch(() => "")).split("\n").filter(Boolean);
+      if (conflicts.length) {
+        await this.git(["rebase", "--quit"], workspace);
+        return conflicts;
+      }
+      await this.git(["rebase", "--abort"], workspace).catch(() => "");
+      await this.git(["reset", "--quiet", base], workspace);
+      throw error;
+    }
   }
 
   private clock(date: Date): string {
@@ -932,6 +1189,11 @@ export class BuildSession {
     const day = date.toLocaleDateString("es-AR", { timeZone: this.deps.timezone, weekday: "long" });
     return `${time} del ${day}`;
   }
+}
+
+/** A publication left for the publisher that has not been reported back yet. */
+function publishing(state: BuildState): boolean {
+  return state.shipTaskId !== undefined && state.reportedTaskId !== state.shipTaskId;
 }
 
 function plainAnswer(answer: string): string {

@@ -1,0 +1,157 @@
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { FIRST_SESSION, type BuildChatStore, type BuildSessionInfo } from "./build-chat-store.js";
+import { BuildSession, cleanBuildReviews, type BuildSessionDeps } from "./build-session.js";
+
+const exec = promisify(execFile);
+const TICK_MS = 1_000;
+
+export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "publishLock" | "otherPublishing"> {
+  chats: BuildChatStore;
+  /** How many sessions may run a turn at once; the rest wait in line. */
+  maxRunning?: number;
+}
+
+/** Paths Construir keeps under the work directory. */
+export function buildPaths(root: string) {
+  return {
+    /** The checkout Construir had before sessions, kept for the session the migration made from it. */
+    legacy: join(root, "build", "repo"),
+    session: (id: string) => join(root, "build", "sessions", id),
+    mirror: (project: string) => join(root, "build-git", `${project}.git`),
+    archive: (id: string) => join(root, "build-archive", `${id}.patch`),
+    project: (project: string) => join(root, "projects", project),
+  };
+}
+
+/**
+ * Runs every open Construir session in the agent runner: one `BuildSession` each, at most
+ * `maxRunning` turns at once (the rest show «en cola», first come first served), one publication
+ * preparation at a time per project, and ended sessions stopped and archived. Closing the app or
+ * switching screens never reaches here: sessions keep running until they end.
+ */
+export class BuildSessions {
+  private readonly sessions = new Map<string, BuildSession>();
+  private readonly ending = new Set<string>();
+  private readonly locks = new Map<string, Promise<unknown>>();
+  private timer: NodeJS.Timeout | undefined;
+  private readonly paths;
+
+  constructor(private readonly deps: BuildSessionsDeps) {
+    this.paths = buildPaths(deps.layout.root);
+  }
+
+  start(): void {
+    cleanBuildReviews(this.deps.layout.root, this.deps.log);
+    for (const info of this.deps.chats.active()) this.instance(info).recover();
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    void this.tick();
+  }
+
+  async stop(): Promise<void> {
+    clearInterval(this.timer);
+    await Promise.all([...this.sessions.values()].map((session) => session.stop()));
+  }
+
+  /** One round: archives ended sessions, then gives free slots to the sessions waiting longest. */
+  async tick(): Promise<void> {
+    const { chats } = this.deps;
+    const ended = chats.archivable().filter((info) => !this.ending.has(info.id));
+    const endings = ended.map((info) => this.end(info));
+    const active = chats.active();
+    const waiting = chats.waiting();
+    const order = [...active].sort((left, right) => (waiting.get(left.id) ?? Infinity) - (waiting.get(right.id) ?? Infinity));
+    let free = (this.deps.maxRunning ?? 2) - order.filter((info) => this.sessions.get(info.id)?.busy).length;
+    const turns: Promise<void>[] = [];
+    for (const info of order) {
+      const session = this.instance(info);
+      const was = session.busy;
+      const turn = session.tick(was || free > 0);
+      if (!was && session.busy) free -= 1;
+      if (turn && !was) turns.push(turn);
+    }
+    await Promise.all([...endings, ...turns]);
+  }
+
+  private instance(info: BuildSessionInfo): BuildSession {
+    const known = this.sessions.get(info.id);
+    if (known) return known;
+    const { chats, maxRunning: _maxRunning, ...shared } = this.deps;
+    const store = chats.session(info.id);
+    const workspace = this.workspace(info);
+    if (!info.worktree && workspace === this.paths.legacy) store.update({ worktree: workspace }, this.now());
+    const session = new BuildSession({
+      ...shared,
+      store,
+      workspace,
+      mirror: this.paths.mirror(info.project),
+      projectDir: this.paths.project(info.project),
+      publishLock: (run) => this.publishLock(info.project, run),
+      otherPublishing: () => this.otherPublishing(info),
+    });
+    this.sessions.set(info.id, session);
+    return session;
+  }
+
+  /** The session's copy: the one it already has, the old single checkout for the first session, or a new worktree. */
+  private workspace(info: BuildSessionInfo): string {
+    if (info.worktree) return info.worktree;
+    if (info.id === FIRST_SESSION && existsSync(join(this.paths.legacy, ".git"))) return this.paths.legacy;
+    return this.paths.session(info.id);
+  }
+
+  /** Runs one publication preparation of a project at a time, so two sessions never ship against the same base. */
+  private publishLock<T>(project: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(project) ?? Promise.resolve();
+    const next = previous.then(run, run);
+    this.locks.set(project, next.catch(() => undefined));
+    return next;
+  }
+
+  private otherPublishing(self: BuildSessionInfo): string | undefined {
+    return this.deps.chats.active().find((info) => info.id !== self.id && info.project === self.project && info.shipTaskId !== undefined && info.reportedTaskId !== info.shipTaskId)?.name;
+  }
+
+  /** Stops an ended session, keeps what it had not published as a patch, and removes its copy. */
+  private async end(info: BuildSessionInfo): Promise<void> {
+    this.ending.add(info.id);
+    try {
+      const session = this.sessions.get(info.id);
+      this.sessions.delete(info.id);
+      await session?.stop();
+      const workspace = info.worktree;
+      if (workspace && existsSync(join(workspace, ".git"))) await this.archive(info.id, workspace);
+      if (workspace) rmSync(workspace, { recursive: true, force: true });
+      const mirror = this.paths.mirror(info.project);
+      if (existsSync(mirror)) await this.git(["worktree", "prune"], mirror).catch(() => "");
+      this.deps.chats.session(info.id).update({ worktree: null, status: "idle", activity: null, stopRequested: false }, this.now());
+      this.deps.log.info({ session: info.id }, "build session archived");
+    } catch (error) {
+      this.deps.log.warn({ session: info.id, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "build session could not be archived");
+    } finally {
+      this.ending.delete(info.id);
+    }
+  }
+
+  private async archive(id: string, workspace: string): Promise<void> {
+    const base = this.deps.chats.session(id).state().baseCommit;
+    if (!base) return;
+    await this.git(["add", "-A"], workspace);
+    const patch = await this.git(["diff", "--cached", "--binary", base], workspace);
+    if (!patch.trim()) return;
+    const target = this.paths.archive(id);
+    mkdirSync(join(target, ".."), { recursive: true });
+    writeFileSync(target, patch);
+  }
+
+  private git(args: string[], cwd: string): Promise<string> {
+    if (this.deps.git) return this.deps.git(args, cwd);
+    return exec("git", ["-c", "safe.directory=*", ...args], { cwd, maxBuffer: 64 * 1024 * 1024 }).then((result) => result.stdout);
+  }
+
+  private now(): Date {
+    return (this.deps.now ?? (() => new Date()))();
+  }
+}

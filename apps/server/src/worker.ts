@@ -8,6 +8,7 @@ import { LiveActivityStore, LiveActivityUpdater } from "./push/live-activities.j
 import { workItem, workSources } from "./push/work-glance.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
+import { BuildNotifier } from "./build-chat/build-notifier.js";
 import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore } from "./push/notification-settings.js";
 import { createWebPushSender } from "./push/sender.js";
 import { loadWorkerConfig } from "./worker/config.js";
@@ -27,6 +28,7 @@ const db = openMigratedDatabase(config.dbPath);
 const scheduler = new ReminderScheduler(db, { graceMs: config.graceMinutes * 60_000 });
 const workDb = config.workDbPath ? openMigratedDatabase(config.workDbPath, workMigrations) : undefined;
 const taskNotifier = workDb ? new TaskNotifier(db, new TaskStore(workDb)) : undefined;
+const buildNotifier = workDb ? new BuildNotifier(db, new BuildChatStore(workDb)) : undefined;
 const diskWatch = new DiskWatch(db, () => readDiskUsage(dirname(config.dbPath)));
 const policy = retentionPolicy();
 const HOST_WAIT_MS = 30 * 60_000;
@@ -88,12 +90,11 @@ function checkDisk(now: Date): void {
 }
 
 function buildActivityUpdater(apns: ApnsSender, workDb: Db): LiveActivityUpdater {
-  const builds = new BuildChatStore(workDb);
-  const chat = new BuildChatService(builds, new TaskStore(workDb));
+  const chat = new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb));
   const work = workSources(db, workDb);
   return new LiveActivityUpdater(
     new LiveActivityStore(db),
-    () => ({ state: chat.state(), queued: builds.pending().length > 0 }),
+    () => chat.glance(),
     apns,
     (ref, now) => workItem(work, ref, now),
   );
@@ -106,6 +107,8 @@ async function runCycle(): Promise<void> {
     if (result.fired + result.missed > 0) logger.info(result, "reminders claimed");
     const taskEvents = taskNotifier?.runOnce(now) ?? 0;
     if (taskEvents > 0) logger.info({ taskEvents }, "task notifications queued");
+    const buildNotices = buildNotifier?.runOnce(now) ?? 0;
+    if (buildNotices > 0) logger.info({ buildNotices }, "Construir notifications queued");
     checkDisk(now);
     maintenance.tick()?.catch((error: unknown) => logger.error({ err: error instanceof Error ? error.message : "unknown" }, "maintenance crashed"));
     await dispatcher.runOnce(now);

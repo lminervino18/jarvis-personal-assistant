@@ -17,6 +17,7 @@ import { TurnToolRegistry } from "../conversation/turn-tool-registry.js";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import { BuildChatService } from "../build-chat/build-chat-service.js";
 import { BuildChatStore } from "../build-chat/build-chat-store.js";
+import { BuildWatch } from "../build-chat/build-watch.js";
 import { TaskStore } from "../tasks/task-store.js";
 import { ScriptedRuntime } from "../runtime/scripted-runtime.js";
 import { loadAssistantContext } from "../runtime/system-prompt.js";
@@ -559,31 +560,73 @@ describe("voice over the WebSocket with fixture providers", () => {
 });
 
 describe("Construir over the WebSocket", () => {
-  it("pushes only what changed while Construir is open, including text written in place", async () => {
+  function construir() {
     const workDb = openMigratedDatabase(":memory:", workMigrations);
     cleanups.push(() => void workDb.close());
-    const store = new BuildChatStore(workDb);
+    const chats = new BuildChatStore(workDb);
     const tasks = new TaskStore(workDb);
     tasks.beat(new Date(), {});
-    const service = new BuildChatService(store, tasks);
+    const service = new BuildChatService(chats, tasks);
+    const watch = new BuildWatch(() => service.version(), 20);
     const build: BuildHandlers = {
-      view: () => service.view(),
-      version: () => service.version(),
-      changes: (rev) => service.changes(rev),
-      request: (text) => service.request(text),
-      stop: () => service.stop(),
+      view: (sessionId, legacy) => service.view(sessionId, legacy),
+      changes: (sessionId, legacy, rev) => service.changes(sessionId, legacy, rev),
+      revision: () => service.revision(),
+      watch: (listener) => watch.subscribe(listener),
+      request: (text, _files, sessionId) => service.request(text, undefined, sessionId),
+      stop: (sessionId) => service.stop(sessionId),
+      session: (action) => service.session(action),
+      viewed: (sessionId, previous) => service.viewed(sessionId, previous),
     };
+    return { chats, build };
+  }
+
+  it("pushes only what changed while Construir is open, including text written in place", async () => {
+    const { chats, build } = construir();
     const { port } = await startServer({}, undefined, { build });
     const client = await VoiceClient.connect(port);
     await client.hello();
 
     client.send({ type: "build.request", text: "Agregá un botón" });
     await client.waitFor("build.chat", (message) => message.messages.length === 1);
+    const store = chats.session(chats.latest()!.id);
     const id = store.post("assistant", "Ya", new Date());
     await client.waitFor("build.update", (message) => message.messages.some((item) => item.id === id && item.text === "Ya"));
 
     store.edit(id, "Ya está");
     const update = await client.waitFor("build.update", (message) => message.messages.some((item) => item.text === "Ya está"));
     expect(update.messages).toEqual([expect.objectContaining({ id, text: "Ya está" })]);
+  });
+
+  it("serves sessions as tabs with their activity, and keeps older clients on the shape they know", async () => {
+    const { chats, build } = construir();
+    const { port } = await startServer({}, undefined, { build });
+    const client = await VoiceClient.connect(port);
+    await client.hello();
+
+    client.send({ type: "build.session", action: "create", name: "Botones" });
+    const opened = await client.waitFor("build.chat", (message) => message.sessions?.length === 1);
+    const sessionId = opened.sessionId!;
+    expect(opened.sessions?.[0]).toMatchObject({ id: sessionId, name: "Botones", project: "jarvis", status: "idle" });
+    const store = chats.session(sessionId);
+    store.post("tool", "Corre los chequeos", new Date(), { tool: { name: "Bash", status: "running", input: "pnpm check" } });
+    store.update({ status: "thinking" }, new Date());
+    const update = await client.waitFor("build.update", (message) => message.messages.some((item) => item.role === "tool"));
+    expect(update).toMatchObject({ sessionId, state: { status: "thinking" } });
+    expect(chats.get(sessionId)?.viewedAt).toBeDefined();
+
+    const old = await VoiceClient.connect(port);
+    await old.hello();
+    old.send({ type: "build.list" });
+    const legacy = await old.waitFor("build.chat");
+    expect(legacy.sessions).toBeUndefined();
+    expect(legacy.state.status).toBe("working");
+    expect(legacy.messages.some((item) => item.role === "tool")).toBe(false);
+
+    client.send({ type: "build.session", action: "rename", sessionId, name: "Botón nuevo" });
+    await client.waitFor("build.update", (message) => message.sessions?.[0]?.name === "Botón nuevo");
+    client.send({ type: "build.view", sessionId: null });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(chats.get(sessionId)?.viewedAt).toBeUndefined();
   });
 });

@@ -23,6 +23,7 @@ import { saveBuildFiles } from "./build-chat/build-files.js";
 import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { testflightRelease } from "./build-chat/testflight-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
+import { BuildWatch } from "./build-chat/build-watch.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { CallLog } from "./voice/call-log.js";
 import { GoogleCalendarSync } from "./agenda/google-calendar-sync.js";
@@ -287,11 +288,11 @@ if (config.tasks?.publish) {
 if (tasks) setInterval(() => tasks.autoPublish(new Date(), connections.accounts?.get("github")?.account), PUBLICATION_SYNC_MS).unref();
 services.tasks = tasks;
 const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb)) : undefined;
+const buildWatch = buildChat ? new BuildWatch(() => buildChat.version()) : undefined;
 if (workDb && buildChat && config.tasks?.publish && config.env === "production") {
-  const messages = new BuildChatStore(workDb);
   const recover = iosRecovery(join(config.dataDir, "ios-recovery"), () => connections.accounts?.token("github"), (message) => {
-    if (buildChat.state().status === "working") return false;
-    return messages.postNotice(message, new Date());
+    if (buildChat.busy()) return false;
+    return buildChat.postNotice(message);
   }, fetch, () => connections.accounts?.get("github")?.connectedAt ?? "");
   const checkIos = () => void recover(new Date()).catch(() => logger.warn("iOS recovery check failed"));
   checkIos();
@@ -726,7 +727,15 @@ const app = await buildApp({
       transfers,
       shares,
       work: () => workItems(work, new Date()),
-      ...(buildChat ? { glance: () => buildActivityContent(buildChat.state()), stopBuild: () => buildChat.stop() } : {}),
+      ...(buildChat
+        ? {
+            glance: () => {
+              const { state, queued } = buildChat.glance();
+              return buildActivityContent(state, queued);
+            },
+            stopBuild: () => buildChat.stop(),
+          }
+        : {}),
     });
     media?.resume();
     shares.resume();
@@ -780,19 +789,23 @@ const app = await buildApp({
   },
   speaker,
   calls: new CallLog(db),
-  build: buildChat
-    ? {
-        view: () => buildChat.view(),
-        version: () => buildChat.version(),
-        changes: (rev) => buildChat.changes(rev),
-        request: (text, attachmentIds) => {
-          const files = attachmentIds?.length && config.tasks ? saveBuildFiles(attachments, config.tasks.workDir, attachmentIds) : undefined;
-          const lost = attachmentIds?.length && !files ? "\n\n(El dueño intentó mandar archivos pero no llegaron al servidor del constructor: decile que los mande de nuevo.)" : "";
-          buildChat.request(`${text}${lost}`, files);
-        },
-        stop: () => buildChat.stop(),
-      }
-    : undefined,
+  build:
+    buildChat && buildWatch
+      ? {
+          view: (sessionId, legacy) => buildChat.view(sessionId, legacy),
+          changes: (sessionId, legacy, rev) => buildChat.changes(sessionId, legacy, rev),
+          revision: () => buildChat.revision(),
+          watch: (listener) => buildWatch.subscribe(listener),
+          request: (text, attachmentIds, sessionId) => {
+            const files = attachmentIds?.length && config.tasks ? saveBuildFiles(attachments, config.tasks.workDir, attachmentIds) : undefined;
+            const lost = attachmentIds?.length && !files ? "\n\n(El dueño intentó mandar archivos pero no llegaron al servidor del constructor: decile que los mande de nuevo.)" : "";
+            return buildChat.request(`${text}${lost}`, files, sessionId);
+          },
+          stop: (sessionId) => buildChat.stop(sessionId),
+          session: (action) => buildChat.session(action),
+          viewed: (sessionId, previous) => buildChat.viewed(sessionId, previous),
+        }
+      : undefined,
   stt: voice.stt,
   tts: voice.tts,
   pushPublicKey: vapid?.publicKey ?? null,

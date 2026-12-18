@@ -63,18 +63,22 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
   const root = mkdtempSync(join(tmpdir(), "jarvis-construir-"));
   dirs.push(root);
   const db = openMigratedDatabase(":memory:", workMigrations);
-  const store = new BuildChatStore(db);
+  const chats = new BuildChatStore(db);
   const tasks = new TaskStore(db);
   const layout = new WorkLayout(join(root, "work"));
   const workspace = join(root, "work", "build", "repo");
+  const mirror = join(root, "work", "build-git", "jarvis.git");
   let now = new Date("2026-11-28T10:00:00Z");
+  chats.create({ id: "main", name: "Construir" }, now);
+  const store = chats.session("main");
   const prompts: string[] = [];
   const received: string[][] = [];
   const gitCalls: string[][] = [];
   const queryFn = fakeQuery(scripts, prompts, received, { value: false });
   const git = async (args: string[]) => {
     gitCalls.push(args);
-    if (args[0] === "clone") mkdirSync(join(workspace, ".git"), { recursive: true });
+    if (args[0] === "clone") mkdirSync(mirror, { recursive: true });
+    if (args[0] === "worktree" && args[1] === "add") mkdirSync(join(workspace, ".git"), { recursive: true });
     if (args[0] === "rev-parse") return "base123\n";
     if (args[0] === "diff" && args.includes("--binary")) return diff;
     if (args[0] === "diff" && args.includes("--diff-filter=U")) return "";
@@ -88,6 +92,7 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
     tasks,
     layout,
     workspace,
+    mirror,
     projectDir: join(root, "work", "projects", "jarvis"),
     model: "claude-sonnet-5-5",
     reviewerModel: "claude-sonnet-5-5",
@@ -97,13 +102,12 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
     now: () => now,
     queryFn,
     git,
-    setup: async () => {},
     ...extra,
   });
   tasks.beat(now, {});
-  const service = new BuildChatService(store, tasks, () => now);
+  const service = new BuildChatService(chats, tasks, () => now);
   const visible = () => store.messages().map((message) => `${message.role}: ${message.text}`);
-  return { store, tasks, session, service, prompts, received, gitCalls, visible, workspace, advance: (ms: number) => (now = new Date(now.getTime() + ms)), at: () => now };
+  return { db, chats, store, tasks, session, service, prompts, received, gitCalls, visible, workspace, advance: (ms: number) => (now = new Date(now.getTime() + ms)), at: () => now };
 }
 
 describe("Construir as a conversation", () => {
@@ -291,15 +295,16 @@ describe("Construir as a conversation", () => {
     const env = setup([]);
     env.service.request("Hola");
     const id = env.store.post("assistant", "Ya", env.at());
-    const seen = env.service.version();
-    expect(env.service.changes(seen.rev).messages).toEqual([]);
+    const seen = env.service.revision();
+    const version = env.service.version();
+    expect(env.service.changes("main", false, seen).messages).toEqual([]);
 
     env.store.edit(id, "Ya está");
-    expect(env.service.version().rev).toBeGreaterThan(seen.rev);
-    expect(env.service.changes(seen.rev).messages).toEqual([expect.objectContaining({ id, text: "Ya está" })]);
+    expect(env.service.revision()).toBeGreaterThan(seen);
+    expect(env.service.changes("main", false, seen).messages).toEqual([expect.objectContaining({ id, text: "Ya está" })]);
 
     env.store.update({ status: "working", activity: "Corriendo los chequeos…" }, env.at());
-    expect(env.service.version().state).not.toBe(seen.state);
+    expect(env.service.version()).not.toBe(version);
   });
 
   it("grants every permission the session asks for and runs commands without a sandbox", async () => {
@@ -322,11 +327,13 @@ describe("Construir as a conversation", () => {
     const ask = (tool: string, input: Record<string, unknown>) => allowEverything(tool, input, { signal, toolUseID: "t1" } as never);
     expect(runsInBackground("Bash", { command: "pnpm check", run_in_background: true })).toBe(true);
     expect(runsInBackground("Bash", { command: "pnpm check", timeout: 600000 })).toBe(false);
-    expect(runsInBackground("Agent", { subagent_type: "revisor" })).toBe(true);
-    expect(runsInBackground("Agent", { subagent_type: "revisor", run_in_background: false })).toBe(false);
+    expect(runsInBackground("Agent", { subagent_type: "revisor" })).toBe(false);
+    expect(runsInBackground("Agent", { subagent_type: "revisor", isolation: "remote" })).toBe(true);
     expect(runsInBackground("Monitor", {})).toBe(true);
     expect(await ask("Bash", { command: "ls", run_in_background: true })).toMatchObject({ behavior: "deny", message: expect.stringContaining("run_in_background: false") });
-    expect(await ask("Agent", { subagent_type: "revisor", run_in_background: false })).toMatchObject({ behavior: "allow" });
+    expect(await ask("Agent", { subagent_type: "revisor" })).toEqual({ behavior: "allow", updatedInput: { subagent_type: "revisor", run_in_background: false } });
+    expect(await ask("Task", { description: "x", model: "opus", run_in_background: true })).toEqual({ behavior: "allow", updatedInput: { description: "x", run_in_background: false } });
+    expect(await ask("Agent", { description: "x", model: "haiku" })).toMatchObject({ updatedInput: { model: "haiku", run_in_background: false } });
     expect(await ask("Edit", { file_path: "a.ts" })).toMatchObject({ behavior: "allow" });
   });
 
@@ -428,7 +435,7 @@ describe("Construir as a conversation", () => {
     mkdirSync(join(env.workspace, ".git"), { recursive: true });
     await env.session.tick();
     expect(env.prompts.at(-1)).toBe("[Aviso del sistema] La publicación «feat(web): add a repeat button» terminó bien: ya está en producción (commit abc1234).");
-    expect(env.gitCalls.some((args) => args[0] === "reset")).toBe(true);
+    expect(env.gitCalls.some((args) => args[0] === "fetch")).toBe(true);
     expect(env.store.state()).toMatchObject({ resetNeeded: false, reportedTaskId: taskId });
     expect(env.service.view().state.publication).toBeUndefined();
   });
@@ -757,7 +764,7 @@ describe("Construir with Codex", () => {
       return { costUsd: 0, turns: 1, models: [], error: { code: "usage_limit", message: "quota" } };
     } };
     const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => settings, git: async (args) => {
-      if (args[0] === "clone") mkdirSync(join(env.workspace, ".git"), { recursive: true });
+      if (args[0] === "worktree" && args[1] === "add") mkdirSync(join(env.workspace, ".git"), { recursive: true });
       if (args[0] === "rev-parse") return "base123\n";
       if (args[0] === "add") throw new Error("publication interrupted");
       return "";
@@ -765,7 +772,11 @@ describe("Construir with Codex", () => {
     env.service.request("Publicá el cambio");
     await env.session.tick();
     expect(env.prompts).toHaveLength(0);
-    expect(env.visible().at(-1)).toContain("no puedo repetir con seguridad");
+    expect(env.visible().at(-1)).toContain("no puedo repetir sin revisar");
+    expect(env.store.state()).toMatchObject({ status: "error" });
+    expect(env.store.pending().map((message) => message.text)).toEqual(["Publicá el cambio"]);
+    await env.session.tick();
+    expect(env.store.pending()).toHaveLength(1);
   });
 
   it("exposes the same server-operations bridge and never replays a mutable operation after failure", async () => {
@@ -786,8 +797,8 @@ describe("Construir with Codex", () => {
     await env.session.tick();
     expect(operations).toBe(1);
     expect(env.prompts).toHaveLength(0);
-    expect(env.store.state().status).toBe("idle");
-    expect(env.visible().at(-1)).toContain("no puedo repetir con seguridad");
+    expect(env.store.state().status).toBe("error");
+    expect(env.visible().at(-1)).toContain("no puedo repetir sin revisar");
   });
 
   it("hands a turn that failed without side effects to the next engine instead of freezing", async () => {
@@ -1073,13 +1084,18 @@ describe("Construir's checkout", () => {
     git(repo, "add", "-A");
     git(repo, "commit", "-qm", "base");
     const db = openMigratedDatabase(":memory:", workMigrations);
-    const store = new BuildChatStore(db);
+    const chats = new BuildChatStore(db);
+    chats.create({ id: "main" }, new Date());
+    const store = chats.session("main");
+    const tasks = new TaskStore(db);
     const prompts: string[] = [];
+    const workspace = join(root, "work", "build", "sessions", "main");
     const session = new BuildSession({
       store,
-      tasks: new TaskStore(db),
+      tasks,
       layout: new WorkLayout(join(root, "work")),
-      workspace: join(root, "work", "build", "repo"),
+      workspace,
+      mirror: join(root, "work", "build-git", "jarvis.git"),
       projectDir: join(root, "work", "projects", "jarvis"),
       model: "m",
       reviewerModel: "m",
@@ -1087,28 +1103,58 @@ describe("Construir's checkout", () => {
       log: { info: () => {}, warn: () => {} },
       timezone: "America/Argentina/Buenos_Aires",
       queryFn: fakeQuery([], prompts, [], { value: false }),
-      setup: async () => {},
     });
-    return { repo, store, session, prompts, workspace: join(root, "work", "build", "repo") };
+    const publish = (taskId: string) => {
+      const patch = env.tasks.require(taskId).evidence!.diffPath;
+      git(repo, "apply", "--3way", patch);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "published");
+      const publication = tasks.createPublication(taskId, "feat: x", new Date())!;
+      tasks.updatePublication(publication.id, { status: "published", step: "deploy" }, new Date());
+    };
+    const env = { repo, store, tasks, session, prompts, workspace, publish };
+    return env;
   }
 
-  it("carries unpublished work onto a commit someone else published meanwhile", async () => {
+  it("answers on its own worktree of the deployed commit, without installing anything first", async () => {
+    const env = production();
+    env.store.post("owner", "¿qué hace a.ts?", new Date());
+    await env.session.tick();
+    expect(readFileSync(join(env.workspace, ".git"), "utf8")).toContain("worktrees");
+    expect(git(env.workspace, "rev-parse", "HEAD")).toBe(git(env.repo, "rev-parse", "HEAD"));
+    expect(env.store.state()).toMatchObject({ status: "idle", work: false, baseCommit: git(env.repo, "rev-parse", "HEAD"), worktree: env.workspace });
+    expect(existsSync(join(env.workspace, "node_modules"))).toBe(false);
+  });
+
+  it("leaves unpublished work alone while production moves, and carries it over when it publishes", async () => {
     const env = production();
     env.store.post("owner", "empezá", new Date());
     await env.session.tick();
+    const first = git(env.repo, "rev-parse", "HEAD");
     writeFileSync(join(env.workspace, "a.ts"), "export const a = 2;\n");
+    writeFileSync(join(env.workspace, "c.ts"), "export const c = 1;\n");
     writeFileSync(join(env.repo, "b.ts"), "export const b = 2;\n");
     git(env.repo, "commit", "-qam", "someone else");
 
     env.store.post("owner", "seguí", new Date());
     await env.session.tick();
+    expect(env.prompts.at(-1)).toContain("se reubica solo");
+    expect(env.store.state().baseCommit).toBe(first);
+
+    const answer = await env.session.ship({ commitTitle: "feat(a): change a", summary: "Cambia a." });
+    expect(answer).toContain("Listo:");
+    expect(answer).toContain("versión nueva");
     expect(env.store.state().baseCommit).toBe(git(env.repo, "rev-parse", "HEAD"));
     expect(readFileSync(join(env.workspace, "a.ts"), "utf8")).toBe("export const a = 2;\n");
     expect(readFileSync(join(env.workspace, "b.ts"), "utf8")).toBe("export const b = 2;\n");
-    expect(env.prompts.at(-1)).toContain("puse tu trabajo sin publicar encima de la versión nueva");
+    const patch = readFileSync(env.tasks.require(env.store.state().shipTaskId!).evidence!.diffPath, "utf8");
+    expect(patch).toContain("a.ts");
+    expect(patch).toContain("c.ts");
+    expect(patch).not.toContain("b.ts");
+    expect(git(env.workspace, "stash", "list")).toBe("");
   });
 
-  it("leaves conflicts marked for the agent when both touched the same lines", async () => {
+  it("leaves conflicts marked for the agent when both touched the same lines, and refuses to publish them", async () => {
     const env = production();
     env.store.post("owner", "empezá", new Date());
     await env.session.tick();
@@ -1116,9 +1162,26 @@ describe("Construir's checkout", () => {
     writeFileSync(join(env.repo, "a.ts"), "export const a = 3;\n");
     git(env.repo, "commit", "-qam", "someone else");
 
-    env.store.post("owner", "seguí", new Date());
-    await env.session.tick();
+    expect(await env.session.ship({ commitTitle: "feat(a): change a", summary: "x" })).toContain("conflictos en a.ts");
     expect(readFileSync(join(env.workspace, "a.ts"), "utf8")).toContain("<<<<<<<");
-    expect(env.prompts.at(-1)).toContain("Hay conflictos en a.ts");
+    expect(await env.session.ship({ commitTitle: "feat(a): change a", summary: "x" })).toContain("conflictos sin resolver en a.ts");
+    expect(env.store.state().shipTaskId).toBeUndefined();
+  });
+
+  it("moves onto its own published commit and keeps what it wrote after publishing", async () => {
+    const env = production();
+    env.store.post("owner", "empezá", new Date());
+    await env.session.tick();
+    writeFileSync(join(env.workspace, "a.ts"), "export const a = 2;\n");
+    writeFileSync(join(env.workspace, "c.ts"), "export const c = 1;\n");
+    expect(await env.session.ship({ commitTitle: "feat(a): change a", summary: "x" })).toContain("Listo:");
+    env.publish(env.store.state().shipTaskId!);
+    writeFileSync(join(env.workspace, "b.ts"), "export const b = 5;\n");
+
+    await env.session.tick();
+    expect(env.prompts.at(-1)).toContain("terminó bien");
+    expect(git(env.workspace, "rev-parse", "HEAD")).toBe(git(env.repo, "rev-parse", "HEAD"));
+    expect(git(env.workspace, "status", "--porcelain")).toBe("M b.ts");
+    expect(env.store.state()).toMatchObject({ resetNeeded: false, baseCommit: git(env.repo, "rev-parse", "HEAD") });
   });
 });

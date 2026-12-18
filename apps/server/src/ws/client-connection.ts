@@ -9,8 +9,6 @@ import {
   encodeAudioFrame,
   finalActivityPhases,
   type AudioFormat,
-  type BuildChatMessage,
-  type BuildChatState,
   type Card,
   type ClientKind,
   type HistoryItem,
@@ -20,6 +18,7 @@ import {
 import type { WebSocket } from "ws";
 import type { ConversationStore } from "../conversation/conversation-store.js";
 import type { PhoneActions } from "../phone/phone-actions.js";
+import { BuildChannel, type BuildHandlers } from "./build-channel.js";
 import type { ConversationHub, Subscriber } from "../conversation/hub.js";
 import type { ConversationOrchestrator, Logger } from "../conversation/orchestrator.js";
 import { DeviceCapture } from "../voice/device-capture.js";
@@ -59,19 +58,7 @@ export interface InvoiceIssueOutcome {
 /** What a task card tap produced: the refreshed card, or why nothing changed. */
 export type TaskActionOutcome = { ok: true; card: Card; message: string } | { ok: false; message: string };
 
-/** Build mode: requests and answers become tasks on the jarvis project without going through the model. */
-/** Construir, as a conversation with the agent that changes JARVIS. */
-export interface BuildHandlers {
-  view(): { messages: BuildChatMessage[]; state: BuildChatState };
-  version(): { rev: number; state: string };
-  changes(rev: number): { messages: BuildChatMessage[]; state: BuildChatState };
-  request(text: string, attachmentIds?: string[]): void;
-  stop(): void;
-}
-
-/** How often Construir is checked while open, and how long a `build.list` keeps it open. */
-const BUILD_WATCH_MS = 300;
-const BUILD_WATCH_TTL_MS = 30_000;
+export type { BuildHandlers } from "./build-channel.js";
 
 export interface ConnectionDeps {
   kind: ClientKind;
@@ -179,7 +166,7 @@ export class ClientConnection implements Subscriber {
   private readonly captures = new Map<string, Capture>();
   private readonly helloTimer: NodeJS.Timeout;
   private readonly reauthTimer: NodeJS.Timeout;
-  private buildWatch?: { timer: NodeJS.Timeout; until: number; seen: { rev: number; state: string } };
+  private readonly build?: BuildChannel;
   private windowStart = Date.now();
   private windowCount = 0;
 
@@ -193,6 +180,7 @@ export class ClientConnection implements Subscriber {
     socket.on("error", () => this.dispose());
     this.helloTimer = setTimeout(() => !this.conversationId && socket.close(4000, "hello timeout"), HELLO_TIMEOUT_MS);
     this.reauthTimer = setInterval(() => !deps.isStillAuthorized() && socket.close(4001, "session expired"), REAUTH_INTERVAL_MS);
+    if (deps.build) this.build = new BuildChannel(deps.build, (message) => this.send(message));
   }
 
   send(message: OutgoingServerMessage): void {
@@ -210,7 +198,7 @@ export class ClientConnection implements Subscriber {
     this.finishCall("disconnected");
     clearTimeout(this.helloTimer);
     clearInterval(this.reauthTimer);
-    clearInterval(this.buildWatch?.timer);
+    this.build?.close();
     this.unsubscribe?.();
     this.detachPhone?.();
     for (const capture of this.captures.values()) {
@@ -360,13 +348,13 @@ export class ClientConnection implements Subscriber {
         return;
       }
       case "build.list":
-        return this.sendBuildChat();
       case "build.request":
-        this.deps.build?.request(message.text, message.attachmentIds);
-        return this.sendBuildChat();
       case "build.stop":
-        this.deps.build?.stop();
-        return this.sendBuildChat();
+      case "build.session":
+      case "build.view":
+        if (this.build) this.build.handle(message);
+        else this.send({ type: "notice", level: "warning", code: "build_unavailable", message: "El modo construir no está configurado." });
+        return;
       case "ping":
         this.send({ type: "pong", t: message.t });
         return;
@@ -468,36 +456,6 @@ export class ClientConnection implements Subscriber {
     if (!speaker) return;
     speaker.textDelta(spoken);
     speaker.finish().catch((error: unknown) => this.deps.log.warn({ err: error instanceof Error ? error.message : "unknown" }, "announcement failed"));
-  }
-
-  /** Sends the whole conversation, then pushes what changes while the owner keeps Construir open. */
-  private sendBuildChat(): void {
-    const build = this.deps.build;
-    if (!build) {
-      this.send({ type: "notice", level: "warning", code: "build_unavailable", message: "El modo construir no está configurado." });
-      return;
-    }
-    const seen = build.version();
-    this.send({ type: "build.chat", ...build.view() });
-    clearInterval(this.buildWatch?.timer);
-    const timer = setInterval(() => this.pushBuildChanges(), BUILD_WATCH_MS);
-    timer.unref();
-    this.buildWatch = { timer, until: Date.now() + BUILD_WATCH_TTL_MS, seen };
-  }
-
-  private pushBuildChanges(): void {
-    const watch = this.buildWatch;
-    const build = this.deps.build;
-    if (!watch || !build) return;
-    if (Date.now() > watch.until) {
-      clearInterval(watch.timer);
-      this.buildWatch = undefined;
-      return;
-    }
-    const version = build.version();
-    if (version.rev === watch.seen.rev && version.state === watch.seen.state) return;
-    this.send({ type: "build.update", ...build.changes(watch.seen.rev) });
-    watch.seen = version;
   }
 
   private onHello(message: Extract<ClientMessage, { type: "hello" }>): void {
