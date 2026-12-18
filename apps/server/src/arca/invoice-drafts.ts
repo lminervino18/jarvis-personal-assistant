@@ -20,6 +20,8 @@ export interface InvoiceDraft {
   /** Set once previewed; never changes after a send. */
   data?: InvoiceData;
   hash?: string;
+  /** The turn that showed the preview: an OK typed in that same turn is not the owner's answer to it. */
+  previewTurn?: string;
   status: DraftStatus;
   voucher?: StoredVoucher;
   message?: string;
@@ -40,12 +42,13 @@ interface Row {
 }
 
 function fromRow(row: Row): InvoiceDraft {
-  const stored = JSON.parse(row.data_json) as { fields: InvoiceFields; data?: InvoiceData };
+  const stored = JSON.parse(row.data_json) as { fields: InvoiceFields; data?: InvoiceData; previewTurn?: string };
   return {
     id: row.id,
     environment: row.environment,
     fields: stored.fields,
     ...(stored.data ? { data: stored.data } : {}),
+    ...(stored.previewTurn ? { previewTurn: stored.previewTurn } : {}),
     ...(row.hash ? { hash: row.hash } : {}),
     status: row.status,
     ...(row.voucher_json ? { voucher: JSON.parse(row.voucher_json) as StoredVoucher } : {}),
@@ -77,7 +80,7 @@ export class InvoiceDraftStore {
       .run({
         id: draft.id,
         environment: draft.environment,
-        data_json: JSON.stringify({ fields: draft.fields, ...(draft.data ? { data: draft.data } : {}) }),
+        data_json: JSON.stringify({ fields: draft.fields, ...(draft.data ? { data: draft.data } : {}), ...(draft.previewTurn ? { previewTurn: draft.previewTurn } : {}) }),
         hash: draft.hash ?? null,
         status: draft.status,
         point_of_sale: draft.data?.pointOfSale ?? null,

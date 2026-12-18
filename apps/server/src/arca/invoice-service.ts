@@ -135,7 +135,12 @@ export class InvoiceService {
     return this.options.environment;
   }
 
-  async prepare(request: PrepareRequest, now: Date): Promise<PrepareOutcome> {
+  /** The turn that showed a draft's latest preview. */
+  previewTurn(draftId: string): string | undefined {
+    return this.options.drafts.get(draftId)?.previewTurn;
+  }
+
+  async prepare(request: PrepareRequest, now: Date, turnId?: string): Promise<PrepareOutcome> {
     const start = this.startingPoint(request, now);
     if ("refused" in start) return { kind: "invalid", message: start.refused };
     const amountCents = request.amount === undefined ? undefined : cents(request.amount);
@@ -164,7 +169,7 @@ export class InvoiceService {
       this.options.drafts.save({ ...draft, message: problem });
       return { kind: "invalid", message: problem, draft };
     }
-    const previewed: InvoiceDraft = { ...draft, data, hash: invoiceHash(this.options.environment, this.options.taxId, data), status: "previewed" };
+    const previewed: InvoiceDraft = { ...draft, data, hash: invoiceHash(this.options.environment, this.options.taxId, data), status: "previewed", ...(turnId ? { previewTurn: turnId } : {}) };
     this.options.drafts.save(previewed);
     return { kind: "previewed", draft: previewed, card: this.card(previewed) as InvoiceCard };
   }

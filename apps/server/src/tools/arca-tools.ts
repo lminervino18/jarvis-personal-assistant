@@ -63,7 +63,7 @@ export const arcaInvoicePrepare = defineTool({
   async execute(ctx, input) {
     const arca = invoiceService(ctx);
     if (!(arca instanceof InvoiceService)) return arca;
-    const outcome = await arca.prepare(input, ctx.now());
+    const outcome = await arca.prepare(input, ctx.now(), ctx.turnId);
     switch (outcome.kind) {
       case "incomplete":
         return ok(SOURCE, [{ draftId: outcome.draft.id, status: "incompleta", missing: outcome.missing }], {
@@ -86,6 +86,9 @@ export const arcaInvoiceIssue = defineTool({
     if (ctx.security.ownerAuthored !== true) return fail("invalid_input", "Una factura solo se emite en un pedido escrito por el dueño, después de ver la vista previa.");
     const arca = invoiceService(ctx);
     if (!(arca instanceof InvoiceService)) return arca;
+    if (arca.previewTurn(input.draftId) === ctx.turnId) {
+      return fail("invalid_input", "La vista previa salió en este mismo turno: mostrásela al dueño y esperá su OK en un mensaje posterior. No se emitió nada.");
+    }
     return answer(ctx, await arca.issue(input.draftId, input.hash, ctx.now()), ISSUE_NOTE);
   },
   canRetryFailure: () => true,

@@ -407,12 +407,12 @@ describe("ARCA store and setup", () => {
 });
 
 describe("invoice tools", () => {
-  function context(invoicing: ToolServices["invoicing"], ownerAuthored = true) {
+  function context(invoicing: ToolServices["invoicing"], ownerAuthored = true, turnId = "turn-1") {
     const cards: Card[] = [];
     const ctx: ToolContext = {
       services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [], ...(invoicing ? { invoicing } : {}) },
       conversationId: "conv-1",
-      turnId: "turn-1",
+      turnId,
       now: () => NOW,
       security: { tainted: false, taintSources: new Set(), ownerAuthored, authorizeWrite: async () => true },
       emitCard: (card) => cards.push(card),
@@ -430,7 +430,7 @@ describe("invoice tools", () => {
     });
   });
 
-  it("previews with a card and issues only in a turn the owner wrote", async () => {
+  it("previews with a card and issues only in a later turn the owner wrote", async () => {
     const { arca, issue } = fakeArca();
     const invoicing = { service: service(arca) };
     const { ctx, cards } = context(invoicing);
@@ -443,9 +443,13 @@ describe("invoice tools", () => {
     expect(await runTool(foreign.ctx, tool("arca_invoice_issue"), { draftId: card.draftId, hash: card.hash })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(issue).not.toHaveBeenCalled();
 
-    const issued = await runTool(ctx, tool("arca_invoice_issue"), { draftId: card.draftId, hash: card.hash });
+    expect(await runTool(ctx, tool("arca_invoice_issue"), { draftId: card.draftId, hash: card.hash })).toMatchObject({ ok: false, error: { message: expect.stringContaining("mismo turno") } });
+    expect(issue).not.toHaveBeenCalled();
+
+    const answer = context(invoicing, true, "turn-2");
+    const issued = await runTool(answer.ctx, tool("arca_invoice_issue"), { draftId: card.draftId, hash: card.hash });
     expect(issued).toMatchObject({ ok: true, items: [{ number: "00005-00000012", cae: CAE, pdfUrl: `/api/invoices/${card.draftId}/pdf` }] });
-    expect(cards.at(-1)).toMatchObject({ kind: "invoice", status: "authorized" });
+    expect(answer.cards.at(-1)).toMatchObject({ kind: "invoice", status: "authorized" });
     expect(issue).toHaveBeenCalledTimes(1);
   });
 });
