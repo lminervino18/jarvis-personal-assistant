@@ -4092,7 +4092,7 @@ span.product-image {
 .publication-tabs {
   display: flex;
   gap: 8px;
-  padding: 10px max(16px, env(safe-area-inset-right)) 2px max(16px, env(safe-area-inset-left));
+  padding: 10px max(16px, env(safe-area-inset-right)) 4px max(16px, env(safe-area-inset-left));
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
@@ -4113,16 +4113,17 @@ span.product-image {
   gap: 6px;
   min-height: 38px;
   padding: 0 14px;
-  border: 0.5px solid var(--glass-edge);
-  border-radius: 19px;
-  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid var(--surface-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
   color: var(--secondary);
   font: inherit;
   font-size: 14px;
-  font-weight: 560;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
 .publication-tab span {
@@ -4132,13 +4133,12 @@ span.product-image {
 }
 
 .publication-tab[aria-selected="true"] {
-  border-color: transparent;
-  background: var(--accent);
-  color: #fff;
+  border-color: color-mix(in srgb, var(--tone-cyan) 36%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone-cyan) 12%, rgba(255, 255, 255, 0.06)), rgba(255, 255, 255, 0.03));
+  color: var(--label);
 }
 
 .publication-tab:not([aria-selected="true"]):hover {
-  background: rgba(255, 255, 255, 0.12);
   color: var(--label);
 }
 
@@ -5487,6 +5487,7 @@ button.activity-head:focus-visible {
 .message-copy,
 .ai-subtle-action,
 .project-history-toggle,
+.publication-tab,
 .level-option {
   position: relative;
 }
@@ -5497,6 +5498,7 @@ button.activity-head:focus-visible {
 .message-copy::after,
 .ai-subtle-action::after,
 .project-history-toggle::after,
+.publication-tab::after,
 .composer-attachment button::after {
   content: "";
   position: absolute;
