@@ -33,8 +33,9 @@ Status:
   1. It clones the repository fresh, or initializes the new one.
   2. It applies the exact patch the reviewer saw (`git apply --index`, `--3way` on an existing repository).
   3. It commits as the owner. The author is the GitHub login and `<id>+<login>@users.noreply.github.com`, the message is the task's Conventional Commit title, and there are no trailers.
-  4. It pushes. A PR goes to `jarvis/tarea-<ref>`; `main` pushes onto the base branch and fails cleanly if it moved or is protected.
+  4. It pushes. A PR goes to `jarvis/tarea-<ref>`, or to the branch the target names (a Construir session keeps `jarvis/construir-<id>`, so each of its publications updates the same PR); `main` pushes onto the base branch and fails cleanly if it moved or is protected.
   5. A new project is created as a private repository, pushed to `main` and deployed to Vercel. Vercel detects the framework and the site is served at `<slug>.<PROJECTS_DOMAIN>`.
+  6. After shipping to an existing repository, shipped or not, it updates the agents' copy in `projects/gh-<owner>-<name>/repo`, so the next work starts from what is on GitHub.
 - Git runs without hooks or user configuration. The token goes in an HTTP header from the environment and is never written to `.git/config`.
 - The card follows the publication steps and ends with the PR, commit or site link. The chat and a push notification say when it ends. A failed publication can be retried from the card.
 - One project publication runs at a time; JARVIS's own publications have their own queue.
