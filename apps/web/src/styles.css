@@ -74,12 +74,6 @@ body {
   touch-action: pan-y;
 }
 
-.build-dictation {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 html,
 body {
   background: var(--bg);
@@ -1105,28 +1099,6 @@ button {
   overflow-wrap: anywhere;
 }
 
-.card-details {
-  display: grid;
-  gap: 6px;
-  margin: 10px 0 0;
-}
-
-.card-details div {
-  display: flex;
-  gap: 8px;
-}
-
-.card-details dt {
-  flex: none;
-  color: var(--secondary);
-}
-
-.card-details dd {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .video-progress {
   height: 4px;
   margin-top: 8px;
@@ -1604,25 +1576,6 @@ button {
   padding: 10px 16px;
 }
 
-.ai-active-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.ai-row-title {
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--label);
-}
-
-.ai-row-sub {
-  font-size: 12px;
-  color: var(--secondary);
-  line-height: 1.3;
-}
-
 .ai-active-pill {
   display: inline-flex;
   align-items: center;
@@ -1721,7 +1674,6 @@ button {
   transform: rotate(90deg);
   color: var(--secondary);
 }
-
 
 .ai-limits {
   display: grid;
@@ -2019,12 +1971,6 @@ button {
 
 .build-composer {
   padding: 8px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-}
-
-.build-field {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
 }
 
 .build-notice {
@@ -2639,7 +2585,6 @@ span.product-image {
   animation: spin 0.9s linear infinite;
 }
 
-
 .chat[hidden] {
   display: block;
   visibility: hidden;
@@ -2817,7 +2762,6 @@ span.product-image {
   height: calc(var(--composer-h) + 24px);
 }
 
-
 .app-wide .dock {
   padding: 8px var(--column) 16px;
 }
@@ -2839,21 +2783,6 @@ span.product-image {
 
 .session-header > * {
   pointer-events: auto;
-}
-
-.session-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.call-start-button {
-  background: var(--green);
-  color: #fff;
-}
-
-.call-start-button:hover:not(:disabled) {
-  background: #2bbd4f;
 }
 
 .call-bar {
@@ -2985,10 +2914,6 @@ span.product-image {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-
-
-
-
 
 .connection-button {
   flex: none;
@@ -5777,29 +5702,6 @@ button.activity-head:focus-visible {
 
 .ai-provider-item:has(.switch:not(:checked)) .connection-account {
   color: var(--secondary);
-}
-
-/* Engines: how each one does for Charla and for Construir, and its limits, always in view. */
-
-
-
-
-
-
-.ai-more {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  justify-self: start;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 /* Every screen shares one look: the same header, the same cards, the same small titles and buttons. */
