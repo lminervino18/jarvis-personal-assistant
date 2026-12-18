@@ -8,6 +8,7 @@ import { ChartCard } from "./ChartCard.js";
 import { AppCard } from "./AppCard.js";
 import { VideoCard } from "./VideoCard.js";
 import { EditCard } from "./EditCard.js";
+import { DownloadCard } from "./DownloadCard.js";
 import { MediaChoiceCard } from "./MediaChoiceCard.js";
 import { PersonChoiceCard } from "./PersonChoiceCard.js";
 import { DocumentCard } from "./DocumentCard.js";
@@ -479,6 +480,8 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
       return <VideoCard card={card} />;
     case "edit":
       return <EditCard card={card} />;
+    case "download":
+      return <DownloadCard card={card} />;
     case "media_choice":
       return <MediaChoiceCard card={card} />;
     case "person_choice":

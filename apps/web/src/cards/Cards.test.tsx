@@ -237,3 +237,34 @@ describe("document card", () => {
     expect(html).not.toContain(text.slice(0, 600));
   });
 });
+
+describe("download card", () => {
+  const download = (extra: Partial<Extract<Card, { kind: "download" }>>): Card => ({
+    kind: "download",
+    jobId: "6f0c2a5e-8d1b-4c3a-9e2f-1a2b3c4d5e6f",
+    site: "X",
+    url: "https://x.com/someone/status/42",
+    format: "iphone",
+    status: "running",
+    progress: 0.4,
+    ...extra,
+  });
+
+  it("shows the link and its progress while it downloads", () => {
+    const html = render(download({}));
+    expect(html).toContain("Descarga · X · para el iPhone");
+    expect(html).toContain("x.com/someone/status/42");
+    expect(html).toContain("Bajando · 40 %");
+  });
+
+  it("names the file and opens Archivos once it is there", () => {
+    const html = render(download({ status: "done", progress: 1, file: { transferId: "7f0c2a5e-8d1b-4c3a-9e2f-1a2b3c4d5e6f", name: "Clip.mp4", size: 12 * 1048576 } }));
+    expect(html).toContain("Clip.mp4");
+    expect(html).toContain("Lista en Archivos · 12 MB");
+    expect(html).toContain('href="/transferencias"');
+  });
+
+  it("says why it failed in the owner's words", () => {
+    expect(render(download({ status: "failed", progress: 0, error: "El video es privado o pide iniciar sesión." }))).toContain("El video es privado o pide iniciar sesión.");
+  });
+});
