@@ -593,6 +593,26 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect((db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").get(turnId) as { endpoint_reason: string }).endpoint_reason).toBe("too_long");
   });
 
+  it("closes a turn over 30 seconds at its next pause, even when voices with short breaks leave it hanging", async () => {
+    const stt = new FixtureStt({ transcript: "y entonces le dije que" });
+    const { db, port } = await startServer({}, undefined, { stt });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId);
+    client.sendFrames(turnId, 16);
+    client.send({ type: "audio.pause", turnId });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    client.send({ type: "audio.resume", turnId });
+    client.sendFrames(turnId, 16);
+    const pausedAt = Date.now();
+    client.send({ type: "audio.pause", turnId });
+    await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
+    expect(Date.now() - pausedAt).toBeLessThan(400);
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").pluck().get(turnId)).toBe("long");
+  });
+
   it("tells the model how much of an interrupted reply the owner heard", async () => {
     const runtime = new ScriptedRuntime(() => ({ text: "Te cuento: el primer punto es largo y tiene muchos detalles que nadie quiere escuchar enteros. El segundo también." }));
     const { db, port } = await startServer({ msPerChar: 20, chunkDelayMs: 30 }, undefined, { runtime });

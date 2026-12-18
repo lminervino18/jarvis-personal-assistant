@@ -132,6 +132,8 @@ const LIVE_COMMIT_SECONDS = 25;
 /** Speech without a pause this long gets a hint to tap «Listo»; this long ends the turn anyway. */
 const NOISY_NOTICE_SECONDS = 15;
 const NOISY_CLOSE_SECONDS = 45;
+/** A turn this long, pauses included, closes at its next pause without waiting for more words. */
+const LONG_TURN_SECONDS = 30;
 
 /** One authenticated WebSocket client (browser or device) speaking the J.A.R.V.IS protocol. */
 export class ClientConnection implements Subscriber {
@@ -692,12 +694,16 @@ export class ClientConnection implements Subscriber {
     void result.then((transcript) => this.waitAfterPause(turnId, capture, generation, transcript));
   }
 
-  /** Once the words up to the pause are known, closes the turn now or after a shorter wait. */
+  /**
+   * Once the words up to the pause are known, closes the turn now or after a shorter wait. A turn
+   * already 30 s long closes now, so voices or noise with short breaks cannot keep it open.
+   */
   private waitAfterPause(turnId: string, capture: Capture, generation: number, transcript: TranscriptResult | undefined): void {
     if (this.captures.get(turnId) !== capture || capture.generation !== generation) return;
-    const wait = endOfTurnWaitMs(transcript && (isStockPhrase(transcript.text) ? "" : transcript.text));
+    const long = capture.bytes >= capture.sampleRate * 2 * LONG_TURN_SECONDS;
+    const wait = long ? 0 : endOfTurnWaitMs(transcript && (isStockPhrase(transcript.text) ? "" : transcript.text));
     if (wait >= END_OF_TURN_WAIT_MS.open) return;
-    const reason = wait === 0 ? "complete" : "short";
+    const reason = long ? "long" : wait === 0 ? "complete" : "short";
     const left = wait - (performance.now() - (capture.pausedAt ?? 0));
     if (left <= 0) return this.closeTurn(turnId, generation, reason);
     clearTimeout(capture.timer);
@@ -718,7 +724,7 @@ export class ClientConnection implements Subscriber {
     capture.continuousBytes = 0;
   }
 
-  private closeTurn(turnId: string, generation: number, reason: "complete" | "short" | "silence"): void {
+  private closeTurn(turnId: string, generation: number, reason: "complete" | "short" | "long" | "silence"): void {
     const capture = this.captures.get(turnId);
     if (!capture || !capture.paused || capture.generation !== generation) return;
     const checkpoint = capture.checkpoint?.generation === generation ? capture.checkpoint.result : undefined;

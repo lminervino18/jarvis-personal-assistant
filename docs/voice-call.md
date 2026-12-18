@@ -29,6 +29,7 @@ The phone detects speech; the server alone confirms the end of a turn.
 | Close soon (`short`) | server | 0.5 s after the pause (0.95 s of silence in total) for any other checkpoint that sounds finished or ends in a full stop or question mark, since Whisper punctuates almost any clip cut at a pause; also when it has no words (a breath, noise) |
 | Close after waiting (`silence`) | server | 1.5 s after the pause (1.95 s of silence in total) when the words hang on a connector, a comma or an ellipsis, or no checkpoint came; it was 1.8 s until 2026-12-18 |
 | Phone's text | server | waits 0.5 s at a pause and 1 s at the end for the iPhone's text, then transcribes the audio itself (1.5 s until 2026-12-18) |
+| Long turn (`long`) | server | a turn over 30 s, pauses included, closes at its next pause without waiting |
 | Safety net | phone | `audio.end` after 3.5 s of silence; 115 s per utterance |
 
 `turnLooksComplete` keeps the turn open after a trailing connector or article ("quiero que…", "el de…"), an ellipsis or comma, a modal verb ("necesito"), or a self-correction marker ("perdón", "o sea"). `endOfTurnWaitMs` (`voice/end-of-turn.ts`) picks the wait from the same words. A final period or question mark is never proof of a finished turn: until 2026-12-18 it closed the turn at once, and half of the sentences cut at a natural pause came back from Groq with one (see «Measured end of turn» below). When the turn closes on a checkpoint, that transcript is reused, so there is no second Whisper call. A turn is never closed on a partial transcript: only a pause the phone reported, the owner's «Listo» or the phone's own limits close it. A turn closed too early is not lost either: if the owner goes on within 30 s, before any reply, both parts become one request (`docs/voice.md`).
@@ -106,6 +107,7 @@ What was found:
 Status: *implemented*, *tested with fixtures*; *pending owner validation* with a real TV and real people.
 
 - After 15 s without a pause the call shows «Escucho voces o ruido sin pausa. Cuando termines, tocá «Listo»». At 45 s the turn ends (`too_long`).
+- Voices with short breaks reset that count at every pause, and a transcript that hangs («…le dije que») waits 1.5 s each time, so a TV could keep a turn open up to the phone's 115 s. Since 2026-12-18 a turn longer than 30 s, pauses included, closes at its next pause without waiting for more words (`long`). If the owner was the one talking, the merge in `docs/voice.md` joins what he says next while no reply started.
 - A TV or people talking can still be taken as the owner; «Listo» and «Callar» are the way out.
 
 ## Controls in the call
