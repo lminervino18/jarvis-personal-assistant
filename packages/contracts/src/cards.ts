@@ -284,6 +284,57 @@ export const EditCard = z.object({
 });
 export type EditCard = z.infer<typeof EditCard>;
 
+const IsoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const InvoiceStatus = z.enum(["previewed", "issuing", "authorized", "rejected", "indeterminate", "conflict"]);
+export type InvoiceStatus = z.infer<typeof InvoiceStatus>;
+
+/**
+ * A Factura E (export of services) JARVIS prepares for ARCA: first the preview the owner approves,
+ * then the authorized voucher or ARCA's answer. Money is in cents of `currency`.
+ */
+export const InvoiceCard = z.object({
+  kind: z.literal("invoice"),
+  draftId: z.uuid(),
+  /** Binds the owner's OK to this exact data: issuing with another hash is refused. */
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  status: InvoiceStatus,
+  environment: z.enum(["test", "production"]),
+  issuerTaxId: z.string().max(11),
+  pointOfSale: z.number().int().positive(),
+  number: z.number().int().positive().optional(),
+  client: z.object({
+    name: z.string().max(200),
+    address: z.string().max(300),
+    taxId: z.string().max(50).optional(),
+    countryTaxId: z.string().max(11).optional(),
+  }),
+  country: z.string().max(100),
+  concept: z.string().max(200),
+  period: z.string().max(100).optional(),
+  date: IsoDay,
+  paymentDate: IsoDay,
+  paymentTerms: z.string().max(50),
+  language: z.enum(["es", "en", "pt"]),
+  /** ISO code when ARCA's one is known (USD, EUR, ARS), otherwise ARCA's. */
+  currency: z.string().max(3),
+  exchangeRate: z.string().max(24),
+  exchangeRateDate: IsoDay.optional(),
+  items: z
+    .array(z.object({ description: z.string().max(4000), quantity: z.string().max(24), unitPrice: z.string().max(24), amount: z.number().int() }))
+    .min(1)
+    .max(50),
+  total: z.number().int(),
+  cae: z.string().max(14).optional(),
+  caeDueDate: IsoDay.optional(),
+  /** Only once authorized. */
+  pdfUrl: z.string().max(200).optional(),
+  /** ARCA's words when it rejected or observed it, or why the outcome is not known yet. */
+  message: z.string().max(1000).optional(),
+  updatedAt: IsoDateTime,
+});
+export type InvoiceCard = z.infer<typeof InvoiceCard>;
+
 export const Card = z.discriminatedUnion("kind", [
   YoutubeCard,
   SourcesCard,
@@ -304,5 +355,6 @@ export const Card = z.discriminatedUnion("kind", [
   MediaChoiceCard,
   PersonChoiceCard,
   AppCard,
+  InvoiceCard,
 ]);
 export type Card = z.infer<typeof Card>;

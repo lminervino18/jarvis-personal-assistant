@@ -9,6 +9,7 @@ const IsoWithOffset = z
   .refine((value) => isoDateTimeWithOffset.safeParse(value).success, "Fecha ISO 8601 con offset inválida")
   .describe("ISO 8601 con offset");
 const EntityId = z.string().min(1).max(64);
+const IsoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha AAAA-MM-DD inválida");
 const TaskRef = z.number().int().positive();
 export const ProjectSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
 export const PageSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{2,60}$/);
@@ -605,6 +606,32 @@ export const toolInputs = {
     slug: PageSlug,
     limit: z.number().int().min(1).max(100).optional(),
   },
+  arca_invoice_prepare: {
+    draftId: z.uuid().optional().describe("El borrador a corregir (de una vista previa o de un intento anterior); sin esto arma uno nuevo"),
+    clientName: z.string().trim().min(1).max(200).optional().describe("Razón social del cliente del exterior"),
+    clientAddress: z.string().trim().min(1).max(300).optional().describe("Domicilio del cliente"),
+    country: z.string().trim().min(1).max(60).optional().describe("País del cliente: el nombre («Estados Unidos») o su código de país de ARCA"),
+    clientTaxId: z.string().trim().min(1).max(50).optional().describe("Identificación fiscal del cliente en su país (EIN, VAT, RUT…)"),
+    clientCountryTaxId: z.string().regex(/^\d{11}$/).optional().describe("CUIT país que ARCA le asigna al país del cliente, solo si el dueño la usa"),
+    concept: z.string().trim().min(1).max(200).optional().describe("Qué se factura, por ejemplo «Servicios de desarrollo de software»"),
+    period: z.string().trim().min(1).max(60).optional().describe("El período facturado con las palabras del dueño, por ejemplo «noviembre 2026»"),
+    amount: z.number().positive().max(100_000_000).optional().describe("Importe total en la moneda de la factura, con hasta dos decimales"),
+    currency: z.enum(["USD", "EUR", "ARS"]).optional(),
+    date: IsoDay.optional().describe("Fecha de la factura (AAAA-MM-DD); hoy si el dueño no dijo otra"),
+    paymentDate: IsoDay.optional().describe("Fecha de pago (AAAA-MM-DD), igual o posterior a la de la factura; la de la factura si el dueño no dijo otra"),
+    paymentTerms: z.string().trim().min(1).max(50).optional().describe("Forma de pago, por ejemplo «Transferencia bancaria»"),
+    language: z.enum(["es", "en", "pt"]).optional().describe("Idioma del comprobante"),
+    paidInForeignCurrency: z.boolean().optional().describe("True si el cliente paga en esa misma moneda extranjera"),
+    observations: z.string().trim().min(1).max(1000).optional(),
+  },
+  arca_invoice_issue: {
+    draftId: z.uuid(),
+    hash: z.string().regex(/^[0-9a-f]{64}$/).describe("El hash de la vista previa que el dueño aprobó"),
+  },
+  arca_invoice_get: {
+    number: z.number().int().positive().max(99_999_999).describe("Número de la factura E en el punto de venta de JARVIS"),
+  },
+  arca_invoice_last: {},
 } as const satisfies Record<string, z.ZodRawShape>;
 
 export type ToolName = keyof typeof toolInputs;
@@ -701,6 +728,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "app_create",
   "app_update",
   "app_stop",
+  "arca_invoice_issue",
 ]);
 
 export const ToolErrorCode = z.enum([

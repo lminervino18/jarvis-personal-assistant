@@ -177,6 +177,13 @@ export const TaskActionMessage = z.object({
   approvalId: Id.optional(),
 });
 
+/** The owner's tap on «Emitir factura»: issues that draft only if its data still has this hash. It never goes through the model. */
+export const InvoiceIssueMessage = z.object({
+  type: z.literal("invoice.issue"),
+  draftId: z.uuid(),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
 /** Opens or refreshes Construir: the server answers with `build.chat`. */
 export const BuildListMessage = z.object({ type: z.literal("build.list") });
 
@@ -271,6 +278,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   PhoneReadyMessage,
   PhoneResultMessage,
   TaskActionMessage,
+  InvoiceIssueMessage,
   BuildListMessage,
   BuildRequestMessage,
   BuildStopMessage,

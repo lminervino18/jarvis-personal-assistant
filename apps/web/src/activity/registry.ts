@@ -35,6 +35,7 @@ export const integrations = {
   images: { name: "Imágenes", category: "media", visual: { kind: "glyph", name: "image" } },
   display: { name: "la vista", category: "system", visual: { kind: "glyph", name: "chart" } },
   tasks: { name: "Tareas", category: "tasks", visual: { kind: "glyph", name: "bolt" } },
+  arca: { name: "ARCA", category: "files", visual: { kind: "glyph", name: "document" } },
   system: { name: "Jarvis", category: "system", visual: { kind: "glyph", name: "gear" } },
   web: { name: "la web", category: "web", visual: { kind: "glyph", name: "globe" } },
   other: { name: "una herramienta", category: "system", visual: { kind: "glyph", name: "bolt" } },
@@ -155,6 +156,10 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   image_create: t("images", "Generando la imagen…", "Imagen encargada"),
   ai_video_create: t("videos", "Encargando el video con IA…", "Video con IA encargado"),
   pdf_create: t("transfers", "Armando el PDF…", "PDF listo"),
+  arca_invoice_prepare: t("arca", "Preparando la factura…", "Vista previa lista"),
+  arca_invoice_issue: t("arca", "Emitiendo la factura en ARCA…", "Factura procesada"),
+  arca_invoice_get: t("arca", "Buscando la factura en ARCA…", "Factura consultada"),
+  arca_invoice_last: t("arca", "Consultando la última factura…", "Última factura consultada"),
 };
 
 /** Tools that do not belong to this server but still run in a turn, such as the SDK's own web search. */
