@@ -12,6 +12,7 @@ export const NOTIFICATION_SETTINGS_FILE = "notifications.json";
 
 const StoredLevels = z.partialRecord(NotificationCategory, NotificationLevel);
 const SettingsBody = z.object({ levels: StoredLevels });
+const StoredFile = z.record(z.string(), z.unknown()).transform(withoutRetiredCategories).pipe(StoredLevels);
 
 const TEST_NOTIFICATION: PushNotification = {
   title: NOTIFICATION_TITLE,
@@ -38,12 +39,16 @@ export class NotificationSettingsStore {
 
   private stored(): Partial<NotificationLevels> {
     try {
-      const parsed = StoredLevels.safeParse(JSON.parse(readFileSync(this.path, "utf8")));
+      const parsed = StoredFile.safeParse(JSON.parse(readFileSync(this.path, "utf8")));
       return parsed.success ? parsed.data : {};
     } catch {
       return {};
     }
   }
+}
+
+function withoutRetiredCategories(stored: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(stored).filter(([category]) => NotificationCategory.safeParse(category).success));
 }
 
 export function registerNotificationSettingsRoutes(

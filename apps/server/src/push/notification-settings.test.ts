@@ -35,6 +35,15 @@ describe("notification settings store", () => {
     writeFileSync(path, JSON.stringify({ agents: "loud" }));
     expect(new NotificationSettingsStore(path).read()).toEqual(DEFAULT_NOTIFICATION_LEVELS);
   });
+
+  it("keeps the owner's levels when the file still names a category that no longer exists", () => {
+    const path = settingsPath();
+    writeFileSync(path, JSON.stringify({ ...DEFAULT_NOTIFICATION_LEVELS, agents: "quiet", whatsapp: "off", leads: "sound" }));
+    const store = new NotificationSettingsStore(path);
+    expect(store.read()).toEqual({ ...DEFAULT_NOTIFICATION_LEVELS, agents: "quiet", whatsapp: "off" });
+    store.save({ studies: "sound" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ ...DEFAULT_NOTIFICATION_LEVELS, agents: "quiet", whatsapp: "off", studies: "sound" });
+  });
 });
 
 describe("notification settings routes", () => {
