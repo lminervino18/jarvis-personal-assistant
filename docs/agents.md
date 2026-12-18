@@ -170,6 +170,28 @@ Inside the runner container:
 - **Previews.** `GET /api/tasks/:ref/diff` and `GET /api/tasks/:ref/files?path=`. They are owner-only and confined to the task's `work/` folder (never `.git`). They are served as plain text, images or PDF, never HTML or script.
 - **Notifications.** A chat message with the task card, plus a Web Push whose body only says "La tarea #N …".
 
+## Proyectos
+
+Implemented and tested with fixtures (2026-12-18).
+
+The «Proyectos» section (`/proyectos`, also where a task's Live Activity opens) follows the multi-step work JARVIS runs in the background: delegated tasks and apps that are not taken down. Construir's own sessions, and the tasks it creates to publish them, stay in Construir; archived tasks are left out.
+
+`GET /api/projects` (owner only, `tasks/project-routes.ts`) builds every project from `work.db` alone (`tasks/project-view.ts`). Nothing is estimated and nothing depends on the clock:
+
+- Each recorded run is an attempt. Consecutive runs of one phase, until one succeeds, form one step (plan, execute, review); publications form the publish step.
+- The steps ahead are the runner's fixed pipeline from the phase it is in, so the list only grows when the work really takes another round: changes asked by the reviewer, an approval, a new plan.
+- Since 2026-12-18 every event the runner writes names its run (`data.run`), and the planner's outcome event keeps the plan it wrote. So each step says how it ended, and a replaced plan stays visible in its own step. Older events only appear in the history.
+- Step details come from the stored plan, the latest report and review (criteria with evidence, commands run, deliverables, changed files, the diff) and the runs' error codes. An app shows the builder's own step list and its publication.
+
+States are Pendiente, En ejecución, Completado, Bloqueado, Fallido and Cancelado, each with a word, a glyph and a tone from the shared registry (`apps/web/src/activity/registry.ts`).
+
+Actions go through `POST /api/projects/tasks/:id/:action`, which checks again what the task allows (`projectActions`):
+
+- **Detener** pauses a queued or running task; the run in progress is aborted by its heartbeat and keeps its session. **Reanudar** undoes it.
+- **Reintentar** is offered only for a failed task, or one blocked by an error, the review limit, the budget or the usage limit. It requeues the same phase and keeps the plan, the reports and the work done. A task that already has a publication is never published again by itself. Questions and approvals are answered in the chat; a retry never skips them.
+
+The screen asks every 5 s while something is pending or running and every 30 s otherwise, only while the page is visible, and at once when it becomes visible again or the connection comes back. An unchanged list answers 304. It polls instead of receiving pushes because the runner writes `work.db` from another process, so the server would have to poll it anyway.
+
 ## Future company integration
 
 Nothing was built for systems that are not known yet. The prepared interface is `TaskStore.create({ source, externalRef, title, request, project, attachmentIds })`:
@@ -275,6 +297,6 @@ A task's installed dependencies take most of its folder (about 1 GB for JARVIS i
 - How much of the plan a real task uses is unknown; only the controlled task was measured. `task_runs.plan_utilization` over the first real tasks answers it.
 - The plan reserve reads each window's usage from a field the CLI sends but does not document. If a release drops it, the reserve falls back to the documented warning levels, which the server sets.
 - Approved external actions are executed by the owner; there is no connector yet.
-- The web card shows the latest state but no history timeline; `task_status` lists recent events.
+- The chat card shows the latest state; the history and every step are in Proyectos. Approvals and questions are still answered from the chat.
 - Task workspaces are not backed up, only `work.db`. Export accepted deliverables you want to keep.
 - One runner process is assumed. Two runners would still not duplicate a run, but recovery on start would interrupt the other runner's active runs.
