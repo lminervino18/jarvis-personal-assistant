@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PhoneActionKind } from "@jarvis/contracts";
+import type { PhoneActionKind, PhoneDevice } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
 
 type PhoneValues = Record<string, string | number | boolean>;
@@ -11,21 +11,27 @@ export interface PhoneAction {
   payload: PhoneValues;
 }
 
-/** An iPhone app connection, and the kinds of action its version runs. */
+/** An iPhone app connection, or a browser that reads where it is, and the kinds of action it runs. */
 export interface PhoneLink {
   kinds: ReadonlySet<PhoneActionKind>;
+  device: PhoneDevice;
+  /** When the owner last wrote or spoke through this connection, in ms since 1970; 0 when never. */
+  usedAt(): number;
+  /** False when the app did not answer a ping within `timeoutMs`: iOS suspended it or its network dropped. */
+  awake(timeoutMs: number): Promise<boolean>;
   send(action: PhoneAction): void;
 }
 
 export type PhoneAnswer = { ok: true; result: PhoneValues } | { ok: false; error: string };
 
 /**
- * How an action went: `done` or `failed` when the iPhone answered in time; `pending` when it is kept
- * for the iPhone to take once it connects; `offline` when no connected iPhone runs that kind.
+ * How an action went: `done` or `failed` when the device answered, `failed` with `timedOut` when it did
+ * not answer in time; `pending` when it is kept for the iPhone to take once it connects; `offline` when
+ * no awake connection runs that kind.
  */
 export type PhoneOutcome =
-  | { id: string; state: "done"; result: PhoneValues }
-  | { id: string; state: "failed"; error: string }
+  | { id: string; state: "done"; result: PhoneValues; device: PhoneDevice }
+  | { id: string; state: "failed"; error: string; device: PhoneDevice; timedOut?: true }
   | { id: string; state: "pending" | "offline" };
 
 /** A kept action as the owner's tools list it. */
@@ -41,6 +47,10 @@ export interface KeptAction {
 /** Kinds kept until the iPhone takes them; a reading of the location only makes sense right away. */
 const KEPT: ReadonlySet<PhoneActionKind> = new Set(["alarm", "timer", "alarm_cancel", "place_reminder"]);
 const KEEP_SETTLED_DAYS = 30;
+/** How long a connection has to answer a ping before an action skips it. */
+const PROBE_MS = 2_500;
+/** A browser only acts for the owner while he is using it: its location is where he is. */
+const BROWSER_IN_USE_MS = 3 * 60_000;
 
 interface Row {
   id: string;
@@ -52,13 +62,15 @@ interface Row {
 }
 
 /**
- * The queue of phone actions (`docs/iphone/architecture.md`). Each action goes to every connected
- * iPhone app that runs its kind; the app answers once per id, so a repeat delivery changes nothing.
- * Alarms and reminders wait in `phone_actions` until the app connects or their time passes.
+ * The queue of phone actions (`docs/iphone/architecture.md`). Alarms and reminders go to every
+ * connected iPhone app that runs their kind and wait in `phone_actions` until the app connects or
+ * their time passes; the app answers once per id, so a repeat delivery changes nothing. A reading of
+ * the location or of Mercado Libre goes to one awake connection and is never kept.
  */
 export class PhoneActions {
   private readonly links = new Set<PhoneLink>();
   private readonly waiting = new Map<string, (answer: PhoneAnswer) => void>();
+  private lastPlace?: { lat: number; lng: number; at: number };
 
   constructor(
     private readonly db: Db,
@@ -76,10 +88,19 @@ export class PhoneActions {
 
   /** True while an iPhone app is connected, whatever it runs. */
   connected(): boolean {
-    return this.links.size > 0;
+    return [...this.links].some((link) => link.device === "iphone");
   }
 
-  /** Sends an action and waits up to `waitMs` for the iPhone's answer. Kept kinds need `expiresAt`. */
+  /** True while a connection that runs `kind` is attached, awake or not. */
+  supports(kind: PhoneActionKind): boolean {
+    return [...this.links].some((link) => link.kinds.has(kind));
+  }
+
+  /**
+   * Sends an action and waits up to `waitMs` for the answer. Kept kinds need `expiresAt` and go to
+   * every connection that runs them; the rest go to one awake connection, the iPhone first. Connections
+   * that do not answer a ping are skipped, so a sleeping app answers `offline` or `pending` at once.
+   */
   async run(kind: PhoneActionKind, payload: PhoneValues, options: { waitMs: number; expiresAt?: Date }): Promise<PhoneOutcome> {
     const id = randomUUID();
     const kept = KEPT.has(kind);
@@ -90,19 +111,37 @@ export class PhoneActions {
         .prepare("INSERT INTO phone_actions (id, kind, payload, state, created_at, expires_at) VALUES (?, ?, ?, 'pending', ?, ?)")
         .run(id, kind, JSON.stringify(payload), at, expiresAt);
     }
-    const targets = [...this.links].filter((link) => link.kinds.has(kind));
-    if (targets.length === 0) return { id, state: kept ? "pending" : "offline" };
+    const capable = [...this.links].filter((link) => link.kinds.has(kind));
+    const awake = this.inUse(await awakeLinks(capable));
+    const chosen = kept ? awake[0] : preferred(awake);
+    if (!chosen) {
+      if (kept) for (const link of capable) link.send({ id, kind, payload });
+      return { id, state: kept ? "pending" : "offline" };
+    }
 
     let timer: NodeJS.Timeout | undefined;
     const answer = await new Promise<PhoneAnswer | undefined>((resolve) => {
       this.waiting.set(id, resolve);
       timer = setTimeout(() => resolve(undefined), options.waitMs);
-      for (const link of kind === "market_read" ? targets.slice(0, 1) : targets) link.send({ id, kind, payload });
+      for (const link of kept ? capable : [chosen]) link.send({ id, kind, payload });
     });
     clearTimeout(timer);
     this.waiting.delete(id);
-    if (!answer) return kept ? { id, state: "pending" } : { id, state: "failed", error: "El iPhone no contestó a tiempo." };
-    return answer.ok ? { id, state: "done", result: answer.result } : { id, state: "failed", error: answer.error };
+    const device = chosen.device;
+    if (!answer) return kept ? { id, state: "pending" } : { id, state: "failed", error: "No contestó a tiempo.", device, timedOut: true };
+    return answer.ok ? { id, state: "done", result: answer.result, device } : { id, state: "failed", error: answer.error, device };
+  }
+
+  /** Keeps the latest reading of where the owner is, in memory only, so a place shown soon after can say how far it is. */
+  rememberPlace(place: { lat: number; lng: number }): void {
+    this.lastPlace = { lat: place.lat, lng: place.lng, at: this.now().getTime() };
+  }
+
+  /** The latest reading of where the owner is, while it is younger than `maxAgeMs`. */
+  recentPlace(maxAgeMs: number): { lat: number; lng: number } | undefined {
+    const place = this.lastPlace;
+    if (!place || this.now().getTime() - place.at > maxAgeMs) return undefined;
+    return { lat: place.lat, lng: place.lng };
   }
 
   /** The iPhone's answer to an action; only the first answer counts. */
@@ -133,6 +172,11 @@ export class PhoneActions {
       .all(...kinds, this.now().toISOString()) as Row[]).map(kept);
   }
 
+  private inUse(links: PhoneLink[]): PhoneLink[] {
+    const since = this.now().getTime() - BROWSER_IN_USE_MS;
+    return links.filter((link) => link.device === "iphone" || link.usedAt() >= since);
+  }
+
   private pending(): PhoneAction[] {
     this.expire();
     return (this.db.prepare("SELECT * FROM phone_actions WHERE state = 'pending' ORDER BY created_at").all() as Row[])
@@ -145,6 +189,15 @@ export class PhoneActions {
     const old = new Date(now.getTime() - KEEP_SETTLED_DAYS * 86_400_000).toISOString();
     this.db.prepare("DELETE FROM phone_actions WHERE state <> 'pending' AND expires_at < ?").run(old);
   }
+}
+
+async function awakeLinks(links: PhoneLink[]): Promise<PhoneLink[]> {
+  const awake = await Promise.all(links.map((link) => link.awake(PROBE_MS).catch(() => false)));
+  return links.filter((_, index) => awake[index]);
+}
+
+function preferred(links: PhoneLink[]): PhoneLink | undefined {
+  return links.toSorted((a, b) => Number(b.device === "iphone") - Number(a.device === "iphone") || b.usedAt() - a.usedAt())[0];
 }
 
 function kept(row: Row): KeptAction {

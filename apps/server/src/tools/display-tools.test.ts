@@ -67,4 +67,18 @@ describe("display tools", () => {
     const wide = await runTool(ctx, tool("show_table"), { title: "Tareas", columns: ["#"], rows: [["1", "extra"]] });
     expect(wide).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   });
+
+  it("shows a place found by a search with its map links, and refuses a place with half a coordinate or nothing to find", async () => {
+    const { ctx, cards } = setup();
+    const result = await runTool(ctx, tool("show_place"), { name: "Farmacia Central", address: "Av. Rivadavia 5000, CABA", placeId: "ChIJvQz5TjvKvJURh47oiC6Bs6A" });
+    expect(result).toMatchObject({
+      ok: true,
+      items: [{ mapsUrl: "https://www.google.com/maps/search/?api=1&query=Farmacia+Central%2C+Av.+Rivadavia+5000%2C+CABA&query_place_id=ChIJvQz5TjvKvJURh47oiC6Bs6A" }],
+    });
+    expect(cards).toEqual([{ kind: "place", name: "Farmacia Central", address: "Av. Rivadavia 5000, CABA", placeId: "ChIJvQz5TjvKvJURh47oiC6Bs6A", source: "search" }]);
+    expect(await runTool(ctx, tool("show_place"), { lat: -34.6 })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await runTool(ctx, tool("show_place"), { source: "owner" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(cards).toHaveLength(1);
+  });
 });
+

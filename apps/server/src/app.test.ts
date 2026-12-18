@@ -377,11 +377,30 @@ describe("server", () => {
     const reading = server.phone.run("location", {}, { waitMs: 5000 });
     const asked = await client.waitFor("phone.action", (m) => m.kind === "location");
     client.send({ type: "phone.result", id: asked.id, ok: true, result: { latitude: -34.6, longitude: -58.4 } });
-    expect(await reading).toMatchObject({ state: "done", result: { latitude: -34.6, longitude: -58.4 } });
+    expect(await reading).toMatchObject({ state: "done", device: "iphone", result: { latitude: -34.6, longitude: -58.4 } });
     expect(server.phone.find(missed.id)?.state).toBe("done");
 
     client.send({ type: "phone.ready", kinds: ["nothing"] });
     await client.waitFor("error", (m) => m.code === "bad_request");
+  });
+
+  it("asks a browser where it is only while the owner writes from it", async () => {
+    const server = await startServer(tempDir(), new ScriptedRuntime());
+    cleanups.push(server.stop);
+    const browser = await TestClient.connect(server.port, await login(server.port));
+    cleanups.push(() => browser.close());
+    const { conversationId } = await browser.hello();
+    browser.send({ type: "phone.ready", kinds: ["location"], device: "browser" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await server.phone.run("location", {}, { waitMs: 1000 })).toMatchObject({ state: "offline" });
+
+    const turnId = crypto.randomUUID();
+    browser.send({ type: "user.text", conversationId, turnId, text: "¿qué hay cerca?", replyMode: "text" });
+    await browser.waitFor("turn.end", (m) => m.turnId === turnId);
+    const reading = server.phone.run("location", {}, { waitMs: 5000 });
+    const asked = await browser.waitFor("phone.action", (m) => m.kind === "location");
+    browser.send({ type: "phone.result", id: asked.id, ok: true, result: { latitude: -34.6, longitude: -58.4, accuracyMeters: 30 } });
+    expect(await reading).toMatchObject({ state: "done", device: "browser" });
   });
 
   it("skips the history page for clients that opt out in hello", async () => {

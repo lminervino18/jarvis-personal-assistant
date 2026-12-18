@@ -408,6 +408,10 @@ export async function appContactPicker(app: JarvisApp): Promise<(() => Promise<P
 export interface LocationSharing {
   enabled: boolean;
   blocked: boolean;
+  /** The owner chose «Permitir una vez», so iOS asks again the next time; from the versions that say so. */
+  askAgain?: boolean;
+  /** False when «Ubicación exacta» is off and iOS only gives the area. */
+  precise?: boolean;
 }
 
 /** The call's transcription on the iPhone; `available` is false where iOS cannot transcribe Spanish. */

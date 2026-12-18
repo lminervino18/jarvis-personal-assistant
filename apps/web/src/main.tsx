@@ -5,6 +5,7 @@ import { App } from "./App.js";
 import { fetchAuthState } from "./auth/api.js";
 import { WebAudioEngine } from "./audio/engine.js";
 import { parseIntegrationResult } from "./conversation/integration-result.js";
+import { browserLocation } from "./conversation/browser-location.js";
 import { Session } from "./conversation/session.js";
 import { demoTransport } from "./demo/demo-server.js";
 import { Conversation } from "./ui/Conversation.js";
@@ -64,7 +65,8 @@ function createSession(): Session {
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
     pushOffer,
-    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app), phone: appPhoneActions(app) } : {}),
+    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app) } : {}),
+    phone: app ? appPhoneActions(app) : browserLocation(),
   });
   if (app) {
     listenForAppActions(app, session);

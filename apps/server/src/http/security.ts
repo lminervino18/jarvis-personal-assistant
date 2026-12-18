@@ -23,7 +23,7 @@ export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://i.ytimg.com",
+    "img-src 'self' data: https://i.ytimg.com https://tile.openstreetmap.org",
     "media-src 'self' blob:",
     `connect-src 'self' ${wsOrigin}`,
     `frame-src https://www.youtube-nocookie.com https://www.youtube.com${pagesOrigin ? ` ${pagesOrigin}` : ""}`,
@@ -37,12 +37,15 @@ export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string
   ].join("; ");
 }
 
+/** The app may use the microphone and, only when the owner asks for something near him, where the browser is. */
+export const PERMISSIONS_POLICY = "microphone=(self), camera=(), geolocation=(self), payment=()";
+
 export function applySecurityHeaders(reply: FastifyReply, publicOrigin: string, pagesOrigin?: string): void {
   reply.header("Content-Security-Policy", contentSecurityPolicy(publicOrigin, pagesOrigin));
   reply.header("X-Content-Type-Options", "nosniff");
   reply.header("Referrer-Policy", "no-referrer");
   reply.header("Cross-Origin-Opener-Policy", "same-origin");
-  reply.header("Permissions-Policy", "microphone=(self), camera=(), geolocation=(), payment=()");
+  reply.header("Permissions-Policy", PERMISSIONS_POLICY);
   if (publicOrigin.startsWith("https://")) {
     reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }

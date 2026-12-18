@@ -2130,6 +2130,120 @@ button {
   white-space: nowrap;
 }
 
+.card-place {
+  padding: 0;
+  overflow: hidden;
+}
+
+.place-map {
+  position: relative;
+  height: 168px;
+  overflow: hidden;
+  border-bottom: 0.5px solid var(--surface-edge);
+  background: #1b2230;
+}
+
+.place-map-link {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.place-tile {
+  position: absolute;
+  width: 256px;
+  max-width: none;
+  height: 256px;
+  filter: brightness(0.84) saturate(0.85);
+  pointer-events: none;
+  user-select: none;
+}
+
+.place-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: 1px solid color-mix(in srgb, var(--tone, var(--accent)) 60%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tone, var(--accent)) 16%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.place-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--tone-blue);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.place-marker[data-own="true"] {
+  background: var(--accent);
+}
+
+.place-marker[data-own="true"]::after {
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+  animation: place-pulse 2.2s ease-out infinite;
+}
+
+@keyframes place-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.place-attribution {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: rgba(4, 6, 11, 0.72);
+  color: var(--secondary);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.place-body {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px 14px;
+}
+
+.place-address {
+  color: var(--label);
+  font-size: 15px;
+  user-select: text;
+}
+
+.place-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .place-marker[data-own="true"]::after {
+    display: none;
+    animation: none;
+  }
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -5410,6 +5524,13 @@ button.activity-head:focus-visible {
   color: var(--secondary);
   font-size: 13px;
   line-height: 1.4;
+}
+
+.location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 14px;
 }
 
 .group > .row + .group-footer,

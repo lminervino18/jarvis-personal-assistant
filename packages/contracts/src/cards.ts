@@ -334,6 +334,29 @@ export const InvoiceCard = z.object({
   updatedAt: IsoDateTime,
 });
 export type InvoiceCard = z.infer<typeof InvoiceCard>;
+/** Where a place came from: the owner's own device (`iphone`, `browser`), a search JARVIS made, or an address the owner gave. */
+export const PlaceSource = z.enum(["iphone", "browser", "search", "owner"]);
+export type PlaceSource = z.infer<typeof PlaceSource>;
+
+/**
+ * A place on a map: where the owner is, or one JARVIS found. Coordinates are WGS84 degrees; a place
+ * has coordinates, an address or at least a name. `distanceMeters` only comes with a recent reading of
+ * where the owner is.
+ */
+export const PlaceCard = z.object({
+  kind: z.literal("place"),
+  name: z.string().min(1).max(120).optional(),
+  address: z.string().min(1).max(300).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  /** A Google Maps place id, only when a search gave one. */
+  placeId: z.string().regex(/^[A-Za-z0-9_-]{10,200}$/).optional(),
+  accuracyMeters: z.number().nonnegative().max(1_000_000).optional(),
+  capturedAt: IsoDateTime.optional(),
+  distanceMeters: z.number().nonnegative().optional(),
+  source: PlaceSource,
+});
+export type PlaceCard = z.infer<typeof PlaceCard>;
 
 export const Card = z.discriminatedUnion("kind", [
   YoutubeCard,
@@ -356,5 +379,6 @@ export const Card = z.discriminatedUnion("kind", [
   PersonChoiceCard,
   AppCard,
   InvoiceCard,
+  PlaceCard,
 ]);
 export type Card = z.infer<typeof Card>;

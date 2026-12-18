@@ -26,6 +26,8 @@ const ARTICLE = `<!doctype html><html lang="es"><head><title>Receta de tortillas
 <img src="/img/a.jpg" alt="Foto A" width="600"><img src="data:image/gif;base64,AAA" width="1" height="1"><img data-src="b.jpg" srcset="b-1x.jpg 1x, b-2x.jpg 2x">
 <iframe src="https://www.youtube.com/embed/abc123"></iframe><a href="/otra">Otra receta</a><a href="javascript:void(0)">x</a></main><footer>Pie</footer></body></html>`;
 
+const awakeIphone = { device: "iphone", usedAt: () => 0, awake: async () => true } as const;
+
 const SPA = `<!doctype html><html><head><title>App</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>`;
 
 describe("readHtml", () => {
@@ -302,7 +304,7 @@ describe("web tools", () => {
     expect(await call("web_read", input)).toMatchObject({ ok: false });
     const phone = new PhoneActions(ctx.services.db);
     ctx.services.phone = phone;
-    phone.attach({ kinds: new Set(["market_read"]), send(action) {
+    phone.attach({ ...awakeIphone, kinds: new Set(["market_read"]), send(action) {
       phone.settle(action.id, { ok: true, result: { page: "https://www.mercadolibre.com.ar/p/MLA123457", part0: "otro" } });
     } });
     expect(await call("web_read", input)).toMatchObject({ ok: false });
@@ -322,12 +324,12 @@ describe("web tools", () => {
     const phone = new PhoneActions(ctx.services.db);
     ctx.services.phone = phone;
     let sends = 0;
-    phone.attach({ kinds: new Set(["market_read"]), send(action) {
+    phone.attach({ ...awakeIphone, kinds: new Set(["market_read"]), send(action) {
       sends++;
       expect(action.payload).toEqual({ url: "https://listado.mercadolibre.com.ar/camara-4k_OrderId_PRICE_PriceRange_0-300000", scroll: 2 });
       phone.settle(action.id, { ok: true, result: { page: action.payload.url as string, part0: "Foto", part1: " 4k", extra: "ignored" } });
     } });
-    phone.attach({ kinds: new Set(["market_read"]), send() { sends++; } });
+    phone.attach({ ...awakeIphone, kinds: new Set(["market_read"]), send() { sends++; } });
     const result = await call("web_read", { url: "https://listado.mercadolibre.com.ar/", mercadoLibre: "Cámara 4K", maxPesos: 300000, cheapestFirst: true, scroll: 2 });
     expect(result).toMatchObject({ ok: true, items: [{ via: "iphone", part: "Foto 4k" }] });
     expect(JSON.stringify(result)).not.toContain("ignored");

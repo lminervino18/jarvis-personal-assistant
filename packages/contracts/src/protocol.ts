@@ -154,10 +154,15 @@ export type PhoneActionKind = z.infer<typeof PhoneActionKind>;
 
 const PhoneValues = z.record(z.string().max(40), z.union([z.string().max(500), z.number(), z.boolean()]));
 
-/** Sent by the iPhone app once connected: the phone actions this version can run. */
+/** Who runs phone actions: the iPhone app, or a browser that can only read where it is. */
+export const PhoneDevice = z.enum(["iphone", "browser"]);
+export type PhoneDevice = z.infer<typeof PhoneDevice>;
+
+/** Sent by the iPhone app once connected, or a browser that reads its location: the phone actions it can run. Without `device` it is the iPhone app. */
 export const PhoneReadyMessage = z.object({
   type: z.literal("phone.ready"),
   kinds: z.array(PhoneActionKind).max(10),
+  device: PhoneDevice.optional(),
 });
 
 /** The iPhone app's answer to a `phone.action`. */

@@ -281,6 +281,14 @@ export const toolInputs = {
   show_chart: ChartShape,
   show_table: TableShape,
   show_document: DocumentShape,
+  show_place: {
+    name: z.string().trim().min(1).max(120).optional().describe("Nombre del lugar («Farmacia del Pueblo»)"),
+    address: z.string().trim().min(3).max(300).optional().describe("Dirección completa, como la encontraste"),
+    lat: z.number().min(-90).max(90).optional().describe("Latitud, solo si la trajo una fuente; nunca la inventes"),
+    lng: z.number().min(-180).max(180).optional().describe("Longitud, junto con lat"),
+    placeId: z.string().regex(/^[A-Za-z0-9_-]{10,200}$/).optional().describe("Place ID de Google, solo si lo trajo una búsqueda"),
+    source: z.enum(["search", "owner"]).optional().describe("«search» si lo encontraste vos (por defecto), «owner» si es una dirección que dio el dueño"),
+  },
   task_create: {
     title: z.string().min(3).max(80),
     request: z.string().min(10).max(8000),

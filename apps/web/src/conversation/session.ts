@@ -6,6 +6,7 @@ import {
   type Card,
   type ClientMessage,
   type PhoneActionKind,
+  type PhoneDevice,
   type ReplyMode,
   type ServerAssistantState,
   type ServerMessage,
@@ -107,8 +108,10 @@ export interface SessionDeps {
 export type PhoneAction = Extract<ServerMessage, { type: "phone.action" }>;
 export type PhoneAnswer = Omit<Extract<ClientMessage, { type: "phone.result" }>, "type" | "id">;
 
-/** The iPhone app's side of the phone actions. */
+/** The iPhone app's side of the phone actions, or a browser that reads where it is. */
 export interface PhoneHandler {
+  /** Who runs them; the iPhone app when absent. */
+  device?: PhoneDevice;
   /** The kinds this version of the app runs; none outside the app. */
   kinds(): Promise<PhoneActionKind[]>;
   run(action: Omit<PhoneAction, "type" | "seq">): Promise<PhoneAnswer>;
@@ -1179,7 +1182,8 @@ export class Session {
 
   private async announcePhone(): Promise<void> {
     const kinds = await this.deps.phone?.kinds().catch(() => []);
-    if (kinds?.length) this.client.send({ type: "phone.ready", kinds });
+    const device = this.deps.phone?.device;
+    if (kinds?.length) this.client.send({ type: "phone.ready", kinds, ...(device ? { device } : {}) });
   }
 
   private async runPhoneAction({ id, kind, payload }: PhoneAction): Promise<void> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicy } from "./security.js";
+import { PERMISSIONS_POLICY, contentSecurityPolicy } from "./security.js";
 
 describe("content security policy", () => {
   it("lets the app frame the public domain, for Creaciones previews, only when there is one", () => {
@@ -7,4 +7,12 @@ describe("content security policy", () => {
     expect(contentSecurityPolicy("https://j.example.test", "https://p.example.test")).toContain("frame-src https://www.youtube-nocookie.com https://www.youtube.com https://p.example.test;");
     expect(contentSecurityPolicy("https://j.example.test", "https://p.example.test")).toContain("frame-ancestors 'none'");
   });
+
+  it("loads map tiles from OpenStreetMap only, and lets only the app itself ask where the browser is", () => {
+    const imgSrc = contentSecurityPolicy("https://j.example.test").split("; ").find((part) => part.startsWith("img-src"));
+    expect(imgSrc).toBe("img-src 'self' data: https://i.ytimg.com https://tile.openstreetmap.org");
+    expect(PERMISSIONS_POLICY).toContain("geolocation=(self)");
+    expect(PERMISSIONS_POLICY).toContain("camera=()");
+  });
 });
+

@@ -7,7 +7,10 @@ import {
   MAX_TEXT_CHARS,
   ServerMessage,
   decodeAudioFrame,
+  distanceMeters,
   encodeAudioFrame,
+  mapsDirectionsUrl,
+  mapsSearchUrl,
   stateChangingTools,
   toolInputs,
   untrustedContentTools,
@@ -114,5 +117,44 @@ describe("document card", () => {
     expect(Card.safeParse({ kind: "document", title: "Mail", text: "a".repeat(30_000) }).success).toBe(true);
     expect(Card.safeParse({ kind: "document", title: "Mail", text: "a".repeat(30_001) }).success).toBe(false);
     expect(Card.safeParse({ kind: "document", title: "t".repeat(101), text: "a" }).success).toBe(false);
+  });
+});
+
+describe("place card", () => {
+  it("takes a place with coordinates in range and refuses an invented place id", () => {
+    const place = { kind: "place", name: "Tu ubicación", lat: -34.6037, lng: -58.3816, accuracyMeters: 12, capturedAt: "2026-12-18T12:00:00Z", source: "iphone" };
+    expect(Card.safeParse(place).success).toBe(true);
+    expect(Card.safeParse({ ...place, lat: 91 }).success).toBe(false);
+    expect(Card.safeParse({ ...place, placeId: "a b" }).success).toBe(false);
+    expect(Card.safeParse({ kind: "place", address: "Av. Corrientes 1234, CABA", source: "owner" }).success).toBe(true);
+  });
+
+  it("tells a browser that reads its location from the iPhone app", () => {
+    expect(ClientMessage.safeParse({ type: "phone.ready", kinds: ["location"], device: "browser" }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "phone.ready", kinds: ["alarm"] }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "phone.ready", kinds: ["location"], device: "watch" }).success).toBe(false);
+  });
+});
+
+describe("map links", () => {
+  it("opens coordinates in Google Maps, with the place id when a search gave one", () => {
+    expect(mapsSearchUrl({ lat: -34.6037209, lng: -58.3815704 })).toBe("https://www.google.com/maps/search/?api=1&query=-34.603721%2C-58.38157");
+    expect(mapsSearchUrl({ lat: -34.6, lng: -58.38, placeId: "ChIJvQz5TjvKvJURh47oiC6Bs6A" })).toBe(
+      "https://www.google.com/maps/search/?api=1&query=-34.6%2C-58.38&query_place_id=ChIJvQz5TjvKvJURh47oiC6Bs6A",
+    );
+    expect(mapsDirectionsUrl({ lat: -34.6, lng: -58.38 })).toBe("https://www.google.com/maps/dir/?api=1&destination=-34.6%2C-58.38");
+  });
+
+  it("searches by name and address when there are no coordinates, and gives nothing for an empty place", () => {
+    expect(mapsSearchUrl({ name: "Café Tortoni", address: "Av. de Mayo 825, CABA" })).toBe("https://www.google.com/maps/search/?api=1&query=Caf%C3%A9+Tortoni%2C+Av.+de+Mayo+825%2C+CABA");
+    expect(mapsDirectionsUrl({ address: "Av. de Mayo 825", placeId: "ChIJvQz5TjvKvJURh47oiC6Bs6A" })).toBe(
+      "https://www.google.com/maps/dir/?api=1&destination=Av.+de+Mayo+825&destination_place_id=ChIJvQz5TjvKvJURh47oiC6Bs6A",
+    );
+    expect(mapsSearchUrl({})).toBeUndefined();
+  });
+
+  it("measures the distance between two points", () => {
+    expect(Math.round(distanceMeters({ lat: -34.6037, lng: -58.3816 }, { lat: -34.6037, lng: -58.3816 }))).toBe(0);
+    expect(Math.round(distanceMeters({ lat: -34.6083, lng: -58.3712 }, { lat: -34.6037, lng: -58.3816 }) / 10) * 10).toBe(1080);
   });
 });

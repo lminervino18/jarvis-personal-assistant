@@ -40,6 +40,8 @@ const END_OF_TURN_WAIT_MS = 1800;
 const MAX_MESSAGES_PER_SECOND = 40;
 const REAUTH_INTERVAL_MS = 5 * 60 * 1000;
 const HISTORY_PAGE = 40;
+/** A client heard from this recently needs no ping to count as awake. */
+const HEARD_RECENTLY_MS = 5_000;
 
 export type PushSubscription = Extract<ClientMessage, { type: "push.subscribe" }>["subscription"];
 export type DeviceRegistration = Omit<Extract<ClientMessage, { type: "device.register" }>, "type" | "platform">;
@@ -169,6 +171,8 @@ export class ClientConnection implements Subscriber {
   private readonly build?: BuildChannel;
   private windowStart = Date.now();
   private windowCount = 0;
+  private heardAt = Date.now();
+  private usedAt = 0;
 
   constructor(
     private readonly socket: WebSocket,
@@ -176,6 +180,7 @@ export class ClientConnection implements Subscriber {
   ) {
     socket.binaryType = "nodebuffer";
     socket.on("message", (data, isBinary) => this.onMessage(data as Buffer, isBinary));
+    socket.on("pong", () => (this.heardAt = Date.now()));
     socket.on("close", () => this.dispose());
     socket.on("error", () => this.dispose());
     this.helloTimer = setTimeout(() => !this.conversationId && socket.close(4000, "hello timeout"), HELLO_TIMEOUT_MS);
@@ -209,6 +214,24 @@ export class ClientConnection implements Subscriber {
     this.captures.clear();
   }
 
+  /** True when the client was heard from just now or answers a ping within `timeoutMs`. */
+  private awake(timeoutMs: number): Promise<boolean> {
+    if (Date.now() - this.heardAt < HEARD_RECENTLY_MS) return Promise.resolve(true);
+    if (this.socket.readyState !== this.socket.OPEN) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const answered = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+      const timer = setTimeout(() => {
+        this.socket.off("pong", answered);
+        resolve(false);
+      }, timeoutMs);
+      this.socket.once("pong", answered);
+      this.socket.ping();
+    });
+  }
+
   private overRateLimit(): boolean {
     const now = Date.now();
     if (now - this.windowStart >= 1000) {
@@ -219,6 +242,7 @@ export class ClientConnection implements Subscriber {
   }
 
   private onMessage(data: Buffer, isBinary: boolean): void {
+    this.heardAt = Date.now();
     if (isBinary) {
       this.onAudioFrame(data);
       return;
@@ -250,6 +274,7 @@ export class ClientConnection implements Subscriber {
   }
 
   private async handle(message: ClientMessage): Promise<void> {
+    if (message.type === "user.text" || message.type === "audio.begin") this.usedAt = Date.now();
     switch (message.type) {
       case "hello":
         return this.onHello(message);
@@ -320,7 +345,13 @@ export class ClientConnection implements Subscriber {
       }
       case "phone.ready":
         this.detachPhone?.();
-        this.detachPhone = this.deps.phone?.attach({ kinds: new Set(message.kinds), send: (action) => this.send({ type: "phone.action", ...action }) });
+        this.detachPhone = this.deps.phone?.attach({
+          kinds: new Set(message.kinds),
+          device: message.device ?? "iphone",
+          usedAt: () => this.usedAt,
+          awake: (timeoutMs) => this.awake(timeoutMs),
+          send: (action) => this.send({ type: "phone.action", ...action }),
+        });
         return;
       case "phone.result":
         this.deps.phone?.settle(message.id, message.ok ? { ok: true, result: message.result ?? {} } : { ok: false, error: message.error ?? "No dijo por qué." });

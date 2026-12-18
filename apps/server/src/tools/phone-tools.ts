@@ -1,3 +1,4 @@
+import { mapsSearchUrl, type PhoneDevice } from "@jarvis/contracts";
 import type { KeptAction, PhoneActions, PhoneOutcome } from "../phone/phone-actions.js";
 import { toUtcIso, toZonedIso } from "../util/time.js";
 import { fail, ok } from "./envelope.js";
@@ -7,6 +8,14 @@ const SOURCE = { provider: "iphone" };
 const SET_WAIT_MS = 8_000;
 const PLACE_WAIT_MS = 20_000;
 const LOCATION_WAIT_MS = 20_000;
+/** A reading older than this is the last known place, never where the owner is now. */
+const STALE_FIX_MS = 2 * 60_000;
+/** Above this uncertainty a reading is only the area the owner is in. */
+const ROUGH_METERS = 100;
+/** Readings this rough are no origin to measure distances from. */
+const ORIGIN_MAX_METERS = 1_000;
+const OTHER_WAYS = "Ofrecele que te escriba la dirección o te pase un link de Google Maps del lugar; no adivines dónde está.";
+const DEVICE_NAMES: Record<PhoneDevice, string> = { iphone: "El iPhone", browser: "El navegador" };
 const MIN_LEAD_MS = 30_000;
 const PLACE_REMINDER_DAYS = 7;
 const NO_PHONE = "La app de JARVIS en el iPhone no está disponible en este servidor.";
@@ -94,23 +103,93 @@ export const phoneReminderPlace = defineTool({
   },
 });
 
+interface Fix {
+  lat: number;
+  lng: number;
+  accuracyMeters?: number;
+  capturedAt?: Date;
+  address?: string;
+  precise: boolean;
+}
+
+function readFix(values: Record<string, string | number | boolean>): Fix | undefined {
+  const { latitude, longitude, accuracyMeters, at, address, precise } = values;
+  if (typeof latitude !== "number" || typeof longitude !== "number" || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return undefined;
+  const capturedAt = typeof at === "string" && !Number.isNaN(Date.parse(at)) ? new Date(at) : undefined;
+  return {
+    lat: latitude,
+    lng: longitude,
+    ...(typeof accuracyMeters === "number" && accuracyMeters >= 0 ? { accuracyMeters: Math.round(accuracyMeters) } : {}),
+    ...(capturedAt ? { capturedAt } : {}),
+    ...(typeof address === "string" && address.trim() ? { address: address.trim().slice(0, 300) } : {}),
+    precise: precise !== false,
+  };
+}
+
+function fixNote(fix: Fix, device: PhoneDevice, ageMs: number | undefined): string {
+  const notes = [`Ubicación leída una sola vez ${device === "iphone" ? "en el iPhone" : "en el navegador que está usando"}; la tarjeta con el mapa ya está en el chat, no repitas las coordenadas.`];
+  if (!fix.precise) notes.push("El iPhone tiene apagada la ubicación exacta: solo sabe la zona. Decí «por la zona de…» y, si hace falta precisión, que la active en Ajustes › JARVIS › Ubicación › Ubicación exacta.");
+  else if (fix.accuracyMeters === undefined || fix.accuracyMeters > ROUGH_METERS) {
+    notes.push(`Es aproximada${fix.accuracyMeters === undefined ? "" : ` (±${fix.accuracyMeters} m)`}: decí «cerca de…» o «por la zona de…», nunca la des como exacta.`);
+  }
+  if (ageMs !== undefined && ageMs > STALE_FIX_MS) notes.push(`Es de hace ${Math.round(ageMs / 60_000)} min: presentala como la última ubicación conocida, no como dónde está ahora.`);
+  if (!fix.address) notes.push("La dirección no llegó a tiempo: no inventes calle ni número; usá el mapa o preguntale.");
+  notes.push("No la guardes en memoria ni se la des a nadie más, salvo que él lo pida.");
+  return notes.join(" ");
+}
+
+function locationUnavailable(service: PhoneActions) {
+  if (service.supports("location")) {
+    return fail("not_connected", `La app de JARVIS no contestó: el iPhone la tiene en segundo plano o sin conexión. Decile que la abra y te lo pida de nuevo. ${OTHER_WAYS}`, true);
+  }
+  if (service.connected()) return fail("not_connected", `Esta versión de la app del iPhone no lee la ubicación. ${OTHER_WAYS}`);
+  return fail("not_connected", `El iPhone no tiene JARVIS abierto ahora, así que no puedo saber dónde está. ${OTHER_WAYS}`, true);
+}
+
 export const phoneLocation = defineTool({
   name: "phone_location",
   description:
-    "Lee una sola vez dónde está ahora el iPhone del dueño (coordenadas, precisión y dirección aproximada), si lo activó en Configuración. Usala cuando el pedido del dueño la necesite: qué hay cerca, cuánto tarda, dónde dejó el auto. Nunca sigue la ubicación. No la guardes en memoria ni se la des a nadie más, salvo que el dueño lo pida.",
+    "Lee una sola vez dónde está ahora el dueño: en el iPhone si tiene JARVIS abierto y «Saber dónde estoy» prendido, o en el navegador desde el que te está escribiendo. Devuelve coordenadas, precisión, cuándo se leyó y la dirección aproximada, y deja en el chat una tarjeta con el mapa. Usala cuando el pedido del dueño la necesite: qué hay cerca, cuánto tarda, dónde dejó el auto. Nunca sigue la ubicación. No la guardes en memoria ni se la des a nadie más, salvo que el dueño lo pida.",
   async execute(ctx) {
     const service = phone(ctx);
     if (!service) return fail("disabled", NO_PHONE);
-    if (ctx.security.ownerAuthored !== true) return fail("invalid_input", "La ubicación del dueño solo se lee en un pedido escrito por él.");
-    const outcome = await service.run("location", {}, { waitMs: LOCATION_WAIT_MS });
-    if (outcome.state === "offline") {
-      return fail("not_connected", service.connected()
-        ? "Esta versión de la app del iPhone no lee la ubicación."
-        : "El iPhone no tiene JARVIS abierto ahora, así que no puedo saber dónde está.");
+    if (ctx.security.ownerAuthored !== true) {
+      return fail("invalid_input", "La ubicación del dueño solo se lee cuando él lo pide en su propio mensaje. Si la necesitás, pedile que lo escriba o lo diga.");
     }
-    if (outcome.state === "failed") return failed(outcome);
-    if (outcome.state !== "done") return fail("internal", "La ubicación no llegó.");
-    return ok(SOURCE, [outcome.result], { note: "Ubicación leída ahora, una sola vez." });
+    const outcome = await service.run("location", {}, { waitMs: LOCATION_WAIT_MS });
+    if (outcome.state !== "done" && outcome.state !== "failed") return locationUnavailable(service);
+    if (outcome.state === "failed") {
+      const retry = outcome.timedOut ? " Podés probar una vez más." : "";
+      return fail("upstream_error", `${DEVICE_NAMES[outcome.device]} no pudo leer la ubicación: ${outcome.error}${retry} ${OTHER_WAYS}`, outcome.timedOut === true);
+    }
+    const fix = readFix(outcome.result);
+    if (!fix) return fail("upstream_error", `La ubicación llegó incompleta. ${OTHER_WAYS}`, true);
+    const ageMs = fix.capturedAt ? Math.max(0, ctx.now().getTime() - fix.capturedAt.getTime()) : undefined;
+    const stale = ageMs !== undefined && ageMs > STALE_FIX_MS;
+    const approximate = !fix.precise || fix.accuracyMeters === undefined || fix.accuracyMeters > ROUGH_METERS;
+    if (!stale && fix.precise && (fix.accuracyMeters ?? Infinity) <= ORIGIN_MAX_METERS) service.rememberPlace(fix);
+    ctx.emitCard({
+      kind: "place",
+      lat: fix.lat,
+      lng: fix.lng,
+      ...(fix.address ? { address: fix.address } : {}),
+      ...(fix.accuracyMeters !== undefined ? { accuracyMeters: fix.accuracyMeters } : {}),
+      ...(fix.capturedAt ? { capturedAt: fix.capturedAt.toISOString() } : {}),
+      source: outcome.device,
+    });
+    const place = {
+      latitude: Number(fix.lat.toFixed(6)),
+      longitude: Number(fix.lng.toFixed(6)),
+      accuracyMeters: fix.accuracyMeters ?? null,
+      approximate,
+      capturedAt: fix.capturedAt ? toZonedIso(fix.capturedAt.toISOString(), ctx.services.timezone) : null,
+      ageSeconds: ageMs === undefined ? null : Math.round(ageMs / 1000),
+      stale,
+      address: fix.address ?? null,
+      from: outcome.device,
+      mapsUrl: mapsSearchUrl(fix),
+    };
+    return ok(SOURCE, [place], { note: fixNote(fix, outcome.device, ageMs) });
   },
 });
 

@@ -1,4 +1,4 @@
-import type { PhoneActionKind } from "@jarvis/contracts";
+import type { Card, PhoneActionKind, PhoneDevice } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
 import { PhoneActions, type PhoneAction, type PhoneAnswer } from "../phone/phone-actions.js";
@@ -11,21 +11,31 @@ const NOW = new Date("2026-12-15T10:00:00Z");
 function setup(ownerAuthored = true) {
   const db = openMigratedDatabase(":memory:");
   const phone = new PhoneActions(db, () => NOW);
+  const cards: Card[] = [];
   const ctx: ToolContext = {
     services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [], phone },
     conversationId: "conv-1",
     turnId: "turn-1",
     now: () => NOW,
     security: { tainted: false, taintSources: new Set(), ownerAuthored, authorizeWrite: async () => true },
-    emitCard: () => {},
+    emitCard: (card) => cards.push(card),
     emitPlayerCommand: () => {},
   };
-  return { ctx, phone };
+  return { ctx, phone, cards };
 }
 
-function connect(phone: PhoneActions, kinds: PhoneActionKind[], answer: (action: PhoneAction) => PhoneAnswer) {
+function connect(phone: PhoneActions, kinds: PhoneActionKind[], answer: (action: PhoneAction) => PhoneAnswer, link: { device?: PhoneDevice; awake?: boolean } = {}) {
   const received: PhoneAction[] = [];
-  phone.attach({ kinds: new Set(kinds), send: (action) => { received.push(action); phone.settle(action.id, answer(action)); } });
+  phone.attach({
+    kinds: new Set(kinds),
+    device: link.device ?? "iphone",
+    usedAt: () => NOW.getTime(),
+    awake: async () => link.awake ?? true,
+    send: (action) => {
+      received.push(action);
+      phone.settle(action.id, answer(action));
+    },
+  });
   return received;
 }
 
@@ -92,8 +102,8 @@ describe("phone tools", () => {
 
   it("reads the location only in a turn the owner wrote", async () => {
     const owner = setup();
-    connect(owner.phone, ["location"], () => ({ ok: true, result: { latitude: -34.6, longitude: -58.4, accuracyMeters: 12 } }));
-    expect(await runTool(owner.ctx, tool("phone_location"), {})).toMatchObject({ ok: true, items: [{ latitude: -34.6, longitude: -58.4 }] });
+    connect(owner.phone, ["location"], () => ({ ok: true, result: { latitude: -34.6, longitude: -58.4, accuracyMeters: 12, at: NOW.toISOString(), address: "Av. Corrientes 1234, CABA" } }));
+    expect(await runTool(owner.ctx, tool("phone_location"), {})).toMatchObject({ ok: true, items: [{ latitude: -34.6, longitude: -58.4, approximate: false, stale: false }] });
 
     const other = setup(false);
     const received = connect(other.phone, ["location"], () => ({ ok: true, result: {} }));
@@ -106,5 +116,65 @@ describe("phone tools", () => {
     expect(await runTool(ctx, tool("phone_location"), {})).toMatchObject({ ok: false, error: { code: "not_connected", message: expect.stringContaining("no tiene JARVIS abierto") } });
     connect(phone, ["alarm"], () => ({ ok: true, result: {} }));
     expect(await runTool(ctx, tool("phone_location"), {})).toMatchObject({ ok: false, error: { message: expect.stringContaining("no lee la ubicación") } });
+  });
+
+  it("shows where the owner is on a map card, with its accuracy and when it was read", async () => {
+    const { ctx, phone, cards } = setup();
+    connect(phone, ["location"], () => ({ ok: true, result: { latitude: -34.6037, longitude: -58.3816, accuracyMeters: 9.6, at: "2026-12-15T09:59:50Z", address: "Av. Corrientes 1234, CABA", precise: true } }));
+    const result = await runTool(ctx, tool("phone_location"), {});
+    expect(result).toMatchObject({
+      ok: true,
+      items: [{ accuracyMeters: 10, ageSeconds: 10, address: "Av. Corrientes 1234, CABA", from: "iphone", mapsUrl: "https://www.google.com/maps/search/?api=1&query=-34.6037%2C-58.3816" }],
+    });
+    expect(cards).toEqual([{ kind: "place", lat: -34.6037, lng: -58.3816, address: "Av. Corrientes 1234, CABA", accuracyMeters: 10, capturedAt: "2026-12-15T09:59:50.000Z", source: "iphone" }]);
+    expect(phone.recentPlace(60_000)).toEqual({ lat: -34.6037, lng: -58.3816 });
+  });
+
+  it("never presents a rough, old or addressless reading as exact", async () => {
+    const { ctx, phone } = setup();
+    connect(phone, ["location"], () => ({ ok: true, result: { latitude: -34.6, longitude: -58.4, accuracyMeters: 1800, at: "2026-12-15T09:54:00Z", precise: false } }));
+    const result = await runTool(ctx, tool("phone_location"), {});
+    expect(result).toMatchObject({ ok: true, items: [{ approximate: true, stale: true, address: null }] });
+    const note = result.ok ? result.note : "";
+    expect(note).toContain("ubicación exacta");
+    expect(note).toContain("hace 6 min");
+    expect(note).toContain("no inventes calle");
+    expect(phone.recentPlace(60_000)).toBeUndefined();
+  });
+
+  it("answers at once when the app sleeps, and offers to take the address instead", async () => {
+    const { ctx, phone } = setup();
+    const received = connect(phone, ["location"], () => ({ ok: true, result: {} }), { awake: false });
+    const started = Date.now();
+    const result = await runTool(ctx, tool("phone_location"), {});
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(result).toMatchObject({ ok: false, error: { code: "not_connected", retryable: true, message: expect.stringContaining("segundo plano") } });
+    expect(JSON.stringify(result)).toContain("escriba la dirección");
+    expect(received).toEqual([]);
+  });
+
+  it("passes on why the device refused, naming the browser when it was the browser", async () => {
+    const { ctx, phone } = setup();
+    connect(phone, ["location"], () => ({ ok: false, error: "No tiene permiso para la ubicación." }), { device: "browser" });
+    expect(await runTool(ctx, tool("phone_location"), {})).toMatchObject({
+      ok: false,
+      error: { code: "upstream_error", retryable: false, message: expect.stringMatching(/^El navegador no pudo leer la ubicación: No tiene permiso para la ubicación\. Ofrecele/) },
+    });
+  });
+
+  it("refuses a reading with coordinates out of range", async () => {
+    const { ctx, phone, cards } = setup();
+    connect(phone, ["location"], () => ({ ok: true, result: { latitude: 120, longitude: -58.4 } }));
+    expect(await runTool(ctx, tool("phone_location"), {})).toMatchObject({ ok: false, error: { code: "upstream_error" } });
+    expect(cards).toEqual([]);
+  });
+
+  it("says how far a place is only after a recent, precise reading of where the owner is", async () => {
+    const { ctx, phone, cards } = setup();
+    const place = { name: "Café Tortoni", address: "Av. de Mayo 825, CABA", lat: -34.6083, lng: -58.3712 };
+    expect(await runTool(ctx, tool("show_place"), place)).toMatchObject({ ok: true, items: [{ distanceMeters: null }] });
+    phone.rememberPlace({ lat: -34.6037, lng: -58.3816 });
+    expect(await runTool(ctx, tool("show_place"), place)).toMatchObject({ ok: true, items: [{ distanceMeters: 1081 }] });
+    expect(cards.at(-1)).toEqual({ kind: "place", ...place, distanceMeters: 1081, source: "search" });
   });
 });

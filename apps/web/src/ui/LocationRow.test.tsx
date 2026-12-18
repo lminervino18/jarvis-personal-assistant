@@ -23,4 +23,19 @@ describe("LocationRow", () => {
   it("points to the iPhone's settings when iOS refused the permission", () => {
     expect(render({ enabled: false, blocked: true })).toContain("Ajustes › JARVIS › Ubicación");
   });
+
+  it("links to the iPhone's settings when the permission is refused, asked each time or only gives the area", () => {
+    expect(render({ enabled: false, blocked: true })).toContain('href="app-settings:"');
+    const once = render({ enabled: true, blocked: false, askAgain: true });
+    expect(once).toContain("Permitir una vez");
+    expect(once).toContain('href="app-settings:"');
+    expect(render({ enabled: true, blocked: false, precise: false })).toContain("Ubicación exacta");
+    expect(render({ enabled: true, blocked: false })).not.toContain("app-settings:");
+  });
+
+  it("offers a test reading only while it is on", () => {
+    expect(render({ enabled: true, blocked: false })).toContain("Probar");
+    expect(render({ enabled: false, blocked: false })).not.toContain("Probar");
+  });
 });
+

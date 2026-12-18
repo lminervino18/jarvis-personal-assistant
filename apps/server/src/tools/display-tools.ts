@@ -1,7 +1,10 @@
+import { distanceMeters, mapsDirectionsUrl, mapsSearchUrl, type PlaceCard } from "@jarvis/contracts";
 import { fail, ok } from "./envelope.js";
 import { defineTool } from "./types.js";
 
 const SOURCE = { provider: "display" };
+/** A reading of where the owner is counts as the origin of a distance for this long. */
+const ORIGIN_MAX_AGE_MS = 10 * 60_000;
 
 export const showChart = defineTool({
   name: "show_chart",
@@ -37,4 +40,27 @@ export const showDocument = defineTool({
   },
 });
 
-export const displayTools = [showChart, showTable, showDocument];
+export const showPlace = defineTool({
+  name: "show_place",
+  description:
+    "Muestra en el chat un lugar que encontraste o que dio el dueño: nombre, dirección y, si hay coordenadas, un mapa chico; con botones para abrirlo en Google Maps, ver cómo llegar, copiar la dirección y compartirlo. Pasá solo datos que trajo una fuente (WebSearch, web_read, el dueño): coordenadas y place id nunca inventados. Si leíste hace poco dónde está el dueño, la tarjeta dice a qué distancia queda. Un lugar por llamada.",
+  async execute(ctx, input) {
+    if ((input.lat === undefined) !== (input.lng === undefined)) return fail("invalid_input", "Pasá lat y lng juntas, o ninguna.");
+    if (input.lat === undefined && !input.address && !input.name) return fail("invalid_input", "Falta el lugar: pasá la dirección, el nombre o las coordenadas.");
+    const card: PlaceCard = {
+      kind: "place",
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.address ? { address: input.address } : {}),
+      ...(input.lat !== undefined && input.lng !== undefined ? { lat: input.lat, lng: input.lng } : {}),
+      ...(input.placeId ? { placeId: input.placeId } : {}),
+      source: input.source ?? "search",
+    };
+    const origin = ctx.services.phone?.recentPlace(ORIGIN_MAX_AGE_MS);
+    if (origin && card.lat !== undefined && card.lng !== undefined) card.distanceMeters = Math.round(distanceMeters(origin, { lat: card.lat, lng: card.lng }));
+    ctx.emitCard(card);
+    const shown = { shown: "place", name: card.name ?? null, distanceMeters: card.distanceMeters ?? null, mapsUrl: mapsSearchUrl(card), directionsUrl: mapsDirectionsUrl(card) };
+    return ok(SOURCE, [shown], { note: "El lugar ya está en una tarjeta del chat con el mapa y los links de Google Maps; no repitas la dirección completa, decí una frase corta." });
+  },
+});
+
+export const displayTools = [showChart, showTable, showDocument, showPlace];
