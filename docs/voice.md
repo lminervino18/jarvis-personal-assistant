@@ -14,8 +14,9 @@ Code lives in `apps/server/src/voice/`:
 | --- | --- |
 | `chunker.ts` | Spanish sentence chunker: abbreviations (Sr., Dra., etc.), decimals and times, ellipses, closing quotes, list items, fenced code, minimum chunk of 10 characters, early flush of the first chunk at a comma once the sentence passes 60 characters |
 | `sanitizer.ts` | Strips markdown, code, emojis; URLs become "el enlace"; J.A.R.V.I.S. is read "Jarvis" |
-| `reply-speaker.ts` | `QueuedReplySpeaker`: one sentence synthesized at a time, backpressure through `AudioSink.write`/`waitForDrain`, `toolStarted()` drops unspoken text, `cancel()` aborts the HTTP request and ends the sink immediately, `firstAudioAt`, `finish()` rejects on provider failure |
-| `engine-tts.ts` | Adapts a per-sentence `SpeechEngine` to `TextToSpeechService` and negotiates the output rate |
+| `reply-speaker.ts` | `QueuedReplySpeaker`: one stream per reply (one sentence at a time over HTTP as fallback), backpressure through `AudioSink.write`/`waitForDrain`, `toolStarted()` drops unspoken text, `settle()` speaks a finished sentence without waiting for more, `cancel()` aborts synthesis and ends the sink immediately, `firstAudioAt` for the reply's own first audio (never an acknowledgment), `onFailure` as soon as synthesis fails, `finish()` rejects on provider failure |
+| `engine-tts.ts` | Adapts a `SpeechEngine` to `TextToSpeechService`, negotiates the output rate and answers `check()` through `voice-health.ts` |
+| `voice-health.ts` | Whether the voice can speak: the last refusal only the owner can fix plus the provider's own check, cached |
 | `pcm.ts` | WAV encode/decode, exact streaming linear resampler, sample aligner |
 | `robotic-effect.ts` | The character effect, applied once on the server |
 | `openai-stt.ts`, `elevenlabs-tts.ts`, `piper-tts.ts`, `fixture-providers.ts` | Providers |
@@ -23,7 +24,7 @@ Code lives in `apps/server/src/voice/`:
 
 ### Conversation flow
 
-The client ends a turn after 700 ms of silence and stops the assistant as soon as the owner starts speaking over its reply (a stricter detector runs while the reply plays, so its echo does not count). Speech while the assistant is still thinking does not cancel anything by itself: the server transcribes it first, drops it when it is only noise, filler sounds ("eh", "mmm") or a short stock phrase the recognizer invents from silence, matched as whole words (`voice/filler.ts`), and lets the running turn finish. Words that can answer a question ("sí", "dale") always count. Stock phrases are also dropped when nothing is running. Real words replace the running turn. Two orchestrator rules keep that fast endpointing from losing words:
+The phone reports a pause after 450 ms of silence (a tentative one at 250 ms) and the server alone closes the turn, at once when the words sound finished and after up to 1.5 s more when they hang (`docs/voice-call.md`, «End of turn»). Speech over a reply lowers it and stops it once it lasts (a stricter detector runs while the reply plays, so its echo does not count). Speech while the assistant is still thinking does not cancel anything by itself: the server transcribes it first, drops it when it is only noise, filler sounds ("eh", "mmm") or a short stock phrase the recognizer invents from silence, matched as whole words (`voice/filler.ts`), and lets the running turn finish. Words that can answer a question ("sí", "dale") always count. Stock phrases are also dropped when nothing is running. Real words replace the running turn. Two orchestrator rules keep that fast endpointing from losing words:
 
 - A voice turn cancelled by the owner's speech before any reply text is not lost: its transcript is prepended to the next voice turn within 30 s. A pause in the middle of a sentence becomes one request.
 - If the speech that cut it transcribes to nothing (a cough, background noise), the cut question is run again under the new turn id instead of being dropped. A turn the owner stopped on purpose (`user_stop`) is never resumed.
@@ -43,10 +44,13 @@ Only assistant text deltas reach the speaker. Tool payloads, JSON and reasoning 
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL`, `ELEVENLABS_SAMPLE_RATE` | ElevenLabs (defaults: `eleven_flash_v2_5`, 24000 Hz PCM) |
 | `PIPER_URL`, `PIPER_SAMPLE_RATE` | Piper sidecar (default rate 22050) |
 | `VOICE_ROBOTIC_INTENSITY` | 0 to 1, default 0.15 |
+| `VOICE_DEV_FALLBACK` | `1` lets a call go on with the device's own voice, shown as «voz de prueba», when JARVIS's voice is out. Development only: production refuses it with a warning |
 
 A provider that is selected but misses a setting does not stop the server: it logs a warning and the channel stays unavailable.
 
-When ElevenLabs runs out of credits (`quota_exceeded`, by request or over the stream socket), the engine throws `SpeechUnavailableError` with «ElevenLabs se quedó sin créditos». A call then says that the voice is not available and why, instead of «La voz falló», and a WhatsApp voice note fails with the same reason and no retry. There is no other voice to fall back on: the owner decided on 2026-12-14 to add credits when it happens rather than pay for a second provider.
+When ElevenLabs runs out of credits (`quota_exceeded`, by request or over the stream socket) or rejects the key, the engine throws `SpeechUnavailableError` with «ElevenLabs se quedó sin créditos» or «ElevenLabs rechazó la clave de la API». A WhatsApp voice note fails with the same reason and no retry. There is no other voice to fall back on: the owner decided on 2026-12-14 to add credits when it happens rather than pay for a second provider, and on 2026-12-18 that a call never goes on in another voice.
+
+A call asks first (`voice.check`). When the voice cannot speak, the call does not start and the app says why, for instance «No puedo empezar la llamada: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando.». The server knows from the last refusal and from ElevenLabs' subscription endpoint (characters left), checked at most once a minute. When the voice is lost in the middle of a call, the phone hears it at once (`voice.status`), the call ends and the reason stays on screen. The iPhone app leaves it as a notification when it is in the background. Details in `docs/voice-call.md`, «Whether the voice can speak».
 
 ## Robotic effect
 
@@ -81,7 +85,7 @@ Implemented now: `OpenAiCompatibleStt` (Groq, OpenAI, the sidecar). It uploads t
 | Deepgram Aura-2 | Streams audio | $0.03 per 1,000 characters | [deepgram.com/pricing](https://deepgram.com/pricing) |
 | Piper sidecar (this repo) | Whole WAV per sentence, then sliced | VPS time only | `infra/voice/piper` |
 
-ElevenLabs is called once per sentence over a pooled keep-alive connection (Node's fetch) with `previous_text` for continuity; `language_code=es` is sent (Flash accepts it, Multilingual v2 would not). The WebSocket `stream-input` API would give better prosody across sentences but needs a direct `ws` dependency and a more complex cancel path; not worth it for 1 to 3 sentence replies.
+ElevenLabs runs over its `stream-input` WebSocket since 2026-11-23: one socket per reply, opened before the first sentence exists, one flushed message per sentence (`docs/voice-call.md`, «Speech synthesis»). If the socket fails before any audio, the reply goes on with one HTTP request per sentence over a pooled keep-alive connection, with `previous_text` for continuity. `language_code=es` is sent (Flash accepts it, Multilingual v2 would not).
 
 ## Latency
 
@@ -99,13 +103,13 @@ Measured on this development machine (Intel i7-1165G7, 8 threads, Docker CPU, no
 
 Advertised, not verified: ElevenLabs lists "~75ms" for Flash on its pricing page. That is model latency before network and before the first sentence exists; it is not time to first audible sound in the app. Groq's models page does not list a speed factor.
 
-Production, Lightsail São Paulo, Groq STT, Sonnet 5.5 at low effort, ElevenLabs Flash (2026-11-21, 7 completed voice turns): STT 285 to 706 ms; first audio heard on the phone 2.3 to 2.7 s after the end of speech without tools and 3.5 to 4.0 s with one tool, plus the end-of-turn silence (900 ms then, 700 ms now). 6 of 13 voice turns had been cancelled before replying by a pause or background noise, which motivated the conversation-flow rules above.
+Production, Lightsail São Paulo, Groq STT, Sonnet 5.5 at low effort, ElevenLabs Flash (2026-11-21, 7 completed voice turns): STT 285 to 706 ms; first audio heard on the phone 2.3 to 2.7 s after the end of speech without tools and 3.5 to 4.0 s with one tool, plus the end-of-turn silence (900 ms then; see `docs/voice-call.md` for the current endpointing). 6 of 13 voice turns had been cancelled before replying by a pause or background noise, which motivated the conversation-flow rules above.
 
 Quality finding from the same run: `small` int8 misheard a clean Piper sentence ("Lesto, Lauren ... citotradas 3 de la tarde"), `large-v3-turbo` got it right but took 6.3 to 6.8 s for 4.9 s of audio, slower than real time and about 4 times slower than `small`. A CPU-only STT sidecar is therefore either inaccurate or slow; a hosted STT is the practical choice.
 
 ### What the app records
 
-`turns` stores `stt_ms` (end of capture to final transcript), `first_text_ms` and `first_audio_ms` (both measured from the end of user input, server side) and `client_first_audio_ms` / `client_first_text_ms` (reported by the client). `apps/server/scripts/voice-bench.ts` measures STT and TTS with whichever providers are configured (fixtures otherwise, labeled as such) and, with `--db data/jarvis.db`, prints p50, p95 and max of those columns for simple turns and tool turns:
+`turns` stores `stt_ms` (end of capture to final transcript), `first_text_ms`, `ack_ms` and `first_audio_ms` (all measured from the end of user input, server side), `endpoint_reason` / `endpoint_ms` (how and how long after the pause the turn closed) and `client_first_audio_ms` / `client_first_text_ms` (reported by the web and, since 2026-12-18, by the native iPhone call). Since 2026-12-18 `first_audio_ms` and `client_first_audio_ms` time the reply itself; an acknowledgment is only in `ack_ms`. `apps/server/scripts/call-bench.ts` simulates whole call turns over the server pipeline (`docs/voice-call.md`, «Measuring»). `apps/server/scripts/voice-bench.ts` measures STT and TTS with whichever providers are configured (fixtures otherwise, labeled as such) and, with `--db data/jarvis.db`, prints p50, p95 and max of those columns for simple turns and tool turns:
 
 ```bash
 pnpm --filter @jarvis/server bench:voice --runs 9

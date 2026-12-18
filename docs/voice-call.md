@@ -3,9 +3,9 @@
 How a voice call decides when the owner finished, when an interruption is real, and how fast the reply starts. Read with `docs/voice.md` (providers, chunking, the voice itself).
 
 Status:
-- *implemented*, *tested with fixtures*: endpointing, backchannels, barge-in candidates, Silero plumbing, prepared Claude process;
+- *implemented*, *tested with fixtures*: endpointing, backchannels, barge-in candidates, Silero plumbing, prepared Claude process, the voice check before a call, the early release of finished sentences, the reply timing apart from acknowledgments (2026-12-18);
 - *validated with real service*: prepared Claude process (server, 2026-11-23) and Silero inference in Chrome and Node;
-- *pending owner validation*: the acoustic behaviour on the iPhone (echo, noise, pauses).
+- *pending owner validation*: the acoustic behaviour on the iPhone (echo, noise, pauses) and the 2026-12-18 changes in a real call; nothing of 2026-12-18 ran on a real iPhone, and the Swift part only compiles in the macOS CI.
 
 ## Two circuits
 
@@ -24,12 +24,14 @@ The phone detects speech; the server alone confirms the end of a turn.
 | Tentative pause (`audio.pause` with `tentative`) | phone | 250 ms of silence: the server starts transcribing in advance |
 | Pause reported (`audio.pause`) | phone | 450 ms of silence; reuses the tentative transcription if the owner did not speak in between |
 | Resume reported (`audio.resume`) | phone | speech after a tentative pause, or 100 ms voiced after a pause |
-| Checkpoint | server | Whisper transcribes the audio so far at each pause |
-| Close now | server | the checkpoint sounds finished (`turnLooksComplete`): question, short answer, sentence without a trailing connector |
-| Close after waiting | server | 1.8 s more without speech (2.25 s of silence in total) |
+| Checkpoint | server | Whisper transcribes the audio so far at each pause; with iPhone transcription, the phone's own text for that pause |
+| Close now (`complete`) | server | the checkpoint sounds finished (`turnLooksComplete`): question, short answer, sentence without a trailing connector |
+| Close soon (`short`) | server | 0.5 s after the pause when the checkpoint ends in a full stop but its last word hangs ("Pasame el de."), or has no words (a breath, noise) |
+| Close after waiting (`silence`) | server | 1.5 s after the pause (1.95 s of silence in total) when the words hang on a connector, a comma or an ellipsis, or no checkpoint came; it was 1.8 s until 2026-12-18 |
+| Phone's text | server | waits 0.5 s at a pause and 1 s at the end for the iPhone's text, then transcribes the audio itself (1.5 s until 2026-12-18) |
 | Safety net | phone | `audio.end` after 3.5 s of silence; 115 s per utterance |
 
-`turnLooksComplete` keeps the turn open after a trailing connector or article ("quiero que…", "el de…"), an ellipsis or comma, a modal verb ("necesito"), or a self-correction marker ("perdón", "o sea"). When the turn closes on a complete checkpoint, that transcript is reused, so there is no second Whisper call.
+`turnLooksComplete` keeps the turn open after a trailing connector or article ("quiero que…", "el de…"), an ellipsis or comma, a modal verb ("necesito"), or a self-correction marker ("perdón", "o sea"). `endOfTurnWaitMs` (`voice/end-of-turn.ts`) picks the wait from the same words. When the turn closes on a checkpoint, that transcript is reused, so there is no second Whisper call. A turn is never closed on a partial transcript: only a pause the phone reported, the owner's «Listo» or the phone's own limits close it. A turn closed too early is not lost either: if the owner goes on within 30 s, before any reply, both parts become one request (`docs/voice.md`).
 
 If Silero cannot load, the phone falls back to the volume detector, which ends turns after 700 ms of silence (the previous behaviour). The `client audio` log line says which detector runs and what the browser applied (echo cancellation, noise suppression, gain control).
 
@@ -43,33 +45,16 @@ Speech that starts while the reply plays is a candidate, not an interruption:
 
 Lowering the reply also lowers its echo, so residual echo rarely survives as a candidate, while the owner's voice does. The stop button still cuts everything at once.
 
-## The owner's voice
+## The owner's voice (removed 2026-12-18)
 
-Status: *implemented* and *tested with fixtures*; *pending owner* enrollment and threshold tuning with real calls.
-
-- **Enrollment.** Configuración › Reconocer mi voz, or `<PUBLIC_ORIGIN>/voz`:
-  - the owner reads 8 phrases (`voice/enrollment-routes.ts`);
-  - each one is uploaded as 16 kHz PCM to `DATA_DIR/voice/enrollment` and never goes to Git;
-  - with the last phrase, the server averages their embeddings into `DATA_DIR/voice/voiceprint.json`.
-- **Model.** 3D-Speaker CAM++ (VoxCeleb, 16 kHz, 512 dimensions) through `sherpa-onnx-node` 2.0.3, Apache-2.0:
-  - baked into the image at `/app/models/speaker.onnx` with its sha256 checked by `ADD --checksum`;
-  - loaded on first use;
-  - measured on the development machine with one thread: 29 ms for 1.5 s of audio, 53 ms for 3 s, plus 0.45 s to load once;
-  - with a voiceprint, the server warms the model in the background 10 s after it starts.
-- **In a call:**
-  - the server keeps the first 3 s of each utterance and scores it against the voiceprint while Whisper transcribes;
-  - below `SPEAKER_THRESHOLD` (default 0.35, cosine), the utterance is dropped like noise: no turn, and the reply keeps playing;
-  - utterances shorter than 1 s cannot be judged and are accepted;
-  - every score is logged as `speaker score`, so the threshold can be tuned with real calls.
-- **Interruptions.** With a voiceprint, `ready.capabilities.speakerCheck` is true and the phone no longer stops the reply on its own after 600 ms of speech. It only lowers the volume, and the server's verdict at the first pause decides whether the reply is interrupted.
-- **Dictation** is never checked: the owner pressed the microphone.
+The CAM++ voiceprint (enrollment at `/voz`, `sherpa-onnx-node`, `SPEAKER_THRESHOLD`) dropped real utterances under its threshold, ran on the server's event loop and kept the phone from stopping a reply on its own. The owner decided to remove it: there is no enrollment, no speaker model in the image and no `speakerCheck` capability. Voice activity detection, backchannels, barge-in candidates and the 15 s / 45 s limits on continuous speech stay. The old recordings and `voiceprint.json` in `DATA_DIR/voice` are no longer read; deleting them is a manual step.
 
 ## Staying in the call (2026-12-11)
 
 The owner reported calls that cut off and background noise taken as speech.
 - **Screen.** The phone holds a screen wake lock for the whole call, not only while dictating: a locked screen sends the app to the background and iOS cuts the microphone.
 - **Microphone.** When the app comes back in a call and the track is ended or muted (lock, another app, a phone call), it closes the capture and opens the microphone again.
-- **Call log.** Each call leaves a row in `voice_calls`: when it started and ended, why (`hangup`, `farewell`, `disconnected`), and how many utterances became turns, were dropped as other voices or filler, and started without a voiceprint verdict. Counts only, no audio or words. `voice-report.mjs` prints them.
+- **Call log.** Each call leaves a row in `voice_calls`: when it started and ended, why (`hangup`, `farewell`, `disconnected`), and how many utterances became turns or were dropped as filler. Counts only, no audio or words. `other_voices` and `unverified` belonged to the voiceprint and stay at 0 since 2026-12-18. `voice-report.mjs` prints them.
 - **Next.** Noise suppression only exists with native audio (`docs/iphone/roadmap.md`, phase 2); these counts are the baseline to compare against.
 
 ## Diagnosis (2026-12-01)
@@ -86,7 +71,7 @@ What was found:
 - **No acknowledgment.** The prompt tells the model not to announce tools, so slow tools were silent.
 - **What was heard.** Nothing recorded how much of an interrupted reply the owner heard.
 - **Generic hint.** The transcription hint had no names; the language was already fixed to Spanish.
-- **Voice clone ≠ recognition.** The cloned ElevenLabs voice is only for speaking; it does nothing for recognizing the owner. What does recognize him is the CAM++ voiceprint below. Whisper (Groq) takes a language and a short text hint, not training on a voice.
+- **Voice clone ≠ recognition.** The cloned ElevenLabs voice is only for speaking; it does nothing for recognizing the owner. Whisper (Groq) takes a language and a short text hint, not training on a voice.
 
 ## Spoken acknowledgments
 
@@ -94,19 +79,15 @@ What was found:
   - «Dame un momento» plays 3 s after the owner stopped speaking (`VOICE_ACK_AFTER_MS`).
   - When a tool starts and 0.6 s pass with nothing heard (`VOICE_TOOL_ACK_AFTER_MS`), a phrase for that tool plays instead: «Lo estoy buscando», «Ya lo estoy preparando» or «Dame un momento, lo reviso». The phrase is picked by the words of the tool's name and never says that something finished or was sent.
 - **How they are made.** The phrases are fixed, never written by the model and with no extra Claude call. ElevenLabs synthesizes them once in JARVIS's voice. They are stored in `DATA_DIR/voice/acks`, keyed by voice, model, language and sample rate, and loaded 5 s after start.
-- **How they play.** An acknowledgment goes through the reply's own audio, in order, so it can be interrupted with the reply and never overlaps it. At most one plays per turn, and none once the reply was heard or its text started.
-- **Measured.** `turns.ack_ms` records when it played. The report shows the first useful text separately: an acknowledgment does not make the answer faster.
+- **How they play.** An acknowledgment goes through the reply's own audio, in order, so it can be interrupted with the reply and never overlaps it. At most one plays per turn, and none once the reply was heard or any of its text went to synthesis. Text from the model cancels a phrase still waiting for its timer, so a phrase never delays an answer that is already on its way.
+- **Measured.** `turns.ack_ms` records when it played. Since 2026-12-18 `first_audio_ms` and `client_first_audio_ms` time the reply itself, never the acknowledgment: the server sends `audio.reply` right before the reply's first audio, and the phone times the chunk that follows it.
 
-## Continuous speech and other voices
+## Continuous speech
 
 Status: *implemented*, *tested with fixtures*; *pending owner validation* with a real TV and real people.
 
-- **With the voiceprint:**
-  - Once speech has gone 2.5 s without a pause, the last 2 s are scored every 1.5 s.
-  - Two windows in a row of another voice end the turn where the owner stopped (`endpoint_reason = other_voices`). Only the audio up to that point plus 0.4 s is transcribed (`SpeechCapture.finishUpTo`), so the TV's words do not enter the turn.
-  - During a reply, the same check drops a candidate that is not the owner, and the reply returns to full volume.
-- **Without a voiceprint, or as a last resort:** after 15 s without a pause the call shows «Escucho voces o ruido sin pausa. Cuando termines, tocá «Listo»». At 45 s the turn ends (`too_long`).
-- **Cost.** About 40 ms of CPU per check, only during long continuous speech.
+- After 15 s without a pause the call shows «Escucho voces o ruido sin pausa. Cuando termines, tocá «Listo»». At 45 s the turn ends (`too_long`).
+- A TV or people talking can still be taken as the owner; «Listo» and «Callar» are the way out.
 
 ## Controls in the call
 
@@ -135,7 +116,7 @@ The Whisper hint now names the JARVIS features and the first names of the owner'
 ## Costs
 
 - **Acknowledgments:** four phrases, about 80 characters, synthesized once.
-- **Everything else:** runs on the server: voiceprint checks, report, cleanup.
+- **Voice check:** at most one `GET /v1/user/subscription` to ElevenLabs a minute, only when a call starts; it spends no characters.
 - No new paid service.
 
 ## Claude start-up
@@ -152,6 +133,18 @@ Now the process starts when the owner starts speaking (`prepareTurn`, `runtime.p
 
 ElevenLabs runs over its stream-input WebSocket: one socket per reply, opened when the turn starts (before Claude writes), one flushed message per sentence, `{"text": ""}` at the end. If the socket fails before any audio, the reply falls back to one HTTP request per sentence.
 
+Finished sentences reach the voice sooner since 2026-12-18. The narration guard (`conversation/narration-guard.ts`) still holds the last finished sentence until the next one starts, so the line the model says right before a tool can be thrown away. But when the model writes nothing for 250 ms after a finished sentence, that sentence is spoken (`settle`) instead of waiting for the end of the model's stream. A one-sentence answer no longer waits for the end of the stream. A tool announced more than 250 ms after its sentence can no longer take that sentence back. With Claude the tool shows up in the stream right after the text, so nothing changes. With Codex the tool call only arrives once its arguments are written, so a line before a tool («Voy a revisar el chat») may now be spoken; it then takes the place of the acknowledgment.
+
+## Whether the voice can speak
+
+Status: *implemented*, *tested with fixtures*; the ElevenLabs check is *pending owner validation* against the real account.
+
+The owner decided on 2026-12-18 that a call only runs in JARVIS's voice: never silently in another one.
+- **Before a call.** The phone sends `voice.check`; the server answers `voice.status` (`voice/voice-health.ts`). It answers from the last refusal only the owner can fix (no credits, a rejected key) and from ElevenLabs' `GET /v1/user/subscription` (characters left, or a plan that may go over). It checks at most once a minute (15 s after a bad answer) and gives the provider 3 s. A key without permission to read the subscription leaves only the last failure to decide.
+- **When it cannot.** The web says «No puedo empezar la llamada: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando.» and opens nothing. The iPhone call asks on its own connection, so a call from Siri or a widget is checked too. It ends at once, shows the reason and, with the app in the background, leaves it as a notification. Text replies keep working.
+- **During a call.** A refusal in the middle of a reply reaches the phone as soon as it happens (`voice.status` with `available: false`), not when the model finishes. The call ends and says why. Any other synthesis failure shows «No pude decir esta respuesta; quedó escrita en el chat.» on the call screen and the call goes on.
+- **Test voice (development only).** With `VOICE_DEV_FALLBACK=1` and `NODE_ENV` other than production, `ready.capabilities.testVoice` is true. A web call can then go on without JARVIS's voice: the browser's own `speechSynthesis` says the written reply, and the call shows «Voz de prueba». In the iPhone app that call runs in the web view. The native call never plays another voice: it would need AVSpeechSynthesizer audio fed through its own player, with the same echo cancellation and barge-in, and that is not worth it for a development aid. Production refuses the setting with a warning.
+
 Measured on 2026-11-23 from the server, 3 runs each, text arriving 700 ms after the speaker opened:
 - first audio after the text: 248 ms median over HTTP, 269 ms over the socket (no difference, since HTTP reused its connection);
 - whole reply generated: 679 ms over HTTP, 517 ms over the socket.
@@ -163,6 +156,26 @@ The gain is continuity (prosody across sentences, fewer chances of gaps), not th
 - Per turn: `docker compose logs server | grep -E "turn timing|turn endpoint|backchannel|client audio|event loop"`.
 - Latency report from the database: `docker compose exec -T -e SINCE=<iso date> server node --input-type=module - < infra/scripts/voice-report.mjs`.
 - `first_text_ms` and `first_audio_ms` count from the moment the turn closed (server) or the pause was reported (phone). The silence the owner waited before that is the endpointing time in the table above.
+- What each turn records, all from the end of the owner's input: end of speech (`endpoint_reason`, `endpoint_ms` after the pause the phone reported), final transcript (`stt_ms`), first acknowledgment audio (`ack_ms`), the reply's own first audio on the server (`first_audio_ms`) and heard on the phone (`client_first_audio_ms`), first text, and the end of the turn (`ended_at`; the log line `turn timing` has `doneMs`). The native iPhone call sends the same `client.metrics` as the web since 2026-12-18.
+- `SPLIT=<iso date>` makes `voice-report.mjs` print the same report before and after a deploy.
+- `pnpm --filter @jarvis/server bench:call --runs 5` runs simulated call turns through the real server pipeline with fixture providers that copy the measured delays (STT 310 ms, first word 1.5 s, ElevenLabs 250 ms). It shows what the code adds on top of the providers, not a real latency.
+
+### Simulated before and after (2026-12-18)
+
+`bench:call`, 5 runs per scenario, on the development machine, the same delays on both sides; milliseconds from the pause the phone reports (the owner stopped 450 ms earlier), p50. Simulated with fixtures, not measured in a call.
+
+| Scenario | Turn closed, before → after | Reply audio, before → after |
+| --- | --- | --- |
+| Question, one sentence | 138 → 145 | 2445 → 2277 |
+| Question, two sentences | 183 → 139 | 2686 → 2483 |
+| Full stop, hanging word | 1819 → 597 | 4139 → 2793 |
+| Open sentence («Quiero que...») | 1815 → 1564 | 4120 → 3730 |
+| Noise, no words | 1803 → 501 | – |
+| iPhone transcribes | 25 → 49 | 2329 → 2180 |
+| iPhone text never comes | 1655 → 646 | 3966 → 2798 |
+| First turn after 30 min (summary in flight) | 112 → 212 | 6450 → 2349 |
+
+The one-sentence gain depends on how long the model's stream takes to end after its last word; the bench assumes 400 ms, which nobody has measured. Real numbers come from `voice-report.mjs` with `SPLIT` after a week of calls.
 
 ## Rollback
 
@@ -170,6 +183,8 @@ The gain is continuity (prosody across sentences, fewer chances of gaps), not th
 - The agent priority lives in `/usr/local/sbin/jarvis-agent-runner-install`. An admin must copy it again from `infra/agents/install-host-runner.sh` after changing that script, since deploys only run the installed copy.
 
 ## Not done yet
+
+- A real call on the iPhone with the 2026-12-18 changes: the voice check, the end of a call when the voice is out, the early sentences, the reply timing and the shorter waits.
 
 - Speculative Claude generation. Transcription is what waits: Whisper takes about 300 ms and now starts at 250 ms of silence, so its result arrives after the 450 ms confirmation. Starting Claude earlier would spend plan quota for no gain until transcription gets faster than the pause.
 - One Claude process for the whole call. The per-turn process is already started while the owner speaks (or while the previous reply plays): about 45 ms to init against 700 ms of model time. A permanent process would not cut a measurable amount and would need per-turn tools and policy rebuilt.

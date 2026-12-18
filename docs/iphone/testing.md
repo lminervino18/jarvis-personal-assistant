@@ -14,6 +14,7 @@
 
 - Cancelados: 32 de 95 (34 %).
 - Acuse hablado: 4 de 63 completados.
+- Hasta el 2026-12-18 «primer audio» y «oído en el teléfono» contaban el acuse hablado como primer audio, y la llamada nativa no mandaba sus tiempos. Desde ese día cuentan solo la respuesta, y la llamada nativa los manda como la web. Para comparar antes y después: `SPLIT=<fecha del deploy>` en `voice-report.mjs`.
 - Turnos de voz por día: 13, 17 y 30 entre el 21 y el 23-11; 6 en total desde el 01-12.
 
 **Avisos.**

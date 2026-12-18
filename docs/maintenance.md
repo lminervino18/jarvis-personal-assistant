@@ -23,7 +23,7 @@ What can be recovered on a normal day is small (old task workspaces, failed or r
 
 - **Protected, never touched:**
   - the databases and their `-wal`/`-shm` files, and the `pre-restore` copies;
-  - attachments, memory, the voiceprint, the welcome assets and the Claude session folder;
+  - attachments, memory, the welcome assets and the Claude session folder;
   - narrated videos, credentials and configuration;
   - active tasks and edits, Construir's checkout;
   - the current and previous deploys;

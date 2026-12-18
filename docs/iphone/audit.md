@@ -112,7 +112,7 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
   - PCM por WebSocket.
   - Whisper (Groq) en las pausas, con cierre de turno en el servidor.
   - TTS de ElevenLabs por streaming.
-  - Interrupción con atenuación y huella de voz (CAM++).
+  - Interrupción con atenuación (la huella de voz CAM++ se quitó el 2026-12-18).
   - Acuses hablados y pedido de wake lock al dictar.
 - **Línea base en producción** (`infra/scripts/voice-report.mjs`, los 95 turnos de voz desde el 21-11):
 
