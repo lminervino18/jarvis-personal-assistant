@@ -36,6 +36,8 @@ const Repo = z.object({
   name: z.string(),
 });
 const Pull = z.object({ html_url: z.string(), number: z.number() });
+const Branch = z.object({ protected: z.boolean() });
+const BranchRules = z.array(z.object({ type: z.string() }));
 
 export type GitHubRepo = z.infer<typeof Repo>;
 
@@ -111,6 +113,17 @@ export class GitHubClient {
   async createPull(token: string, fullName: string, input: { title: string; body: string; head: string; base: string }): Promise<{ url: string; number: number }> {
     const pull = Pull.parse(await this.api(token, "POST", `/repos/${fullName}/pulls`, input));
     return { url: pull.html_url, number: pull.number };
+  }
+
+  /**
+   * Whether GitHub forbids pushing straight onto `branch`: classic branch protection, or a ruleset
+   * that requires a pull request.
+   */
+  async requiresPullRequest(token: string, fullName: string, branch: string): Promise<boolean> {
+    const ref = branch.split("/").map(encodeURIComponent).join("/");
+    if (Branch.parse(await this.api(token, "GET", `/repos/${fullName}/branches/${ref}`)).protected) return true;
+    const rules = BranchRules.parse(await this.api(token, "GET", `/repos/${fullName}/rules/branches/${ref}?per_page=100`));
+    return rules.some((rule) => rule.type === "pull_request");
   }
 
   private async api(token: string, method: string, path: string, body?: unknown): Promise<unknown> {

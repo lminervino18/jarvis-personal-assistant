@@ -37,6 +37,9 @@ Título de la tarea: ${task.title}`;
 const NO_COMMANDS =
   "\n- En este entorno no podés ejecutar comandos. Verificá leyendo el código y dejá commandsRun vacío; no inventes resultados de pruebas.";
 
+const DESTINATION = `
+- Este trabajo va al repositorio de GitHub cuando el revisor lo aprueba. Ser del dueño no decide a qué rama va: deciden las instrucciones del repositorio (CLAUDE.md, AGENTS.md, CONTRIBUTING.md, README). En destination poné «base» si piden subir directo a la rama base, o «pull_request» si piden pull requests o no dicen nada, y en reason qué archivo lo dice y qué dice. Si GitHub protege la rama, va como pull request igual.`;
+
 export function executorPrompt(task: Task, spec: TaskSpec, guidance: string[], runsCommands = true): string {
   const previousWork = task.iteration > 0 ? "\n\nEl trabajo de iteraciones anteriores ya está en la carpeta actual (git log y git diff lo muestran): corregí sobre eso, no empieces de cero." : "";
   const extra = guidance.length ? `\n\nIndicaciones para esta iteración (del dueño o del revisor):\n${guidance.map((line) => `- ${line}`).join("\n")}` : "";
@@ -55,7 +58,7 @@ ${criteriaList(spec)}
 Entregables esperados:
 ${spec.deliverables.map((item) => `- ${item}`).join("\n")}${previousWork}${extra}
 
-Al terminar, corré las verificaciones que correspondan y devolvé el informe: qué cambiaste, qué comandos corriste con su código de salida real, qué entregables quedaron y en qué ruta (relativa a la carpeta actual), el estado de cada criterio con su evidencia, preguntas pendientes y aprobaciones que harían falta. Usá status "blocked" solo si no pudiste avanzar en nada.`;
+Al terminar, corré las verificaciones que correspondan y devolvé el informe: qué cambiaste, qué comandos corriste con su código de salida real, qué entregables quedaron y en qué ruta (relativa a la carpeta actual), el estado de cada criterio con su evidencia, preguntas pendientes y aprobaciones que harían falta. Usá status "blocked" solo si no pudiste avanzar en nada.${task.target?.kind === "github" ? DESTINATION : ""}`;
 }
 
 function pendingChanges(task: Task): string {

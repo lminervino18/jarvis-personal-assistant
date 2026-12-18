@@ -77,7 +77,9 @@ function world(scripts: Record<string, Script> = {}) {
     return bare;
   };
   const pulls: { repo: string; head: string; base: string }[] = [];
+  const guarded = new Set<string>();
   const github = {
+    requiresPullRequest: async (_token: string, fullName: string) => guarded.has(fullName),
     repo: async (_token: string, fullName: string) => {
       if (!origins[fullName]) throw new GitHubError("not_found", 404);
       return { full_name: fullName, html_url: `https://github.com/${fullName}`, default_branch: "main", private: true, owner: { login: fullName.split("/")[0] }, name: fullName.split("/")[1] };
@@ -100,7 +102,7 @@ function world(scripts: Record<string, Script> = {}) {
   const tasks = new TaskStore(db);
   const now = new Date("2026-12-18T10:00:00Z");
   tasks.beat(now, {});
-  const service = new BuildChatService(chats, tasks, () => now, buildRepoSource(repoProjects, () => "owner"));
+  const service = new BuildChatService(chats, tasks, () => now, buildRepoSource(repoProjects));
   const spool = { available: () => true, submit: vi.fn(), result: () => undefined } as unknown as PublicationSpool;
   const shipper = new ProjectShipper({ github, vercel: {} as VercelClient, accounts, layout, remote, projects: repoProjects });
   const taskService = new TaskService(tasks, layout, { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 }, spool, shipper);
@@ -128,11 +130,11 @@ function world(scripts: Record<string, Script> = {}) {
   };
   const publish = async (id: string) => {
     const taskId = chats.session(id).state().shipTaskId!;
-    taskService.autoPublish(now, "owner");
+    taskService.autoPublish(now);
     await vi.waitFor(() => expect(tasks.publication(taskId)?.status).toMatch(/published|failed/));
     return tasks.publication(taskId)!;
   };
-  return { root, workRoot, origin, pulls, chats, tasks, service, spool, manager, turns, logs, session, open, publish, paths: buildPaths(workRoot), checkout: (project: string) => join(layout.projectsDir, project, "repo") };
+  return { root, workRoot, origin, guarded, pulls, chats, tasks, service, spool, manager, turns, logs, session, open, publish, paths: buildPaths(workRoot), checkout: (project: string) => join(layout.projectsDir, project, "repo") };
 }
 
 function filesUnder(dir: string): string[] {
@@ -151,7 +153,7 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(await env.service.repos()).toEqual({ repos: [{ repo: "owner/app", private: true }] });
 
     const id = await env.open("owner/app");
-    expect(env.chats.get(id)).toMatchObject({ project: "gh-owner-app", repo: { repo: "owner/app", base: "main", publish: "main" } });
+    expect(env.chats.get(id)).toMatchObject({ project: "gh-owner-app", repo: { repo: "owner/app", base: "main" } });
     expect(env.service.sessions()).toEqual([expect.objectContaining({ id, project: "gh-owner-app", projectName: "owner/app" })]);
     expect(env.service.view(id).sessions?.[0]?.projectName).toBe("owner/app");
 
@@ -166,7 +168,8 @@ describe("Construir sessions on the owner's repositories", () => {
 
     const prompt = String((env.turns[0]!.options.systemPrompt as { append: string }).append);
     expect(prompt).toContain("repositorio de GitHub owner/app");
-    expect(prompt).toContain("directo a la rama main de owner/app");
+    expect(prompt).toContain("Ser de Lorenzo no decide a qué rama va");
+    expect(prompt).toContain(`en la rama ${sessionBranch(id)} y abre un pull request contra main de owner/app`);
     expect(prompt).not.toContain("El servidor y el chat de JARVIS");
     expect(env.chats.session(id).messages().at(-1)?.text).toBe("El README tiene el nombre del proyecto.");
     expect(env.chats.session(id).state()).toMatchObject({ status: "idle", work: false });
@@ -194,7 +197,7 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(files.filter((file) => leaks(readFileSync(file, "latin1")))).toEqual([]);
   });
 
-  it("publishes the owner's own repository onto its base branch through the task shipper, never the JARVIS publisher, and moves onto what it shipped", async () => {
+  it("publishes onto the base branch when the repository's instructions ask for it, through the task shipper, never the JARVIS publisher, and moves onto what it shipped", async () => {
     const env = world();
     const origin = env.origin("owner/app");
     const id = await env.open("owner/app");
@@ -203,9 +206,11 @@ describe("Construir sessions on the owner's repositories", () => {
     const worktree = env.chats.get(id)!.worktree!;
     writeFileSync(join(worktree, "feature.ts"), "export const answer = 42;\n");
 
-    expect(await env.session(id).ship({ commitTitle: "feat: add the answer", summary: "Agrega la respuesta." })).toContain("Listo: lo mandé a publicar en owner/app");
+    const reason = "CLAUDE.md: «los cambios van directo a main»";
+    expect(await env.session(id).ship({ commitTitle: "feat: add the answer", summary: "Agrega la respuesta.", destination: "base", reason })).toContain("Listo: lo mandé a publicar en owner/app");
     const task = env.tasks.require(env.chats.session(id).state().shipTaskId!);
     expect(task).toMatchObject({ status: "ready", project: "gh-owner-app", source: "build-chat", target: { kind: "github", repo: "owner/app", base: "main", branch: sessionBranch(id) } });
+    expect(task.report?.destination).toEqual({ to: "base", reason });
 
     const publication = await env.publish(id);
     expect(publication).toMatchObject({ kind: "main", status: "published" });
@@ -220,30 +225,34 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(git(worktree, "status", "--porcelain")).toBe("");
   });
 
-  it("publishes anyone else's repository as one pull request per session that every publication updates", async () => {
+  it("publishes as one pull request per session when the repository says nothing, even on the owner's own, and every publication adds to it without rewriting it", async () => {
     const env = world();
-    const origin = env.origin("empresa/app");
-    const id = await env.open("empresa/app");
-    expect(env.chats.get(id)?.repo).toEqual({ repo: "empresa/app", base: "main", publish: "pr" });
+    const origin = env.origin("owner/app");
+    const id = await env.open("owner/app");
+    expect(env.chats.get(id)?.repo).toEqual({ repo: "owner/app", base: "main" });
     env.service.request("¿Qué hay en el README?", undefined, id);
     await env.manager.tick();
     const prompt = String((env.turns[0]!.options.systemPrompt as { append: string }).append);
-    expect(prompt).toContain(`rama ${sessionBranch(id)} y abre un pull request contra main de empresa/app`);
+    expect(prompt).toContain(`rama ${sessionBranch(id)} y abre un pull request contra main de owner/app`);
     const worktree = env.chats.get(id)!.worktree!;
 
     writeFileSync(join(worktree, "one.ts"), "export const one = 1;\n");
     await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno." });
-    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published", url: "https://github.com/empresa/app/pull/1" });
-    expect(env.pulls).toEqual([{ repo: "empresa/app", head: sessionBranch(id), base: "main" }]);
+    expect(env.tasks.require(env.chats.session(id).state().shipTaskId!).report?.destination).toEqual({ to: "pull_request", reason: expect.stringContaining("no dicen") });
+    const first = await env.publish(id);
+    expect(first).toMatchObject({ kind: "pr", status: "published", url: "https://github.com/owner/app/pull/1" });
+    expect(env.pulls).toEqual([{ repo: "owner/app", head: sessionBranch(id), base: "main" }]);
     expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("init");
     await env.manager.tick();
-    expect(env.turns.at(-1)?.prompt).toContain("el pull request contra main de empresa/app está al día (https://github.com/empresa/app/pull/1)");
+    expect(env.turns.at(-1)?.prompt).toContain("el pull request contra main de owner/app está al día (https://github.com/owner/app/pull/1)");
 
     writeFileSync(join(worktree, "two.ts"), "export const two = 2;\n");
     expect(await env.session(id).ship({ commitTitle: "feat: add two", summary: "Dos." })).toContain("Listo:");
     expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
     expect(env.pulls).toHaveLength(1);
     expect(git(origin, "ls-tree", "--name-only", sessionBranch(id)).split("\n").sort()).toEqual(["README.md", "one.ts", "two.ts"]);
+    expect(git(origin, "rev-list", "--count", `${first.commitSha}..${sessionBranch(id)}`)).toBe("1");
+    expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("init");
     expect(env.spool.submit).not.toHaveBeenCalled();
   });
 
@@ -261,7 +270,7 @@ describe("Construir sessions on the owner's repositories", () => {
     git(elsewhere, "commit", "--quiet", "-am", "theirs");
     git(elsewhere, "push", "--quiet", "origin", "HEAD:main");
 
-    await env.session(id).ship({ commitTitle: "docs: say whose it is", summary: "x" });
+    await env.session(id).ship({ commitTitle: "docs: say whose it is", summary: "x", destination: "base", reason: "CONTRIBUTING.md pide push a main" });
     expect(await env.publish(id)).toMatchObject({ status: "failed", step: "apply" });
     expect(git(env.checkout("gh-owner-app"), "rev-parse", "HEAD")).toBe(git(origin, "rev-parse", "main"));
     await env.manager.tick();
@@ -271,6 +280,24 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(readFileSync(join(worktree, "README.md"), "utf8")).toContain("<<<<<<<");
     expect(await env.session(id).ship({ commitTitle: "docs: say whose it is", summary: "x" })).toContain("conflictos sin resolver en README.md");
     expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("theirs");
+  });
+
+  it("opens a pull request when GitHub protects the base branch, even if the instructions ask for a direct push", async () => {
+    const env = world();
+    const origin = env.origin("owner/app");
+    env.guarded.add("owner/app");
+    const id = await env.open("owner/app");
+    env.service.request("¿Qué hay en el README?", undefined, id);
+    await env.manager.tick();
+    writeFileSync(join(env.chats.get(id)!.worktree!, "feature.ts"), "export const answer = 42;\n");
+    await env.session(id).ship({ commitTitle: "feat: add the answer", summary: "x", destination: "base", reason: "README: push a main" });
+
+    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published", message: expect.stringContaining("protegida") });
+    expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("init");
+    expect(git(origin, "show", `${sessionBranch(id)}:feature.ts`)).toBe("export const answer = 42;");
+    await env.manager.tick();
+    expect(env.turns.at(-1)?.prompt).toContain("el pull request contra main de owner/app está al día");
+    expect(env.turns.at(-1)?.prompt).toContain("protegida");
   });
 
   it("runs sessions on two repositories at once, each from its own clone, and lets both publish", async () => {
@@ -333,7 +360,7 @@ describe("Construir's repository choices on the server", () => {
     let at = new Date("2026-12-18T10:00:00Z");
     const db = openMigratedDatabase(":memory:", workMigrations);
     const chats = new BuildChatStore(db);
-    const repos = source(async () => ({ project: "gh-owner-app", repo: { repo: "owner/app", base: "main", publish: "main" } }));
+    const repos = source(async () => ({ project: "gh-owner-app", repo: { repo: "owner/app", base: "main" } }));
     const service = new BuildChatService(chats, new TaskStore(db), () => at, repos);
     const jarvis = (await service.session({ action: "create" })).sessionId!;
     at = new Date("2026-12-18T10:05:00Z");

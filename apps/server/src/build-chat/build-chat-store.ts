@@ -82,14 +82,12 @@ export interface BuildState {
   updatedAt?: string;
 }
 
-/** One of the owner's GitHub repositories a session works on instead of JARVIS, and how its work gets there. */
+/** One of the owner's GitHub repositories a session works on instead of JARVIS. */
 export interface BuildSessionRepo {
   /** `owner/name`, as GitHub spells it. */
   repo: string;
-  /** The branch the session starts from and publishes to. */
+  /** The branch the session starts from and publishes onto, directly or through a pull request. */
   base: string;
-  /** Straight onto `base` (the owner's own repository) or as a pull request (anyone else's). */
-  publish: "main" | "pr";
 }
 
 interface SessionRow {

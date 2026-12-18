@@ -1,7 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TaskTarget } from "@jarvis/contracts";
 import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import { VercelBuildError, type VercelClient } from "../integrations/vercel/vercel-client.js";
@@ -12,14 +11,19 @@ import type { RepoProjects } from "./repo-projects.js";
 
 export type ShipKind = "pr" | "main" | "new";
 
-/** How a result ships on its own: a new project as such, the owner's own repositories onto their base branch, anyone else's as a pull request. */
-export function shipKind(target: TaskTarget, githubLogin?: string): ShipKind {
-  if (target.kind === "new") return "new";
-  const owner = target.repo.split("/")[0]?.toLowerCase();
-  return owner && owner === githubLogin?.toLowerCase() ? "main" : "pr";
+/**
+ * How a reviewed result ships on its own (owner's decision, 2026-12-18): a new project as such; an
+ * existing repository onto its base branch only when the agent reported that the repository's own
+ * instructions ask for it, and otherwise as a pull request. Owning the repository decides nothing.
+ */
+export function shipKind(task: Pick<Task, "target" | "report">): ShipKind {
+  if (task.target?.kind === "new") return "new";
+  return task.report?.destination?.to === "base" ? "main" : "pr";
 }
 
 export interface ShipResult {
+  /** How it shipped: a push onto a protected base branch becomes a pull request. */
+  kind: ShipKind;
   commit: string;
   url: string;
   message: string;
@@ -47,20 +51,41 @@ export interface ProjectShipperDeps {
   projects?: Pick<RepoProjects, "prepare">;
 }
 
+/** Where a shipment to an existing repository happens: the clone, the branch of its pull request and the reviewed patch. */
+interface RepoPlace {
+  repo: string;
+  base: string;
+  branch: string;
+  work: string;
+  patchFile: string;
+  previous?: string;
+}
+
+const isAncestor = (work: string, ancestor: string, commit: string) =>
+  git(work, ["merge-base", "--is-ancestor", ancestor, commit]).then(
+    () => true,
+    () => false,
+  );
+
 const MAX_DEPLOY_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_PATCH_BYTES = 25 * 1024 * 1024;
 
 /**
  * Takes a reviewed task out of the agents' workspace: applies the exact patch the reviewer saw to a
  * clean clone, commits it as the owner and pushes it as a pull request, onto the base branch, or as a
- * new private repository that is also deployed to Vercel. Agents never touch these credentials. After
+ * new private repository that is also deployed to Vercel. It never force-pushes: a pull request that
+ * already has a branch gets a commit on top of it. Agents never touch these credentials. After
  * shipping to a repository, shipped or not, the agents' copy of it is brought up to date, so the work
  * that follows (a Construir session's next publication) starts from what is on GitHub.
  */
 export class ProjectShipper {
   constructor(private readonly deps: ProjectShipperDeps) {}
 
-  async ship(task: Task, kind: ShipKind, commitTitle: string, onStep: (step: string) => void): Promise<ShipResult> {
+  /**
+   * Ships `task` as `kind`; a push onto a base branch that GitHub protects goes as a pull request.
+   * `previous` is the commit this task's pull request branch last got from JARVIS, when it had one.
+   */
+  async ship(task: Task, kind: ShipKind, commitTitle: string, onStep: (step: string) => void, previous?: string): Promise<ShipResult> {
     const target = task.target;
     if (!target || (kind === "new") !== (target.kind === "new")) throw new ShipError("request", "Esta tarea no se publica de esa forma.");
     const token = this.deps.accounts.token("github");
@@ -75,12 +100,17 @@ export class ProjectShipper {
       writeFileSync(patchFile, patch);
       if (target.kind === "github") {
         try {
+          const guarded = kind === "main" && (await this.protectedBase(token, target.repo, target.base));
           onStep("clone");
           await this.step("clone", "No pude clonar el repositorio.", () =>
             git(dir, ["clone", "--quiet", "--branch", target.base, "--single-branch", this.remote(target.repo), "repo"], { token }),
           );
           const branch = target.branch ?? `jarvis/tarea-${task.ref}`;
-          return await this.shipToRepo(task, kind as "pr" | "main", target.repo, target.base, branch, work, patchFile, commitTitle, token, identity, onStep);
+          const place = { repo: target.repo, base: target.base, branch, work, patchFile, previous };
+          if (kind === "main" && !guarded) return await this.shipToBase(task, place, commitTitle, token, identity, onStep);
+          const note = guarded ? ` La rama ${target.base} está protegida en GitHub y pide pull request, así que no subí directo.` : "";
+          const result = await this.shipAsPull(task, place, commitTitle, token, identity, onStep);
+          return { ...result, message: `${result.message}${note}` };
         } finally {
           await this.deps.projects?.prepare(target.repo).catch(() => undefined);
         }
@@ -91,37 +121,74 @@ export class ProjectShipper {
     }
   }
 
-  private async shipToRepo(
-    task: Task,
-    kind: "pr" | "main",
-    repo: string,
-    base: string,
-    branch: string,
-    work: string,
-    patchFile: string,
-    commitTitle: string,
-    token: string,
-    identity: GitIdentity,
-    onStep: (step: string) => void,
-  ): Promise<ShipResult> {
-    if (kind === "pr") await git(work, ["checkout", "--quiet", "-b", branch]);
-    const commit = await this.commit(work, patchFile, commitTitle, identity, onStep, true);
+  private async protectedBase(token: string, repo: string, base: string): Promise<boolean> {
+    return this.step("github", `No pude confirmar en GitHub si la rama ${base} acepta un push directo.`, () => this.deps.github.requiresPullRequest(token, repo, base));
+  }
+
+  private async shipToBase(task: Task, place: RepoPlace, commitTitle: string, token: string, identity: GitIdentity, onStep: (step: string) => void): Promise<ShipResult> {
+    const { repo, base, work } = place;
+    const commit = await this.commit(work, place.patchFile, commitTitle, identity, onStep, true);
     onStep("push");
-    const ref = kind === "pr" ? branch : base;
-    await this.step("push", kind === "pr" ? "GitHub rechazó la rama." : `GitHub rechazó el push a ${base}: puede que haya cambios nuevos o que la rama esté protegida.`, () =>
-      git(work, ["push", "--quiet", ...(kind === "pr" ? ["--force"] : []), "origin", `HEAD:refs/heads/${ref}`], { token }),
+    await this.step("push", `GitHub rechazó el push a ${base}: puede que haya cambios nuevos o que la rama esté protegida.`, () =>
+      git(work, ["push", "--quiet", "origin", `HEAD:refs/heads/${base}`], { token }),
     );
-    if (kind === "main") return { commit, url: `https://github.com/${repo}/commit/${commit}`, message: `Subí la tarea #${task.ref} a ${base} de ${repo}.` };
+    return { kind: "main", commit, url: `https://github.com/${repo}/commit/${commit}`, message: `Subí la tarea #${task.ref} a ${base} de ${repo}.` };
+  }
+
+  private async shipAsPull(task: Task, place: RepoPlace, commitTitle: string, token: string, identity: GitIdentity, onStep: (step: string) => void): Promise<ShipResult> {
+    const { repo, base, branch, work } = place;
+    const head = await this.step("clone", `No pude leer la rama ${branch} en GitHub.`, () => this.remoteBranch(work, branch, token));
+    if (!head) await git(work, ["checkout", "--quiet", "-b", branch]);
+    const commit = head ? await this.onTopOf(head, place, commitTitle, identity, onStep) : await this.commit(work, place.patchFile, commitTitle, identity, onStep, true);
+    if (commit !== head) {
+      onStep("push");
+      await this.step("push", `GitHub rechazó la rama ${branch}: puede que alguien haya subido algo justo ahora.`, () => git(work, ["push", "--quiet", "origin", `${commit}:refs/heads/${branch}`], { token }));
+    }
     onStep("pull_request");
     try {
       const pull = await this.deps.github.createPull(token, repo, { title: commitTitle, body: this.pullBody(task), head: branch, base });
-      return { commit, url: pull.url, message: `Abrí el PR #${pull.number} en ${repo} con la tarea #${task.ref}.` };
+      return { kind: "pr", commit, url: pull.url, message: `Abrí el PR #${pull.number} en ${repo} con la tarea #${task.ref}.` };
     } catch (error) {
       if (error instanceof GitHubError && error.reason === "conflict") {
-        return { commit, url: `https://github.com/${repo}/pulls`, message: `Actualicé la rama ${branch}; el PR ya estaba abierto en ${repo}.` };
+        return { kind: "pr", commit, url: `https://github.com/${repo}/pulls`, message: `Actualicé la rama ${branch}; el PR ya estaba abierto en ${repo}.` };
       }
       throw new ShipError("pull_request", "Subí la rama pero GitHub no me dejó abrir el PR.");
     }
+  }
+
+  /** The tip of `branch` on GitHub, fetched into the clone, or undefined when the branch does not exist. */
+  private async remoteBranch(work: string, branch: string, token: string): Promise<string | undefined> {
+    if (!(await git(work, ["ls-remote", "--heads", "origin", `refs/heads/${branch}`], { token })).trim()) return undefined;
+    await git(work, ["fetch", "--quiet", "origin", `refs/heads/${branch}`], { token });
+    return (await git(work, ["rev-parse", "FETCH_HEAD"])).trim();
+  }
+
+  /**
+   * The new state of a pull request whose branch already exists, as a descendant of its tip: the
+   * whole reviewed work on the latest base, committed on top of what the branch last got from JARVIS,
+   * then merged with whatever anyone else pushed there since. Nothing on the branch is rewritten; a
+   * change pushed there by someone else that collides with this one stops the shipment instead.
+   */
+  private async onTopOf(head: string, place: RepoPlace, commitTitle: string, identity: GitIdentity, onStep: (step: string) => void): Promise<string> {
+    const { work, branch, previous } = place;
+    const base = (await git(work, ["rev-parse", "HEAD"])).trim();
+    const wanted = await this.commit(work, place.patchFile, commitTitle, identity, onStep, true);
+    const tree = (await git(work, ["rev-parse", `${wanted}^{tree}`])).trim();
+    if ((await git(work, ["rev-parse", `${head}^{tree}`])).trim() === tree) return head;
+    if (!previous || !(await isAncestor(work, previous, head))) {
+      throw new ShipError("push", `La rama ${branch} ya existe en GitHub con cambios que no subió JARVIS: no la piso. Borrala o mergeala en GitHub y volvé a publicar.`);
+    }
+    const parents = (await isAncestor(work, base, previous)) ? ["-p", previous] : ["-p", previous, "-p", base];
+    const next = (await git(work, ["commit-tree", tree, ...parents, "-m", commitTitle], { identity })).trim();
+    if (previous === head) return next;
+    await git(work, ["checkout", "--quiet", "--detach", next]);
+    try {
+      await git(work, ["merge", "--quiet", "--no-ff", "--no-edit", "-m", `chore: merge the changes pushed to ${branch}`, head], { identity });
+    } catch {
+      await git(work, ["merge", "--abort"]).catch(() => "");
+      throw new ShipError("merge", `Alguien subió a la rama ${branch} cambios que chocan con este: no los pisé. Resolvelo en GitHub o pedile a la sesión que lo rehaga sobre esa rama.`);
+    }
+    return (await git(work, ["rev-parse", "HEAD"])).trim();
   }
 
   private async shipNew(
@@ -145,7 +212,7 @@ export class ProjectShipper {
     await this.step("push", "GitHub rechazó el push al repositorio nuevo.", () => git(work, ["push", "--quiet", this.remote(repo.full_name), "HEAD:refs/heads/main"], { token }));
     const vercelToken = this.deps.accounts.token("vercel");
     if (!vercelToken) {
-      return { commit, url: repo.html_url, message: `Creé el repositorio privado ${repo.full_name}. Vercel no está conectado, así que no lo publiqué en la web.` };
+      return { kind: "new", commit, url: repo.html_url, message: `Creé el repositorio privado ${repo.full_name}. Vercel no está conectado, así que no lo publiqué en la web.` };
     }
     onStep("deploy");
     const files = (await git(work, ["ls-files", "-z"]))
@@ -155,7 +222,7 @@ export class ProjectShipper {
       .filter(({ data }) => data.length <= MAX_DEPLOY_FILE_BYTES);
     try {
       const site = await this.deps.vercel.deploy(vercelToken, this.deps.accounts.get("vercel")?.detail ?? undefined, name, files, this.deps.projectsDomain);
-      return { commit, url: site.url, message: `Publiqué la tarea #${task.ref}: repositorio privado ${repo.full_name} y sitio ${site.url}.` };
+      return { kind: "new", commit, url: site.url, message: `Publiqué la tarea #${task.ref}: repositorio privado ${repo.full_name} y sitio ${site.url}.` };
     } catch (error) {
       const inspector = error instanceof VercelBuildError && error.inspectorUrl ? ` Logs: ${error.inspectorUrl}` : "";
       throw new ShipError("deploy", `Creé ${repo.full_name}, pero Vercel no pudo publicarlo.${inspector}`);

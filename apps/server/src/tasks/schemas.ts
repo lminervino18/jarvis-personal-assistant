@@ -30,6 +30,10 @@ export const ExecutionReport = z.object({
   questions: z.array(Short).max(5),
   approvalsNeeded: z.array(z.object({ kind: z.enum(["deploy", "publish", "delete", "send", "production", "other"]), description: Short })).max(3),
   commitTitle: z.string().max(100).optional().describe("Only when the project context asks for it: a one-line Conventional Commit title in English."),
+  destination: z
+    .object({ to: z.enum(["base", "pull_request"]), reason: Short })
+    .optional()
+    .describe("Only for a GitHub repository: where its own instructions say changes land, and which instruction says so. Without one it ships as a pull request."),
 });
 export type ExecutionReport = z.infer<typeof ExecutionReport>;
 

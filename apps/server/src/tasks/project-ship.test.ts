@@ -29,7 +29,7 @@ describe("shipping a project task", () => {
   it("opens the pull request in the background and shows its link on the card", async () => {
     const ship = vi.fn<ProjectShipper["ship"]>(async (_task, _kind, _title, onStep) => {
       onStep("push");
-      return { commit: "abc1234", url: "https://github.com/owner/app/pull/3", message: "Abrí el PR #3 en owner/app con la tarea #1." };
+      return { kind: "pr", commit: "abc1234", url: "https://github.com/owner/app/pull/3", message: "Abrí el PR #3 en owner/app con la tarea #1." };
     });
     const { service, store, now, taskId } = setup(ship);
     expect(service.cardFor(taskId)).toMatchObject({ target: { kind: "github", repo: "owner/app" }, status: "ready" });
@@ -37,7 +37,7 @@ describe("shipping a project task", () => {
     expect(service.decide(taskId, "ship_new", undefined, now)).toMatchObject({ ok: false });
     expect(service.decide(taskId, "ship_pr", undefined, now)).toMatchObject({ ok: true, message: expect.stringContaining("abriendo el PR") });
     await vi.waitFor(() => expect(service.cardFor(taskId)?.publication).toMatchObject({ status: "published", url: "https://github.com/owner/app/pull/3" }));
-    expect(ship).toHaveBeenCalledWith(expect.objectContaining({ id: taskId }), "pr", "feat(auth): add GitHub login", expect.any(Function));
+    expect(ship).toHaveBeenCalledWith(expect.objectContaining({ id: taskId }), "pr", "feat(auth): add GitHub login", expect.any(Function), undefined);
     expect(store.events(taskId, 3).at(-1)).toMatchObject({ kind: "published", notify: true, message: expect.stringContaining("pull/3") });
     expect(store.activePublications()).toEqual([]);
   });
@@ -52,30 +52,40 @@ describe("shipping a project task", () => {
     expect(service.decide(taskId, "ship_pr", undefined, now)).toMatchObject({ ok: true });
   });
 
-  it("ships on its own once reviewed: the owner's repositories onto main, anyone else's as a pull request, new projects with a site", async () => {
-    const ship = vi.fn<ProjectShipper["ship"]>(async () => ({ commit: "abc1234", url: "https://example.test", message: "Listo." }));
+  it("ships on its own once reviewed: onto the base branch only when the repository's instructions ask for it, as a pull request otherwise, new projects with a site", async () => {
+    const ship = vi.fn<ProjectShipper["ship"]>(async (_task, kind) => ({ kind, commit: "abc1234", url: "https://example.test", message: "Listo." }));
     const { service, store, now, taskId } = setup(ship);
-    const ready = (target: Parameters<TaskService["create"]>[0]["target"]) => {
+    const ready = (target: Parameters<TaskService["create"]>[0]["target"], destination?: { to: "base" | "pull_request"; reason: string }) => {
       const created = service.create({ title: "Otra", request: "Otro pedido largo", target }, now);
       if (!created.ok) throw new Error(created.message);
-      store.update(created.task.id, { status: "ready", phase: null, iteration: 1, evidence: store.require(taskId).evidence, report: store.require(taskId).report }, now);
+      const report = { ...store.require(taskId).report!, ...(destination ? { destination } : {}) };
+      store.update(created.task.id, { status: "ready", phase: null, iteration: 1, evidence: store.require(taskId).evidence, report }, now);
       return created.task.id;
     };
-    const foreign = ready({ kind: "github", repo: "empresa/app", base: "develop" });
+    const direct = ready({ kind: "github", repo: "empresa/app", base: "develop" }, { to: "base", reason: "CONTRIBUTING.md: «pusheá directo a develop»" });
     const fresh = ready({ kind: "new", name: "mi-app" });
 
-    service.autoPublish(now, "Owner");
+    service.autoPublish(now);
     await vi.waitFor(() => expect(ship).toHaveBeenCalledTimes(1));
-    expect(ship.mock.calls[0]?.[1]).toBe("main");
+    expect(ship.mock.calls[0]?.[1]).toBe("pr");
     await vi.waitFor(() => expect(service.cardFor(taskId)?.publication?.status).toBe("published"));
 
-    service.autoPublish(now, "Owner");
-    await vi.waitFor(() => expect(service.cardFor(foreign)?.publication?.status).toBe("published"));
-    service.autoPublish(now, "Owner");
+    service.autoPublish(now);
+    await vi.waitFor(() => expect(service.cardFor(direct)?.publication?.status).toBe("published"));
+    service.autoPublish(now);
     await vi.waitFor(() => expect(service.cardFor(fresh)?.publication?.status).toBe("published"));
-    expect(ship.mock.calls.map((call) => call[1])).toEqual(["main", "pr", "new"]);
+    expect(ship.mock.calls.map((call) => call[1])).toEqual(["pr", "main", "new"]);
 
-    service.autoPublish(now, "Owner");
+    service.autoPublish(now);
     expect(ship).toHaveBeenCalledTimes(3);
+  });
+
+  it("records a push onto a protected branch as the pull request it became", async () => {
+    const ship = vi.fn<ProjectShipper["ship"]>(async () => ({ kind: "pr", commit: "abc1234", url: "https://github.com/owner/app/pull/4", message: "Abrí el PR #4. La rama main está protegida." }));
+    const { service, now, taskId } = setup(ship);
+    service.decide(taskId, "ship_main", undefined, now);
+    await vi.waitFor(() => expect(service.cardFor(taskId)?.publication).toMatchObject({ status: "published", url: "https://github.com/owner/app/pull/4" }));
+    expect(ship.mock.calls[0]?.[1]).toBe("main");
+    expect(service.cardFor(taskId)?.publication?.message).toContain("protegida");
   });
 });

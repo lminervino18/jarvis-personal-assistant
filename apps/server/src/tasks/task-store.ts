@@ -89,6 +89,8 @@ export interface Publication {
 
 export interface PublicationPatch {
   status: PublicationStatus;
+  /** How a project publication really shipped, when it differs from what was asked. */
+  kind?: PublicationKind;
   step?: string;
   commitSha?: string;
   message?: string;
@@ -648,14 +650,27 @@ export class TaskStore {
     return rows.map(toPublication);
   }
 
+  /** The commit the pull request branch `branch` of `repo` last got from a publication, if any. */
+  lastShipped(repo: string, branch: string): string | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT p.commit_sha FROM task_publications p JOIN tasks t ON t.id = p.task_id
+         WHERE p.status = 'published' AND p.kind = 'pr' AND p.commit_sha IS NOT NULL
+         AND json_extract(t.target_json, '$.repo') = ? AND json_extract(t.target_json, '$.branch') = ?
+         ORDER BY p.updated_at DESC, p.rowid DESC LIMIT 1`,
+      )
+      .get(repo, branch) as { commit_sha: string } | undefined;
+    return row?.commit_sha;
+  }
+
   /** Moves a publication forward; a finished one never changes again. */
   updatePublication(id: string, patch: PublicationPatch, now: Date): boolean {
     const result = this.db
       .prepare(
-        `UPDATE task_publications SET status = ?, step = ?, commit_sha = COALESCE(?, commit_sha), message = ?, url = COALESCE(?, url), updated_at = ?
+        `UPDATE task_publications SET status = ?, kind = COALESCE(?, kind), step = ?, commit_sha = COALESCE(?, commit_sha), message = ?, url = COALESCE(?, url), updated_at = ?
          WHERE id = ? AND status IN ('queued', 'running')`,
       )
-      .run(patch.status, patch.step ?? null, patch.commitSha ?? null, patch.message ?? null, patch.url ?? null, now.toISOString(), id);
+      .run(patch.status, patch.kind ?? null, patch.step ?? null, patch.commitSha ?? null, patch.message ?? null, patch.url ?? null, now.toISOString(), id);
     return result.changes > 0;
   }
 }

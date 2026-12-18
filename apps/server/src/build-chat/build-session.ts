@@ -86,7 +86,10 @@ const CodexBuildOutput = z.object({ answer: z.string().max(4000) });
 const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.string().max(500)).max(20) });
 const BuildStepsInput = z.object({ steps: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "completed"]) })).min(1).max(30) });
 const ServerInput = z.object({ accion: z.enum(OPS_ACTIONS), servicio: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), desde: z.string().regex(/^\d{1,4}[smhd]$/).optional(), lineas: z.number().int().min(1).max(2000).optional(), base: z.enum(["jarvis", "trabajo"]).optional(), sql: z.string().min(1).max(4000).optional(), buscar: z.string().max(200).optional(), limite: z.number().int().min(1).max(500).optional() });
-const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000) });
+const Destination = z.enum(["base", "pull_request"]);
+const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000), destination: Destination.optional(), reason: z.string().max(400).optional() });
+type ShipInput = z.infer<typeof PublishInput>;
+const NO_INSTRUCTIONS = "Las instrucciones del repositorio no dicen cómo entran los cambios.";
 const AskInput = z.object({
   pregunta: z.string().min(1).max(600).describe("La pregunta, corta y en palabras para Lorenzo"),
   opciones: z.array(z.string().min(1).max(120)).min(2).max(4).describe("De 2 a 4 respuestas posibles, cada una de pocas palabras"),
@@ -693,7 +696,7 @@ export class BuildSession {
       },
     };
     const publish: AgentDynamicTool = {
-      name: "publicar", description: "Revisa en una copia aislada y publica el cambio con un Conventional Commit; no publica si el revisor falla", inputSchema: jsonSchemaOf(PublishInput),
+      name: "publicar", description: `Revisa en una copia aislada y publica el cambio con un Conventional Commit; no publica si el revisor falla.${this.deps.repo ? ` ${publishDescription(this.deps.repo)}` : ""}`, inputSchema: jsonSchemaOf(PublishInput),
       invoke: async (raw) => {
         if (controller.signal.aborted || this.deps.store.state().stopRequested) return codexText("La sesión está detenida; no voy a publicar.", false);
         const parsed = PublishInput.safeParse(raw);
@@ -907,15 +910,17 @@ export class BuildSession {
   }
 
   private options(base: string, resume: string | undefined): Options {
-    const publish = tool(
-      "publicar",
-      publishDescription(this.deps.repo),
-      {
-        commitTitle: z.string().max(100).describe("Título Conventional Commit en inglés, de una línea, por ejemplo «feat(transfers): select several files and download them as a zip»"),
-        summary: z.string().max(2000).describe("Qué cambia, en castellano y sin código, para el registro"),
-      },
-      async (input) => text(await this.ship(input)),
-    );
+    const shape = {
+      commitTitle: z.string().max(100).describe("Título Conventional Commit en inglés, de una línea, por ejemplo «feat(transfers): select several files and download them as a zip»"),
+      summary: z.string().max(2000).describe("Qué cambia, en castellano y sin código, para el registro"),
+    };
+    const where = {
+      destination: Destination.describe("«base» si las instrucciones del repositorio piden subir directo a la rama base; «pull_request» si piden pull requests o no dicen nada"),
+      reason: z.string().min(1).max(400).describe("Qué archivo del repositorio lo dice y qué dice, o que no dice nada"),
+    };
+    const publish = this.deps.repo
+      ? tool("publicar", publishDescription(this.deps.repo), { ...shape, ...where }, async (input) => text(await this.ship(input)))
+      : tool("publicar", publishDescription(), shape, async (input) => text(await this.ship(input)));
     const steps = tool(
       "pasos",
       "La barra de progreso que ve Lorenzo en Construir: la lista completa de pasos del pedido, cada uno pendiente, en curso o hecho. Llamala al empezar a construir algo y cada vez que termines o empieces un paso, siempre con la lista entera. No la uses para contestar una pregunta.",
@@ -1026,13 +1031,17 @@ export class BuildSession {
     return ASKED;
   }
 
-  /** The `publicar` tool: one session of the project at a time turns its change into a reviewed-and-ready task the server publishes. */
-  ship(input: { commitTitle: string; summary: string }): Promise<string> {
+  /**
+   * The `publicar` tool: one session of the project at a time turns its change into a reviewed-and-ready
+   * task the server publishes. On a repository, `destination` is where its own instructions say changes
+   * land; without it the change goes as a pull request.
+   */
+  ship(input: ShipInput): Promise<string> {
     const run = () => this.shipNow(input);
     return this.deps.publishLock ? this.deps.publishLock(run) : run();
   }
 
-  private async shipNow(input: { commitTitle: string; summary: string }): Promise<string> {
+  private async shipNow(input: ShipInput): Promise<string> {
     const { store, tasks, layout, workspace } = this.deps;
     const state = store.state();
     if (publishing(state)) return "Ya hay una publicación en curso: esperá el aviso de cómo terminó.";
@@ -1062,7 +1071,8 @@ export class BuildSession {
     mkdirSync(folder, { recursive: true });
     const diffPath = join(folder, "publish.patch");
     writeFileSync(diffPath, patch);
-    const report: ExecutionReport = { status: "done", summary: input.summary, changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [], commitTitle: input.commitTitle.trim() };
+    const destination = repo ? { destination: { to: input.destination ?? "pull_request", reason: (input.reason?.trim() || NO_INSTRUCTIONS).slice(0, 400) } } : {};
+    const report: ExecutionReport = { status: "done", summary: input.summary, changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [], commitTitle: input.commitTitle.trim(), ...destination };
     tasks.update(task.id, { status: "ready", iteration: 1, report, evidence: { iteration: 1, changedFiles: files.slice(0, 200), diffStat: stat.slice(-2000), diffPath }, finishedAt: now.toISOString() }, now, ["queued"]);
     this.markWork();
     store.update({ shipTaskId: task.id, publishWaiting: false }, now);
@@ -1099,8 +1109,9 @@ export class BuildSession {
   private landed(publication: Publication, taskId: string): string {
     const commit = publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : "";
     const repo = this.deps.repo;
-    if (repo && publication.kind === "pr") return `el pull request contra ${repo.base} de ${repo.repo} está al día${publication.url ? ` (${publication.url})` : ""}.`;
-    if (repo) return `ya está en la rama ${repo.base} de ${repo.repo}${commit}.`;
+    const said = publication.message ? ` ${publication.message}` : "";
+    if (repo && publication.kind === "pr") return `el pull request contra ${repo.base} de ${repo.repo} está al día${publication.url ? ` (${publication.url})` : ""}.${said}`;
+    if (repo) return `ya está en la rama ${repo.base} de ${repo.repo}${commit}.${said}`;
     const native = this.deps.tasks.get(taskId)?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
     if (!native) return `ya está en producción${commit}.`;
     return `el servidor ya está en producción${commit}. La versión de iPhone todavía tiene que pasar las pruebas de GitHub, la firma y el procesamiento de Apple. No se confirmó su llegada a TestFlight y el cambio todavía no está instalado.`;

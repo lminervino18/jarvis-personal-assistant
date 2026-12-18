@@ -253,9 +253,11 @@ export class TaskService {
       step = next;
       this.store.updatePublication(publication.id, { status: "running", step }, new Date());
     };
+    const target = task.target;
+    const previous = target?.kind === "github" && target.branch ? this.store.lastShipped(target.repo, target.branch) : undefined;
     try {
-      const result = await shipper.ship(task, publication.kind as ShipKind, publication.commitTitle, onStep);
-      this.finishPublication(publication, task, { status: "published", step: "done", commitSha: result.commit, url: result.url, message: result.message }, new Date());
+      const result = await shipper.ship(task, publication.kind as ShipKind, publication.commitTitle, onStep, previous);
+      this.finishPublication(publication, task, { status: "published", kind: result.kind, step: "done", commitSha: result.commit, url: result.url, message: result.message }, new Date());
     } catch (error) {
       const message = error instanceof ShipError ? error.message : "Falló la publicación.";
       this.finishPublication(publication, task, { status: "failed", step: error instanceof ShipError ? error.step : step, message }, new Date());
@@ -264,18 +266,18 @@ export class TaskService {
 
   /**
    * Publishes what the reviewer approved without waiting for a tap, by the owner's decision: build
-   * tasks go to production, new projects get a repository and a site, and repository work goes
-   * straight onto the owner's own repositories or as a pull request to anyone else's. One at a
-   * time per family; the rest wait for the next call.
+   * tasks go to production, new projects get a repository and a site, and repository work goes onto
+   * the base branch when the repository's own instructions ask for it, or as a pull request (owner's
+   * decision, 2026-12-18). One at a time per family; the rest wait for the next call.
    */
-  autoPublish(now: Date, githubLogin?: string): void {
+  autoPublish(now: Date): void {
     for (const task of this.store.readyToPublish()) {
       if (task.project === BUILD_PROJECT) {
         if (this.spool?.available()) this.publish(task.id, now);
         continue;
       }
       if (!task.target || !this.shipper) continue;
-      this.ship(task, shipKind(task.target, githubLogin), now);
+      this.ship(task, shipKind(task), now);
     }
   }
 
@@ -302,7 +304,7 @@ export class TaskService {
   private finishPublication(
     publication: Publication,
     task: Task | undefined,
-    patch: { status: "published" | "failed"; step?: string; commitSha?: string; message?: string; url?: string },
+    patch: { status: "published" | "failed"; kind?: ShipKind; step?: string; commitSha?: string; message?: string; url?: string },
     now: Date,
   ): void {
     if (!this.store.updatePublication(publication.id, patch, now) || !task) return;

@@ -35,7 +35,7 @@ function context(repo: string, base: string): string {
   return [
     `Repositorio de GitHub ${repo} (rama ${base}).`,
     "",
-    "- Trabajá sobre esta copia. No hagas push ni crees ramas: el dueño publica el resultado con un botón, como PR o en la rama base.",
+    "- Trabajá sobre esta copia. No hagas push ni crees ramas: JARVIS publica el resultado cuando el revisor lo aprueba, como pull request salvo que las instrucciones del repositorio pidan subir directo a la rama base.",
     "- Seguí las convenciones del repositorio: README, CONTRIBUTING, CLAUDE.md o AGENTS.md si existen, el estilo del código y sus tests.",
     "- Instalá las dependencias con el gestor que usa el repo (por su lockfile) y corré sus tests o su build antes de terminar.",
     "- No subas secretos ni archivos `.env`.",

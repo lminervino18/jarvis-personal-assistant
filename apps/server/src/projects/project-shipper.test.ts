@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GitHubClient } from "../integrations/github/github-client.js";
+import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import type { DeployFile, VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
-import { ProjectShipper, type ProjectShipperDeps } from "./project-shipper.js";
+import { ProjectShipper, shipKind, type ProjectShipperDeps } from "./project-shipper.js";
 import { parseRepo, projectSlug } from "./repo-projects.js";
 
 const run = (cwd: string, ...args: string[]) =>
@@ -68,13 +68,19 @@ function task(target: Task["target"]): Task {
   };
 }
 
-function shipper(patch: string, remote: (repo: string) => string, options: { vercel?: boolean; deployed?: DeployFile[]; projects?: ProjectShipperDeps["projects"] } = {}) {
-  const pulls: unknown[] = [];
+function shipper(
+  patch: string | (() => string),
+  remote: (repo: string) => string,
+  options: { vercel?: boolean; deployed?: DeployFile[]; projects?: ProjectShipperDeps["projects"]; protected?: boolean } = {},
+) {
+  const pulls: { repo: string; input: { head: string } }[] = [];
   const github = {
     profile: async () => ({ login: "owner", id: 7 }),
-    createPull: async (_token: string, repo: string, input: unknown) => {
+    requiresPullRequest: async () => options.protected ?? false,
+    createPull: async (_token: string, repo: string, input: { head: string }) => {
+      if (pulls.some((pull) => pull.repo === repo && pull.input.head === input.head)) throw new GitHubError("conflict", 422);
       pulls.push({ repo, input });
-      return { url: `https://github.com/${repo}/pull/1`, number: 1 };
+      return { url: `https://github.com/${repo}/pull/${pulls.length}`, number: pulls.length };
     },
     createRepo: async (_token: string, input: { name: string }) => ({ full_name: `owner/${input.name}`, html_url: `https://github.com/owner/${input.name}` }),
   } as unknown as GitHubClient;
@@ -88,7 +94,8 @@ function shipper(patch: string, remote: (repo: string) => string, options: { ver
     token: (provider: string) => (provider === "github" ? "token" : options.vercel ? "vercel-token" : undefined),
     get: () => ({ detail: "team_1" }),
   } as unknown as ServiceAccountStore;
-  return { pulls, shipper: new ProjectShipper({ github, vercel, accounts, layout: { patch: () => patch }, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}) }) };
+  const layout = { patch: () => (typeof patch === "string" ? patch : patch()) };
+  return { pulls, shipper: new ProjectShipper({ github, vercel, accounts, layout, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}) }) };
 }
 
 /** What the agents leave in a new project: every file is new, against an empty baseline. */
@@ -118,11 +125,21 @@ describe("ProjectShipper", () => {
     expect(steps).toEqual(["clone", "apply", "push", "pull_request"]);
   });
 
-  it("pushes straight onto the base branch when the owner chose main", async () => {
+  it("pushes straight onto the base branch when asked and GitHub does not protect it", async () => {
     const { origin, patch } = setup();
     const result = await shipper(patch, () => origin).shipper.ship(task({ kind: "github", repo: "owner/app", base: "main" }), "main", "feat: add the feature", () => {});
+    expect(result.kind).toBe("main");
     expect(result.url).toMatch(/^https:\/\/github\.com\/owner\/app\/commit\/[0-9a-f]{40}$/);
     expect(authorOf(origin, "main")).toBe("owner <7+owner@users.noreply.github.com>|feat: add the feature|");
+  });
+
+  it("opens a pull request instead when GitHub protects the base branch or requires pull requests", async () => {
+    const { origin, patch } = setup();
+    const { shipper: ship, pulls } = shipper(patch, () => origin, { protected: true });
+    const result = await ship.ship(task({ kind: "github", repo: "owner/app", base: "main" }), "main", "feat: add the feature", () => {});
+    expect(result).toMatchObject({ kind: "pr", url: "https://github.com/owner/app/pull/1", message: expect.stringContaining("protegida") });
+    expect(run(origin, "log", "-1", "--format=%s", "main").trim()).toBe("init");
+    expect(pulls).toEqual([{ repo: "owner/app", input: expect.objectContaining({ head: "jarvis/tarea-7", base: "main" }) }]);
   });
 
   it("creates a new repository, pushes main and deploys its files to the project's subdomain", async () => {
@@ -158,6 +175,101 @@ describe("ProjectShipper", () => {
     await expect(shipper(patch, () => origin).shipper.ship(task({ kind: "github", repo: "owner/app", base: "main" }), "new", "feat: x", () => {})).rejects.toThrow(
       "no se publica de esa forma",
     );
+  });
+});
+
+/** Commits `files` onto `branch` of the origin, as someone working on GitHub would. */
+function pushAs(root: string, origin: string, branch: string, files: Record<string, string>, message: string): string {
+  const dir = mkdtempSync(join(root, "elsewhere-"));
+  run(dir, "clone", "--quiet", "--branch", branch, origin, ".");
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  run(dir, "add", "-A");
+  run(dir, "commit", "--quiet", "-m", message);
+  run(dir, "push", "--quiet", "origin", `HEAD:${branch}`);
+  return run(dir, "rev-parse", "HEAD").trim();
+}
+
+/** A Construir session's whole work against the latest base: what each of its publications carries. */
+function sessionWork(root: string, origin: string, files: Record<string, string>): string {
+  const dir = mkdtempSync(join(root, "session-"));
+  run(dir, "clone", "--quiet", "--branch", "main", origin, ".");
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  run(dir, "add", "-A");
+  return run(dir, "diff", "--binary", "--cached");
+}
+
+const BRANCH = "jarvis/construir-abc";
+const target = { kind: "github" as const, repo: "owner/app", base: "main", branch: BRANCH };
+const isAncestor = (origin: string, ancestor: string, ref: string) => {
+  try {
+    run(origin, "merge-base", "--is-ancestor", ancestor, ref);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+describe("ProjectShipper on a pull request that already has a branch", () => {
+  it("adds a commit on top of the branch without force-pushing, keeps what others pushed there and keeps the pull request's diff to the session's work", async () => {
+    const { root, origin } = setup();
+    let patch = sessionWork(root, origin, { "one.ts": "export const one = 1;\n" });
+    const { shipper: ship, pulls } = shipper(() => patch, () => origin);
+    const first = await ship.ship(task(target), "pr", "feat: add one", () => {});
+    const reviewer = pushAs(root, origin, BRANCH, { "reviewer.ts": "export const note = 'sugerencia';\n" }, "Apply suggestion from review");
+    pushAs(root, origin, "main", { "other.ts": "export const other = true;\n" }, "feat: someone else's change");
+
+    patch = sessionWork(root, origin, { "one.ts": "export const one = 11;\n", "two.ts": "export const two = 2;\n" });
+    const second = await ship.ship(task(target), "pr", "feat: add two", () => {}, first.commit);
+
+    expect(second).toMatchObject({ kind: "pr", message: expect.stringContaining("el PR ya estaba abierto") });
+    expect(run(origin, "rev-parse", BRANCH).trim()).toBe(second.commit);
+    expect(isAncestor(origin, first.commit, BRANCH)).toBe(true);
+    expect(isAncestor(origin, reviewer, BRANCH)).toBe(true);
+    expect(run(origin, "show", `${BRANCH}:one.ts`)).toBe("export const one = 11;\n");
+    expect(run(origin, "show", `${BRANCH}:reviewer.ts`)).toContain("sugerencia");
+    expect(run(origin, "diff", "--name-only", `main...${BRANCH}`).split("\n").filter(Boolean).sort()).toEqual(["one.ts", "reviewer.ts", "two.ts"]);
+    expect(pulls).toHaveLength(1);
+    expect(run(origin, "log", "--format=%s", BRANCH).split("\n").filter(Boolean)).toEqual(expect.arrayContaining(["feat: add one", "feat: add two", "Apply suggestion from review"]));
+  });
+
+  it("stops without touching the branch when someone pushed a change there that collides with this one", async () => {
+    const { root, origin } = setup();
+    let patch = sessionWork(root, origin, { "one.ts": "export const one = 1;\n" });
+    const { shipper: ship } = shipper(() => patch, () => origin);
+    const first = await ship.ship(task(target), "pr", "feat: add one", () => {});
+    const theirs = pushAs(root, origin, BRANCH, { "one.ts": "export const one = 100;\n" }, "fix: their one");
+
+    patch = sessionWork(root, origin, { "one.ts": "export const one = 11;\n" });
+    await expect(ship.ship(task(target), "pr", "fix: our one", () => {}, first.commit)).rejects.toMatchObject({ step: "merge", message: expect.stringContaining("no los pisé") });
+    expect(run(origin, "rev-parse", BRANCH).trim()).toBe(theirs);
+  });
+
+  it("never takes over a branch it did not push, and shipping the same change again pushes nothing", async () => {
+    const { root, origin, patch } = setup();
+    run(origin, "branch", BRANCH, "main");
+    const foreign = pushAs(root, origin, BRANCH, { "x.ts": "export const x = 0;\n" }, "feat: someone else's branch");
+    const { shipper: ship } = shipper(patch, () => origin);
+    await expect(ship.ship(task(target), "pr", "feat: add the feature", () => {})).rejects.toMatchObject({ step: "push", message: expect.stringContaining("no la piso") });
+    expect(run(origin, "rev-parse", BRANCH).trim()).toBe(foreign);
+
+    run(origin, "branch", "-D", BRANCH);
+    const first = await ship.ship(task(target), "pr", "feat: add the feature", () => {});
+    const steps: string[] = [];
+    const again = await ship.ship(task(target), "pr", "feat: add the feature", (step) => steps.push(step));
+    expect(again.commit).toBe(first.commit);
+    expect(steps).not.toContain("push");
+    expect(run(origin, "rev-parse", BRANCH).trim()).toBe(first.commit);
+  });
+});
+
+describe("where a reviewed result ships", () => {
+  it("goes onto the base branch only when the agent reported that the repository asks for it", () => {
+    const github = { kind: "github" as const, repo: "owner/app", base: "main" };
+    const report = (to?: "base" | "pull_request") => ({ ...task(github).report!, ...(to ? { destination: { to, reason: "CLAUDE.md" } } : {}) });
+    expect(shipKind({ target: github, report: report() })).toBe("pr");
+    expect(shipKind({ target: github, report: report("pull_request") })).toBe("pr");
+    expect(shipKind({ target: github, report: report("base") })).toBe("main");
+    expect(shipKind({ target: { kind: "new", name: "mi-app" }, report: report("base") })).toBe("new");
   });
 });
 

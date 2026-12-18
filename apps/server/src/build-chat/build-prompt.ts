@@ -9,7 +9,7 @@ export interface BuildPlace {
   setup?: string;
 }
 
-/** A session on one of the owner's repositories: the repository, how it publishes and the branch of its pull request. */
+/** A session on one of the owner's repositories: the repository, its base branch and the branch of its pull requests. */
 export interface BuildPromptRepo extends BuildSessionRepo {
   branch: string;
 }
@@ -29,24 +29,23 @@ function checks(repo: BuildPromptRepo | undefined): string {
   return repo ? "los chequeos del repositorio (los tests, el lint y el build que indiquen su README, su CLAUDE.md o su package.json) hasta que pasen" : "`pnpm check` (lint, typecheck, tests y build) hasta que pase entero";
 }
 
+/** How a repository session picks where its work lands (owner's decision, 2026-12-18). */
+const DESTINATION =
+  "Ser de Lorenzo no decide a qué rama va: deciden las instrucciones del repositorio. Antes de publicar, leé lo que dicen su CLAUDE.md, AGENTS.md, CONTRIBUTING.md o README sobre cómo entran los cambios y pasale a publicar destination «base» si piden subir directo a la rama base, o «pull_request» si piden pull requests o no dicen nada, con reason: qué archivo lo dice y qué dice (o que no dicen nada). No preguntes por esto. Si GitHub protege la rama base o exige pull requests, va como pull request aunque pidas «base».";
+
 function publishing(repo: BuildPromptRepo | undefined, prefix: string): string {
   const title = `Publicá con la herramienta ${prefix}publicar, con un título Conventional Commit en inglés de una línea.`;
   if (!repo) {
     return `${title} El publicador vuelve a chequear, commitea como Lorenzo, sube a GitHub y despliega. Se publica de a una sesión: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto se publicó otra versión, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.`;
   }
-  const where =
-    repo.publish === "main"
-      ? `JARVIS lo commitea como Lorenzo y lo sube directo a la rama ${repo.base} de ${repo.repo} (es un repositorio suyo). No hay despliegue aparte: si el repositorio se despliega solo desde esa rama, lo hace su propia integración.`
-      : `JARVIS lo commitea como Lorenzo, lo sube a la rama ${repo.branch} y abre un pull request contra ${repo.base} de ${repo.repo} (no es un repositorio suyo). Cada publicación de esta sesión actualiza ese mismo pull request con todo el trabajo de la sesión; quien lo mantiene lo revisa y lo mergea.`;
-  return `${title} ${where} Se publica de a una sesión por repositorio: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto cambió la rama ${repo.base}, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.`;
+  return `${title} ${DESTINATION} Con «pull_request», JARVIS lo commitea como Lorenzo en la rama ${repo.branch} y abre un pull request contra ${repo.base} de ${repo.repo}; cada publicación de esta sesión suma un commit a esa rama y actualiza el mismo pull request, sin reescribir lo que haya. Con «base», lo sube directo a ${repo.base}; no hay despliegue aparte: si el repositorio se despliega solo desde esa rama, lo hace su propia integración. Se publica de a una sesión por repositorio: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto cambió la rama ${repo.base}, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.`;
 }
 
 /** What the `publicar` tool says it does, for JARVIS or for `repo`. */
 export function publishDescription(repo?: BuildPromptRepo): string {
   const rules = "Usala solo con los chequeos en verde y el revisor conforme. Una publicación a la vez: el resultado llega después como aviso del sistema.";
   if (!repo) return `Publica en producción el cambio que hay en la carpeta: el publicador lo vuelve a chequear, lo commitea con este título, lo sube a GitHub y lo despliega. ${rules}`;
-  const where = repo.publish === "main" ? `lo sube a la rama ${repo.base}` : `lo sube a la rama ${repo.branch} y abre o actualiza el pull request contra ${repo.base}`;
-  return `Publica en ${repo.repo} el cambio que hay en la carpeta: JARVIS lo commitea con este título como Lorenzo y ${where}. ${rules}`;
+  return `Publica en ${repo.repo} el cambio que hay en la carpeta: JARVIS lo commitea con este título como Lorenzo y lo sube directo a ${repo.base} (destination «base») o a la rama ${repo.branch} con un pull request contra ${repo.base} (destination «pull_request»), según digan las instrucciones del repositorio. ${rules}`;
 }
 
 function serverSection(prefix: string): string {

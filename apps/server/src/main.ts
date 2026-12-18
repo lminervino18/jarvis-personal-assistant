@@ -290,9 +290,9 @@ if (config.tasks?.publish) {
     }
   }, OPS_RELAY_MS).unref();
 }
-if (tasks) setInterval(() => tasks.autoPublish(new Date(), connections.accounts?.get("github")?.account), PUBLICATION_SYNC_MS).unref();
+if (tasks) setInterval(() => tasks.autoPublish(new Date()), PUBLICATION_SYNC_MS).unref();
 services.tasks = tasks;
-const buildRepos = repoProjects ? buildRepoSource(repoProjects, () => connections.accounts?.get("github")?.account) : undefined;
+const buildRepos = repoProjects ? buildRepoSource(repoProjects) : undefined;
 const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb), undefined, buildRepos) : undefined;
 const buildWatch = buildChat ? new BuildWatch(() => buildChat.version()) : undefined;
 if (workDb && buildChat && config.tasks?.publish && config.env === "production") {
