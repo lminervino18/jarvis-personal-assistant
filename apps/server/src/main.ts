@@ -64,6 +64,7 @@ import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { bearerToken, registerDeviceRoutes } from "./devices/device-gateway.js";
 import { ContactStore } from "./agenda/contacts-store.js";
 import { registerContactRoutes } from "./agenda/contacts-routes.js";
+import { registerCalendarRoutes } from "./agenda/calendar-routes.js";
 import { DeviceStore } from "./devices/device-store.js";
 import { createGmailIntegration } from "./integrations/gmail/setup.js";
 import { LeadHunter } from "./clients/lead-hunter.js";
@@ -751,6 +752,7 @@ const app = await buildApp({
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerWorkRoutes(instance, helpers, workBoard);
+    registerCalendarRoutes(instance, helpers, new CalendarStore(db));
     registerContactRoutes(instance, helpers, new ContactStore(db));
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
     registerDeviceRoutes(instance, helpers, {
