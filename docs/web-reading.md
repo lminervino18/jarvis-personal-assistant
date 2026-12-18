@@ -24,6 +24,16 @@ In Configuración → Conexiones → Mercado Libre on iPhone, connect manually a
 
 Validation: the parsers, the shortlist, the verification step, the phone's extraction script (run in Node with a fake DOM) and the card are tested with synthetic fixtures (`apps/server/fixtures/synthetic/market`). The markup they read is Mercado Libre's as of December 2026 and was not checked against a live search from this work: a real search on the iPhone and on the server is pending, and selectors may need adjusting when Mercado Libre changes its pages. Native login and extraction pending hardware.
 
+## Link previews in the chat
+
+Implemented and tested with fixtures (2026-12-18).
+
+Below a finished assistant message, the web shows up to two compact cards for the first distinct links JARVIS wrote in its own words, bare or as Markdown (`previewableLinks` in `apps/web/src/conversation/markdown.tsx`). Links in code, in texts ready to send, in mails and to the app itself get no card. A card shows the host the link ends up on (with the page's site name), the title, a short description and a small picture, plus «Abrir», «Copiar link» and «Compartir», which always use the link as written. It is asked for only once the message has finished arriving and comes near the screen, takes no room until it arrives and fades in. When there is no preview, nothing changes: the link stays in the text.
+
+`GET /api/link-preview?url=` (owner only, `web/link-preview.ts` and `link-preview-routes.ts`) fetches the page with `safeFetch` (5 s, 512 KB, up to 4 redirects) and keeps only what the page declares: `og:title`, then `twitter:title`, then `<title>`; `og:description`, then `twitter:description` or the plain description; `og:site_name`; and `og:image` only when it is an absolute https address. Error statuses, files that are not HTML, pages without a title and bot walls give nothing (204). Results are kept in memory for 24 hours, and a link that gave nothing for 1 hour. Links that may do something just by being opened are never fetched: one-time logins, unsubscribes, confirmations, resets, tokens in the query, and long random-looking codes such as those of tracking links.
+
+The picture is served by the server at `/api/link-preview/image/:id`, so the CSP stays as it is. Only pictures a preview found have an id; each is fetched with the same `safeFetch` checks (5 s, 2 MB) and served only as JPEG, PNG, GIF, WebP or AVIF, never SVG.
+
 ## When a site blocks
 
 The result says why in plain words (anti-bot protection, login, 403, rate limit, 404, site down), whether the external browser was tried too, and the assistant tells the owner and offers to take the text or a screenshot from them. It never invents content.
