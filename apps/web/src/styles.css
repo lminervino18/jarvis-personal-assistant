@@ -1959,6 +1959,10 @@ button {
   padding-bottom: 8px;
 }
 
+.keyboard-open .build-session-bar {
+  display: none;
+}
+
 .composer {
   flex-wrap: wrap;
 }
@@ -2976,19 +2980,180 @@ button {
 
 .build-option {
   min-height: 36px;
+  font-size: 15px;
+}
+
+/* Construir: sessions as tabs, with the same surfaces, tones and dots as Configuración. */
+.build-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+}
+
+.build-embedded .build-tabs-row,
+.build-embedded .build-session-bar {
+  padding-inline: var(--column);
+}
+
+.build-tabs {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.build-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.build-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  max-width: 200px;
+  min-height: 36px;
   padding: 0 14px;
-  border: 0.5px solid var(--glass-edge);
-  border-radius: 18px;
-  background: var(--fill);
+  border: 0.5px solid var(--surface-edge);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
+  color: var(--secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.build-tab[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--tone-cyan) 36%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone-cyan) 12%, rgba(255, 255, 255, 0.06)), rgba(255, 255, 255, 0.03));
+  color: var(--label);
+}
+
+.build-tab:focus-visible,
+.build-session-name button:focus-visible,
+.build-closed-list button:focus-visible {
+  outline: 2px solid var(--tone-cyan);
+  outline-offset: 2px;
+}
+
+.build-tab .status-dot,
+.build-closed-list .status-dot {
+  margin-left: 0;
+}
+
+.build-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.build-new {
+  flex: none;
+  --tone: var(--tone-cyan);
+}
+
+.build-closed {
+  position: relative;
+  flex: none;
+}
+
+.build-closed-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  min-width: 200px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface-raised), var(--bg);
+}
+
+.build-closed-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
   color: var(--label);
   font: inherit;
-  font-size: 15px;
+  text-align: left;
   cursor: pointer;
 }
 
-.build-option:disabled {
-  opacity: 0.5;
-  cursor: default;
+.build-closed-list button:hover {
+  background: var(--fill);
+}
+
+.build-session-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+}
+
+.build-session-name {
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.build-session-name button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--label);
+  font: inherit;
+  cursor: pointer;
+}
+
+.build-session-name svg {
+  flex: none;
+  color: var(--tertiary);
+}
+
+.build-session-input {
+  min-width: 0;
+  max-width: 260px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0.5px solid color-mix(in srgb, var(--tone-cyan) 40%, transparent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--label);
+  font: inherit;
+  font-size: 16px;
+}
+
+.build-session-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.build-session-actions {
+  display: flex;
+  gap: 6px;
 }
 
 .build-progress {
@@ -2997,9 +3162,7 @@ button {
   gap: 8px;
   margin: 0 0 10px;
   padding: 10px 14px;
-  border: 0.5px solid var(--glass-edge);
-  border-radius: 16px;
-  background: var(--fill);
+  border-radius: var(--radius-md);
 }
 
 .build-bar {
@@ -3012,7 +3175,7 @@ button {
 .build-bar-fill {
   height: 100%;
   border-radius: 3px;
-  background: var(--accent);
+  background: var(--tone, var(--accent));
   transition: width 0.4s ease;
 }
 
@@ -3029,21 +3192,9 @@ button {
   font-size: 14px;
 }
 
-.build-progress[data-status="offline"] .build-progress-line p {
-  color: var(--orange);
-}
-
-.build-stop {
-  flex: none;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--separator);
-  color: var(--label);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
+.build-progress[data-status="offline"] .build-progress-line p,
+.build-progress[data-status="error"] .build-progress-line p {
+  color: var(--tone);
 }
 
 .build-steps {
@@ -3061,6 +3212,181 @@ button {
 
 .build-steps li[data-status="in_progress"] {
   color: var(--label);
+}
+
+.build-activity {
+  align-self: stretch;
+  min-width: 0;
+  border-radius: var(--radius-md);
+}
+
+.build-activity > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-height: 40px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  color: var(--secondary);
+  font-size: 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.build-activity > summary::-webkit-details-marker {
+  display: none;
+}
+
+.build-activity > summary::before {
+  content: "›";
+  color: var(--tertiary);
+  transition: transform 0.2s ease;
+}
+
+.build-activity[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.build-activity > summary:focus-visible,
+.build-tool summary:focus-visible {
+  outline: 2px solid var(--tone, var(--tone-cyan));
+  outline-offset: -2px;
+}
+
+.build-activity-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--label);
+}
+
+.build-activity-meta {
+  color: var(--tertiary);
+  font-size: 12px;
+}
+
+.build-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 10px 10px;
+  list-style: none;
+}
+
+.build-tool {
+  min-width: 0;
+  font-size: 13px;
+}
+
+.build-tool,
+.build-tool summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--secondary);
+  overflow-wrap: anywhere;
+}
+
+.build-tool > details {
+  flex: 1;
+  min-width: 0;
+}
+
+.build-tool summary {
+  padding: 4px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  list-style: none;
+}
+
+.build-tool summary::-webkit-details-marker {
+  display: none;
+}
+
+.build-tool > :not(details) {
+  padding: 4px;
+}
+
+.build-tool-mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tone-green);
+  transform: translateY(-1px);
+}
+
+.build-tool-mark[data-status="running"] {
+  background: var(--tone-cyan);
+  animation: build-tool-pulse 1.4s ease-in-out infinite;
+}
+
+.build-tool-mark[data-status="error"] {
+  background: var(--tone-red);
+}
+
+@keyframes build-tool-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.build-tool-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 6px 19px;
+}
+
+.build-tool-input,
+.build-tool-output {
+  max-height: 260px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--label);
+  font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.build-tool-files {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--secondary);
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .build-tab,
+  .build-bar-fill,
+  .build-activity > summary::before {
+    transition: none;
+  }
+
+  .build-tool-mark[data-status="running"] {
+    animation: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .build-session-actions {
+    width: 100%;
+  }
+
+  .build-session-actions .tone-pill {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .build-new {
+    padding-inline: 12px;
+  }
 }
 
 .jump-latest {

@@ -371,12 +371,23 @@ describe("Session call run by the iPhone app", () => {
 describe("Session Live Activity for Construir", () => {
   const activity = { activityId: "A1", kind: "build" as const, token: "cd".repeat(32), environment: "sandbox" as const };
 
-  it("starts the activity with every request sent", () => {
+  it("starts the activity when a session starts real work, never for a request that is only a question", () => {
     const buildActivity = vi.fn();
-    const { session, connect } = setup({ buildActivity });
+    const { session, socket, connect } = setup({ buildActivity });
     connect();
+    const at = "2026-12-18T10:00:00.000Z";
+    const tab = (status: "thinking" | "working" | "idle", work: boolean) => ({ id: "s1", name: "Botones", project: "jarvis", status, work, createdAt: at, updatedAt: at });
+    socket().server({ type: "build.chat", sessionId: "s1", sessions: [tab("idle", false)], projects: [], messages: [], state: { status: "idle", steps: [] } });
     expect(session.requestBuild("  Cambiá el color del botón  ")).toBe(true);
-    expect(buildActivity).toHaveBeenCalledWith("Cambiá el color del botón");
+    socket().server({ type: "build.update", sessionId: "s1", sessions: [tab("thinking", false)], messages: [], state: { status: "thinking", steps: [] } });
+    expect(buildActivity).not.toHaveBeenCalled();
+    socket().server({ type: "build.update", sessionId: "s1", sessions: [tab("working", true)], messages: [], state: { status: "working", steps: [], work: true } });
+    socket().server({ type: "build.update", sessionId: "s1", sessions: [tab("working", true)], messages: [], state: { status: "working", steps: [], work: true } });
+    expect(buildActivity).toHaveBeenCalledTimes(1);
+    expect(buildActivity).toHaveBeenCalledWith("Botones");
+    socket().server({ type: "build.update", sessionId: "s1", sessions: [tab("idle", true)], messages: [], state: { status: "idle", steps: [] } });
+    socket().server({ type: "build.update", sessionId: "s1", sessions: [tab("working", true)], messages: [], state: { status: "working", steps: [] } });
+    expect(buildActivity).toHaveBeenCalledTimes(2);
   });
 
   it("sends the activity's token now, or once the connection is back", () => {
@@ -716,16 +727,22 @@ describe("Session voice turns", () => {
     const { session, socket, connect } = setup();
     connect(true);
     session.refreshBuild();
-    expect(socket().last("build.list")).toEqual({ type: "build.list" });
-    const chat = { messages: [{ id: 1, role: "owner" as const, text: "hola", at: "2026-11-28T10:00:00.000Z" }], state: { status: "idle" as const, steps: [] } };
+    expect(socket().last("build.list")).toEqual({ type: "build.list", sessions: true });
+    const chat = { sessionId: "s1", sessions: [], projects: [{ id: "jarvis", name: "JARVIS" }], messages: [{ id: 1, role: "owner" as const, text: "hola", at: "2026-11-28T10:00:00.000Z" }], state: { status: "idle" as const, steps: [] } };
     socket().server({ type: "build.chat", ...chat });
     expect(session.getSnapshot().buildChat).toEqual(chat);
 
     expect(session.requestBuild("  agregá un botón  ")).toBe(true);
-    expect(socket().last("build.request")).toEqual({ type: "build.request", text: "agregá un botón" });
+    expect(socket().last("build.request")).toEqual({ type: "build.request", text: "agregá un botón", sessionId: "s1" });
     expect(session.requestBuild("   ")).toBe(false);
     session.stopBuild();
-    expect(socket().last("build.stop")).toEqual({ type: "build.stop" });
+    expect(socket().last("build.stop")).toEqual({ type: "build.stop", sessionId: "s1" });
+    session.refreshBuild("s2");
+    expect(socket().last("build.list")).toEqual({ type: "build.list", sessions: true, sessionId: "s2" });
+    session.manageBuildSession("rename", { sessionId: "s1", name: "Botones" });
+    expect(socket().last("build.session")).toEqual({ type: "build.session", action: "rename", sessionId: "s1", name: "Botones" });
+    session.viewBuild(null);
+    expect(socket().last("build.view")).toEqual({ type: "build.view", sessionId: null });
   });
 
   it("applies Construir's pushed changes: a message written in place is replaced, a new one appended", () => {
@@ -735,7 +752,7 @@ describe("Session voice turns", () => {
     expect(session.getSnapshot().buildChat).toBeNull();
 
     const owner = { id: 1, role: "owner" as const, text: "hola", at: "2026-12-07T10:00:00.000Z" };
-    socket().server({ type: "build.chat", messages: [owner, { id: 2, role: "assistant", text: "Ya", at: "2026-12-07T10:00:01.000Z" }], state: { status: "working", steps: [] } });
+    socket().server({ type: "build.chat", sessionId: "s1", messages: [owner, { id: 2, role: "assistant", text: "Ya", at: "2026-12-07T10:00:01.000Z" }], state: { status: "working", steps: [] } });
     socket().server({
       type: "build.update",
       messages: [
@@ -745,9 +762,14 @@ describe("Session voice turns", () => {
       state: { status: "idle", steps: [] },
     });
     expect(session.getSnapshot().buildChat).toEqual({
+      sessionId: "s1",
+      sessions: [],
+      projects: [],
       messages: [owner, { id: 2, role: "assistant", text: "Ya está", at: "2026-12-07T10:00:01.000Z" }, { id: 3, role: "assistant", text: "¿Azul o rojo?", at: "2026-12-07T10:00:02.000Z", options: ["Azul", "Rojo"] }],
       state: { status: "idle", steps: [] },
     });
+    socket().server({ type: "build.update", sessionId: "other", sessions: [], messages: [{ id: 9, role: "assistant", text: "de otra sesión", at: "2026-12-07T10:00:03.000Z" }], state: { status: "working", steps: [] } });
+    expect(session.getSnapshot().buildChat?.messages).toHaveLength(3);
   });
 
   it("closes the microphone when the conversation ends", async () => {

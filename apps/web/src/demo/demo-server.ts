@@ -1,4 +1,4 @@
-import type { BuildChatMessage, BuildChatState, Card, ClientMessage, HistoryItem, OutgoingServerMessage } from "@jarvis/contracts";
+import type { BuildChatMessage, BuildChatState, BuildProject, BuildSessionSummary, BuildToolEvent, Card, ClientMessage, HistoryItem, OutgoingServerMessage } from "@jarvis/contracts";
 import { activityScenario, type ActivityScenario, type ScriptedChange } from "./activity-scenarios.js";
 import type { Transport, TransportFactory, TransportHandlers } from "../protocol/client.js";
 
@@ -99,16 +99,29 @@ const DEMO_TASK_CARDS: Card[] = [
   },
 ];
 
-function buildChat(now: Date): { messages: BuildChatMessage[]; state: BuildChatState } {
+function buildChat(now: Date): { sessionId: string; sessions: BuildSessionSummary[]; projects: BuildProject[]; messages: BuildChatMessage[]; state: BuildChatState } {
   const at = now.toISOString();
+  const tool = (id: number, text: string, event: BuildToolEvent): BuildChatMessage => ({ id, role: "tool", text, at, tool: event });
   return {
+    sessionId: "clima",
+    sessions: [
+      { id: "clima", name: "Tarjeta del clima", project: "jarvis", status: "working", activity: "Corriendo los chequeos…", work: true, createdAt: at, updatedAt: at },
+      { id: "dudas", name: "Preguntas", project: "jarvis", status: "idle", work: false, createdAt: at, updatedAt: at },
+      { id: "voz", name: "Llamadas", project: "jarvis", status: "asking", work: true, createdAt: at, updatedAt: at },
+    ],
+    projects: [{ id: "jarvis", name: "JARVIS" }],
     messages: [
       { id: 1, role: "owner", text: "Agregá un botón para repetir la última respuesta", at },
       { id: 2, role: "assistant", text: "Listo: ahora cada respuesta tiene un botón para escucharla de nuevo. Ya está publicado.", at },
       { id: 3, role: "owner", text: "Que las tarjetas del clima muestren la sensación térmica", at },
+      { id: 4, role: "assistant", text: "Entendí: sumo la sensación térmica a la tarjeta del clima. Leo cómo se arma, la agrego, corro los chequeos y lo hago revisar.", at },
+      tool(5, "Lee apps/web/src/cards/WeatherCard.tsx", { name: "Read", status: "ok" }),
+      tool(6, "Edita apps/web/src/cards/WeatherCard.tsx", { name: "Edit", status: "ok", files: ["apps/web/src/cards/WeatherCard.tsx"] }),
+      tool(7, "Corre los chequeos: Lint, tipos y tests", { name: "Bash", status: "running", input: "pnpm check" }),
     ],
     state: {
       status: "working",
+      work: true,
       activity: "Corriendo los chequeos…",
       steps: [
         { text: "Leer cómo se arma la tarjeta del clima", status: "completed" },
@@ -247,6 +260,7 @@ export class DemoServer {
         break;
       case "build.request":
       case "build.stop":
+      case "build.session":
         this.emit({ type: "notice", level: "info", code: "build_updated", message: "Modo demo: el pedido no se envía a ningún agente." });
         break;
       case "ping":

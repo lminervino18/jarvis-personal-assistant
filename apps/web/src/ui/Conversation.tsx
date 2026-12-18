@@ -90,7 +90,8 @@ export function Conversation({ session, onLogout, demo }: Props) {
   useEffect(() => {
     if (PANEL_PATHS[window.location.pathname] === "jarvis") window.history.replaceState(null, "", "/");
   }, []);
-  const refreshBuild = useCallback(() => session.refreshBuild(), [session]);
+  const refreshBuild = useCallback((sessionId?: string) => session.refreshBuild(sessionId), [session]);
+  const viewBuild = useCallback((sessionId: string | null) => session.viewBuild(sessionId), [session]);
   useEffect(() => {
     const open = (url: unknown) => {
       if (url === IDEA_PATH) {
@@ -183,6 +184,8 @@ export function Conversation({ session, onLogout, demo }: Props) {
       onRequest={(text, attachments) => session.requestBuild(text, attachments)}
       {...(demo ? {} : { onAttach: uploadChatAttachment, onPickTransfer: attachTransfer, onTransfer: uploadToTransfers })}
       onStop={() => session.stopBuild()}
+      onSession={(action, input) => session.manageBuildSession(action, input)}
+      onView={viewBuild}
       onClose={closePanel}
     />
   );

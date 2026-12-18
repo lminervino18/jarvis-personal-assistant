@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type { BuildChatState } from "@jarvis/contracts";
+import type { BuildChatMessage, BuildChatState, BuildSessionSummary } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
 import type { BuildChat } from "../conversation/session.js";
+import { activitySummary, groupThread } from "./BuildActivity.js";
 import { BuildScreen, buildProgress, buildStatusLine } from "./BuildScreen.js";
 import { appendDictation } from "./dictation.js";
 
@@ -10,7 +11,7 @@ const idle: BuildChatState = { status: "idle", steps: [] };
 const render = (over: { online?: boolean; dictation?: "idle" | "recording" | "transcribing"; chat?: BuildChat } = {}) =>
   renderToStaticMarkup(
     <BuildScreen
-      chat={over.chat ?? { messages: [], state: idle }}
+      chat={over.chat ?? { sessions: [], projects: [], messages: [], state: idle }}
       online={over.online ?? true}
       notice={null}
       dictation={over.dictation ?? "idle"}
@@ -49,18 +50,20 @@ describe("BuildScreen as a conversation", () => {
   it("offers a question's answers as buttons until the owner answers", () => {
     const question = { id: 2, role: "assistant" as const, text: "¿De qué color?", at: "2026-12-07T10:00:00Z", options: ["Azul", "Rojo"] };
     const owner = { id: 1, role: "owner" as const, text: "Cambiá el botón", at: "2026-12-07T09:59:00Z" };
-    const asked = render({ chat: { messages: [owner, question], state: idle } });
-    expect(asked).toContain('class="build-option"');
+    const asked = render({ chat: { sessions: [], projects: [], messages: [owner, question], state: idle } });
+    expect(asked).toContain('class="tone-pill build-option"');
     expect(asked).toContain(">Azul</button>");
     expect(asked).toContain("O contestá con tus palabras");
 
-    const answered = render({ chat: { messages: [owner, question, { id: 3, role: "owner", text: "Azul", at: "2026-12-07T10:01:00Z" }], state: idle } });
-    expect(answered).not.toContain('class="build-option"');
+    const answered = render({ chat: { sessions: [], projects: [], messages: [owner, question, { id: 3, role: "owner", text: "Azul", at: "2026-12-07T10:01:00Z" }], state: idle } });
+    expect(answered).not.toContain('class="tone-pill build-option"');
   });
 
   it("shows the owner's messages and the agent's answers", () => {
     const html = render({
       chat: {
+        sessions: [],
+        projects: [],
         messages: [
           { id: 1, role: "owner", text: "Agregá un botón", at: "2026-11-28T10:00:00Z" },
           { id: 2, role: "assistant", text: "Listo, ya está **publicado**.", at: "2026-11-28T10:05:00Z" },
@@ -84,15 +87,15 @@ describe("BuildScreen as a conversation", () => {
       ],
     };
     expect(buildProgress(state)).toBeCloseTo(1 / 3);
-    const html = render({ chat: { messages: [], state } });
+    const html = render({ chat: { sessions: [], projects: [], messages: [], state } });
     expect(html).toContain('aria-valuenow="33"');
     expect(html).toContain("Corriendo los chequeos…");
-    expect(html).toContain("Frenar");
+    expect(html).toContain("Interrumpir");
   });
 
   it("shows no progress box once everything is done and nothing is happening", () => {
     const done: BuildChatState = { status: "idle", steps: [{ text: "Hacer el cambio", status: "completed" }] };
-    expect(render({ chat: { messages: [], state: done } })).not.toContain("build-progress");
+    expect(render({ chat: { sessions: [], projects: [], messages: [], state: done } })).not.toContain("build-progress");
   });
 
   it("says when it publishes, waits for the plan or is not running", () => {
@@ -102,6 +105,64 @@ describe("BuildScreen as a conversation", () => {
     expect(buildStatusLine({ status: "offline", steps: [] })).toContain("no está corriendo");
     expect(buildStatusLine(idle)).toBeNull();
     expect(render()).not.toContain("build-progress");
+  });
+});
+
+describe("BuildScreen with sessions", () => {
+  const at = "2026-12-18T10:00:00Z";
+  const session = (id: string, name: string, status: BuildSessionSummary["status"]): BuildSessionSummary => ({ id, name, project: "jarvis", status, work: status === "working", createdAt: at, updatedAt: at });
+  const withSessions = (messages: BuildChatMessage[], state: BuildChatState): BuildChat => ({
+    sessionId: "a",
+    sessions: [session("a", "Botones", "working"), session("b", "Preguntas", "error")],
+    projects: [{ id: "jarvis", name: "JARVIS" }],
+    messages,
+    state,
+  });
+  const renderWith = (chat: BuildChat) =>
+    renderToStaticMarkup(
+      <BuildScreen chat={chat} online notice={null} dictation="idle" dictated={null} levels={() => ({ input: 0 })} onDictate={() => {}} onDictationStop={() => {}} onDictationCancel={() => {}} onRefresh={() => {}} onRequest={() => true} onStop={() => {}} onSession={() => {}} onClose={() => {}} />,
+    );
+
+  it("shows each session as a tab with a status dot, and the one on screen with its actions", () => {
+    const html = renderWith(withSessions([], { status: "working", steps: [], work: true }));
+    expect(html).toContain('role="tablist"');
+    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*aria-controls="build-panel"/);
+    expect(html).toContain('aria-label="Trabajando"');
+    expect(html).toContain('aria-label="Con error"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain("Botones: renombrar");
+    expect(html).toContain("Cerrar pestaña");
+    expect(html).toContain("Terminar sesión");
+    expect(html).toContain("JARVIS · Trabajando");
+  });
+
+  it("folds the agent's actions into a block that opens to each command, its files and output", () => {
+    const tool = (id: number, text: string, event: BuildChatMessage["tool"]): BuildChatMessage => ({ id, role: "tool", text, at, ...(event ? { tool: event } : {}) });
+    const messages: BuildChatMessage[] = [
+      { id: 1, role: "owner", text: "Agregá un botón", at },
+      tool(2, "Edita apps/web/a.ts", { name: "Edit", status: "ok", files: ["apps/web/a.ts"] }),
+      tool(3, "Corre los chequeos", { name: "Bash", status: "error", input: "pnpm check", output: "1 failed" }),
+      { id: 4, role: "assistant", text: "Arreglo el test.", at },
+    ];
+    expect(activitySummary(messages.slice(1, 3))).toBe("2 acciones · 1 archivo editado · 1 con error");
+    expect(groupThread(messages).map((entry) => entry.kind)).toEqual(["message", "activity", "message"]);
+    const html = renderWith(withSessions(messages, { status: "idle", steps: [] }));
+    expect(html).toContain("2 acciones · 1 archivo editado · 1 con error");
+    expect(html).not.toMatch(/<details[^>]*class="build-activity[^"]*"[^>]*open/);
+    expect(html).toContain("<code>pnpm check</code>");
+    expect(html).toContain("1 failed");
+
+    const live = renderWith(withSessions(messages.slice(0, 3), { status: "working", steps: [], work: true }));
+    expect(live).toMatch(/<details[^>]*class="build-activity[^"]*"[^>]*open/);
+  });
+
+  it("says when a session waits in line or stopped with an error, and offers a retry", () => {
+    expect(buildStatusLine({ status: "queued", steps: [] })).toContain("En cola");
+    expect(buildStatusLine({ status: "thinking", steps: [] })).toBe("Pensando…");
+    expect(buildStatusLine({ status: "asking", steps: [] })).toBeNull();
+    const html = renderWith(withSessions([], { status: "error", steps: [], error: "El turno dejó de responder y lo corté." }));
+    expect(html).toContain("El turno dejó de responder y lo corté. Tu pedido quedó guardado.");
+    expect(html).toContain("Reintentar");
   });
 });
 

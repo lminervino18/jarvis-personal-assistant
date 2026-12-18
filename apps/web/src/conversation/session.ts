@@ -3,8 +3,6 @@ import {
   STT_INPUT_FORMAT,
   type AssistantState,
   type AudioFormat,
-  type BuildChatMessage,
-  type BuildChatState,
   type Card,
   type ClientMessage,
   type PhoneActionKind,
@@ -23,6 +21,7 @@ import type { PcmPlayerOptions } from "../audio/playback.js";
 import { VoiceLoop, type DetectorFactory } from "../audio/voice-loop.js";
 import { ProtocolClient, defaultSocketUrl, type CloseInfo, type ConnectionStatus, type TransportFactory } from "../protocol/client.js";
 import { deriveState, isBusy } from "./assistant-state.js";
+import { newlyWorking, openBuildChat, updateBuildChat, type BuildChat } from "./build-sessions.js";
 import { integrationResultCard, type IntegrationResult } from "./integration-result.js";
 import { emptyThread, reduceThread, type ThreadEvent, type ThreadState } from "./thread.js";
 
@@ -64,18 +63,8 @@ export interface SessionSnapshot {
   buildChat: BuildChat | null;
 }
 
-export interface BuildChat {
-  messages: BuildChatMessage[];
-  state: BuildChatState;
-}
-
-/** The conversation with what changed applied: a known message is replaced, a new one goes in order. */
-export function mergeBuildMessages(current: BuildChatMessage[], changed: BuildChatMessage[]): BuildChatMessage[] {
-  if (changed.length === 0) return current;
-  const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of changed) byId.set(message.id, message);
-  return [...byId.values()].sort((left, right) => left.id - right.id);
-}
+export type { BuildChat } from "./build-sessions.js";
+export { mergeBuildMessages } from "./build-sessions.js";
 
 export interface Levels {
   input: number;
@@ -103,7 +92,7 @@ export interface SessionDeps {
   currentDevice?(): Promise<NativeDevice | undefined>;
   /** Offers notifications in the chat the first time something that finishes later starts on a device without them. */
   pushOffer?: { status(): Promise<string>; asked(): boolean; markAsked(): void };
-  /** The iPhone app's Live Activity for Construir, started with every request sent. */
+  /** The iPhone app's Live Activity for Construir, started when a session starts real work (never for a question). */
   buildActivity?(request: string): void;
   newId?(): string;
   now?(): number;
@@ -241,6 +230,7 @@ export class Session {
   private notice: Notice | null = null;
   private callHint: string | null = null;
   private buildChat: BuildChat | null = null;
+  private readonly buildWorking = new Set<string>();
   private viewportReports = 0;
   private captureReports = 0;
   private bargeCandidate: string | null = null;
@@ -822,20 +812,30 @@ export class Session {
     this.client.send({ type: "warm" });
   }
 
-  /** Asks for the Construir conversation; the answer arrives as `build.chat`. */
-  refreshBuild(): void {
-    this.client.send({ type: "build.list" });
+  /** Asks for a Construir session, or the latest one; the answer arrives as `build.chat`. */
+  refreshBuild(sessionId = this.buildChat?.sessionId): void {
+    this.client.send({ type: "build.list", sessions: true, ...(sessionId ? { sessionId } : {}) });
   }
 
-  /** A change the owner wants in JARVIS itself. Returns false when it could not be sent. */
+  /** What the owner writes to the Construir session on screen. Returns false when it could not be sent. */
   requestBuild(text: string, attachments: AttachmentCard[] = []): boolean {
     const trimmed = text.trim() || (attachments.length > 0 ? "Mirá los archivos que te mando." : "");
     if (!trimmed) return false;
     if (trimmed.length > MAX_TEXT_CHARS) return this.refuse(tooLong(trimmed));
     const attachmentIds = attachments.map((item) => item.attachmentId);
-    if (!this.client.send({ type: "build.request", text: trimmed, ...(attachmentIds.length > 0 ? { attachmentIds } : {}) })) return this.refuse("No hay conexión: el pedido no se envió.");
-    this.deps.buildActivity?.(trimmed);
+    const sessionId = this.buildChat?.sessionId;
+    if (!this.client.send({ type: "build.request", text: trimmed, ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(sessionId ? { sessionId } : {}) })) return this.refuse("No hay conexión: el pedido no se envió.");
     return true;
+  }
+
+  /** Creates, renames, ends or retries a Construir session. */
+  manageBuildSession(action: "create" | "rename" | "end" | "retry", input: { sessionId?: string; name?: string; project?: string } = {}): boolean {
+    return this.client.send({ type: "build.session", action, ...input });
+  }
+
+  /** Tells the server which session is on screen, so its notifications stay quiet; `null` once Construir is hidden. */
+  viewBuild(sessionId: string | null): void {
+    this.client.send({ type: "build.view", sessionId });
   }
 
   /** Hands the server the token of a Live Activity the iPhone app started; sent once the connection is back if it is down. */
@@ -844,9 +844,14 @@ export class Session {
     else this.pendingLiveActivities.set(activity.activityId, activity);
   }
 
-  /** Stops what the Construir agent is doing. */
+  /** Interrupts the turn the Construir session on screen is running. */
   stopBuild(): void {
-    this.client.send({ type: "build.stop" });
+    const sessionId = this.buildChat?.sessionId;
+    this.client.send({ type: "build.stop", ...(sessionId ? { sessionId } : {}) });
+  }
+
+  private announceBuildWork(): void {
+    for (const started of newlyWorking(this.buildWorking, this.buildChat?.sessions ?? [])) this.deps.buildActivity?.(started.name);
   }
 
   loadOlder(): void {
@@ -1097,10 +1102,12 @@ export class Session {
         this.setNotice(message.level === "warning" ? "warning" : "info", message.message);
         break;
       case "build.chat":
-        this.buildChat = { messages: message.messages, state: message.state };
+        this.buildChat = openBuildChat(message, this.buildChat);
+        this.announceBuildWork();
         break;
       case "build.update":
-        if (this.buildChat) this.buildChat = { messages: mergeBuildMessages(this.buildChat.messages, message.messages), state: message.state };
+        this.buildChat = updateBuildChat(this.buildChat, message);
+        this.announceBuildWork();
         break;
       case "error":
         if (!message.turnId) this.setNotice("error", message.message);
