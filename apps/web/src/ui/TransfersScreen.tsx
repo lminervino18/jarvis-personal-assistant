@@ -22,6 +22,7 @@ import {
 import { savesBySharing, useSaveMany, useSaveToDevice, type SaveManyState } from "../transfers/save.js";
 import { ownerUploads, TRANSFER_ARRIVED, type UploadItem, type UploadQueue } from "../transfers/uploads.js";
 import { MusicIcon, TransferViewer } from "./TransferViewer.js";
+import { LoadProblem } from "./LoadProblem.js";
 
 const REFRESH_MS = 15_000;
 const ARMED_MS = 4000;
@@ -537,12 +538,7 @@ export function TransfersScreen({ onClose, embedded }: Props) {
 
         {state === "loading" && <p className="build-empty">Cargando…</p>}
         {state === "failed" && (
-          <div className="build-empty" role="alert">
-            <p>No pude ver los archivos. Revisá la conexión.</p>
-            <button type="button" className="button" onClick={refresh}>
-              Reintentar
-            </button>
-          </div>
+          <LoadProblem text="No pude ver los archivos. Revisá la conexión." onRetry={refresh} />
         )}
         {typeof state === "object" && items.length === 0 && <p className="build-empty">Todavía no hay nada. Subí algo desde acá o desde el «+» del chat.</p>}
         {items.length > 1 && (

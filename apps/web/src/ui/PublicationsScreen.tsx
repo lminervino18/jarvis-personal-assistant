@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useDialogFocus } from "../hooks.js";
 import { categoryOf, deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, tabsFor, type Category, type Publication } from "../publications/api.js";
 import { deleteTransfer, previewUrl, shareTransfer } from "../transfers/api.js";
+import { LoadProblem } from "./LoadProblem.js";
 
 const REFRESH_MS = 30_000;
 const REMOVING_REFRESH_MS = 3_000;
@@ -248,7 +249,7 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
       )}
       <div className="build-list">
         {items === "loading" && <p className="transfer-message">Cargando…</p>}
-        {items === "failed" && <p className="transfer-message">No pude traer las creaciones. Probá de nuevo en un rato.</p>}
+        {items === "failed" && <LoadProblem text="No pude traer las creaciones. Revisá la conexión." onRetry={refresh} />}
         {Array.isArray(items) && items.length === 0 && <p className="transfer-message">Todavía no hay creaciones.</p>}
         {Array.isArray(items) && items.length > 0 && (
           <ul className="transfer-grid" aria-label="Creaciones">

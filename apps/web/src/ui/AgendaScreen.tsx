@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDialogFocus } from "../hooks.js";
 import { addDays, fetchCalendar, formatTime, weekDays, weekLabel, weekStart, type CalendarEntry } from "../agenda/api.js";
+import { LoadProblem } from "./LoadProblem.js";
 
 const CALENDAR_REFRESH_MS = 60_000;
 
@@ -31,7 +32,7 @@ function CalendarView() {
         </button>
       </div>
       {events === "loading" && <p className="transfer-message">Cargando…</p>}
-      {events === "failed" && <p className="transfer-message">No pude traer la agenda. Probá de nuevo en un rato.</p>}
+      {events === "failed" && <LoadProblem text="No pude traer la agenda. Revisá la conexión." onRetry={() => void refresh()} />}
       {Array.isArray(events) && (
         <ol className="work-days">
           {weekDays(start, events).map(({ date, events: day }) => (
