@@ -177,9 +177,9 @@ final class ShareModel: ObservableObject {
 
     private func doneMessage(uploading: Bool) -> String {
         switch action {
-        case .save: uploading ? "Se sigue subiendo aunque cierres. Queda en Archivos." : "Quedó en Archivos."
+        case .save: uploading ? "Sigue subiendo aunque cierres la hoja. Aparece en Archivos cuando termine; si se corta, JARVIS te avisa." : "Quedó en Archivos."
         case .download: "JARVIS lo baja y te avisa en el chat."
-        default: uploading ? "Se sigue subiendo aunque cierres. JARVIS te contesta en el chat." : "JARVIS se pone con eso. Te contesta en el chat."
+        default: uploading ? "Sigue subiendo aunque cierres la hoja. Cuando termine, JARVIS te contesta en el chat; si se corta, te avisa." : "JARVIS se pone con eso. Te contesta en el chat."
         }
     }
 
