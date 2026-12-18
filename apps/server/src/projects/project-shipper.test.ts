@@ -2,12 +2,12 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import type { DeployFile, VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
-import { ProjectShipper } from "./project-shipper.js";
+import { ProjectShipper, type ProjectShipperDeps } from "./project-shipper.js";
 import { parseRepo, projectSlug } from "./repo-projects.js";
 
 const run = (cwd: string, ...args: string[]) =>
@@ -68,7 +68,7 @@ function task(target: Task["target"]): Task {
   };
 }
 
-function shipper(patch: string, remote: (repo: string) => string, options: { vercel?: boolean; deployed?: DeployFile[] } = {}) {
+function shipper(patch: string, remote: (repo: string) => string, options: { vercel?: boolean; deployed?: DeployFile[]; projects?: ProjectShipperDeps["projects"] } = {}) {
   const pulls: unknown[] = [];
   const github = {
     profile: async () => ({ login: "owner", id: 7 }),
@@ -88,7 +88,7 @@ function shipper(patch: string, remote: (repo: string) => string, options: { ver
     token: (provider: string) => (provider === "github" ? "token" : options.vercel ? "vercel-token" : undefined),
     get: () => ({ detail: "team_1" }),
   } as unknown as ServiceAccountStore;
-  return { pulls, shipper: new ProjectShipper({ github, vercel, accounts, layout: { patch: () => patch }, projectsDomain: "example.test", remote }) };
+  return { pulls, shipper: new ProjectShipper({ github, vercel, accounts, layout: { patch: () => patch }, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}) }) };
 }
 
 /** What the agents leave in a new project: every file is new, against an empty baseline. */
@@ -138,6 +138,19 @@ describe("ProjectShipper", () => {
     expect(run(fresh, "ls-tree", "--name-only", "main").split("\n").filter(Boolean).sort()).toEqual(["app.js", "index.html"]);
     expect(authorOf(fresh, "main")).toBe("owner <7+owner@users.noreply.github.com>|feat: create mi-app|");
     expect(deployed.map((file) => file.file).sort()).toEqual(["app.js", "index.html"]);
+  });
+
+  it("opens the pull request from the branch the target names, and updates the agents' copy whether or not it shipped", async () => {
+    const { origin, patch } = setup();
+    const prepare = vi.fn(async () => ({ project: "gh-owner-app", target: { kind: "github" as const, repo: "owner/app", base: "main" } }));
+    const { shipper: ship, pulls } = shipper(patch, () => origin, { projects: { prepare } });
+    await ship.ship(task({ kind: "github", repo: "owner/app", base: "main", branch: "jarvis/construir-abc" }), "pr", "feat: add the feature", () => {});
+    expect(run(origin, "show", "jarvis/construir-abc:feature.ts")).toContain("answer = 42");
+    expect(pulls).toEqual([{ repo: "owner/app", input: expect.objectContaining({ head: "jarvis/construir-abc" }) }]);
+    expect(prepare).toHaveBeenCalledWith("owner/app");
+
+    await expect(ship.ship(task({ kind: "github", repo: "owner/app", base: "gone" }), "main", "feat: add the feature", () => {})).rejects.toThrow("No pude clonar");
+    expect(prepare).toHaveBeenCalledTimes(2);
   });
 
   it("refuses to ship a task the way it was not created for", async () => {

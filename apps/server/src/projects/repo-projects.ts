@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TaskTarget } from "@jarvis/contracts";
-import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
+import { GitHubError, type GitHubClient, type GitHubRepo } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import { git, githubRemote } from "./git.js";
 
@@ -46,19 +46,44 @@ export interface RepoProjectsDeps {
   github: GitHubClient;
   accounts: ServiceAccountStore;
   projectsDir: string;
+  /** Where a repository is cloned from; GitHub over HTTPS unless a test points it elsewhere. */
+  remote?(repo: string): string;
 }
 
 /** Turns a GitHub repository into a project the agent runner can copy, and checks names for new projects. */
 export class RepoProjects {
+  private readonly preparing = new Map<string, Promise<unknown>>();
+
   constructor(private readonly deps: RepoProjectsDeps) {}
 
-  /** Clones the repository (or brings an existing clone up to date) and returns its project slug and target. */
+  /** The owner's repositories, most recently pushed first. */
+  async repos(): Promise<{ repo: string; private: boolean }[]> {
+    const token = this.token();
+    try {
+      return (await this.deps.github.repos(token)).map((repo) => ({ repo: repo.full_name, private: repo.private }));
+    } catch (error) {
+      if (error instanceof GitHubError && error.reason === "unauthorized") throw new ProjectError("not_connected", NOT_CONNECTED);
+      throw new ProjectError("upstream_error", "GitHub no respondió; probá de nuevo en un rato.");
+    }
+  }
+
+  /**
+   * Clones the repository (or brings an existing clone up to date) and returns its project slug and
+   * target. One preparation of a repository runs at a time, since they share its folder.
+   */
   async prepare(input: string): Promise<{ project: string; target: TaskTarget }> {
     const fullName = parseRepo(input);
     if (!fullName) throw new ProjectError("invalid_input", "No reconozco ese repositorio: pasá owner/nombre o la URL de GitHub.");
     const token = this.token();
     const repo = await this.lookup(token, fullName);
     const project = projectSlug(repo.full_name);
+    const run = () => this.checkout(project, repo, token);
+    const next = (this.preparing.get(project) ?? Promise.resolve()).then(run, run);
+    this.preparing.set(project, next.catch(() => undefined));
+    return next;
+  }
+
+  private async checkout(project: string, repo: GitHubRepo, token: string): Promise<{ project: string; target: TaskTarget }> {
     const dir = join(this.deps.projectsDir, project);
     const checkout = join(dir, "repo");
     mkdirSync(dir, { recursive: true });
@@ -68,7 +93,7 @@ export class RepoProjects {
         await git(checkout, ["reset", "--quiet", "--hard", `origin/${repo.default_branch}`]);
         await git(checkout, ["clean", "--quiet", "-fdx"]);
       } else {
-        await git(dir, ["clone", "--quiet", "--branch", repo.default_branch, "--single-branch", githubRemote(repo.full_name), "repo"], { token });
+        await git(dir, ["clone", "--quiet", "--branch", repo.default_branch, "--single-branch", this.deps.remote ? this.deps.remote(repo.full_name) : githubRemote(repo.full_name), "repo"], { token });
       }
     } catch {
       throw new ProjectError("upstream_error", `No pude clonar ${repo.full_name}; probá de nuevo en un rato.`);

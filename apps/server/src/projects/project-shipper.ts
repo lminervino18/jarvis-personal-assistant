@@ -1,14 +1,23 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TaskTarget } from "@jarvis/contracts";
 import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import { VercelBuildError, type VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import { git, GitError, githubRemote, type GitIdentity } from "./git.js";
+import type { RepoProjects } from "./repo-projects.js";
 
 export type ShipKind = "pr" | "main" | "new";
+
+/** How a result ships on its own: a new project as such, the owner's own repositories onto their base branch, anyone else's as a pull request. */
+export function shipKind(target: TaskTarget, githubLogin?: string): ShipKind {
+  if (target.kind === "new") return "new";
+  const owner = target.repo.split("/")[0]?.toLowerCase();
+  return owner && owner === githubLogin?.toLowerCase() ? "main" : "pr";
+}
 
 export interface ShipResult {
   commit: string;
@@ -34,6 +43,8 @@ export interface ProjectShipperDeps {
   /** Where a repository is cloned from and pushed to; GitHub over HTTPS unless a test points it elsewhere. */
   remote?(repo: string): string;
   projectsDomain?: string;
+  /** The agents' copies of the owner's repositories, brought up to date after each shipment. */
+  projects?: Pick<RepoProjects, "prepare">;
 }
 
 const MAX_DEPLOY_FILE_BYTES = 50 * 1024 * 1024;
@@ -42,7 +53,9 @@ const MAX_PATCH_BYTES = 25 * 1024 * 1024;
 /**
  * Takes a reviewed task out of the agents' workspace: applies the exact patch the reviewer saw to a
  * clean clone, commits it as the owner and pushes it as a pull request, onto the base branch, or as a
- * new private repository that is also deployed to Vercel. Agents never touch these credentials.
+ * new private repository that is also deployed to Vercel. Agents never touch these credentials. After
+ * shipping to a repository, shipped or not, the agents' copy of it is brought up to date, so the work
+ * that follows (a Construir session's next publication) starts from what is on GitHub.
  */
 export class ProjectShipper {
   constructor(private readonly deps: ProjectShipperDeps) {}
@@ -61,11 +74,16 @@ export class ProjectShipper {
       const patchFile = join(dir, "change.patch");
       writeFileSync(patchFile, patch);
       if (target.kind === "github") {
-        onStep("clone");
-        await this.step("clone", "No pude clonar el repositorio.", () =>
-          git(dir, ["clone", "--quiet", "--branch", target.base, "--single-branch", this.remote(target.repo), "repo"], { token }),
-        );
-        return await this.shipToRepo(task, kind as "pr" | "main", target.repo, target.base, work, patchFile, commitTitle, token, identity, onStep);
+        try {
+          onStep("clone");
+          await this.step("clone", "No pude clonar el repositorio.", () =>
+            git(dir, ["clone", "--quiet", "--branch", target.base, "--single-branch", this.remote(target.repo), "repo"], { token }),
+          );
+          const branch = target.branch ?? `jarvis/tarea-${task.ref}`;
+          return await this.shipToRepo(task, kind as "pr" | "main", target.repo, target.base, branch, work, patchFile, commitTitle, token, identity, onStep);
+        } finally {
+          await this.deps.projects?.prepare(target.repo).catch(() => undefined);
+        }
       }
       return await this.shipNew(task, target.name, dir, work, patchFile, commitTitle, token, identity, onStep);
     } finally {
@@ -78,6 +96,7 @@ export class ProjectShipper {
     kind: "pr" | "main",
     repo: string,
     base: string,
+    branch: string,
     work: string,
     patchFile: string,
     commitTitle: string,
@@ -85,7 +104,6 @@ export class ProjectShipper {
     identity: GitIdentity,
     onStep: (step: string) => void,
   ): Promise<ShipResult> {
-    const branch = `jarvis/tarea-${task.ref}`;
     if (kind === "pr") await git(work, ["checkout", "--quiet", "-b", branch]);
     const commit = await this.commit(work, patchFile, commitTitle, identity, onStep, true);
     onStep("push");

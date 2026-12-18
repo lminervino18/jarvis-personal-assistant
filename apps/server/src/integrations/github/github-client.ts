@@ -98,6 +98,11 @@ export class GitHubClient {
     return Repo.parse(await this.api(token, "GET", `/repos/${fullName}`));
   }
 
+  /** The repositories the account owns or works on, most recently pushed first: one page of up to 100. */
+  async repos(token: string): Promise<GitHubRepo[]> {
+    return z.array(Repo).parse(await this.api(token, "GET", "/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member"));
+  }
+
   /** A new repository under the owner's account, without any commit. */
   async createRepo(token: string, input: { name: string; description: string; private: boolean }): Promise<GitHubRepo> {
     return Repo.parse(await this.api(token, "POST", "/user/repos", { ...input, auto_init: false }));

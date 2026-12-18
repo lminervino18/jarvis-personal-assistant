@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
-import { ShipError, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
+import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
 import type { Attachment, Publication, Task, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
 import { safeFileName } from "./workspace.js";
@@ -275,9 +275,7 @@ export class TaskService {
         continue;
       }
       if (!task.target || !this.shipper) continue;
-      const owner = task.target.kind === "github" ? task.target.repo.split("/")[0]?.toLowerCase() : undefined;
-      const kind: ShipKind = task.target.kind === "new" ? "new" : owner && owner === githubLogin?.toLowerCase() ? "main" : "pr";
-      this.ship(task, kind, now);
+      this.ship(task, shipKind(task.target, githubLogin), now);
     }
   }
 
