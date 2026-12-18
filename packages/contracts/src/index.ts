@@ -2,6 +2,7 @@ export * from "./states.js";
 export * from "./audio.js";
 export * from "./activity.js";
 export * from "./tasks.js";
+export * from "./projects.js";
 export * from "./videos.js";
 export * from "./media.js";
 export * from "./cards.js";
