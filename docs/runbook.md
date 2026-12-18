@@ -69,6 +69,19 @@ A linked account that shows «Sin sesión» lost its login: remove it with «Qui
 
 When: the database is corrupted, a bad deploy migrated it, data was deleted by mistake, or the server was lost.
 
+What the backups hold: `jarvis.db`, `work.db`, `memory/` and the archived apps. Nothing else in `/data` or `/work` is backed up (attachments, transfers, videos, `arca/`, the WhatsApp session, Claude logins, task workspaces): a file deleted there is gone.
+
+To bring back only some tables, without touching the rest of the live database, restore the snapshot into a scratch folder and copy them over while the server and worker are stopped:
+
+```bash
+docker compose run --rm --no-deps backup sh -c 'restic restore <snapshot> --target /cache/scratch --include /cache/stage/jarvis.db'
+docker compose stop server worker
+docker compose run --rm --no-deps backup sh -c 'sqlite3 /data/jarvis.db "ATTACH \"/cache/scratch/cache/stage/jarvis.db\" AS old; CREATE TABLE <table> AS SELECT * FROM old.<table>;" && rm -rf /cache/scratch'
+docker compose up -d server worker
+```
+
+`CREATE TABLE … AS SELECT` copies rows but not indexes or constraints; for a table the code still uses, take its `CREATE` statement from the old file (`.schema <table>`) first.
+
 1. Have the restic password and the bucket keys ready (password manager). On a new server, do `docs/deploy.md` sections 2 to 4 first, with the same `backup.env`.
 2. Stop writers:
 

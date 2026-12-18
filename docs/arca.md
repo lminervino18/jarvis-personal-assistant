@@ -43,7 +43,7 @@ Van en `/etc/jarvis/jarvis.env`. Nunca en Git.
 - Los archivos se leen una sola vez, al arrancar. Si falta algo, las herramientas contestan «La facturación con ARCA no está configurada. Falta: …» con los nombres de las variables. El log de arranque dice lo mismo, solo con nombres.
 - El SDK corre con sus logs apagados. JARVIS nunca registra el certificado, la clave, los tickets ni el contenido de las facturas.
 - `/data` es el volumen `jarvis-data`. Los archivos van con dueño `10001` (el usuario del contenedor), carpeta en modo `700` y archivos en modo `600`.
-- El volumen entra en los backups de restic, cifrados. La clave privada también queda ahí.
+- Los backups de restic guardan solo las bases y `memory/`: el certificado y la clave no entran. Guardá el par en tu gestor de contraseñas; si lo perdés, generá uno nuevo en ARCA.
 
 ## Pasos manuales del dueño
 
