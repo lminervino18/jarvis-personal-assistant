@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { CardActions } from "./actions.js";
 import { appProgress } from "./AppCard.js";
 import { CardView } from "./Cards.js";
+import { formatMoney } from "./InvoiceCard.js";
 import { personPick } from "./PersonChoiceCard.js";
 import { playerStatusLabel } from "./youtube-api.js";
 
@@ -13,6 +14,7 @@ const actions: CardActions = {
   enablePush: async () => ({ ok: true }),
   say: () => {},
   taskAction: () => {},
+  issueInvoice: () => true,
 };
 
 const render = (card: Card) => renderToStaticMarkup(<CardView card={card} actions={actions} />);
@@ -266,5 +268,63 @@ describe("download card", () => {
 
   it("says why it failed in the owner's words", () => {
     expect(render(download({ status: "failed", progress: 0, error: "El video es privado o pide iniciar sesión." }))).toContain("El video es privado o pide iniciar sesión.");
+  });
+});
+
+describe("invoice card", () => {
+  const invoice = (overrides: Partial<Extract<Card, { kind: "invoice" }>> = {}): Card => ({
+    kind: "invoice",
+    draftId: "55555555-5555-4555-8555-555555555555",
+    hash: "a".repeat(64),
+    status: "previewed",
+    environment: "test",
+    issuerTaxId: "20111111112",
+    pointOfSale: 5,
+    client: { name: "Socio Virtual LLC", address: "100 Main St, Miami", taxId: "12-3456789" },
+    country: "ESTADOS UNIDOS",
+    concept: "Servicios de desarrollo de software",
+    period: "noviembre 2026",
+    date: "2026-12-18",
+    paymentDate: "2026-12-18",
+    paymentTerms: "Transferencia bancaria",
+    language: "en",
+    currency: "USD",
+    exchangeRate: "1050.5",
+    exchangeRateDate: "2026-12-17",
+    items: [{ description: "Servicios de desarrollo de software — noviembre 2026", quantity: "1", unitPrice: "1500.00", amount: 150000 }],
+    total: 150000,
+    updatedAt: "2026-12-18T15:00:00.000Z",
+    ...overrides,
+  });
+
+  it("shows every field of the preview, the test banner and the button bound to it", () => {
+    const html = render(invoice());
+    expect(html).toContain("HOMOLOGACIÓN — no es una factura real");
+    for (const text of ["Socio Virtual LLC", "100 Main St, Miami", "ESTADOS UNIDOS", "12-3456789", "noviembre 2026", "18/12/2026", "Transferencia bancaria", "USD 1 = ARS 1050.5 (ARCA, 17/12/2026)", "Inglés", "CUIT 20111111112", "Vista previa"]) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain(formatMoney(150000, "USD"));
+    expect(html).toContain("Emitir factura");
+    expect(html).not.toContain("Ver PDF");
+  });
+
+  it("shows the authorized voucher with its CAE and PDF, without a button to issue it again", () => {
+    const html = render(invoice({ status: "authorized", environment: "production", number: 12, cae: "76123456789012", caeDueDate: "2026-12-28", pdfUrl: "/api/invoices/55555555-5555-4555-8555-555555555555/pdf" }));
+    expect(html).not.toContain("HOMOLOGACIÓN");
+    expect(html).toContain("00005-00000012");
+    expect(html).toContain("76123456789012");
+    expect(html).toContain("28/12/2026");
+    expect(html).toContain('href="/api/invoices/55555555-5555-4555-8555-555555555555/pdf"');
+    expect(html).not.toContain("Emitir factura");
+  });
+
+  it("shows ARCA's words when rejected and offers to ask ARCA when the outcome is unknown", () => {
+    const rejected = render(invoice({ status: "rejected", message: "ARCA la rechazó: 2053: La cotización no es la del día hábil anterior." }));
+    expect(rejected).toContain("Rechazada");
+    expect(rejected).toContain("2053: La cotización");
+    expect(rejected).not.toContain("Emitir factura");
+    const unknown = render(invoice({ status: "indeterminate", message: "Sin resultado confirmado: ARCA tardó demasiado en contestar." }));
+    expect(unknown).toContain("Consultar a ARCA");
+    expect(unknown).toContain("no se duplica");
   });
 });

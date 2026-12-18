@@ -171,6 +171,17 @@ describe("thread cards", () => {
     expect(state.messages[0]?.cards[0]).toMatchObject({ title: "Actualizado" });
   });
 
+  it("replaces an invoice preview with its newer state", () => {
+    const invoice = (status: "previewed" | "authorized"): Card => ({
+      kind: "invoice", draftId: "55555555-5555-4555-8555-555555555555", hash: "b".repeat(64), status, environment: "test", issuerTaxId: "20111111112", pointOfSale: 5,
+      client: { name: "Socio Virtual LLC", address: "Miami" }, country: "ESTADOS UNIDOS", concept: "Desarrollo", date: "2026-12-18", paymentDate: "2026-12-18",
+      paymentTerms: "Transferencia", language: "es", currency: "USD", exchangeRate: "1050.5", items: [{ description: "Desarrollo", quantity: "1", unitPrice: "10.00", amount: 1000 }], total: 1000, updatedAt: NOW,
+    });
+    const state = apply(attached(), server("card", { card: invoice("previewed") }), server("card", { card: invoice("authorized") }));
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0]?.cards).toEqual([expect.objectContaining({ kind: "invoice", status: "authorized" })]);
+  });
+
   it("creates a system message for a standalone card", () => {
     const state = apply(attached(), server("card", { card: { kind: "push_permission", reason: "Para avisarte" } }));
     expect(state.messages[0]).toMatchObject({ role: "system", text: "" });

@@ -877,6 +877,139 @@ button {
   background: rgba(255, 159, 10, 0.12);
 }
 
+.card.invoice-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-xl);
+}
+
+.invoice-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-orange) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-orange) 45%, transparent);
+  color: var(--tone-orange);
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.invoice-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.invoice-head > div {
+  min-width: 0;
+}
+
+.invoice-status {
+  flex: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  color: var(--tone);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.invoice-total {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-fields {
+  display: grid;
+  grid-template-columns: minmax(92px, auto) minmax(0, 1fr);
+  gap: 7px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 0.5px var(--surface-edge);
+}
+
+.invoice-fields dt {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.invoice-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.invoice-items {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invoice-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--surface-shine);
+}
+
+.invoice-items strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-items small {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.invoice-message {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  font-size: 14px;
+}
+
+.invoice-issue {
+  display: grid;
+  gap: 6px;
+}
+
+.invoice-issue .button {
+  width: 100%;
+  min-height: 50px;
+  font-size: 16px;
+}
+
+.invoice-hint {
+  color: var(--secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 380px) {
+  .invoice-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .invoice-fields dd {
+    margin-bottom: 6px;
+  }
+}
+
 .card-task a {
   color: var(--cyan);
   overflow-wrap: anywhere;

@@ -12,6 +12,7 @@ const GMAIL_LABELS = [
 
 const NO_ACTIONS: CardActions = {
   taskAction: () => {},
+  issueInvoice: () => false,
   registerPlayer: () => () => {},
   reportPlayer: () => {},
   enablePush: async () => ({ ok: true }),

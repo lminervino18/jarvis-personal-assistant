@@ -13,6 +13,7 @@ import { MediaChoiceCard } from "./MediaChoiceCard.js";
 import { PersonChoiceCard } from "./PersonChoiceCard.js";
 import { DocumentCard } from "./DocumentCard.js";
 import { formatSize } from "../transfers/api.js";
+import { InvoiceCard } from "./InvoiceCard.js";
 
 type Of<K extends Card["kind"]> = Extract<Card, { kind: K }>;
 
@@ -488,5 +489,7 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
       return <PersonChoiceCard card={card} actions={actions} />;
     case "app":
       return <AppCard card={card} />;
+    case "invoice":
+      return <InvoiceCard card={card} actions={actions} />;
   }
 }

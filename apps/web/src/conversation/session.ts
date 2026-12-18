@@ -783,6 +783,12 @@ export class Session {
     }
   }
 
+  issueInvoice(draftId: string, hash: string): boolean {
+    if (this.client.send({ type: "invoice.issue", draftId, hash })) return true;
+    this.refuse("No hay conexión: la factura no se emitió.");
+    return false;
+  }
+
   /** Sends layout measurements for diagnosis, a few times per page load at most. */
   private reportCapture(): void {
     const report = this.engine?.captureReport?.();

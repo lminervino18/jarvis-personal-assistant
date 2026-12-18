@@ -216,6 +216,8 @@ export function cardIdentity(card: Card): string | null {
       return `video:${card.videoId}`;
     case "app":
       return `app:${card.appId}`;
+    case "invoice":
+      return `invoice:${card.draftId}`;
     default:
       return null;
   }
