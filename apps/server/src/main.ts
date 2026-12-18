@@ -68,6 +68,8 @@ import { registerContactRoutes } from "./agenda/contacts-routes.js";
 import { registerCalendarRoutes } from "./agenda/calendar-routes.js";
 import { DeviceStore } from "./devices/device-store.js";
 import { createGmailIntegration } from "./integrations/gmail/setup.js";
+import { createInvoicing } from "./arca/arca-setup.js";
+import { registerInvoiceRoutes } from "./arca/invoice-routes.js";
 import { PairingStore } from "./integrations/whatsapp/pairing-store.js";
 import { WhatsAppStatusSource } from "./integrations/whatsapp/status.js";
 import { YoutubeService } from "./integrations/youtube/youtube-service.js";
@@ -219,11 +221,16 @@ const mediaChoices = media ? new MediaChoices(db, media) : undefined;
 const driveUploads = gmail.drive ? new DriveUploads({ db, client: gmail.drive.client, store: transfers, transfersDir, dir: join(config.dataDir, "drive-uploads") }) : undefined;
 
 const phoneActions = new PhoneActions(db);
+const invoicing = createInvoicing(config.arca, db, config.timezone);
+const invoices = "service" in invoicing ? invoicing.service : undefined;
+if ("missing" in invoicing) logger.info({ missing: invoicing.missing }, "ARCA invoicing not configured");
+else logger.info({ environment: invoicing.service.environment }, "ARCA invoicing ready");
 
 const services: ToolServices = {
   db,
   timezone: config.timezone,
   phone: phoneActions,
+  invoicing,
   backupRetentionDays: Number(process.env.BACKUP_RETENTION_DAYS ?? 30),
   answeringChats: new Set<string>(),
   statusSources: [gmail.statusSource, whatsapp, youtube, connections.statusSource, ...(gmail.driveStatus ? [gmail.driveStatus] : []), ...(gmail.calendarStatus ? [gmail.calendarStatus] : [])],
@@ -732,6 +739,7 @@ const app = await buildApp({
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db));
+    if (invoices) registerInvoiceRoutes(instance, helpers, invoices);
     registerContactRoutes(instance, helpers, new ContactStore(db));
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
     registerDeviceRoutes(instance, helpers, {
@@ -753,8 +761,15 @@ const app = await buildApp({
   onTaskAction: tasks
     ? (action) => cardOutcome(tasks, tasks.decide(action.taskId, action.action, action.approvalId, new Date()))
     : undefined,
+  onInvoiceIssue: invoices
+    ? async ({ draftId, hash }) => {
+        const outcome = await invoices.issue(draftId, hash, new Date());
+        return { issued: !outcome.refused && outcome.card?.status === "authorized", message: outcome.message, ...(outcome.card ? { card: outcome.card } : {}) };
+      }
+    : undefined,
   refreshCard: (card) => {
     if (card.kind === "task") return tasks?.cardFor(card.taskId) ?? card;
+    if (card.kind === "invoice") return invoices?.cardFor(card.draftId) ?? card;
     if (card.kind === "video") return videos.card(card.videoId, card.version) ?? card;
     if (card.kind === "media_choice" && mediaChoices) {
       const choice = mediaChoices.get(card.choiceId);

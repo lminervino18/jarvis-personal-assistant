@@ -39,6 +39,13 @@ const EnvSchema = z.object({
   PAGES_BASE_URL: z.string().optional().transform((value) => value || undefined).pipe(z.url().optional()),
   PAGES_PORT: z.coerce.number().int().min(1).max(65535).default(8081),
   PAGES_MODEL: z.string().optional().transform((value) => value || undefined),
+  ARCA_ENVIRONMENT: z.enum(["test", "production"]).catch("test"),
+  ARCA_TAX_ID: z.string().optional().transform((value) => value?.trim() || undefined),
+  ARCA_CERTIFICATE_FILE: z.string().optional().transform((value) => value || undefined),
+  ARCA_PRIVATE_KEY_FILE: z.string().optional().transform((value) => value || undefined),
+  ARCA_POINT_OF_SALE: z.string().optional().transform((value) => value?.trim() || undefined),
+  ARCA_ISSUER_NAME: z.string().optional().transform((value) => value?.trim() || undefined),
+  ARCA_ISSUER_ADDRESS: z.string().optional().transform((value) => value?.trim() || undefined),
 });
 
 export interface AppConfig {
@@ -73,6 +80,17 @@ export interface AppConfig {
   logLevel: string;
   /** Generated web pages are enabled when their public base URL is configured. */
   pages?: { baseUrl: string; port: number; model?: string };
+  /** Factura E through ARCA. Values are checked when the server starts, so a wrong one never stops it. */
+  arca: {
+    environment: "test" | "production";
+    taxId?: string;
+    certificateFile?: string;
+    privateKeyFile?: string;
+    pointOfSale?: string;
+    /** Printed on the invoice PDF only. */
+    issuerName?: string;
+    issuerAddress?: string;
+  };
   /** Delegated tasks are enabled when the work volume is configured. */
   tasks?: { workDir: string; defaultBudgetUsd: number; maxAttachmentBytes: number; publish?: { dir: string; signingKey: string } };
 }
@@ -112,6 +130,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     },
     followUpWindowMs: parsed.FOLLOW_UP_WINDOW_MS,
     logLevel: parsed.LOG_LEVEL,
+    arca: {
+      environment: parsed.ARCA_ENVIRONMENT,
+      taxId: parsed.ARCA_TAX_ID,
+      certificateFile: parsed.ARCA_CERTIFICATE_FILE ? resolve(parsed.ARCA_CERTIFICATE_FILE) : undefined,
+      privateKeyFile: parsed.ARCA_PRIVATE_KEY_FILE ? resolve(parsed.ARCA_PRIVATE_KEY_FILE) : undefined,
+      pointOfSale: parsed.ARCA_POINT_OF_SALE,
+      issuerName: parsed.ARCA_ISSUER_NAME,
+      issuerAddress: parsed.ARCA_ISSUER_ADDRESS,
+    },
     ...(parsed.PAGES_BASE_URL ? { pages: { baseUrl: parsed.PAGES_BASE_URL, port: parsed.PAGES_PORT, model: parsed.PAGES_MODEL } } : {}),
     tasks: parsed.WORK_DIR
       ? {

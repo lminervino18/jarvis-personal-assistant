@@ -35,6 +35,7 @@ export interface AppDeps {
   onActivityRegister?(activity: ActivityRegistration): void;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
+  onInvoiceIssue?: ConnectionDeps["onInvoiceIssue"];
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
   /** The owner's voiceprint, for dropping other voices in calls. */
@@ -151,6 +152,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         onActivityRegister: deps.onActivityRegister,
         onPlayerState: deps.onPlayerState,
         onTaskAction: deps.onTaskAction,
+        onInvoiceIssue: deps.onInvoiceIssue,
         refreshCard: deps.refreshCard,
         build: deps.build,
         speaker: deps.speaker,

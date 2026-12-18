@@ -175,9 +175,14 @@ export function pdfDefinition(input: PdfInput): DocumentDefinition {
   };
 }
 
+/** Renders any document definition to PDF bytes, with the fonts the server bundles. */
+export async function renderDefinition(definition: DocumentDefinition): Promise<Buffer> {
+  return Buffer.from(await pdfmake.createPdf(definition).getBuffer());
+}
+
 /** Renders the document to PDF bytes. */
 export async function renderPdf(input: PdfInput): Promise<Buffer> {
-  return Buffer.from(await pdfmake.createPdf(pdfDefinition(input)).getBuffer());
+  return renderDefinition(pdfDefinition(input));
 }
 
 /** How many pages a rendered PDF has. */

@@ -27,8 +27,11 @@ declare module "pdfmake" {
         canvas?: { type: "line"; x1: number; y1: number; x2: number; y2: number; lineWidth: number; lineColor: string }[];
         svg?: string;
         image?: string;
-        fit?: [number, number];
-        width?: number;
+        /** A QR code of this text; `fit` is then its side. */
+        qr?: string;
+        eccLevel?: "L" | "M" | "Q" | "H";
+        fit?: [number, number] | number;
+        width?: number | string;
         font?: string;
         fontSize?: number;
         bold?: boolean;

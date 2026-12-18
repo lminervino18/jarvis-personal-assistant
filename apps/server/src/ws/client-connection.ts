@@ -47,6 +47,14 @@ export type DeviceRegistration = Omit<Extract<ClientMessage, { type: "device.reg
 export type ActivityRegistration = Omit<Extract<ClientMessage, { type: "activity.register" }>, "type">;
 export type PlayerState = Extract<ClientMessage, { type: "player.state" }>;
 export type TaskAction = Extract<ClientMessage, { type: "task.action" }>;
+export type InvoiceIssue = Extract<ClientMessage, { type: "invoice.issue" }>;
+
+/** What a tap on «Emitir factura» produced: the card as it is now and a line for the owner. */
+export interface InvoiceIssueOutcome {
+  issued: boolean;
+  message: string;
+  card?: Card;
+}
 
 /** What a task card tap produced: the refreshed card, or why nothing changed. */
 export type TaskActionOutcome = { ok: true; card: Card; message: string } | { ok: false; message: string };
@@ -84,6 +92,8 @@ export interface ConnectionDeps {
   onActivityRegister?(activity: ActivityRegistration): void;
   onPlayerState?(state: PlayerState): void;
   onTaskAction?(action: TaskAction): TaskActionOutcome;
+  /** Issues an invoice the owner approved on its card, only if its data still match the card. */
+  onInvoiceIssue?(request: InvoiceIssue): Promise<InvoiceIssueOutcome>;
   /** The current state of a card stored in history (a task that moved on, a video that finished). */
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
@@ -329,6 +339,8 @@ export class ClientConnection implements Subscriber {
         return;
       case "task.action":
         return this.onTaskAction(message);
+      case "invoice.issue":
+        return void this.onInvoiceIssue(message);
       case "call.state":
         this.inCall = message.active;
         if (message.active) this.call ??= { startedAt: new Date(), utterances: 0, turns: 0, otherVoices: 0, filler: 0, unverified: 0 };
@@ -420,6 +432,22 @@ export class ClientConnection implements Subscriber {
       this.deps.orchestrator.addNote(this.conversationId, `[nota del sistema: el dueño tocó «${message.action}»${task}: ${outcome.message} La tarjeta ya muestra el estado nuevo.]`);
     }
     this.send({ type: "notice", level: outcome.ok ? "info" : "warning", code: outcome.ok ? "task_updated" : "task_action_rejected", message: outcome.message });
+  }
+
+  private async onInvoiceIssue(message: InvoiceIssue): Promise<void> {
+    if (!this.deps.onInvoiceIssue) {
+      this.send({ type: "notice", level: "warning", code: "invoices_unavailable", message: "La facturación con ARCA no está configurada." });
+      return;
+    }
+    const outcome = await this.deps.onInvoiceIssue(message).catch((error: unknown): InvoiceIssueOutcome => {
+      this.deps.log.warn({ err: error instanceof Error ? error.name : "unknown" }, "invoice issue failed");
+      return { issued: false, message: "No pude procesar la factura. Probá de nuevo: no se duplica." };
+    });
+    if (outcome.card && this.conversationId) {
+      this.deps.hub.emit(this.conversationId, { type: "card", card: outcome.card });
+      this.deps.orchestrator.addNote(this.conversationId, `[nota del sistema: el dueño tocó «Emitir factura»: ${outcome.message} La tarjeta ya muestra el estado nuevo.]`);
+    }
+    this.send({ type: "notice", level: outcome.issued ? "info" : "warning", code: outcome.issued ? "invoice_issued" : "invoice_not_issued", message: outcome.message });
   }
 
   private refreshed(items: HistoryItem[]): HistoryItem[] {

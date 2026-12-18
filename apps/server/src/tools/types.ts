@@ -22,6 +22,7 @@ import type { ChatStudies } from "../integrations/whatsapp/chat-study.js";
 import type { VoiceNoteMaker } from "../voice/voice-note.js";
 import type { PhoneActions } from "../phone/phone-actions.js";
 import type { WebServices } from "./web-tools.js";
+import type { Invoicing } from "../arca/arca-setup.js";
 
 /** Per-turn security state: records whether third-party sources were read in the turn. */
 export interface TurnSecurityState {
@@ -90,6 +91,8 @@ export interface ToolServices {
   ownerName?: string;
   /** What JARVIS asks the owner's iPhone to do: alarms, reminders with a place, the current location. */
   phone?: PhoneActions;
+  /** Factura E through ARCA, or the settings it still needs. */
+  invoicing?: Invoicing;
 }
 
 export interface PlayerCommand {
