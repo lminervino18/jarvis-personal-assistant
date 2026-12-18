@@ -335,6 +335,38 @@ describe("session rotation", () => {
     expect(ctx.runtime.calls.at(-1)?.seedContext).toContain("Resumen previo: Quedaron en revisar el presupuesto.");
   });
 
+  it("starts a spoken turn with what is there instead of waiting for the summary", async () => {
+    const ctx = setup(3);
+    ctx.runtime.summarizer = () => "Quedaron en revisar el presupuesto.";
+    const summarize = ctx.runtime.summarize.bind(ctx.runtime);
+    let release: () => void = () => {};
+    const written = new Promise<void>((resolve) => (release = resolve));
+    ctx.runtime.summarize = async (prompt: string) => {
+      await written;
+      return summarize(prompt);
+    };
+    for (const text of ["uno", "dos", "tres"]) await ctx.orchestrator.startTurn(turn(ctx.conversationId, text));
+    await ctx.orchestrator.startTurn({ ...turn(ctx.conversationId, "cuatro"), inputMode: "voice" });
+
+    const seed = ctx.runtime.calls.at(-1)?.seedContext;
+    expect(seed).not.toContain("Resumen previo");
+    expect(seed).toContain("Alex: uno");
+    release();
+    await ctx.orchestrator.settled();
+  });
+
+  it("rotates a stale session as soon as the owner starts speaking, so the summary overlaps the speech", async () => {
+    const start = Date.now();
+    let clock = new Date(start);
+    const ctx = setup(100, { sessionIdleMs: 30 * 60_000, now: () => clock });
+    for (const text of ["uno", "dos", "tres"]) await say(ctx, text);
+    clock = new Date(start + 2 * 3_600_000);
+    ctx.orchestrator.prepareTurn(ctx.conversationId, crypto.randomUUID());
+    expect(ctx.store.get(ctx.conversationId)?.claude_session_id).toBeNull();
+    expect(ctx.runtime.summaryPrompts).toHaveLength(1);
+    await ctx.orchestrator.settled();
+  });
+
   it("falls back to a clipped digest when the summary call fails, without losing context", async () => {
     const ctx = setup(3);
     ctx.runtime.summarizer = () => {
@@ -471,6 +503,40 @@ describe("turn retries and interrupted speech", () => {
 });
 
 const voiceTurn = (conversationId: string, text: string) => ({ ...turn(conversationId, text), inputMode: "voice" as const, replyMode: "voice" as const });
+
+describe("spoken acknowledgments", () => {
+  function acknowledgingSpeaker() {
+    const acknowledged: string[] = [];
+    const speaker = {
+      firstAudioAt: undefined as number | undefined,
+      textDelta: () => {},
+      toolStarted: () => {},
+      finish: async () => {},
+      cancel: () => {},
+      acknowledge: (kind: string) => (acknowledged.push(kind), true),
+    };
+    return { acknowledged, createSpeaker: () => speaker };
+  }
+
+  it("drops a tool's phrase still waiting when the answer's text arrives first", async () => {
+    const { orchestrator, conversationId } = setup(40, {
+      reply: () => ({ events: [{ type: "tool_start", toolUseId: "t1", name: "mcp__jarvis__agenda_list" }], text: "Mañana tenés dentista.", chunkDelayMs: 100 }),
+    });
+    const { acknowledged, createSpeaker } = acknowledgingSpeaker();
+    await orchestrator.startTurn({ ...voiceTurn(conversationId, "qué tengo mañana"), createSpeaker });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(acknowledged).toEqual([]);
+  });
+
+  it("says the tool's phrase when the tool keeps the answer waiting", async () => {
+    const { orchestrator, conversationId } = setup(40, {
+      reply: () => ({ events: [{ type: "tool_start", toolUseId: "t1", name: "mcp__jarvis__agenda_list" }], text: "Listo.", chunkDelayMs: 700 }),
+    });
+    const { acknowledged, createSpeaker } = acknowledgingSpeaker();
+    await orchestrator.startTurn({ ...voiceTurn(conversationId, "qué tengo mañana"), createSpeaker });
+    expect(acknowledged).toEqual(["search"]);
+  });
+});
 
 describe("voice turns cut before a reply", () => {
   function slowSetup() {

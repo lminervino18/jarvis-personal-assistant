@@ -163,7 +163,10 @@ interface TurnTiming {
   inputEndedAt: number;
   voice: boolean;
   firstTextMs?: number;
+  /** When the reply itself is first heard; an acknowledgment before it does not count. */
   firstAudioMs?: number;
+  /** The server said the next audio is the reply itself (`audio.reply`). */
+  replyNext?: boolean;
   ended: boolean;
 }
 
@@ -272,7 +275,7 @@ export class Session {
       shouldReconnect: (info) => this.shouldReconnect(info),
       onStatus: (status) => this.onStatus(status),
       onMessage: (message) => this.onMessage(message),
-      onAudio: (turnId, pcm) => this.engine?.player.enqueue(turnId, pcm),
+      onAudio: (turnId, pcm) => this.playAudio(turnId, pcm),
     });
     this.voice = new VoiceLoop({
       onStart: () => this.beginUtterance(),
@@ -1006,7 +1009,7 @@ export class Session {
     if (this.engine) return this.engine;
     const engine = this.deps.createEngine({
       leadSeconds: PLAYBACK_LEAD_SECONDS,
-      onFirstAudio: (turnId, startsAt) => this.onFirstAudio(turnId, startsAt),
+      onFirstAudio: () => this.emit(),
       onDrained: () => this.onDrained(),
     });
     engine.onRunningChange(() => this.emit());
@@ -1104,6 +1107,11 @@ export class Session {
       case "audio.begin":
         this.onSpeechBegin(message.turnId, message.format.sampleRate);
         break;
+      case "audio.reply": {
+        const timing = this.timings.get(message.turnId);
+        if (timing && this.client.audioGate.accepts(message.turnId)) timing.replyNext = true;
+        break;
+      }
       case "audio.end":
         this.engine?.player.end(message.turnId);
         this.reportMetrics(message.turnId, true);
@@ -1154,21 +1162,27 @@ export class Session {
     this.emit();
   }
 
+  /** A reply's audio starts: always at full volume, whatever was lowered for an earlier one. */
   private onSpeechBegin(turnId: string, sampleRate: number): void {
     if (!this.client.audioGate.accepts(turnId)) return;
     const engine = this.ensureEngine();
+    if (engine.player.turnId !== turnId) {
+      this.bargeCandidate = null;
+      engine.duck?.(false);
+    }
     engine.player.begin(turnId, sampleRate);
     this.voice.setPlaying(true);
     this.audioWanted = true;
   }
 
-  private onFirstAudio(turnId: string, startsAt: number): void {
+  /** Plays a reply's audio and times when the reply itself, after any acknowledgment, will be heard. */
+  private playAudio(turnId: string, pcm: Uint8Array): void {
+    const startsAt = this.engine?.player.enqueue(turnId, pcm);
     const timing = this.timings.get(turnId);
-    if (timing && this.engine) {
-      timing.firstAudioMs = Math.max(0, Math.round(this.nowMs() - timing.inputEndedAt + (startsAt - this.engine.currentTime) * 1000));
-      this.reportMetrics(turnId);
-    }
-    this.emit();
+    if (!timing?.replyNext || startsAt === undefined || !this.engine) return;
+    timing.replyNext = false;
+    timing.firstAudioMs = Math.max(0, Math.round(this.nowMs() - timing.inputEndedAt + (startsAt - this.engine.currentTime) * 1000));
+    this.reportMetrics(turnId);
   }
 
   private onDrained(): void {
@@ -1243,7 +1257,10 @@ export class Session {
     this.voice.setPlaying(false);
     this.audioWanted = false;
     if (speaking) this.client.audioGate.cancel(speaking);
-    if (target) this.client.send({ type: "turn.cancel", turnId: target, reason, ...(heardMs !== undefined ? { heardMs } : {}) });
+    if (target) {
+      this.client.audioGate.cancel(target);
+      this.client.send({ type: "turn.cancel", turnId: target, reason, ...(heardMs !== undefined ? { heardMs } : {}) });
+    }
     this.activeTurn = null;
     this.serverState = "idle";
   }

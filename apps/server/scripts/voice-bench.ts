@@ -105,11 +105,11 @@ function loadWav(path: string): Uint8Array {
 
 function reportTurns(dbPath: string): void {
   const db = new Database(dbPath, { readonly: true });
-  const rows = db.prepare("SELECT used_tools, stt_ms, first_text_ms, first_audio_ms, client_first_audio_ms FROM turns WHERE input_mode = 'voice' AND status = 'completed'").all() as Record<string, number | null>[];
+  const rows = db.prepare("SELECT used_tools, stt_ms, first_text_ms, ack_ms, first_audio_ms, client_first_audio_ms FROM turns WHERE input_mode = 'voice' AND status = 'completed'").all() as Record<string, number | null>[];
   for (const [label, usedTools] of [["simple turns", 0], ["tool turns", 1]] as const) {
     const group = rows.filter((row) => row.used_tools === usedTools);
     console.log(`\n${label} (${group.length} voice turns)`);
-    for (const column of ["stt_ms", "first_text_ms", "first_audio_ms", "client_first_audio_ms"]) {
+    for (const column of ["stt_ms", "first_text_ms", "ack_ms", "first_audio_ms", "client_first_audio_ms"]) {
       const values = group.map((row) => row[column]).filter((value): value is number => value !== null);
       console.log(`  ${column}: ${format(summarize(values))}`);
     }

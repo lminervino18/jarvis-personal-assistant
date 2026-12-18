@@ -1,5 +1,6 @@
 import type { AudioFormat } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
+import { AckLibrary } from "./acknowledgment.js";
 import { EngineTextToSpeech } from "./engine-tts.js";
 import { FixtureSpeechEngine, type FixtureEngineOptions } from "./fixture-providers.js";
 import { concatBytes } from "./pcm.js";
@@ -19,6 +20,10 @@ class RecordingSink implements AudioSink {
   begin(_format: AudioFormat, processed: boolean): void {
     this.processed = processed;
     this.events.push("begin");
+  }
+
+  reply(): void {
+    this.events.push("reply");
   }
 
   write(pcm: Uint8Array): boolean {
@@ -46,12 +51,12 @@ class RecordingSink implements AudioSink {
   }
 }
 
-function setup(options: FixtureEngineOptions & { effect?: number; output?: AudioFormat; signal?: AbortSignal } = {}) {
+function setup(options: FixtureEngineOptions & { effect?: number; output?: AudioFormat; signal?: AbortSignal; acks?: AckLibrary } = {}) {
   const engine = new FixtureSpeechEngine(options);
   const sink = new RecordingSink();
   const controller = new AbortController();
   const failures: unknown[] = [];
-  const tts = new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: options.effect ?? 0 });
+  const tts = new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: options.effect ?? 0, ...(options.acks ? { acks: options.acks } : {}) });
   const speaker = tts.createSpeaker({
     turnId: "turn-1",
     output: options.output ?? FORMAT_22K,
@@ -62,6 +67,11 @@ function setup(options: FixtureEngineOptions & { effect?: number; output?: Audio
   return { engine, sink, speaker, controller, failures, tts };
 }
 
+async function warmAcks(): Promise<AckLibrary> {
+  const acks = new AckLibrary(new FixtureSpeechEngine(), undefined, "test");
+  await acks.warm();
+  return acks;
+}
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -208,6 +218,44 @@ describe("QueuedReplySpeaker", () => {
     speaker.textDelta("Esto falla desde el principio.");
     await expect(speaker.finish()).rejects.toThrow();
     expect(sink.events).toEqual([]);
+  });
+
+  it("marks where the reply starts after an acknowledgment and times the reply, not the acknowledgment", async () => {
+    const { sink, speaker } = setup({ acks: await warmAcks(), firstChunkDelayMs: 30 });
+    expect(speaker.acknowledge?.("generic")).toBe(true);
+    await tick(5);
+    expect(speaker.firstAudioAt).toBeUndefined();
+    expect(sink.events.slice(0, 2)).toEqual(["begin", "write"]);
+    const ackFrames = sink.events.filter((event) => event === "write").length;
+    speaker.textDelta("Son las tres.");
+    await speaker.finish();
+    expect(speaker.firstAudioAt).toBeTypeOf("number");
+    expect(sink.events.filter((event) => event === "begin")).toHaveLength(1);
+    expect(sink.events.indexOf("reply")).toBe(1 + ackFrames);
+    expect(sink.events.filter((event) => event === "reply")).toHaveLength(1);
+  });
+
+  it("never acknowledges once the reply's text is on its way to synthesis", async () => {
+    const { sink, speaker } = setup({ acks: await warmAcks(), firstChunkDelayMs: 40 });
+    speaker.textDelta("Son las tres y diez. ");
+    speaker.settle?.();
+    expect(speaker.acknowledge?.("search")).toBe(false);
+    await speaker.finish();
+    expect(sink.events.indexOf("reply")).toBe(1);
+  });
+
+  it("speaks a finished sentence when the model pauses, without waiting for more text", async () => {
+    const { engine, sink, speaker } = setup();
+    speaker.textDelta("Son las tres.");
+    await tick(20);
+    expect(engine.spoken).toEqual([]);
+    speaker.settle?.();
+    await tick(20);
+    expect(engine.spoken).toEqual(["Son las tres."]);
+    expect(sink.events).toContain("write");
+    speaker.textDelta(" Y llueve.");
+    await speaker.finish();
+    expect(engine.spoken).toEqual(["Son las tres.", "Y llueve."]);
   });
 
   it("reports a synthesis failure as soon as it happens and tells the voice check about a lost voice", async () => {

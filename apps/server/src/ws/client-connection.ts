@@ -21,7 +21,7 @@ import { BuildChannel, type BuildHandlers } from "./build-channel.js";
 import type { ConversationHub, Subscriber } from "../conversation/hub.js";
 import type { ConversationOrchestrator, Logger } from "../conversation/orchestrator.js";
 import { DeviceCapture } from "../voice/device-capture.js";
-import { turnLooksComplete } from "../voice/end-of-turn.js";
+import { END_OF_TURN_WAIT_MS, endOfTurnWaitMs } from "../voice/end-of-turn.js";
 import { isBackchannel, isFillerTranscript, isStockPhrase } from "../voice/filler.js";
 import { SpeechUnavailableError, VOICE_NOT_CONFIGURED, type AudioSink, type SpeechCapture, type SpeechToTextService, type TextToSpeechService, type TranscriptResult } from "../voice/types.js";
 import type { z } from "zod";
@@ -34,8 +34,6 @@ const ACTIVITY_HIGH_WATER_BYTES = 64 * 1024;
 const MAX_CAPTURE_SECONDS = 120;
 /** Speech over the reply longer than this is a real interruption, so its pauses get the normal end-of-turn wait. */
 const PROVISIONAL_MAX_SECONDS = 1.5;
-/** After a pause whose words sound unfinished, how long the server waits for the owner to go on. */
-const END_OF_TURN_WAIT_MS = 1800;
 const MAX_MESSAGES_PER_SECOND = 40;
 const REAUTH_INTERVAL_MS = 5 * 60 * 1000;
 const HISTORY_PAGE = 40;
@@ -540,6 +538,7 @@ export class ClientConnection implements Subscriber {
         this.send({ type: "audio.begin", turnId, format, processed });
         this.send({ type: "state", state: "speaking", turnId });
       },
+      reply: () => this.send({ type: "audio.reply", turnId }),
       write: (pcm) => {
         if (this.socket.readyState !== this.socket.OPEN) return false;
         this.socket.send(encodeAudioFrame(BinaryFrameKind.ttsAudio, turnId, pcm));
@@ -658,11 +657,6 @@ export class ClientConnection implements Subscriber {
     }
   }
 
-  /**
-   * A pause inside an utterance: transcribes what was said and closes the turn right away when it
-   * sounds finished; otherwise waits a little for the owner to go on. The server is the only one
-   * that confirms the end of a turn.
-   */
   /** A short silence: transcribes in advance so a real pause can be decided without waiting for Whisper. */
   private onTentativePause(turnId: string): void {
     const capture = this.captures.get(turnId);
@@ -671,6 +665,11 @@ export class ClientConnection implements Subscriber {
     capture.checkpoint = { generation, result: capture.capture.peek().catch(() => undefined) };
   }
 
+  /**
+   * A pause inside an utterance: transcribes what was said and closes the turn right away when it
+   * sounds finished; otherwise waits as long as its words ask for (`endOfTurnWaitMs`) for the owner to
+   * go on. The server is the only one that confirms the end of a turn, and never on a partial text.
+   */
   private onAudioPause(turnId: string): void {
     const capture = this.captures.get(turnId);
     if (!capture || capture.dictation) return;
@@ -688,10 +687,20 @@ export class ClientConnection implements Subscriber {
     const result = early?.result ?? (capture.capture.peek ? capture.capture.peek().catch(() => undefined) : Promise.resolve(undefined));
     capture.checkpoint = { generation, result };
     capture.earlyCheckpoint = early !== undefined;
-    capture.timer = setTimeout(() => this.closeTurn(turnId, generation, "silence"), END_OF_TURN_WAIT_MS);
-    void result.then((transcript) => {
-      if (transcript && turnLooksComplete(transcript.text)) this.closeTurn(turnId, generation, "complete");
-    });
+    capture.timer = setTimeout(() => this.closeTurn(turnId, generation, "silence"), END_OF_TURN_WAIT_MS.open);
+    void result.then((transcript) => this.waitAfterPause(turnId, capture, generation, transcript));
+  }
+
+  /** Once the words up to the pause are known, closes the turn now or after a shorter wait. */
+  private waitAfterPause(turnId: string, capture: Capture, generation: number, transcript: TranscriptResult | undefined): void {
+    if (this.captures.get(turnId) !== capture || capture.generation !== generation) return;
+    const wait = endOfTurnWaitMs(transcript && (isStockPhrase(transcript.text) ? "" : transcript.text));
+    if (wait >= END_OF_TURN_WAIT_MS.open) return;
+    const reason = wait === 0 ? "complete" : "short";
+    const left = wait - (performance.now() - (capture.pausedAt ?? 0));
+    if (left <= 0) return this.closeTurn(turnId, generation, reason);
+    clearTimeout(capture.timer);
+    capture.timer = setTimeout(() => this.closeTurn(turnId, generation, reason), left);
   }
 
   private onAudioResume(turnId: string): void {
@@ -708,7 +717,7 @@ export class ClientConnection implements Subscriber {
     capture.continuousBytes = 0;
   }
 
-  private closeTurn(turnId: string, generation: number, reason: "complete" | "silence"): void {
+  private closeTurn(turnId: string, generation: number, reason: "complete" | "short" | "silence"): void {
     const capture = this.captures.get(turnId);
     if (!capture || !capture.paused || capture.generation !== generation) return;
     const checkpoint = capture.checkpoint?.generation === generation ? capture.checkpoint.result : undefined;

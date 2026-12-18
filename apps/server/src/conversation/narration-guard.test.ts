@@ -1,10 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { NarrationGuard } from "./narration-guard.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NARRATION_GRACE_MS, NarrationGuard } from "./narration-guard.js";
 
 function guard() {
   const said: string[] = [];
-  return { said, guard: new NarrationGuard((text) => said.push(text)) };
+  const settled: string[] = [];
+  return { said, settled, guard: new NarrationGuard((text, done) => (said.push(text), done && settled.push(text))) };
 }
+
+afterEach(() => vi.useRealTimers());
 
 describe("narration guard", () => {
   it("throws away the sentence said just before a tool", () => {
@@ -34,5 +37,31 @@ describe("narration guard", () => {
     expect(said).toEqual([]);
     g.flush();
     expect(said).toEqual(["Son las tres."]);
+  });
+
+  it("says a finished sentence once the model goes quiet, before its stream ends", () => {
+    vi.useFakeTimers();
+    const { said, settled, guard: g } = guard();
+    g.push("Son las ");
+    g.push("tres.");
+    vi.advanceTimersByTime(NARRATION_GRACE_MS - 1);
+    expect(said).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(settled).toEqual(["Son las tres."]);
+    g.flush();
+    expect(said).toEqual(["Son las tres."]);
+  });
+
+  it("keeps waiting while the sentence is unfinished, and lets a tool that starts in time take it back", () => {
+    vi.useFakeTimers();
+    const { said, guard: g } = guard();
+    g.push("Te cuento que");
+    vi.advanceTimersByTime(NARRATION_GRACE_MS * 3);
+    expect(said).toEqual([]);
+    g.push(" voy a revisar el chat.");
+    vi.advanceTimersByTime(NARRATION_GRACE_MS / 2);
+    g.drop();
+    vi.advanceTimersByTime(NARRATION_GRACE_MS * 3);
+    expect(said).toEqual([]);
   });
 });

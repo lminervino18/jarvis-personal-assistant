@@ -627,6 +627,7 @@ describe("Session voice turns", () => {
     advance(1500);
     socket().server({ type: "audio.begin", turnId, format: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 }, processed: false });
     socket().server({ type: "state", state: "speaking", turnId });
+    socket().server({ type: "audio.reply", turnId });
     socket().handlers.binary(encodeAudioFrame(BinaryFrameKind.ttsAudio, turnId, pcm16ToBytes(new Int16Array(2400).fill(500))));
     expect(session.getSnapshot().state).toBe("speaking");
     expect(engine().context.sources).toHaveLength(1);
@@ -646,6 +647,54 @@ describe("Session voice turns", () => {
     vi.advanceTimersByTime(1);
     expect(session.getSnapshot()).toMatchObject({ micOpen: false, state: "idle" });
     expect(engine().frames).toBeNull();
+  });
+
+  it("times the reply itself, not the acknowledgment that played before it", async () => {
+    const { session, socket, engine, connect, advance } = setup();
+    connect(true);
+    session.sendText("buscame algo");
+    const turnId = socket().last("user.text")?.turnId as string;
+    advance(1000);
+    socket().server({ type: "audio.begin", turnId, format: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 }, processed: false });
+    socket().handlers.binary(encodeAudioFrame(BinaryFrameKind.ttsAudio, turnId, pcm16ToBytes(new Int16Array(24000))));
+    advance(500);
+    socket().server({ type: "audio.reply", turnId });
+    socket().handlers.binary(encodeAudioFrame(BinaryFrameKind.ttsAudio, turnId, pcm16ToBytes(new Int16Array(2400))));
+    socket().server({ type: "audio.end", turnId, reason: "complete" });
+    socket().server({ type: "turn.end", turnId, status: "completed" });
+    expect(engine().context.sources).toHaveLength(2);
+    expect(socket().last("client.metrics")).toMatchObject({ turnId, firstAudioMs: 1500 + 1120 });
+  });
+
+  it("plays a new reply at full volume after an interruption the server confirmed", async () => {
+    const { session, socket, engine, connect } = setup();
+    connect(true);
+    await session.toggleMicrophone();
+    engine().feed(0.0008, 40);
+    session.sendText("contame un cuento");
+    const first = socket().last("user.text")?.turnId as string;
+    socket().server({ type: "audio.begin", turnId: first, format: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 }, processed: false });
+    socket().handlers.binary(encodeAudioFrame(BinaryFrameKind.ttsAudio, first, pcm16ToBytes(new Int16Array(24000))));
+    engine().feed(0.0008, 30);
+    engine().feed(0.5, 18);
+    const candidate = socket().last("audio.begin")?.turnId as string;
+    expect(engine().ducked).toBe(true);
+    socket().server({ type: "audio.begin", turnId: candidate, format: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 }, processed: false });
+    expect(engine().ducked).toBe(false);
+    expect(engine().player.turnId).toBe(candidate);
+  });
+
+  it("never plays a cut turn's audio, even when it had not started when the owner cut it", async () => {
+    const { session, socket, engine, connect } = setup();
+    connect(true);
+    session.sendText("hablame");
+    const cut = socket().last("user.text")?.turnId as string;
+    session.sendText("mejor otra cosa");
+    expect(socket().last("turn.cancel")).toMatchObject({ turnId: cut, reason: "superseded" });
+    socket().server({ type: "audio.begin", turnId: cut, format: { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 }, processed: false });
+    socket().handlers.binary(encodeAudioFrame(BinaryFrameKind.ttsAudio, cut, pcm16ToBytes(new Int16Array(2400))));
+    expect(engine()?.player.turnId ?? null).toBeNull();
+    expect(engine()?.context.sources ?? []).toHaveLength(0);
   });
 
   it("drops speech frames of a turn the owner cut", async () => {

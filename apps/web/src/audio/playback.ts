@@ -74,12 +74,13 @@ export class PcmPlayer {
     this.current = { turnId, sampleRate, nextTime: 0, carry: null, ended: false, started: false };
   }
 
-  enqueue(turnId: string, pcm: Uint8Array): void {
+  /** Schedules the chunk after what is already playing; answers the context time it will be heard at, if it was taken. */
+  enqueue(turnId: string, pcm: Uint8Array): number | undefined {
     const playing = this.current;
-    if (!playing || playing.turnId !== turnId || playing.ended) return;
+    if (!playing || playing.turnId !== turnId || playing.ended) return undefined;
     const bytes = this.withCarry(playing, pcm);
     const samples = pcm16BytesToFloat(bytes);
-    if (samples.length === 0) return;
+    if (samples.length === 0) return undefined;
     const buffer = this.context.createBuffer(1, samples.length, playing.sampleRate);
     buffer.copyToChannel(samples, 0);
     const startAt = Math.max(playing.nextTime, this.context.currentTime + this.options.leadSeconds);
@@ -90,6 +91,7 @@ export class PcmPlayer {
       playing.firstAt = startAt;
       this.options.onFirstAudio?.(turnId, startAt);
     }
+    return startAt;
   }
 
   /** Marks the end of the turn's audio; the player drains what is already scheduled. */

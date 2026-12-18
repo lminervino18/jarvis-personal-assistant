@@ -38,6 +38,8 @@ export interface SpeechToTextService {
 /** Where synthesized audio goes: a WebSocket connection, a device, or a test buffer. */
 export interface AudioSink {
   begin(format: AudioFormat, processed: boolean): void;
+  /** What comes next is the reply itself, not an acknowledgment; called once, right before its first audio. */
+  reply?(): void;
   /** Returns false when the transport is congested; wait for drain before writing more. */
   write(pcm: Uint8Array): boolean;
   waitForDrain(): Promise<void>;
@@ -52,7 +54,9 @@ export interface ReplySpeaker {
   /** Resolves when all speech was synthesized and written, or rejects on synthesis failure. */
   finish(): Promise<void>;
   cancel(): void;
-  /** performance.now() timestamp of the first audio chunk written, if any. */
+  /** The text so far ends a sentence and the model paused: speak it now instead of waiting for more. */
+  settle?(): void;
+  /** performance.now() timestamp of the reply's first audio chunk written, if any; an acknowledgment does not count. */
   readonly firstAudioAt: number | undefined;
   /** Says a fixed phrase while the reply takes long, if nothing was heard yet; false when it did not. */
   acknowledge?(kind: AckKind): boolean;

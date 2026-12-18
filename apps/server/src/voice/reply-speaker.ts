@@ -46,7 +46,7 @@ export interface QueuedSpeakerOptions {
   acks?: AckLibrary;
   /** Hears a synthesis failure as soon as it happens, before `finish()` rejects with it. */
   onFailure?(error: unknown): void;
-  /** The provider's audio is going out. */
+  /** The reply's first audio is going out. */
   onReplyAudio?(): void;
 }
 
@@ -70,8 +70,9 @@ export class QueuedReplySpeaker implements ReplySpeaker {
   private readonly sentToStream: string[] = [];
   private streamHeard = false;
   private acknowledged = false;
+  /** Some of the reply's text went to synthesis, so an acknowledgment would only delay it. */
+  private spoke = false;
   private writing: Promise<void> = Promise.resolve();
-  private providerHeard = false;
   private bytesWritten = 0;
 
   constructor(private readonly options: QueuedSpeakerOptions) {
@@ -87,13 +88,19 @@ export class QueuedReplySpeaker implements ReplySpeaker {
     this.enqueue(this.chunker.push(text));
   }
 
+  settle(): void {
+    if (this.stopped) return;
+    this.enqueue(this.chunker.flush());
+  }
+
   /**
    * Says a short fixed phrase («Dame un momento») when nothing of the reply was heard yet. It goes
-   * through the same audio as the reply, so it can be interrupted and never overlaps it. Once per reply.
+   * through the same audio as the reply, so it can be interrupted and never overlaps it. Once per reply,
+   * and never once the reply's text is on its way to synthesis.
    */
   acknowledge(kind: AckKind): boolean {
     const audio = this.options.acks?.get(kind);
-    if (!audio || this.stopped || this.begun || this.acknowledged) return false;
+    if (!audio || this.stopped || this.begun || this.acknowledged || this.spoke) return false;
     this.acknowledged = true;
     void this.write(this.process(audio), false);
     return true;
@@ -136,6 +143,7 @@ export class QueuedReplySpeaker implements ReplySpeaker {
 
   private enqueue(chunks: string[]): void {
     const stream = this.stream;
+    if (chunks.some((chunk) => sanitizeForSpeech(chunk))) this.spoke = true;
     if (stream) {
       for (const text of chunks.map(sanitizeForSpeech).filter(Boolean)) {
         this.sentToStream.push(text);
@@ -217,10 +225,10 @@ export class QueuedReplySpeaker implements ReplySpeaker {
       if (!this.begun) {
         this.begun = true;
         sink.begin(output, this.effect.active);
-        this.firstAudioAt = performance.now();
       }
-      if (reply && !this.providerHeard) {
-        this.providerHeard = true;
+      if (reply && this.firstAudioAt === undefined) {
+        this.firstAudioAt = performance.now();
+        sink.reply?.();
         this.options.onReplyAudio?.();
       }
       const frame = pcm.subarray(offset, offset + MAX_FRAME_BYTES);

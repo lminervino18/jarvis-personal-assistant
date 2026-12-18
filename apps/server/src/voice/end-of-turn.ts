@@ -38,3 +38,20 @@ export function turnLooksComplete(text: string): boolean {
   if (words.length <= 2 && words.every((word) => SHORT_ANSWERS.has(word))) return true;
   return !TRAILING_INCOMPLETE.has(words.at(-1) ?? "");
 }
+
+/** Silence, beyond the phone's own pause, before the server closes a turn whose words do not sound finished. */
+export const END_OF_TURN_WAIT_MS = { open: 1500, short: 500 } as const;
+
+/**
+ * How long to wait after a pause before closing the turn, from what was heard up to it (Whisper's
+ * checkpoint or the phone's own text): nothing when it sounds finished, a short wait when it ends in a
+ * full stop or no words were heard, and the longest when the words hang on a connector, a comma or an
+ * ellipsis, or there is no text yet, so a natural pause in the middle of a sentence is kept.
+ */
+export function endOfTurnWaitMs(text: string | undefined): number {
+  if (text === undefined) return END_OF_TURN_WAIT_MS.open;
+  const trimmed = text.trim();
+  if (!/\p{L}/u.test(trimmed)) return END_OF_TURN_WAIT_MS.short;
+  if (turnLooksComplete(trimmed)) return 0;
+  return /[^.]\.$/.test(trimmed) ? END_OF_TURN_WAIT_MS.short : END_OF_TURN_WAIT_MS.open;
+}

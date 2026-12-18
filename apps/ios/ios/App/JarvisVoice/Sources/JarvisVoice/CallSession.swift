@@ -79,7 +79,24 @@ public final class CallSession: VoiceLoopHandlers {
     private var hint: String?
     private var published: CallStatus?
     private var pendingWords: String?
+    /// When the owner went quiet in the current utterance, the moment a turn closed at that pause counts from.
+    private var pausedAt: TimeInterval?
+    private var timings: [UUID: TurnTiming] = [:]
     public private(set) var inputLevel: Float = 0
+    /// Seconds on a monotonic clock; the call's timings are differences of it.
+    public var clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
+    /// What the web reports as `client.metrics` for one of the owner's turns.
+    private struct TurnTiming {
+        var inputEndedAt: TimeInterval
+        var firstTextMs: Int?
+        /// When the reply itself is first heard; an acknowledgment before it does not count.
+        var firstAudioMs: Int?
+        /// The server said the next audio is the reply itself (`audio.reply`).
+        var replyNext = false
+        var queuedMs = 0
+        var sampleRate = 24000
+    }
 
     public init(link: CallLink, speaker: CallSpeaker, detectors: @escaping DetectorFactory, transcriber: CallTranscriber? = nil, onChange: @escaping (CallStatus) -> Void) {
         self.link = link
@@ -127,12 +144,14 @@ public final class CallSession: VoiceLoopHandlers {
         }
         activeTurn = turnId
         serverState = "thinking"
+        timings[turnId] = TurnTiming(inputEndedAt: clock())
         publish()
     }
 
     /// The connection dropped: whatever was half done is dropped too, and the call waits for it.
     public func disconnected() {
         conversationId = nil
+        timings.removeAll()
         loop?.cancel()
         transcriber?.cancel()
         captureTurn = nil
@@ -165,6 +184,7 @@ public final class CallSession: VoiceLoopHandlers {
         case "turn.end":
             guard let turnId else { break }
             if turnId == captureTurn { utteranceClosed(turnId) }
+            reportTiming(turnId, completed: message["status"] as? String == "completed")
             if turnId == bargeCandidate { dropBargeCandidate() }
             if turnId == activeTurn { activeTurn = nil }
         case "transcript":
@@ -175,8 +195,14 @@ public final class CallSession: VoiceLoopHandlers {
         case "audio.begin":
             guard let turnId, accepts(turnId) else { break }
             let format = message["format"] as? [String: Any]
-            speaker.begin(turnId: turnId, sampleRate: format?["sampleRate"] as? Int ?? 24000)
+            let sampleRate = format?["sampleRate"] as? Int ?? 24000
+            speaker.begin(turnId: turnId, sampleRate: sampleRate)
+            timings[turnId]?.sampleRate = sampleRate
             loop?.setPlaying(true)
+        case "audio.reply":
+            if let turnId, accepts(turnId) { timings[turnId]?.replyNext = true }
+        case "assistant.delta":
+            if let turnId, let timing = timings[turnId], timing.firstTextMs == nil { timings[turnId]?.firstTextMs = elapsed(since: timing.inputEndedAt) }
         case "audio.end":
             if let turnId { speaker.end(turnId: turnId) }
         case "conversation.end":
@@ -194,7 +220,15 @@ public final class CallSession: VoiceLoopHandlers {
 
     public func receiveAudio(turnId: UUID, pcm: Data) {
         guard accepts(turnId) else { return }
+        let alreadyHeard = speaker.heardMs ?? 0
         speaker.enqueue(turnId: turnId, pcm: pcm)
+        guard speaker.turnId == turnId, var timing = timings[turnId] else { return }
+        if timing.replyNext {
+            timing.replyNext = false
+            timing.firstAudioMs = elapsed(since: timing.inputEndedAt) + max(0, timing.queuedMs - alreadyHeard)
+        }
+        timing.queuedMs += pcm.count / 2 * 1000 / max(1, timing.sampleRate)
+        timings[turnId] = timing
     }
 
     /// The reply finished playing.
@@ -263,6 +297,7 @@ public final class CallSession: VoiceLoopHandlers {
         guard link?.send(begin) == true else { return false }
         captureTurn = turnId
         captureSamples = 0
+        pausedAt = nil
         hint = nil
         transcriber?.begin(turnId: turnId)
         if overReply {
@@ -294,11 +329,13 @@ public final class CallSession: VoiceLoopHandlers {
 
     public func voicePaused() {
         guard let captureTurn else { return }
+        pausedAt = clock()
         link?.send(["type": "audio.pause", "turnId": captureTurn.wire])
         transcribe(captureTurn, final: false)
     }
 
     public func voiceResumed() {
+        pausedAt = nil
         if let captureTurn { link?.send(["type": "audio.resume", "turnId": captureTurn.wire]) }
     }
 
@@ -348,6 +385,7 @@ public final class CallSession: VoiceLoopHandlers {
         if bargeCandidate == turnId { return }
         activeTurn = turnId
         serverState = "transcribing"
+        timings[turnId] = TurnTiming(inputEndedAt: pausedAt ?? clock())
     }
 
     private func endUtterance(_ reason: String) {
@@ -359,6 +397,7 @@ public final class CallSession: VoiceLoopHandlers {
         transcribe(turnId, final: true)
         activeTurn = turnId
         serverState = "transcribing"
+        timings[turnId] = TurnTiming(inputEndedAt: clock())
         publish()
     }
 
@@ -379,6 +418,7 @@ public final class CallSession: VoiceLoopHandlers {
         speaker.stop()
         loop?.setPlaying(false)
         if let speaking { silence(speaking) }
+        if let cancelled, cancelled != speaking { silence(cancelled) }
         if let cancelled {
             var cancel: [String: Any] = ["type": "turn.cancel", "turnId": cancelled.wire, "reason": reason]
             if let heard { cancel["heardMs"] = heard }
@@ -396,6 +436,19 @@ public final class CallSession: VoiceLoopHandlers {
         link?.send(["type": "call.state", "active": false])
         ended = reason
         publish()
+    }
+
+    private func elapsed(since start: TimeInterval) -> Int {
+        max(0, Int(((clock() - start) * 1000).rounded()))
+    }
+
+    /// Sends the web's `client.metrics` for a turn that completed, once.
+    private func reportTiming(_ turnId: UUID, completed: Bool) {
+        guard let timing = timings.removeValue(forKey: turnId), completed, timing.firstAudioMs != nil || timing.firstTextMs != nil else { return }
+        var metrics: [String: Any] = ["type": "client.metrics", "turnId": turnId.wire]
+        if let firstAudioMs = timing.firstAudioMs { metrics["firstAudioMs"] = firstAudioMs }
+        if let firstTextMs = timing.firstTextMs { metrics["firstTextMs"] = firstTextMs }
+        link?.send(metrics)
     }
 
     private func accepts(_ turnId: UUID) -> Bool {

@@ -285,15 +285,18 @@ export class ConversationOrchestrator {
 
   /**
    * The owner started speaking: builds the turn's tools and lets the runtime start its process now,
-   * so the start-up overlaps the speech. The turn uses it if it resumes the same session.
+   * so the start-up overlaps the speech. The turn uses it if it resumes the same session. A stale
+   * session rotates here, so its summary is written while the owner is still talking.
    */
   prepareTurn(conversationId: string, turnId: string): void {
     const { runtime, store, toolRegistry } = this.deps;
-    if (!runtime.prepare || this.prepared.has(turnId) || this.byTurn.has(turnId) || this.active.get(conversationId)?.generating) return;
+    if (this.prepared.has(turnId) || this.byTurn.has(turnId) || this.active.get(conversationId)?.generating) return;
     const conversation = store.get(conversationId);
     if (!conversation) return;
-    for (const other of [...this.prepared.keys()]) this.discardPrepared(other);
     const stale = conversation.claude_session_id ? this.rotationReason(conversationId, conversation.session_turns, 0) : undefined;
+    if (stale) this.rotate(conversationId, stale);
+    if (!runtime.prepare) return;
+    for (const other of [...this.prepared.keys()]) this.discardPrepared(other);
     const tools = this.turnTools(conversationId, turnId);
     toolRegistry.register(turnId, tools.toolset);
     this.prepared.set(turnId, { tools, modelCalls: this.modelCalls.get(conversationId) ?? 0 });
@@ -423,7 +426,10 @@ export class ConversationOrchestrator {
     store.setSummary(conversationId, summary, last.rid);
   }
 
-  /** Gives a summary still being written a few seconds, so a fresh session is seeded with it. */
+  /**
+   * Gives a summary still being written a few seconds, so a fresh session is seeded with it. A spoken
+   * turn never waits: it starts with the previous summary and the messages it does not cover.
+   */
   private async summaryInFlight(conversationId: string): Promise<void> {
     const pending = this.summaries.get(conversationId);
     if (!pending) return;
@@ -519,7 +525,7 @@ export class ConversationOrchestrator {
       conversation = store.get(conversationId) ?? conversation;
     }
     let resumeSessionId = input.retryPending ? undefined : conversation.claude_session_id ?? undefined;
-    if (!resumeSessionId) await this.summaryInFlight(conversationId);
+    if (!resumeSessionId && input.inputMode !== "voice") await this.summaryInFlight(conversationId);
     let seedContext = resumeSessionId ? undefined : store.seedContext(conversationId, ownerName, input.retryPending ? turnId : undefined);
     if (input.retryPending) {
       const prior = store.turnMessages(turnId).filter((item) => item.role === "assistant" && item.interrupted).map((item) => item.text).join("\n").slice(-4_000);
@@ -663,6 +669,7 @@ export class ConversationOrchestrator {
       this.addNote(conversationId, heard ? `[el dueño te interrumpió: de tu respuesta anterior escuchó solo hasta «…${heard.slice(-80)}»; lo que seguía no lo oyó]` : "[el dueño te interrumpió antes de oír tu respuesta anterior]");
     }
 
+    const doneMs = Math.round(performance.now() - input.inputEndedAt);
     const timing = {
       firstTextMs: outcome.firstTextAt !== undefined ? Math.round(outcome.firstTextAt - input.inputEndedAt) : undefined,
       firstAudioMs: speaker?.firstAudioAt !== undefined ? Math.round(speaker.firstAudioAt - input.inputEndedAt) : undefined,
@@ -684,7 +691,7 @@ export class ConversationOrchestrator {
       },
       timing,
     );
-    this.deps.log.info({ turnId, inputMode: input.inputMode, status, usedTools: outcome.usedTools, prepared: prepared !== undefined, sttMs: input.sttMs, ...timing }, "turn timing");
+    this.deps.log.info({ turnId, inputMode: input.inputMode, status, usedTools: outcome.usedTools, prepared: prepared !== undefined, sttMs: input.sttMs, ...timing, doneMs }, "turn timing");
     activity.settle(status);
     emit({ type: "turn.end", turnId, status, ...(status === "failed" && outcome.errorCode ? { errorCode: runtimeErrorToProtocol[outcome.errorCode] } : {}) });
     emit({ type: "state", state: "idle" });
@@ -696,12 +703,12 @@ export class ConversationOrchestrator {
   /**
    * Fills a slow voice reply with a fixed phrase in JARVIS's voice: «Dame un momento» when nothing
    * was written yet after `acknowledgeAfterMs`, or a phrase for the tool that started and has been
-   * running without audio for `toolAcknowledgeAfterMs`. Once per turn, never once the reply is heard.
+   * running without audio for `toolAcknowledgeAfterMs`. Once per turn, never once the reply is heard;
+   * text from the model cancels any phrase still waiting, so it never delays the real answer.
    */
   private acknowledger(input: StartTurnInput, voice: { speaker?: ReplySpeaker }, signal: AbortSignal): Acknowledger | undefined {
     if (input.inputMode !== "voice" || !voice.speaker?.acknowledge) return undefined;
     const timers = new Set<NodeJS.Timeout>();
-    let generic: NodeJS.Timeout | undefined;
     let ms: number | undefined;
     const say = (kind: AckKind) => {
       const speaker = voice.speaker;
@@ -717,19 +724,16 @@ export class ConversationOrchestrator {
         say(kind);
       }, Math.max(0, delay));
       timers.add(timer);
-      return timer;
     };
-    generic = later("generic", (this.deps.acknowledgeAfterMs ?? ACKNOWLEDGE_AFTER_MS) - (performance.now() - input.inputEndedAt));
+    later("generic", (this.deps.acknowledgeAfterMs ?? ACKNOWLEDGE_AFTER_MS) - (performance.now() - input.inputEndedAt));
+    const clear = () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
     return {
-      textArrived: () => {
-        if (generic) clearTimeout(generic);
-        generic = undefined;
-      },
+      textArrived: clear,
       toolStarted: (name) => void later(ackForTool(name), this.deps.toolAcknowledgeAfterMs ?? TOOL_ACKNOWLEDGE_AFTER_MS),
-      clear: () => {
-        for (const timer of timers) clearTimeout(timer);
-        timers.clear();
-      },
+      clear,
       get ms() {
         return ms;
       },
@@ -747,7 +751,10 @@ export class ConversationOrchestrator {
     afterTool: () => void,
   ): Promise<TurnOutcome> {
     const outcome: TurnOutcome = { text: "", usedTools: false };
-    const spoken = new NarrationGuard((text) => voice.speaker?.textDelta(text));
+    const spoken = new NarrationGuard((text, settled) => {
+      voice.speaker?.textDelta(text);
+      if (settled) voice.speaker?.settle?.();
+    });
     let answer = "";
     const events = this.deps.runtime.runTurn({
       conversationId: input.conversationId,

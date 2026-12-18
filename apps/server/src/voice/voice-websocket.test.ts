@@ -322,6 +322,24 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect(client.messages.some((m) => m.type === "state" && m.state === "transcribing" && m.turnId === turnId)).toBe(false);
   });
 
+  it("waits only a short while after a full stop, and never closes a hanging sentence early", async () => {
+    const stt = new FixtureStt({ transcript: "Pasame el de." });
+    const { db, port } = await startServer({}, undefined, { stt });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId);
+    client.sendFrames(turnId, 1);
+    const pausedAt = Date.now();
+    client.send({ type: "audio.pause", turnId });
+    await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
+    const waited = Date.now() - pausedAt;
+    expect(waited).toBeGreaterThanOrEqual(450);
+    expect(waited).toBeLessThan(1200);
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").pluck().get(turnId)).toBe("short");
+  });
+
   it("logs a call cut by a lost connection, with the utterances that became turns", async () => {
     const { db, port } = await startServer();
     const client = await VoiceClient.connect(port);
@@ -461,10 +479,16 @@ describe("voice over the WebSocket with fixture providers", () => {
     await client.waitFor("turn.end", (m) => m.turnId === turnId);
     const row = db.prepare("SELECT ack_ms, first_text_ms, first_audio_ms, endpoint_reason FROM turns WHERE id = ?").get(turnId) as Record<string, number | string | null>;
     expect(row.ack_ms as number).toBeGreaterThan(400);
-    expect(row.first_audio_ms as number).toBeLessThan(row.first_text_ms as number);
+    expect(row.ack_ms as number).toBeLessThan(row.first_text_ms as number);
+    expect(row.first_audio_ms as number).toBeGreaterThan(row.first_text_ms as number);
     expect(row.endpoint_reason).toBe("client_end");
     expect(engine.spoken).toEqual(["Encontré tres videos."]);
     expect(client.messages.filter((m) => m.type === "audio.begin" && m.turnId === turnId)).toHaveLength(1);
+    const marker = client.messages.findIndex((m) => m.type === "audio.reply" && m.turnId === turnId);
+    const turnFrames = client.frames.filter((frame) => frame.turnId === turnId);
+    expect(marker).toBeGreaterThan(-1);
+    expect(turnFrames.some((frame) => frame.at <= marker)).toBe(true);
+    expect(turnFrames.some((frame) => frame.at > marker)).toBe(true);
   });
 
   it("does not acknowledge a reply that starts quickly", async () => {

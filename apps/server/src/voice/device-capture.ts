@@ -1,8 +1,12 @@
 import { pcmDurationMs } from "./pcm.js";
 import type { SpeechCapture, TranscriptResult } from "./types.js";
 
-/** How long the server waits for the phone's text before transcribing the audio itself. */
-const DEVICE_WAIT_MS = 1500;
+/**
+ * How long the server waits for the phone's text before transcribing the audio itself: at a pause the
+ * phone answers in about 150 ms (finalize plus its 120 ms wait), at the end it may take up to 800 ms.
+ */
+const PAUSE_WAIT_MS = 500;
+const END_WAIT_MS = 1000;
 /** Slack between the audio the phone says a text covers and what the server received, in ms. */
 const COVERAGE_SLACK_MS = 60;
 const PROVIDER = "iphone";
@@ -20,7 +24,7 @@ export class DeviceCapture implements SpeechCapture {
   constructor(
     private readonly fallback: SpeechCapture,
     private readonly sampleRate: number,
-    private readonly waitMs = DEVICE_WAIT_MS,
+    private readonly waits = { pauseMs: PAUSE_WAIT_MS, endMs: END_WAIT_MS },
   ) {}
 
   /**
@@ -76,7 +80,7 @@ export class DeviceCapture implements SpeechCapture {
       const timer = setTimeout(() => {
         this.waiters = this.waiters.filter((candidate) => candidate !== waiter);
         fallback().then(resolve, reject);
-      }, this.waitMs);
+      }, final ? this.waits.endMs : this.waits.pauseMs);
       this.waiters.push(waiter);
     });
   }

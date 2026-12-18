@@ -43,11 +43,13 @@ describe("DeviceCapture", () => {
   it("transcribes on the server when the phone's text is late", async () => {
     vi.useFakeTimers();
     const server = serverCapture();
-    const device = new DeviceCapture(server, 16000, 1500);
+    const device = new DeviceCapture(server, 16000);
     const pause = device.peek();
     const end = device.finish();
-    await vi.advanceTimersByTimeAsync(1500);
+    await vi.advanceTimersByTimeAsync(500);
     expect((await pause).text).toBe("lo que oyó el server");
+    expect(server.finish).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
     expect((await end).text).toBe("todo lo que oyó el server");
     device.hear("tarde", 0, true);
   });
@@ -64,7 +66,7 @@ describe("DeviceCapture", () => {
 
   it("a pause's text does not end the utterance", async () => {
     vi.useFakeTimers();
-    const device = new DeviceCapture(serverCapture(), 16000, 1500);
+    const device = new DeviceCapture(serverCapture(), 16000);
     const end = device.finish();
     device.hear("a medias", 0, false);
     await vi.advanceTimersByTimeAsync(100);

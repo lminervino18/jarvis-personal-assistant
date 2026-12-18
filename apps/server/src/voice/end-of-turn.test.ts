@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { turnLooksComplete } from "./end-of-turn.js";
+import { END_OF_TURN_WAIT_MS, endOfTurnWaitMs, turnLooksComplete } from "./end-of-turn.js";
 import { isBackchannel } from "./filler.js";
 
 describe("end of turn", () => {
@@ -13,6 +13,18 @@ describe("end of turn", () => {
     for (const text of ["Quiero que...", "Quiero que", "Buscá el de mañana…", "Buscá el de mañana, perdón", "Mandale a", "Necesito", "Revisá el correo y", "Eh", "o sea", ""]) {
       expect(turnLooksComplete(text), text).toBe(false);
     }
+  });
+
+  it("waits after a pause only as long as the words ask for", () => {
+    expect(endOfTurnWaitMs("¿Qué hora es?")).toBe(0);
+    expect(endOfTurnWaitMs("Mandale un WhatsApp a Juan")).toBe(0);
+    expect(endOfTurnWaitMs("Pasame el de.")).toBe(END_OF_TURN_WAIT_MS.short);
+    expect(endOfTurnWaitMs("")).toBe(END_OF_TURN_WAIT_MS.short);
+    expect(endOfTurnWaitMs(" … ")).toBe(END_OF_TURN_WAIT_MS.short);
+    for (const text of ["Quiero que...", "Quiero que", "Buscá el de mañana,", "Revisá el correo y", undefined]) {
+      expect(endOfTurnWaitMs(text), String(text)).toBe(END_OF_TURN_WAIT_MS.open);
+    }
+    expect(END_OF_TURN_WAIT_MS.short).toBeLessThan(END_OF_TURN_WAIT_MS.open);
   });
 
   it("treats short acknowledgements during the reply as backchannel, not as a new turn", () => {

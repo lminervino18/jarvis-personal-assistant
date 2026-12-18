@@ -250,6 +250,42 @@ final class CallSessionTests: XCTestCase {
         XCTAssertNil(session.status.hint)
     }
 
+    func testReportsWhenTheReplyItselfIsHeardAfterAnAcknowledgment() throws {
+        var now = 100.0
+        session.clock = { now }
+        connect()
+        session.say("¿Qué tengo mañana?")
+        let turnId = try XCTUnwrap((link.last("user.text")?["turnId"] as? String).flatMap(UUID.init(uuidString:)))
+        now += 0.8
+        session.receive(["type": "assistant.delta", "turnId": turnId.wire, "text": "Mañana"])
+        session.receive(["type": "audio.begin", "turnId": turnId.wire, "format": ["sampleRate": 24000]])
+        speaker.heardMs = 0
+        session.receiveAudio(turnId: turnId, pcm: Data(count: 48000))
+        now += 0.4
+        speaker.heardMs = 400
+        session.receive(["type": "audio.reply", "turnId": turnId.wire])
+        session.receiveAudio(turnId: turnId, pcm: Data(count: 960))
+        session.receive(["type": "audio.end", "turnId": turnId.wire, "reason": "complete"])
+        XCTAssertNil(link.last("client.metrics"))
+        session.receive(["type": "turn.end", "turnId": turnId.wire, "status": "completed"])
+        let metrics = try XCTUnwrap(link.last("client.metrics"))
+        XCTAssertEqual(metrics["turnId"] as? String, turnId.wire)
+        XCTAssertEqual(metrics["firstTextMs"] as? Int, 800)
+        XCTAssertEqual(metrics["firstAudioMs"] as? Int, 1800)
+    }
+
+    func testNeverPlaysATurnTheOwnerCutBeforeItsAudioStarted() throws {
+        connect()
+        session.say("Contame algo")
+        let cut = try XCTUnwrap((link.last("user.text")?["turnId"] as? String).flatMap(UUID.init(uuidString:)))
+        session.say("Mejor otra cosa")
+        XCTAssertEqual(link.last("turn.cancel")?["turnId"] as? String, cut.wire)
+        session.receive(["type": "audio.begin", "turnId": cut.wire, "format": ["sampleRate": 24000]])
+        session.receiveAudio(turnId: cut, pcm: Data(count: 960))
+        XCTAssertNil(speaker.turnId)
+        XCTAssertEqual(speaker.chunks, 0)
+    }
+
     func testRealWordsOverTheReplyInterruptIt() throws {
         connect()
         let turnId = reply()

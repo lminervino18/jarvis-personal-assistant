@@ -103,7 +103,7 @@ export const PlayerStateMessage = z.object({
 export const ClientMetricsMessage = z.object({
   type: z.literal("client.metrics"),
   turnId: Id,
-  /** Milliseconds from the end of user input (audio.end or user.text sent) to first audible output. */
+  /** Milliseconds from the end of user input (audio.end or user.text sent) to the reply's first audible audio, not an acknowledgment. */
   firstAudioMs: z.number().nonnegative().max(600_000).optional(),
   /** Milliseconds from the end of user input to first rendered assistant text. */
   firstTextMs: z.number().nonnegative().max(600_000).optional(),
@@ -448,6 +448,8 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerBase.extend({ type: z.literal("activity"), ...ActivityEvent.shape }),
   ServerBase.extend({ type: z.literal("card"), turnId: Id.optional(), card: Card }),
   ServerBase.extend({ type: z.literal("audio.begin"), turnId: Id, format: AudioFormat, processed: z.boolean() }),
+  /** The turn's next audio is the reply itself; what played before it was an acknowledgment. */
+  ServerBase.extend({ type: z.literal("audio.reply"), turnId: Id }),
   /**
    * Whether JARVIS's voice can speak, with the reason in words for the owner when it cannot: the answer
    * to `voice.check`, and sent unasked when the voice is lost in the middle of a reply. A call never
