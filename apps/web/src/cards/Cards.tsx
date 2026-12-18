@@ -11,6 +11,7 @@ import { EditCard } from "./EditCard.js";
 import { MediaChoiceCard } from "./MediaChoiceCard.js";
 import { PersonChoiceCard } from "./PersonChoiceCard.js";
 import { DocumentCard } from "./DocumentCard.js";
+import { formatSize } from "../transfers/api.js";
 
 type Of<K extends Card["kind"]> = Extract<Card, { kind: K }>;
 
@@ -332,6 +333,37 @@ function TaskCard({ card, actions }: { card: Of<"task">; actions: CardActions })
   );
 }
 
+function fileKind(card: Of<"attachment">): string {
+  const extension = card.name.includes(".") ? card.name.split(".").pop() : undefined;
+  return (extension ?? card.mediaType.split("/").pop() ?? "archivo").toUpperCase().slice(0, 5);
+}
+
+function FileActions({ url, name }: { url: string; name: string }) {
+  return (
+    <span className="file-actions">
+      <a className="tone-pill block-action" href={url} target="_blank" rel="noopener noreferrer">
+        Abrir
+      </a>
+      <a className="tone-pill block-action" href={url} download={name}>
+        Descargar
+      </a>
+    </span>
+  );
+}
+
+function FileCaption({ card, url }: { card: Of<"attachment">; url: string }) {
+  return (
+    <div className="file-caption">
+      <span className="file-name">{card.name}</span>
+      <span className="card-meta">
+        {fileKind(card)} · {formatSize(card.size)}
+      </span>
+      <FileActions url={url} name={card.name} />
+    </div>
+  );
+}
+
+/** A file in the chat: images and videos show themselves, audio gets a player that never starts alone, and every other file says what it is and how big. */
 function AttachmentView({ card }: { card: Of<"attachment"> }) {
   const url = `/api/attachments/${card.attachmentId}`;
   if (card.mediaType.startsWith("image/")) {
@@ -343,19 +375,29 @@ function AttachmentView({ card }: { card: Of<"attachment"> }) {
   }
   if (card.mediaType.startsWith("video/")) {
     return (
-      <div className="card-attachment">
+      <figure className="file-card surface">
         <video src={url} controls playsInline preload="metadata" aria-label={card.name} />
-      </div>
+        <FileCaption card={card} url={url} />
+      </figure>
+    );
+  }
+  if (card.mediaType.startsWith("audio/")) {
+    return (
+      <figure className="file-card surface">
+        <audio src={url} controls preload="none" aria-label={card.name} />
+        <FileCaption card={card} url={url} />
+      </figure>
     );
   }
   return (
-    <a className="card-attachment file" href={url} target="_blank" rel="noopener noreferrer">
-      <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
-        <path fill="currentColor" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V9h5.5L13 3.5Z" />
-      </svg>
-      <span>{card.name}</span>
-      <span className="card-meta">{Math.max(1, Math.round(card.size / 1024))} KB</span>
-    </a>
+    <figure className="file-card surface">
+      <div className="file-row">
+        <span className="file-badge" aria-hidden="true">
+          {fileKind(card)}
+        </span>
+        <FileCaption card={card} url={url} />
+      </div>
+    </figure>
   );
 }
 

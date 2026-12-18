@@ -5315,3 +5315,63 @@ button.activity-head:focus-visible {
 .row-icon[data-tone="gray"] {
   background: linear-gradient(180deg, #9a9aa3, #6e6e78);
 }
+
+.file-card {
+  display: grid;
+  gap: 10px;
+  max-width: min(420px, 100%);
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: var(--radius-lg);
+}
+
+.file-card video {
+  width: 100%;
+  max-height: 60vh;
+  border-radius: var(--radius-md);
+  background: #000;
+}
+
+.file-card audio {
+  width: 100%;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-blue) 16%, rgba(255, 255, 255, 0.04));
+  color: var(--tone-blue);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.file-caption {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.file-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}

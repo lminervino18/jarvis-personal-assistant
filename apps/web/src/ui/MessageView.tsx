@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useDeferredValue, useEffect, useState } from "react";
 import type { CardActions } from "../cards/actions.js";
 import { CardView } from "../cards/Cards.js";
 import type { ThreadMessage } from "../conversation/thread.js";
@@ -25,6 +25,7 @@ function CopyMessage({ text }: { text: string }) {
 
 export const MessageView = memo(function MessageView({ message, actions }: { message: ThreadMessage; actions: CardActions }) {
   const speaker = speakers[message.role];
+  const shown = useDeferredValue(message.text);
   return (
     <li className={`message message-${message.role}`}>
       <article aria-label={speaker}>
@@ -37,7 +38,7 @@ export const MessageView = memo(function MessageView({ message, actions }: { mes
         {message.text && message.role !== "user" && (
           <div className="message-text markdown">
             <span className="sr-only">{speaker}: </span>
-            <Markdown text={message.text} streaming={message.streaming} tail={message.streaming ? <span className="cursor" aria-hidden="true" /> : null} />
+            <Markdown text={message.streaming ? shown : message.text} streaming={message.streaming} tail={message.streaming ? <span className="cursor" aria-hidden="true" /> : null} />
           </div>
         )}
         {message.cards.map((card, index) => (
