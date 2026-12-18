@@ -12,6 +12,7 @@ const actions: CardActions = {
   enablePush: async () => ({ ok: true }),
   say: () => {},
   taskAction: () => {},
+  issueInvoice: () => true,
 };
 
 const render = (card: Card) => renderToStaticMarkup(<CardView card={card} actions={actions} />);
