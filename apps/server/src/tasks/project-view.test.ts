@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProjectsView, type Project, type TaskBlockerKind, type TaskStatus } from "@jarvis/contracts";
@@ -7,9 +7,8 @@ import type { AppCardData } from "../apps/app-service.js";
 import type { App } from "../apps/app-store.js";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import type { AgentRole } from "./agent-backend.js";
-import { controlledAgents, CONTROLLED_TASK, seedFixtureProjects } from "./controlled-scenario.js";
 import { appProject, projectActions, projectsView, taskProject } from "./project-view.js";
-import type { TaskSpec } from "./schemas.js";
+import type { ExecutionReport, ReviewResult, TaskSpec } from "./schemas.js";
 import { ScriptedAgentBackend, type ScriptedHandler } from "./scripted-agent-backend.js";
 import { defaultRunnerLimits, TaskRunner, type TaskRunnerLimits } from "./task-runner.js";
 import { TaskService } from "./task-service.js";
@@ -24,18 +23,68 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(handlers: Partial<Record<AgentRole, ScriptedHandler>> = controlledAgents(), limits: Partial<TaskRunnerLimits> = {}) {
+const TASK = { title: "Informe de ventas", request: "Armá el informe de ventas del mes con su resumen." };
+
+const SPEC: TaskSpec = {
+  goal: "Un informe de ventas del mes con su resumen",
+  deliverables: ["informe.md"],
+  acceptanceCriteria: [
+    { id: "C1", text: "El informe suma las ventas por día", verification: "leer informe.md" },
+    { id: "C2", text: "Hay un resumen al final", verification: "leer informe.md" },
+  ],
+  assumptions: [],
+  blockingQuestions: [],
+  externalEffects: [],
+};
+
+function report(summary: string): ExecutionReport {
+  return {
+    status: "done",
+    summary,
+    changes: [{ path: "informe.md", description: "el informe" }],
+    commandsRun: [{ command: "node --test", exitCode: 0, summary: "pruebas en verde" }],
+    deliverables: [{ path: "informe.md", description: "el informe del mes" }],
+    criteria: [],
+    questions: [],
+    approvalsNeeded: [],
+  };
+}
+
+function review(pass: boolean): ReviewResult {
+  return {
+    verdict: pass ? "approve" : "changes",
+    summary: pass ? "Los dos criterios pasan." : "Falta el resumen.",
+    criteria: [
+      { id: "C1", status: "pass", evidence: "suma por día" },
+      { id: "C2", status: pass ? "pass" : "fail", evidence: pass ? "resumen presente" : "no hay resumen" },
+    ],
+    requiredChanges: pass ? [] : ["C2: agregar el resumen"],
+    checksRun: [{ command: "grep -c Resumen informe.md", exitCode: pass ? 0 : 1, summary: pass ? "1" : "0" }],
+  };
+}
+
+function agents(): Partial<Record<AgentRole, ScriptedHandler>> {
+  return {
+    planner: () => ({ output: SPEC }),
+    executor: (request, call) => {
+      writeFileSync(join(request.dirs.cwd, "informe.md"), call === 1 ? "# Ventas\n" : "# Ventas\n\nResumen\n");
+      return { output: report(call === 1 ? "Armé el informe." : "Agregué el resumen.") };
+    },
+    reviewer: (_request, call) => ({ output: review(call > 1) }),
+  };
+}
+
+function setup(handlers: Partial<Record<AgentRole, ScriptedHandler>> = agents(), limits: Partial<TaskRunnerLimits> = {}) {
   const workDir = mkdtempSync(join(tmpdir(), "jarvis-projects-"));
   dirs.push(workDir);
-  seedFixtureProjects(workDir);
   const clock = { now: new Date("2026-12-18T15:00:00Z") };
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
   const layout = new WorkLayout(workDir);
   const service = new TaskService(store, layout, { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 });
   const backend = new ScriptedAgentBackend(handlers);
   const runner = () => new TaskRunner({ store, layout, backend, limits: { ...defaultRunnerLimits, ...limits }, log: silent, timezone: "America/Argentina/Buenos_Aires", now: () => clock.now });
-  const create = (input: Partial<typeof CONTROLLED_TASK> & { target?: Task["target"] } = {}) => {
-    const created = service.create({ ...CONTROLLED_TASK, ...input }, clock.now);
+  const create = (input: { title?: string; target?: Task["target"] } = {}) => {
+    const created = service.create({ ...TASK, ...input }, clock.now);
     if (!created.ok) throw new Error(created.message);
     return created.task;
   };
@@ -76,21 +125,24 @@ describe("a task as a project", () => {
     expect(project.state).toBe("completed");
     expect(shape(project)).toEqual(["plan-1:completed", "execute-1:completed", "review-1:completed", "execute-2:completed", "review-2:completed"]);
     const [plan, , firstReview, execution, review] = project.steps;
-    expect(plan).toMatchObject({ summary: expect.stringContaining("invoiceTotal"), models: ["scripted-fixture"], outcome: "Plan listo con criterios de aceptación." });
-    expect(plan?.findings.map((finding) => finding.text)).toHaveLength(4);
-    expect(firstReview?.outcome).toBe("El revisor pidió cambios; se corrige.");
-    expect(execution?.files).toContainEqual({ name: "CHANGES.md", note: "resumen del cambio", url: "/api/tasks/1/files?path=CHANGES.md" });
+    expect(plan).toMatchObject({ summary: SPEC.goal, models: ["scripted-fixture"], outcome: "Plan listo con criterios de aceptación.", changes: ["informe.md"] });
+    expect(plan?.findings).toEqual([{ text: "El informe suma las ventas por día" }, { text: "Hay un resumen al final" }]);
+    expect(firstReview).toMatchObject({ outcome: "El revisor pidió cambios; se corrige.", findings: [] });
+    expect(execution).toMatchObject({ summary: "Agregué el resumen.", changes: ["informe.md: el informe"] });
+    expect(execution?.files).toEqual([{ name: "informe.md", note: "el informe del mes", url: "/api/tasks/1/files?path=informe.md" }]);
     expect(execution?.checks).toEqual([{ command: "node --test", exitCode: 0, summary: "pruebas en verde" }]);
     expect(execution?.links).toEqual([{ label: "Ver cambios", url: "/api/tasks/1/diff" }]);
-    expect(review?.findings.map((finding) => finding.status)).toEqual(["pass", "pass", "pass", "pass"]);
-    expect(review?.findings[0]?.text).toBe("1000 con 10 % de descuento e IVA 21 % da 1089");
-    expect(project.result).toMatchObject({ summary: expect.stringContaining("CHANGES.md"), url: "/api/tasks/1/files?path=src%2Ftotals.mjs" });
+    expect(review?.findings).toEqual([
+      { text: "El informe suma las ventas por día", status: "pass", evidence: "suma por día" },
+      { text: "Hay un resumen al final", status: "pass", evidence: "resumen presente" },
+    ]);
+    expect(project.result).toEqual({ summary: "Agregué el resumen.", url: "/api/tasks/1/files?path=informe.md", links: [{ label: "Ver cambios", url: "/api/tasks/1/diff" }], files: [{ name: "informe.md", note: "el informe del mes", url: "/api/tasks/1/files?path=informe.md" }] });
     expect(project.actions).toEqual([]);
     expect(ProjectsView.safeParse({ runnerOnline: true, projects: [project] }).success).toBe(true);
   }, 15_000);
 
   it("never moves on with the clock: the same records give the same project hours later", async () => {
-    const env = setup({ ...controlledAgents(), executor: () => ({ error: { code: "unavailable", message: "overloaded" } }) });
+    const env = setup({ ...agents(), executor: () => ({ error: { code: "unavailable", message: "overloaded" } }) });
     const task = env.create();
     await env.runner().runUntilIdle();
     vi.useFakeTimers();
@@ -103,8 +155,7 @@ describe("a task as a project", () => {
   });
 
   it("keeps the first plan in its own step when the planner asks and then plans again", async () => {
-    const base = controlledAgents();
-    const env = setup({ ...base, planner: (request, call) => (call === 1 ? { output: QUESTION_PLAN } : base.planner!(request, call)) });
+    const env = setup({ ...agents(), planner: (_request, call) => ({ output: call === 1 ? QUESTION_PLAN : SPEC }) });
     const task = env.create();
     await env.runner().runUntilIdle();
 
@@ -118,26 +169,19 @@ describe("a task as a project", () => {
     const done = env.project(task.id);
     expect(shape(done).slice(0, 3)).toEqual(["plan-1:completed", "plan-2:completed", "execute-1:completed"]);
     expect(done.steps[0]?.findings.map((finding) => finding.text)).toEqual(["El total usa el IVA que confirme el dueño"]);
-    expect(done.steps[1]?.findings).toHaveLength(4);
+    expect(done.steps[1]?.findings).toHaveLength(2);
     expect(done.history.map((event) => event.kind)).toContain("feedback");
   }, 15_000);
 
   it("adds a round only when the reviewer really asks for changes", async () => {
-    const base = controlledAgents();
-    const env = setup({
-      ...base,
-      executor: async (request) => {
-        await base.executor!(request, 1);
-        return base.executor!(request, 2);
-      },
-    });
+    const env = setup({ ...agents(), reviewer: () => ({ output: review(true) }) });
     const task = env.create();
     await env.runner().runUntilIdle();
     expect(shape(env.project(task.id))).toEqual(["plan-1:completed", "execute-1:completed", "review-1:completed"]);
   }, 15_000);
 
   it("marks the step that failed with its attempts and errors, and offers a retry", async () => {
-    const env = setup({ ...controlledAgents(), executor: () => ({ error: { code: "unavailable", message: "overloaded" } }) }, { maxAttempts: 2 });
+    const env = setup({ ...agents(), executor: () => ({ error: { code: "unavailable", message: "overloaded" } }) }, { maxAttempts: 2 });
     const task = env.create();
     const runner = env.runner();
     await runner.runUntilIdle();
@@ -155,7 +199,7 @@ describe("a task as a project", () => {
   });
 
   it("blocks on an approval, shows it, and offers no retry that would skip the owner's decision", async () => {
-    const base = controlledAgents();
+    const base = agents();
     const env = setup({
       ...base,
       executor: (request, call) =>
@@ -173,7 +217,7 @@ describe("a task as a project", () => {
   });
 
   it("says it is stopping while the run winds down, then waits for the owner", async () => {
-    const env = setup({ ...controlledAgents(), planner: (request) => new Promise((resolve) => request.signal.addEventListener("abort", () => resolve({ error: { code: "cancelled", message: "stop" } }))) }, { heartbeatMs: 5 });
+    const env = setup({ ...agents(), planner: (request) => new Promise((resolve) => request.signal.addEventListener("abort", () => resolve({ error: { code: "cancelled", message: "stop" } }))) }, { heartbeatMs: 5 });
     const task = env.create();
     const runner = env.runner();
     runner.tick();
@@ -219,7 +263,7 @@ describe("a task as a project", () => {
       expect(done.flatMap((step) => step.outcome?.match(/#\d+/g) ?? [])).toSatisfy((refs: string[]) => refs.every((ref) => ref === `#${project.ref}`));
     }
     const view = projectsView(env.store, undefined, true);
-    expect(view.projects.map((project) => project.title).sort()).toEqual(["Corregir el descuento en facturación demo", "Otra tarea"]);
+    expect(view.projects.map((project) => project.title).sort()).toEqual(["Informe de ventas", "Otra tarea"]);
   }, 30_000);
 });
 
