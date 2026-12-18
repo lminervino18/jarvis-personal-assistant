@@ -279,7 +279,8 @@ export class BuildSession {
       return undefined;
     }
     if (!allowStart) {
-      if (state.status !== "queued") store.update({ status: "queued", activity: null }, this.now());
+      const fresh = turnKey(store.pending()) !== this.lastTurnKey;
+      if (state.status !== "queued") store.update({ status: "queued", activity: null, ...(fresh ? { work: false } : {}) }, this.now());
       return undefined;
     }
     const running: Promise<void> = this.turn().finally(() => {
@@ -404,8 +405,7 @@ export class BuildSession {
     this.turnMessages = store.pending();
     const pendingIds = () => this.turnMessages.map((message) => message.id);
     const asked = () => this.turnMessages.map((message) => this.described(message)).join("\n\n");
-    const ownerIds = this.turnMessages.filter((message) => message.role === "owner").map((message) => message.id);
-    this.operationTurnKey = ownerIds.length ? `owner:${ownerIds[0]}` : `system:${pendingIds()[0]}`;
+    this.operationTurnKey = turnKey(this.turnMessages);
     const todos = store.state().todos;
     const finished = todos.length > 0 && todos.every((todo) => todo.status === "completed");
     const newRequest = this.operationTurnKey !== this.lastTurnKey;
@@ -1229,6 +1229,12 @@ export class BuildSession {
     const day = date.toLocaleDateString("es-AR", { timeZone: this.deps.timezone, weekday: "long" });
     return `${time} del ${day}`;
   }
+}
+
+/** The request a turn answers: its first message from the owner, or the first note when he wrote nothing. */
+function turnKey(messages: BuildMessage[]): string {
+  const owner = messages.find((message) => message.role === "owner");
+  return owner ? `owner:${owner.id}` : `system:${messages[0]?.id}`;
 }
 
 /** A publication left for the publisher that has not been reported back yet. */

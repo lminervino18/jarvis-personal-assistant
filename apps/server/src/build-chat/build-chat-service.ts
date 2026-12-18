@@ -108,12 +108,18 @@ export class BuildChatService {
     return `${this.chats.version()}:${this.alive()}`;
   }
 
-  /** Stores what the owner wrote in a session, the latest one on JARVIS when none is given; answers the session it went to. */
+  /**
+   * Stores what the owner wrote in a session, the latest one on JARVIS when none is given; answers the
+   * session it went to. The same text again while the agent has not read the first one (a double tap
+   * on an answer) is kept once.
+   */
   request(text: string, files?: BuildMessage["files"], sessionId?: string): string {
     const now = this.now();
     const target = this.target(sessionId, true) ?? this.chats.create({}, now);
     const store = this.chats.session(target);
     if (store.state().status === "error") this.resume(store);
+    const unread = store.pending().findLast((message) => message.role === "owner");
+    if (!files && unread && !unread.files && unread.text === text) return target;
     store.post("owner", text, now, files ? { files } : {});
     return target;
   }

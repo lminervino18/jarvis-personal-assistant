@@ -12,6 +12,7 @@ import { BuildNotifier } from "./build-notifier.js";
 import { BuildSession } from "./build-session.js";
 import { BuildSessions, buildPaths } from "./build-sessions.js";
 import { BuildWatch } from "./build-watch.js";
+import { BuildChannel, type BuildHandlers } from "../ws/build-channel.js";
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
@@ -325,6 +326,120 @@ describe("Construir sessions in the runner", () => {
     expect(env.chats.session(second).state().publishWaiting).toBe(false);
     expect(env.seen.some((prompt) => prompt.includes("Terminó la publicación de la otra sesión"))).toBe(true);
     expect(kinds(env.chats)).toContain("published");
+  });
+});
+
+describe("Construir sessions: what reaches the server and what runs once", () => {
+  const handlers = (service: BuildChatService): BuildHandlers => ({
+    view: (id, legacy) => service.view(id, legacy),
+    changes: (id, legacy, rev) => service.changes(id, legacy, rev),
+    revision: () => service.revision(),
+    watch: () => () => {},
+    request: (text, _files, id) => service.request(text, undefined, id),
+    stop: (id) => service.stop(id),
+    session: (action) => service.session(action),
+    repos: () => service.repos(),
+    viewed: (id, previous) => service.viewed(id, previous),
+  });
+
+  it("keeps a turn running when Construir is hidden or the app closes; interrupting stops only the turn and keeps the session; ending archives it", async () => {
+    const env = world({ uno: async function* (interrupted) { yield init(); while (!interrupted()) await wait(2); } }, (args) => (args[0] === "diff" && args.includes("--binary") ? "diff --git a/a.ts b/a.ts\n" : ""));
+    const id = env.chats.create({ name: "a" }, env.at());
+    const channel = new BuildChannel(handlers(env.service), () => {});
+    channel.handle({ type: "build.request", text: "uno", sessionId: id });
+    const manager = env.manager();
+    void manager.tick();
+    await until(() => env.seen.length === 1);
+
+    channel.handle({ type: "build.view", sessionId: null });
+    channel.close();
+    await manager.tick();
+    expect(env.chats.session(id).state()).toMatchObject({ status: "thinking", stopRequested: false });
+    expect(env.chats.get(id)?.archivedAt).toBeUndefined();
+
+    const again = new BuildChannel(handlers(env.service), () => {});
+    again.handle({ type: "build.stop", sessionId: id });
+    void manager.tick();
+    await until(() => env.chats.session(id).state().status === "idle");
+    expect(env.chats.session(id).messages().at(-1)?.text).toBe("Listo, frené.");
+    expect(env.service.sessions().map((session) => session.id)).toEqual([id]);
+    const workspace = env.chats.get(id)!.worktree!;
+    expect(existsSync(join(workspace, ".git"))).toBe(true);
+
+    again.handle({ type: "build.session", action: "end", sessionId: id });
+    await until(() => env.chats.get(id)?.archivedAt !== undefined);
+    await manager.tick();
+    expect(env.service.sessions()).toEqual([]);
+    expect(existsSync(workspace)).toBe(false);
+    expect(readFileSync(buildPaths(join(env.root, "work")).archive(id), "utf8")).toContain("a.ts");
+    expect(env.chats.session(id).messages().map((message) => message.text)).toContain("uno");
+  });
+
+  it("keeps a double tap on an answer once, but takes the same words again once the first were read, and resumes an errored session with them", async () => {
+    const env = world({ Azul: async function* () { yield init(); yield say({ type: "text", text: "Uso azul." }); yield done(); } });
+    const id = env.chats.create({ name: "a" }, env.at());
+    const store = env.chats.session(id);
+    env.service.request("Azul", undefined, id);
+    env.service.request("Azul", undefined, id);
+    expect(store.pending().map((message) => message.text)).toEqual(["Azul"]);
+    await env.manager().tick();
+    expect(env.seen).toEqual(["Azul"]);
+
+    env.service.request("Azul", undefined, id);
+    expect(store.pending().map((message) => message.text)).toEqual(["Azul"]);
+    store.update({ status: "error", error: "El turno dejó de responder y lo corté." }, env.at());
+    env.service.request("Azul", undefined, id);
+    expect(store.state().status).toBe("idle");
+    expect(store.pending().map((message) => message.role)).toEqual(["owner", "system"]);
+  });
+
+  it("after a runner restart cut a turn, answers the owner's request once, with a note, and never runs a finished turn again", async () => {
+    const env = world({ Arreglá: async function* () { yield init(); yield say({ type: "text", text: "Retomé y terminé." }); yield done(); } });
+    const id = env.chats.create({ name: "a" }, env.at());
+    env.service.request("Arreglá el botón", undefined, id);
+    env.chats.session(id).update({ status: "working", work: true, turnStartedAt: env.at().toISOString() }, env.at());
+
+    const restarted = env.manager();
+    restarted.start();
+    await until(() => env.chats.session(id).state().status === "idle" && env.seen.length === 1);
+    await restarted.tick();
+    await restarted.tick();
+    await restarted.stop();
+    expect(env.seen).toHaveLength(1);
+    expect(env.seen[0]).toContain("La sesión se reinició");
+    expect(env.seen[0]).toContain("Arreglá el botón");
+    expect(env.chats.session(id).pending()).toEqual([]);
+    expect(env.chats.session(id).messages().map((message) => message.text)).toEqual(["Arreglá el botón", "Retomé y terminé."]);
+
+    const again = env.manager();
+    again.start();
+    await again.tick();
+    await again.stop();
+    expect(env.seen).toHaveLength(1);
+  });
+
+  it("never shows a question waiting in line on the Live Activity, even right after real work in the same session", async () => {
+    const gate = { open: false };
+    const hold: Script = async function* () { yield init(); while (!gate.open) await wait(2); yield done(); };
+    const env = world({ uno: hold, dos: hold, "¿Qué": async function* () { yield init(); yield say({ type: "text", text: "Esto." }); yield done(); } });
+    const [busyOne, busyTwo, asked] = ["a", "b", "c"].map((name) => env.chats.create({ name }, env.at()));
+    env.chats.session(asked!).update({ work: true, status: "idle" }, env.at());
+    env.service.request("uno", undefined, busyOne);
+    env.service.request("dos", undefined, busyTwo);
+    const manager = env.manager(2);
+    void manager.tick();
+    await until(() => env.seen.length === 2);
+    env.service.request("¿Qué cambió?", undefined, asked);
+    await Promise.race([manager.tick(), wait(20)]);
+
+    expect(env.chats.session(asked!).state()).toMatchObject({ status: "queued", work: false });
+    expect(env.service.sessions().find((session) => session.id === asked)).toMatchObject({ status: "queued", work: false });
+    expect(env.service.glance()).toMatchObject({ queued: false });
+    gate.open = true;
+    await wait(20);
+    await manager.tick();
+    expect(env.chats.session(asked!).messages().at(-1)?.text).toBe("Esto.");
+    expect(kinds(env.chats)).toEqual([]);
   });
 });
 
