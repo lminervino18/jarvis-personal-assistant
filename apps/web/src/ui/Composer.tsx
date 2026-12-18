@@ -1,7 +1,7 @@
 import { haptic } from "../haptics.js";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import type { AttachmentCard, ChatUpload } from "../attachments/upload.js";
+import { fileSignature, pastedFiles, type AttachmentCard, type ChatUpload, type UploadControl } from "../attachments/upload.js";
 import type { SessionSnapshot } from "../conversation/session.js";
 import { fetchTransfers, formatSize, previewUrl, type TransferFile } from "../transfers/api.js";
 import { appendDictation } from "./dictation.js";
@@ -23,7 +23,7 @@ interface Props {
   onStop(): void;
   /** Starts a call; shown next to the microphone while the field is empty, like ChatGPT's voice mode. */
   onCall?(): void;
-  onAttach?(file: File): Promise<ChatUpload>;
+  onAttach?(file: File, control?: UploadControl): Promise<ChatUpload>;
   /** Picks a file already in Archivos as a chat or Construir attachment. */
   onPickTransfer?(id: string): Promise<ChatUpload>;
   placeholder?: string;
@@ -52,6 +52,11 @@ interface Pending {
   name: string;
   preview?: string;
   card?: AttachmentCard;
+  signature?: string;
+  /** From 0 to 1 while it uploads. */
+  progress?: number;
+  /** Why the upload failed; the owner can retry or remove it. */
+  failed?: string;
 }
 
 function revoke(items: readonly Pending[]): void {
@@ -67,7 +72,9 @@ export function Composer(props: Props) {
   const transferPicker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Pending[]>([]);
-  const uploading = attachments.some((item) => !item.card);
+  const uploading = attachments.some((item) => !item.card && !item.failed);
+  const failedUpload = attachments.some((item) => item.failed);
+  const uploads = useRef(new Map<string, { file: File; abort: AbortController }>());
   const [hint, setHint] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -177,6 +184,10 @@ export function Composer(props: Props) {
 
   const send = (value: string): boolean => {
     if ((!value.trim() && ready.length === 0) || uploading) return false;
+    if (failedUpload) {
+      setHint("Un adjunto no se subió: reintentalo o quitalo antes de mandar.");
+      return false;
+    }
     if (!onSend(value, ready)) return false;
     setText("");
     revoke(attachments);
@@ -198,6 +209,8 @@ export function Composer(props: Props) {
   }, [dictated]);
 
   const remove = (key: string) => {
+    uploads.current.get(key)?.abort.abort();
+    uploads.current.delete(key);
     setAttachments((current) => {
       revoke(current.filter((item) => item.key === key));
       return current.filter((item) => item.key !== key);
@@ -217,25 +230,55 @@ export function Composer(props: Props) {
     return addFiles(files);
   };
 
-  /** Files from the picker or dropped on the chat: shown with their preview and a remove button, and uploaded meanwhile. */
+  const patch = (key: string, change: Partial<Pending>) =>
+    setAttachments((current) => current.map((item) => (item.key === key ? { ...item, ...change } : item)));
+
+  const upload = async (key: string) => {
+    const entry = uploads.current.get(key);
+    if (!onAttach || !entry) return;
+    patch(key, { progress: 0, failed: undefined });
+    const outcome = await onAttach(entry.file, { signal: entry.abort.signal, onProgress: (progress) => patch(key, { progress }) });
+    if (outcome.ok) {
+      uploads.current.delete(key);
+      patch(key, { card: outcome.card, progress: 1 });
+    } else if (!outcome.cancelled) patch(key, { failed: outcome.message });
+  };
+
+  const retry = (key: string) => {
+    const entry = uploads.current.get(key);
+    if (!entry) return;
+    uploads.current.set(key, { file: entry.file, abort: new AbortController() });
+    void upload(key);
+  };
+
+  /** Files picked, dropped or pasted: shown with their preview, progress and a remove button, uploaded meanwhile, never twice. */
   const addFiles = async (all: File[]) => {
-    const files = all.slice(0, MAX_ATTACHMENTS - attachments.length);
-    if (all.length > files.length) setHint(`Van hasta ${MAX_ATTACHMENTS} adjuntos por mensaje.`);
+    const known = new Set(attachments.map((item) => item.signature));
+    const fresh = all.filter((file) => {
+      const signature = fileSignature(file);
+      if (known.has(signature)) return false;
+      known.add(signature);
+      return true;
+    });
+    const files = fresh.slice(0, MAX_ATTACHMENTS - attachments.length);
+    if (fresh.length > files.length) setHint(`Van hasta ${MAX_ATTACHMENTS} adjuntos por mensaje.`);
     if (!onAttach || files.length === 0) return;
-    const added = files.map((file) => ({ key: crypto.randomUUID(), name: file.name, ...(file.type.startsWith("image/") ? { preview: URL.createObjectURL(file) } : {}) }));
+    const added = files.map((file) => ({
+      key: crypto.randomUUID(),
+      name: file.name,
+      signature: fileSignature(file),
+      ...(file.type.startsWith("image/") ? { preview: URL.createObjectURL(file) } : {}),
+    }));
+    added.forEach((item, index) => uploads.current.set(item.key, { file: files[index] as File, abort: new AbortController() }));
     setAttachments((current) => [...current, ...added]);
-    await Promise.all(
-      files.map(async (file, index) => {
-        const key = added[index]?.key;
-        const outcome = await onAttach(file);
-        if (outcome.ok) {
-          setAttachments((current) => current.map((item) => (item.key === key ? { ...item, card: outcome.card } : item)));
-          return;
-        }
-        setHint(outcome.message);
-        if (key) remove(key);
-      }),
-    );
+    await Promise.all(added.map((item) => upload(item.key)));
+  };
+
+  const onPaste = (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
+    const files = pastedFiles(event.clipboardData);
+    if (files.length === 0 || !onAttach) return;
+    if (!event.clipboardData.types.includes("text/plain")) event.preventDefault();
+    void addFiles(files);
   };
 
   const addRef = useRef(addFiles);
@@ -380,9 +423,23 @@ export function Composer(props: Props) {
       {attachments.length > 0 && (
         <ul className="composer-attachments" aria-label="Adjuntos">
           {attachments.map((item) => (
-            <li key={item.key} className="composer-attachment glass" data-uploading={!item.card}>
+            <li
+              key={item.key}
+              className="composer-attachment glass"
+              data-uploading={!item.card && !item.failed}
+              data-failed={Boolean(item.failed)}
+              title={item.failed ?? item.name}
+              style={{ "--progress": `${Math.round((item.progress ?? 0) * 100)}%` } as CSSProperties}
+            >
               {item.preview ? <img src={item.preview} alt="" /> : <span className="composer-file">{item.name.split(".").pop()?.toUpperCase().slice(0, 4) ?? "DOC"}</span>}
-              <span className="sr-only">{item.card ? item.name : `Subiendo ${item.name}`}</span>
+              <span className="sr-only" aria-live="polite">
+                {item.card ? item.name : item.failed ? `${item.name}: ${item.failed}` : `Subiendo ${item.name}, ${Math.round((item.progress ?? 0) * 100)} %`}
+              </span>
+              {item.failed && (
+                <button type="button" className="composer-retry" aria-label={`Reintentar ${item.name}`} onClick={() => retry(item.key)}>
+                  Reintentar
+                </button>
+              )}
               <button type="button" aria-label={`Quitar ${item.name}`} onClick={() => remove(item.key)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" width="14" height="14">
                   <path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z" />
@@ -485,6 +542,7 @@ export function Composer(props: Props) {
           autoComplete="off"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           onFocus={onFocus}
         />
         <button
