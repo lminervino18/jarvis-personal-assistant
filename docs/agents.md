@@ -188,7 +188,10 @@ States are Pendiente, En ejecución, Completado, Bloqueado, Fallido and Cancelad
 Actions go through `POST /api/projects/tasks/:id/:action`, which checks again what the task allows (`projectActions`):
 
 - **Detener** pauses a queued or running task; the run in progress is aborted by its heartbeat and keeps its session. **Reanudar** undoes it.
-- **Reintentar** is offered only for a failed task, or one blocked by an error, the review limit, the budget or the usage limit. It requeues the same phase and keeps the plan, the reports and the work done. A task that already has a publication is never published again by itself. Questions and approvals are answered in the chat; a retry never skips them.
+- **Reintentar** is offered only for a failed task, or one blocked by an error, the review limit, the budget or the usage limit. It requeues the same phase and keeps the plan, the reports and the work done. A task that already has a publication is never published again by itself. A retry never skips a question or an approval.
+- **Aprobar** and **Rechazar** answer the approval a task waits on through `TaskService.decide`, the same path as a tap on the chat's task card. The screen sends the approval's id and the server refuses it unless the task still waits on that one, so a stale screen cannot approve a newer request.
+- **Cancelar** asks for a confirmation and cancels a task that is queued, running or waiting on the owner (`task_control` cancel). A finished task (ready, accepted, failed or cancelled) does not offer it.
+- A question is still answered in the chat: the project shows **Abrir el chat**.
 
 The screen asks every 5 s while something is pending or running and every 30 s otherwise, only while the page is visible, and at once when it becomes visible again or the connection comes back. An unchanged list answers 304. It polls instead of receiving pushes because the runner writes `work.db` from another process, so the server would have to poll it anyway.
 
@@ -297,6 +300,6 @@ A task's installed dependencies take most of its folder (about 1 GB for JARVIS i
 - How much of the plan a real task uses is unknown; only the controlled task was measured. `task_runs.plan_utilization` over the first real tasks answers it.
 - The plan reserve reads each window's usage from a field the CLI sends but does not document. If a release drops it, the reserve falls back to the documented warning levels, which the server sets.
 - Approved external actions are executed by the owner; there is no connector yet.
-- The chat card shows the latest state; the history and every step are in Proyectos. Approvals and questions are still answered from the chat.
+- The chat card shows the latest state; the history and every step are in Proyectos. Approvals are answered from either; questions only from the chat.
 - Task workspaces are not backed up, only `work.db`. Export accepted deliverables you want to keep.
 - One runner process is assumed. Two runners would still not duplicate a run, but recovery on start would interrupt the other runner's active runs.
