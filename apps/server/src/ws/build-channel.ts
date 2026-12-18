@@ -57,8 +57,8 @@ export class BuildChannel {
         return;
       }
       case "build.view":
-        if (this.watching) this.watching.until = Date.now() + WATCH_TTL_MS;
-        else if (message.sessionId) return this.open(message.sessionId, false);
+        if (message.sessionId && !this.watching) return this.open(message.sessionId, false);
+        if (message.sessionId && this.watching) this.watching.until = Date.now() + WATCH_TTL_MS;
         this.see(message.sessionId);
         return;
     }
