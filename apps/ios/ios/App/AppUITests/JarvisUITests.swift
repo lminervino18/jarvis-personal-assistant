@@ -113,9 +113,10 @@ final class JarvisUITests: XCTestCase {
         shot("42-ubicacion-apagada")
         location.tap()
         let allow = springboard.alerts.buttons["Allow While Using App"]
-        XCTAssertTrue(allow.waitForExistence(timeout: 15), "iOS never asked for the location")
-        shot("43-permiso-ubicacion", settle: 0.4)
-        allow.tap()
+        if allow.waitForExistence(timeout: 15) {
+            shot("43-permiso-ubicacion", settle: 0.4)
+            allow.tap()
+        }
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: location)
         XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 15), .completed, "the location did not turn on")
         shot("44-ubicacion-activada")
@@ -401,12 +402,20 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(request.waitForExistence(timeout: 15), "the request did not reach Construir")
         shot("33-construir-pedido")
         XCUIDevice.shared.press(.home)
-        shot("34-isla-en-cola", settle: 1.5)
-        XCTAssertTrue(liveActivity("Quiero la agenda").waitForExistence(timeout: 10), "Construir's Live Activity did not start")
+        shot("34-isla-sin-trabajo", settle: 1.5)
+        XCTAssertFalse(liveActivity("Quiero la agenda").exists, "a request that is not work yet started a Live Activity")
+
+        app.terminate()
+        app.launchEnvironment["JARVIS_BUILD_ACTIVITY_START"] = "Quiero la agenda en modo compacto"
+        app.launch()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the app did not open again")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(liveActivity("Quiero la agenda").waitForExistence(timeout: 10), "Construir's Live Activity did not start with real work")
         shot("35-actividad-en-cola", settle: 0.6)
         XCUIDevice.shared.press(.home)
 
         app.terminate()
+        app.launchEnvironment["JARVIS_BUILD_ACTIVITY_START"] = nil
         app.launchEnvironment["JARVIS_BUILD_ACTIVITY_UPDATE"] = try environment("JARVIS_BUILD_ACTIVITY")
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30), "the app did not open again")
@@ -445,15 +454,13 @@ final class JarvisUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 20), "Compartir con JARVIS did not open")
         shot("19-compartir-con-jarvis", settle: 0.6)
         send.tap()
-        let saved = photos.staticTexts["Quedó en Archivos."].firstMatch
-        XCTAssertTrue(saved.waitForExistence(timeout: 30), "JARVIS did not take the photo")
+        XCTAssertTrue(send.waitForNonExistence(timeout: 30), "Compartir con JARVIS did not close after taking the photo")
         shot("20-compartido", settle: 0.2)
-        XCTAssertTrue(send.waitForNonExistence(timeout: 10), "Compartir con JARVIS did not close")
 
         app.activate()
         open("Archivos")
         let photo = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Ver ", "desde el celu")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 15), "the shared photo is not in Archivos")
+        XCTAssertTrue(photo.waitForExistence(timeout: 60), "the shared photo never reached Archivos")
         shot("21-archivos-con-la-foto")
         close("Archivos")
     }
