@@ -211,8 +211,9 @@ export const BuildRequestMessage = z.object({
 export const BuildStopMessage = z.object({ type: z.literal("build.stop"), sessionId: BuildSessionId.optional() });
 
 /**
- * Manages Construir sessions: `create` (optional `name` and `project`), `rename` (`sessionId`, `name`),
- * `end` (stops it and archives its copy) and `retry` (after an error). Closing a tab never reaches the server.
+ * Manages Construir sessions: `create` (optional `name`, and `repo` for one of the owner's GitHub
+ * repositories instead of JARVIS), `rename` (`sessionId`, `name`), `end` (stops it and archives its
+ * copy) and `retry` (after an error). Closing a tab never reaches the server.
  */
 export const BuildSessionMessage = z.object({
   type: z.literal("build.session"),
@@ -220,7 +221,11 @@ export const BuildSessionMessage = z.object({
   sessionId: BuildSessionId.optional(),
   name: z.string().trim().min(1).max(60).optional(),
   project: z.string().regex(/^[a-z0-9-]{1,64}$/).optional(),
+  repo: z.string().regex(/^[A-Za-z0-9][\w.-]*\/(?!\.{1,2}$)[\w.-]+$/).max(200).optional(),
 });
+
+/** Asks for the owner's GitHub repositories a new Construir session can work on; the server answers `build.repos`. */
+export const BuildReposMessage = z.object({ type: z.literal("build.repos") });
 
 /** Which session the owner is looking at, so its notifications stay quiet; `null` once Construir is hidden. */
 export const BuildViewMessage = z.object({ type: z.literal("build.view"), sessionId: BuildSessionId.nullable() });
@@ -281,6 +286,8 @@ export const BuildSessionSummary = z.object({
   project: z.string().max(64),
   status: BuildSessionStatus,
   activity: z.string().max(200).optional(),
+  /** The project as the owner knows it: JARVIS, or the GitHub repository as `owner/name`. */
+  projectName: z.string().max(160).optional(),
   work: z.boolean(),
   publishing: z.boolean().optional(),
   createdAt: z.string(),
@@ -291,6 +298,10 @@ export type BuildSessionSummary = z.infer<typeof BuildSessionSummary>;
 /** A project a session can work on. */
 export const BuildProject = z.object({ id: z.string().max(64), name: z.string().max(160) });
 export type BuildProject = z.infer<typeof BuildProject>;
+
+/** One of the owner's GitHub repositories, as `owner/name`. */
+export const BuildRepo = z.object({ repo: z.string().max(200), private: z.boolean() });
+export type BuildRepo = z.infer<typeof BuildRepo>;
 
 const Pixels = z.number().int().min(0).max(10_000);
 
@@ -361,6 +372,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BuildRequestMessage,
   BuildStopMessage,
   BuildSessionMessage,
+  BuildReposMessage,
   BuildViewMessage,
   ClientViewportMessage,
   ClientAudioMessage,
@@ -507,6 +519,12 @@ export const ServerMessage = z.discriminatedUnion("type", [
     sessions: z.array(BuildSessionSummary).max(40).optional(),
     messages: z.array(BuildChatMessage).max(600),
     state: BuildChatState,
+  }),
+  /** The owner's GitHub repositories for a new Construir session, most recently pushed first, or why there are none. */
+  ServerBase.extend({
+    type: z.literal("build.repos"),
+    repos: z.array(BuildRepo).max(300),
+    error: z.string().max(300).optional(),
   }),
   ServerBase.extend({ type: z.literal("pong"), t: z.number() }),
   ServerBase.extend({ type: z.literal("phone.action"), id: Id, kind: PhoneActionKind, payload: PhoneValues }),

@@ -56,6 +56,11 @@ describe("protocol", () => {
     expect(ClientMessage.safeParse({ type: "build.session", action: "rename", sessionId: "main", name: "  Botones  " }).success).toBe(true);
     expect(ClientMessage.safeParse({ type: "build.session", action: "delete", sessionId: "main" }).success).toBe(false);
     expect(ClientMessage.safeParse({ type: "build.view", sessionId: null }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.session", action: "create", repo: "owner/my.app" }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.session", action: "create", repo: "../x" }).success).toBe(false);
+    expect(ClientMessage.safeParse({ type: "build.session", action: "create", repo: "owner/.." }).success).toBe(false);
+    expect(ClientMessage.safeParse({ type: "build.repos" }).success).toBe(true);
+    expect(ServerMessage.safeParse({ type: "build.repos", seq: 2, repos: [{ repo: "owner/app", private: true }] }).success).toBe(true);
     const tool = { id: 3, role: "tool", text: "pnpm check", at: "2026-12-18T10:00:00Z", tool: { name: "Bash", status: "error", output: "1 failed" } };
     expect(ServerMessage.safeParse({ type: "build.update", seq: 1, sessionId: "main", messages: [tool], state: { status: "thinking", steps: [] } }).success).toBe(true);
   });
