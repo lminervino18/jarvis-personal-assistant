@@ -1,5 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { BuildSessionStatus, BuildSessionSummary } from "@jarvis/contracts";
+import type { BuildRepos } from "../conversation/build-sessions.js";
+import { BuildProjectPicker } from "./BuildProjectPicker.js";
 import { StatusDot, type DotStatus } from "./SettingsParts.js";
 
 const STATUS: Record<BuildSessionStatus, { dot: DotStatus; label: string }> = {
@@ -18,6 +20,12 @@ export function sessionStatusLabel(status: BuildSessionStatus): string {
   return STATUS[status].label;
 }
 
+/** The repository a session works on, by its name alone, for its tab; nothing for JARVIS. */
+export function tabProject(session: BuildSessionSummary): string | undefined {
+  if (session.project === "jarvis" || !session.projectName) return undefined;
+  return session.projectName.split("/").at(-1);
+}
+
 interface Props {
   sessions: BuildSessionSummary[];
   current?: string;
@@ -28,18 +36,33 @@ interface Props {
   onSelect(id: string): void;
   onHide(id: string): void;
   onReopen(id: string): void;
-  onCreate(): void;
+  /** Opens a session on JARVIS, or on `repo`. */
+  onCreate(repo?: string): void;
+  /** The repositories «Nueva» offers; with `onListRepos`, «Nueva» asks which project first. */
+  repos?: BuildRepos | null;
+  onListRepos?(): void;
 }
 
 /**
  * The sessions as tabs, each with its status dot. Arrows, Home and End move between tabs; Delete closes
  * the focused one (the session keeps running and can be reopened from «Cerradas»).
  */
-export function BuildTabs({ sessions, current, hidden, online, panelId, onSelect, onHide, onReopen, onCreate }: Props) {
+export function BuildTabs({ sessions, current, hidden, online, panelId, onSelect, onHide, onReopen, onCreate, repos, onListRepos }: Props) {
   const shown = sessions.filter((session) => session.id === current || !hidden.includes(session.id));
   const closed = sessions.filter((session) => session.id !== current && hidden.includes(session.id));
   const tabs = useRef(new Map<string, HTMLButtonElement>());
   const [menu, setMenu] = useState(false);
+  const [picking, setPicking] = useState(false);
+
+  const create = () => {
+    if (!onListRepos) return onCreate();
+    if (!picking) onListRepos();
+    setPicking(!picking);
+  };
+  const pick = (repo?: string) => {
+    setPicking(false);
+    onCreate(repo);
+  };
 
   const focus = (index: number) => {
     const target = shown[(index + shown.length) % shown.length];
@@ -83,13 +106,23 @@ export function BuildTabs({ sessions, current, hidden, online, panelId, onSelect
             >
               <StatusDot status={STATUS[session.status].dot} label={STATUS[session.status].label} />
               <span className="build-tab-name">{session.name}</span>
+              {tabProject(session) && <span className="build-tab-project">{tabProject(session)}</span>}
             </button>
           );
         })}
       </div>
-      <button type="button" className="tone-pill build-new" disabled={!online} onClick={onCreate}>
-        <span aria-hidden="true">+</span> Nueva
-      </button>
+      <div className="build-new-menu">
+        <button
+          type="button"
+          className="tone-pill build-new"
+          disabled={!online}
+          {...(onListRepos ? { "aria-expanded": picking, "aria-controls": "build-picker" } : {})}
+          onClick={create}
+        >
+          <span aria-hidden="true">+</span> Nueva
+        </button>
+        {picking && online && <BuildProjectPicker repos={repos ?? null} onPick={pick} onClose={() => setPicking(false)} />}
+      </div>
       {closed.length > 0 && (
         <div className="build-closed">
           <button type="button" className="tone-pill" data-tone="gray" aria-expanded={menu} aria-controls="build-closed-list" onClick={() => setMenu(!menu)}>

@@ -3,6 +3,7 @@ import type { BuildChatMessage, BuildChatState, BuildSessionSummary } from "@jar
 import { describe, expect, it } from "vitest";
 import type { BuildChat } from "../conversation/session.js";
 import { activitySummary, groupThread } from "./BuildActivity.js";
+import { BuildProjectPicker, matchRepos, typedRepo } from "./BuildProjectPicker.js";
 import { BuildScreen, buildProgress, buildStatusLine } from "./BuildScreen.js";
 import { appendDictation } from "./dictation.js";
 
@@ -163,6 +164,53 @@ describe("BuildScreen with sessions", () => {
     const html = renderWith(withSessions([], { status: "error", steps: [], error: "El turno dejó de responder y lo corté." }));
     expect(html).toContain("El turno dejó de responder y lo corté. Tu pedido quedó guardado.");
     expect(html).toContain("Reintentar");
+  });
+});
+
+describe("BuildScreen on the owner's repositories", () => {
+  const at = "2026-12-18T10:00:00Z";
+  const repos = [
+    { repo: "owner/portfolio", private: false },
+    { repo: "owner/tienda-online", private: true },
+    { repo: "empresa/tienda-api", private: true },
+  ];
+
+  it("names the repository on its tab and in the session bar", () => {
+    const chat: BuildChat = {
+      sessionId: "r",
+      sessions: [
+        { id: "j", name: "Botones", project: "jarvis", projectName: "JARVIS", status: "idle", work: false, createdAt: at, updatedAt: at },
+        { id: "r", name: "Portada", project: "gh-owner-portfolio", projectName: "owner/portfolio", status: "thinking", work: false, createdAt: at, updatedAt: at },
+      ],
+      projects: [{ id: "jarvis", name: "JARVIS" }],
+      messages: [],
+      state: { status: "thinking", steps: [] },
+    };
+    const html = renderToStaticMarkup(
+      <BuildScreen chat={chat} online notice={null} dictation="idle" dictated={null} levels={() => ({ input: 0 })} onDictate={() => {}} onDictationStop={() => {}} onDictationCancel={() => {}} onRefresh={() => {}} onRequest={() => true} onStop={() => {}} onSession={() => {}} onListRepos={() => {}} repos={null} onClose={() => {}} />,
+    );
+    expect(html).toContain('<span class="build-tab-project">portfolio</span>');
+    expect(html.match(/build-tab-project/g)).toHaveLength(1);
+    expect(html).toContain("owner/portfolio · Pensando");
+    expect(html).toMatch(/aria-expanded="false" aria-controls="build-picker"/);
+  });
+
+  it("offers JARVIS first, then the repositories that match, and one the owner pastes", () => {
+    expect(matchRepos(repos, "tienda").map((item) => item.repo)).toEqual(["owner/tienda-online", "empresa/tienda-api"]);
+    expect(matchRepos(repos, "OWNER tienda").map((item) => item.repo)).toEqual(["owner/tienda-online"]);
+    expect(matchRepos(repos, "", 2)).toHaveLength(2);
+    expect(typedRepo("https://github.com/otro/app.git", repos)).toBe("otro/app");
+    expect(typedRepo("Owner/Portfolio", repos)).toBeUndefined();
+    expect(typedRepo("tienda", repos)).toBeUndefined();
+    expect(typedRepo("otro/..", repos)).toBeUndefined();
+
+    const html = renderToStaticMarkup(<BuildProjectPicker repos={{ repos }} onPick={() => {}} onClose={() => {}} />);
+    expect(html.indexOf("JARVIS")).toBeLessThan(html.indexOf("owner/portfolio"));
+    expect(html.match(/privado/g)).toHaveLength(2);
+    expect(renderToStaticMarkup(<BuildProjectPicker repos={null} onPick={() => {}} onClose={() => {}} />)).toContain("Cargando tus repositorios…");
+    const failed = renderToStaticMarkup(<BuildProjectPicker repos={{ repos: [], error: "GitHub no está conectado." }} onPick={() => {}} onClose={() => {}} />);
+    expect(failed).toContain("GitHub no está conectado.");
+    expect(failed).toContain("JARVIS");
   });
 });
 

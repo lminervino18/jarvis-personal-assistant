@@ -826,6 +826,20 @@ describe("Session voice turns", () => {
     expect(socket().last("build.view")).toEqual({ type: "build.view", sessionId: null });
   });
 
+  it("asks for the repositories a new Construir session can open, and opens one on a repository", () => {
+    const { session, socket, connect } = setup();
+    connect(true);
+    session.listBuildRepos();
+    expect(socket().last("build.repos")).toEqual({ type: "build.repos" });
+    expect(session.getSnapshot().buildRepos).toBeNull();
+    socket().server({ type: "build.repos", repos: [{ repo: "owner/app", private: true }] });
+    expect(session.getSnapshot().buildRepos).toEqual({ repos: [{ repo: "owner/app", private: true }] });
+    socket().server({ type: "build.repos", repos: [], error: "GitHub no está conectado." });
+    expect(session.getSnapshot().buildRepos).toEqual({ repos: [], error: "GitHub no está conectado." });
+    session.manageBuildSession("create", { repo: "owner/app" });
+    expect(socket().last("build.session")).toEqual({ type: "build.session", action: "create", repo: "owner/app" });
+  });
+
   it("applies Construir's pushed changes: a message written in place is replaced, a new one appended", () => {
     const { session, socket, connect } = setup();
     connect(true);

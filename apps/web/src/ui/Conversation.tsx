@@ -176,6 +176,8 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {...(demo ? {} : { onAttach: uploadChatAttachment, onPickTransfer: attachTransfer, onTransfer: uploadToTransfers })}
       onStop={() => session.stopBuild()}
       onSession={(action, input) => session.manageBuildSession(action, input)}
+      repos={snapshot.buildRepos}
+      onListRepos={() => session.listBuildRepos()}
       onView={viewBuild}
       onClose={closePanel}
     />

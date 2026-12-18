@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuildChatMessage, BuildChatState } from "@jarvis/contracts";
 import { Markdown } from "../conversation/markdown.js";
-import type { BuildChat, Notice, SessionSnapshot } from "../conversation/session.js";
+import type { BuildChat, BuildRepos, Notice, SessionSnapshot } from "../conversation/session.js";
 import { useDialogFocus } from "../hooks.js";
 import type { AttachmentCard, ChatUpload } from "../attachments/upload.js";
 import { ActivityBlock, groupThread } from "./BuildActivity.js";
@@ -30,7 +30,11 @@ interface Props {
   onTransfer?(files: File[]): void;
   /** Interrupts the turn of the session on screen. */
   onStop(): void;
-  onSession?(action: BuildSessionAction, input?: { sessionId?: string; name?: string }): void;
+  onSession?(action: BuildSessionAction, input?: { sessionId?: string; name?: string; repo?: string }): void;
+  /** The owner's repositories «Nueva» offers besides JARVIS; null while they arrive. */
+  repos?: BuildRepos | null;
+  /** Asks for them when «Nueva» opens; without it, «Nueva» opens a session on JARVIS at once. */
+  onListRepos?(): void;
   /** Says which session is on screen, so its notifications stay quiet; `null` when Construir is hidden. */
   onView?(sessionId: string | null): void;
   onClose(): void;
@@ -219,7 +223,7 @@ function useViewing(sessionId: string | undefined, onView?: (sessionId: string |
  * archives its copy.
  */
 export function BuildScreen(props: Props) {
-  const { chat, online, notice, dictation, dictated, dictationPartial, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onPickTransfer, onTransfer, onStop, onSession, onView, onClose, embedded } = props;
+  const { chat, online, notice, dictation, dictated, dictationPartial, levels, onDictate, onDictationStop, onDictationCancel, onRefresh, onRequest, onAttach, onPickTransfer, onTransfer, onStop, onSession, onView, onClose, embedded, repos, onListRepos } = props;
   const list = useRef<HTMLOListElement>(null);
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
@@ -231,6 +235,8 @@ export function BuildScreen(props: Props) {
   const lastLength = messages.at(-1)?.text.length ?? 0;
   const entries = groupThread(messages);
   const live = chat ? chat.state.status === "thinking" || chat.state.status === "working" : false;
+  const [preparing, setPreparing] = useState<{ repo: string; from?: string; notice: Notice | null }>();
+  const waitingFor = preparing && preparing.from === chat?.sessionId && preparing.notice === notice ? preparing.repo : undefined;
   useViewing(chat?.sessionId, onView);
 
   useEffect(() => {
@@ -279,6 +285,11 @@ export function BuildScreen(props: Props) {
     setHidden([...hidden.filter((item) => item !== id), id]);
     if (id === chat?.sessionId) onRefresh(next.id);
   };
+  const create = (repo?: string) => {
+    if (!onSession) return;
+    if (repo) setPreparing({ repo, ...(chat?.sessionId ? { from: chat.sessionId } : {}), notice });
+    onSession("create", repo ? { repo } : {});
+  };
   const end = () => {
     if (!current || !onSession) return;
     if (!confirm(`¿Terminar «${current.name}»? Se frena lo que esté haciendo y su copia del código se archiva; el historial queda guardado.`)) return;
@@ -310,15 +321,21 @@ export function BuildScreen(props: Props) {
           onSelect={select}
           onHide={hide}
           onReopen={select}
-          onCreate={() => onSession("create")}
+          onCreate={create}
+          {...(onListRepos ? { repos: repos ?? null, onListRepos } : {})}
         />
+      )}
+      {waitingFor && (
+        <p className="build-preparing" role="status">
+          Preparando {waitingFor}: traigo lo último de GitHub…
+        </p>
       )}
 
       {current && (
         <div className="build-session-bar">
           <SessionName key={current.id} name={current.name} {...(onSession ? { onRename: (name: string) => onSession("rename", { sessionId: current.id, name }) } : {})} />
           <span className="build-session-status">
-            {chat?.projects.find((project) => project.id === current.project)?.name ?? current.project} · {sessionStatusLabel(chat?.state.status ?? current.status)}
+            {current.projectName ?? chat?.projects.find((project) => project.id === current.project)?.name ?? current.project} · {sessionStatusLabel(chat?.state.status ?? current.status)}
           </span>
           {onSession && (
             <div className="build-session-actions">
@@ -338,7 +355,7 @@ export function BuildScreen(props: Props) {
         {chat !== null && messages.length === 0 && (
           <p className="build-empty">
             {sessions.length === 0
-              ? "Todavía no hay sesiones. Escribí abajo y arranco una, o tocá «Nueva». Cada sesión trabaja en su propia copia de JARVIS y sigue corriendo aunque cierres la app."
+              ? "Todavía no hay sesiones. Escribí abajo y arranco una sobre JARVIS, o tocá «Nueva» para elegir uno de tus repositorios. Cada sesión trabaja en su propia copia y sigue corriendo aunque cierres la app."
               : "Contame qué querés que cambie o preguntame cómo funciona algo. Una pregunta la contesto acá; un cambio lo construyo, lo hago revisar y lo publico solo."}
           </p>
         )}

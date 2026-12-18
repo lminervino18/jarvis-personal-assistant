@@ -108,6 +108,7 @@ function buildChat(now: Date): { sessionId: string; sessions: BuildSessionSummar
       { id: "clima", name: "Tarjeta del clima", project: "jarvis", status: "working", activity: "Corriendo los chequeos…", work: true, createdAt: at, updatedAt: at },
       { id: "dudas", name: "Preguntas", project: "jarvis", status: "idle", work: false, createdAt: at, updatedAt: at },
       { id: "voz", name: "Llamadas", project: "jarvis", status: "asking", work: true, createdAt: at, updatedAt: at },
+      { id: "web", name: "Portada", project: "gh-demo-portfolio", projectName: "demo/portfolio", status: "idle", work: false, createdAt: at, updatedAt: at },
     ],
     projects: [{ id: "jarvis", name: "JARVIS" }],
     messages: [
@@ -257,6 +258,9 @@ export class DemoServer {
         break;
       case "build.list":
         this.emit({ type: "build.chat", ...buildChat(this.now()) });
+        break;
+      case "build.repos":
+        this.emit({ type: "build.repos", repos: [{ repo: "demo/portfolio", private: false }, { repo: "demo/tienda", private: true }] });
         break;
       case "build.request":
       case "build.stop":
