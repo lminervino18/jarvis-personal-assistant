@@ -16,6 +16,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setNotificationButtons", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pushStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeOpened", returnType: CAPPluginReturnPromise),
@@ -87,6 +88,25 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Opens the share sheet with only what the web hands (a text, a link or both); it resolves when the
+    /// sheet closes, saying whether the owner completed an action. Opening it never sends anything.
+    @objc func share(_ call: CAPPluginCall) {
+        var items: [Any] = []
+        if let text = call.getString("text"), !text.isEmpty { items.append(text) }
+        if let link = call.getString("url"), let url = URL(string: link) { items.append(url) }
+        guard !items.isEmpty else { return call.reject("No hay nada para compartir.", "bad_request") }
+        DispatchQueue.main.async {
+            guard let presenter = self.presenter() else { return call.reject("No pude abrir la hoja de compartir.", "unavailable") }
+            let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+            sheet.completionWithItemsHandler = { _, completed, _, _ in call.resolve(["completed": completed]) }
+            if let popover = sheet.popoverPresentationController {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY, width: 0, height: 0)
+            }
+            presenter.present(sheet, animated: true)
+        }
+    }
+
     /// Keeps the buttons the web hands for notifications; they show from the next notification on.
     @objc func setNotificationButtons(_ call: CAPPluginCall) {
         guard let sets = call.getArray("sets"), JSONSerialization.isValidJSONObject(sets),
@@ -134,7 +154,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription", "haptic", "notificationButtons"],
+            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription", "haptic", "notificationButtons", "share"],
             "phoneActions": PhoneActions.kinds,
         ])
     }
