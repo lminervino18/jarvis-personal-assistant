@@ -8,7 +8,7 @@ import WebKit
 /// It reconnects by itself until it is closed or the session is no longer valid. Runs on `queue`.
 final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
     enum Event {
-        case ready(conversationId: String, tts: Bool, speakerCheck: Bool, sampleRate: Int?)
+        case ready(conversationId: String, tts: Bool, sampleRate: Int?)
         case message([String: Any])
         case audio(UUID, Data)
         case dropped
@@ -168,7 +168,7 @@ final class CallConnection: NSObject, CallLink, URLSessionWebSocketDelegate {
             attempts = 0
             keepAlive()
             send(["type": "phone.ready", "kinds": PhoneActions.kinds])
-            onEvent(.ready(conversationId: id, tts: capabilities["tts"] as? Bool == true, speakerCheck: capabilities["speakerCheck"] as? Bool == true, sampleRate: format?["sampleRate"] as? Int))
+            onEvent(.ready(conversationId: id, tts: capabilities["tts"] as? Bool == true, sampleRate: format?["sampleRate"] as? Int))
         case "pong":
             break
         case "phone.action":

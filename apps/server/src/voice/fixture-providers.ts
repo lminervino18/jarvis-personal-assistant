@@ -28,9 +28,9 @@ export class FixtureStt implements SpeechToTextService {
     const { transcript, partials = [], latencyMs = 0 } = this.options;
     let bytes = 0;
     let pushes = 0;
-    const transcribe = async (limit = Infinity): Promise<TranscriptResult> => {
+    const transcribe = async (): Promise<TranscriptResult> => {
       const startedAt = performance.now();
-      const heard = Math.min(bytes, limit);
+      const heard = bytes;
       if (latencyMs > 0) await sleep(latencyMs, options.signal);
       if (options.signal.aborted) throw new Error("capture cancelled");
       const text = typeof transcript === "string" ? transcript : transcript(heard);
@@ -45,7 +45,6 @@ export class FixtureStt implements SpeechToTextService {
       peek: () => transcribe(),
       peekFrom: () => transcribe(),
       finish: () => transcribe(),
-      finishUpTo: (limit) => transcribe(limit),
       cancel: () => {},
     };
   }

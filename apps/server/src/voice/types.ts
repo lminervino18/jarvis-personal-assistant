@@ -19,8 +19,6 @@ export interface SpeechCapture {
   peek?(): Promise<TranscriptResult>;
   /** Transcribes what arrived from byte `startByte` on, to follow a long recording without re-reading all of it. */
   peekFrom?(startByte: number): Promise<TranscriptResult>;
-  /** Transcribes only the first `bytes` of audio, to leave out what came after the owner stopped. */
-  finishUpTo?(bytes: number): Promise<TranscriptResult>;
   finish(): Promise<TranscriptResult>;
   cancel(): void;
 }

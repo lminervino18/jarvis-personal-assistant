@@ -142,9 +142,9 @@ final class NativeCall {
     private func handle(_ event: CallConnection.Event) {
         guard let session else { return }
         switch event {
-        case .ready(let conversationId, let tts, let speakerCheck, let sampleRate):
+        case .ready(let conversationId, let tts, let sampleRate):
             if let sampleRate { audio?.prepare(sampleRate: sampleRate) }
-            session.connected(conversationId: conversationId, tts: tts, speakerCheck: speakerCheck)
+            session.connected(conversationId: conversationId, tts: tts)
         case .message(let message):
             session.receive(message)
         case .audio(let turnId, let pcm):

@@ -47,7 +47,7 @@ RUN apt-get update \
  && npm install --global --no-fund --no-audit @openai/codex@0.173.0 \
  && groupadd --gid 10001 jarvis \
  && useradd --uid 10001 --gid jarvis --create-home --home-dir /home/jarvis --shell /usr/sbin/nologin jarvis \
- && mkdir -p /data/codex-chat /work /codex-home /codex-bridge /antigravity-home /app/models \
+ && mkdir -p /data/codex-chat /work /codex-home /codex-bridge /antigravity-home \
  && chown jarvis:jarvis /data /data/codex-chat /work /codex-home /codex-bridge /antigravity-home
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
@@ -66,9 +66,6 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=media-tools /opt/yt-dlp /opt/yt-dlp
 COPY --from=antigravity-cli /opt/agy/agy /usr/local/bin/agy
-ADD --checksum=sha256:98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5 --chmod=644 \
-  https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx \
-  ./models/speaker.onnx
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/apps/server/dist ./dist

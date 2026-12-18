@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Settings } from "./SettingsSheet.js";
 
-const props = { speech: true, speakerOn: false, online: true, onToggleSpeaker: () => {}, onEnablePush: async () => ({ ok: true as const }), onLogout: () => {}, onTrainVoice: () => {} };
+const props = { speech: true, speakerOn: false, online: true, onToggleSpeaker: () => {}, onEnablePush: async () => ({ ok: true as const }), onLogout: () => {} };
 
 describe("Configuración", () => {
   it("groups everything in titled sections that share one look", () => {
@@ -14,7 +14,7 @@ describe("Configuración", () => {
   });
 
   it("leaves out the voice section and the account when there is nothing to show", () => {
-    const html = renderToStaticMarkup(<Settings {...props} speech={false} onLogout={undefined} onTrainVoice={undefined} demo />);
+    const html = renderToStaticMarkup(<Settings {...props} speech={false} onLogout={undefined} demo />);
     expect(html).not.toContain("<span>Voz</span>");
     expect(html).not.toContain("<span>Cuenta</span>");
     expect(html).not.toContain("<span>Motores</span>");

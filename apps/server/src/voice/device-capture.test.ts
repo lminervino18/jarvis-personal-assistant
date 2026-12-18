@@ -10,7 +10,6 @@ function serverCapture() {
     push: (pcm) => pushed.push(pcm),
     peek: vi.fn(() => result("lo que oyó el server")),
     finish: vi.fn(() => result("todo lo que oyó el server")),
-    finishUpTo: vi.fn(() => result("solo el dueño")),
     cancel: vi.fn(),
   };
   return capture;
@@ -61,13 +60,6 @@ describe("DeviceCapture", () => {
     device.hear("Poneme", 500, false);
     device.hear("Poneme una alarma", 1000, false);
     expect((await pause).text).toBe("Poneme una alarma");
-  });
-
-  it("leaves the part said by others to the server, which can cut the audio", async () => {
-    const server = serverCapture();
-    const device = new DeviceCapture(server, 16000);
-    expect((await device.finishUpTo(16000)).text).toBe("solo el dueño");
-    expect(server.finishUpTo).toHaveBeenCalledWith(16000);
   });
 
   it("a pause's text does not end the utterance", async () => {

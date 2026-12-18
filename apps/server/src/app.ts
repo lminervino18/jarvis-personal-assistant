@@ -38,8 +38,6 @@ export interface AppDeps {
   onInvoiceIssue?: ConnectionDeps["onInvoiceIssue"];
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
-  /** The owner's voiceprint, for dropping other voices in calls. */
-  speaker?: ConnectionDeps["speaker"];
   calls?: ConnectionDeps["calls"];
   phone?: ConnectionDeps["phone"];
   /** Lets integration modules add their own routes (OAuth callbacks, device gateway). */
@@ -155,7 +153,6 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         onInvoiceIssue: deps.onInvoiceIssue,
         refreshCard: deps.refreshCard,
         build: deps.build,
-        speaker: deps.speaker,
         calls: deps.calls,
         phone: deps.phone,
       });

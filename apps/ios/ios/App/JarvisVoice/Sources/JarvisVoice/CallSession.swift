@@ -66,7 +66,6 @@ public final class CallSession: VoiceLoopHandlers {
     private var loop: VoiceLoop?
     private var conversationId: String?
     private var replyMode = "text"
-    private var speakerCheck = false
     private var serverState = "idle"
     private var activeTurn: UUID?
     private var captureTurn: UUID?
@@ -95,11 +94,10 @@ public final class CallSession: VoiceLoopHandlers {
     }
 
     /// The connection is ready on `conversationId`; `tts` says whether replies can be spoken.
-    public func connected(conversationId: String, tts: Bool, speakerCheck: Bool) {
+    public func connected(conversationId: String, tts: Bool) {
         guard ended == nil else { return }
         self.conversationId = conversationId
         replyMode = tts ? "voice" : "text"
-        self.speakerCheck = speakerCheck
         serverState = "idle"
         link?.send(["type": "call.state", "active": true])
         publish()
@@ -314,9 +312,9 @@ public final class CallSession: VoiceLoopHandlers {
         return serverState == "idle" ? "listening" : serverState
     }
 
-    /// Long speech over the reply cuts it here, unless the server checks voices: then only its verdict does.
+    /// Long speech over the reply cuts it here.
     private func confirmBargeIn() {
-        guard bargeCandidate != nil, !speakerCheck else { return }
+        guard bargeCandidate != nil else { return }
         bargeCandidate = nil
         interrupt("barge_in")
         speaker.duck(false)

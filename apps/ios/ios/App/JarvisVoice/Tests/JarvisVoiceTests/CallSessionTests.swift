@@ -71,8 +71,8 @@ final class CallSessionTests: XCTestCase {
         for _ in 0..<count { session.microphone(frame) }
     }
 
-    private func connect(speakerCheck: Bool = false) {
-        session.connected(conversationId: conversation, tts: true, speakerCheck: speakerCheck)
+    private func connect() {
+        session.connected(conversationId: conversation, tts: true)
     }
 
     private func reply(_ turnId: UUID = UUID()) -> UUID {
@@ -134,7 +134,7 @@ final class CallSessionTests: XCTestCase {
     func testTranscribesOnThePhoneAndSendsTheWordsAtEveryPause() throws {
         let transcriber = FakeTranscriber()
         let session = CallSession(link: link, speaker: speaker, detectors: probabilityDetectors, transcriber: transcriber) { _ in }
-        session.connected(conversationId: conversation, tts: true, speakerCheck: false)
+        session.connected(conversationId: conversation, tts: true)
         for _ in 0..<20 { session.microphone(probability(0.05)) }
         for _ in 0..<20 { session.microphone(probability(0.9)) }
         let begin = try XCTUnwrap(link.last("audio.begin"))
@@ -159,7 +159,7 @@ final class CallSessionTests: XCTestCase {
     func testSendsThePhonesWholeUtteranceWhenTheOwnerTapsListo() throws {
         let transcriber = FakeTranscriber()
         let session = CallSession(link: link, speaker: speaker, detectors: probabilityDetectors, transcriber: transcriber) { _ in }
-        session.connected(conversationId: conversation, tts: true, speakerCheck: false)
+        session.connected(conversationId: conversation, tts: true)
         for _ in 0..<20 { session.microphone(probability(0.05)) }
         for _ in 0..<20 { session.microphone(probability(0.9)) }
         session.finishUtterance()
@@ -218,14 +218,6 @@ final class CallSessionTests: XCTestCase {
         XCTAssertFalse(speaker.ducked)
         session.receive(["type": "audio.begin", "turnId": turnId.wire, "format": ["sampleRate": 24000]])
         XCTAssertNil(speaker.turnId)
-    }
-
-    func testWithTheOwnersVoiceprintOnlyTheServerInterrupts() {
-        connect(speakerCheck: true)
-        _ = reply()
-        feed(probability(0.9), 40)
-        XCTAssertFalse(link.types.contains("turn.cancel"))
-        XCTAssertNotNil(speaker.turnId)
     }
 
     func testRealWordsOverTheReplyInterruptIt() throws {

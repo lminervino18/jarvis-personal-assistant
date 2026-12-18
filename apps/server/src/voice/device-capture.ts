@@ -9,8 +9,8 @@ const PROVIDER = "iphone";
 
 /**
  * A capture the phone transcribes: the text comes in `audio.transcript` messages at every pause and
- * at the end, and the audio keeps arriving for the voice check. The server's own capture holds that
- * audio and only transcribes it when the phone's text is late, or when only part of the audio counts.
+ * at the end, and the audio keeps arriving too. The server's own capture holds that audio and only
+ * transcribes it when the phone's text is late.
  */
 export class DeviceCapture implements SpeechCapture {
   private bytes = 0;
@@ -55,10 +55,6 @@ export class DeviceCapture implements SpeechCapture {
   finish(): Promise<TranscriptResult> {
     if (this.final !== undefined) return Promise.resolve(this.result(this.final, 0));
     return this.wait(true, () => this.fallback.finish());
-  }
-
-  finishUpTo(bytes: number): Promise<TranscriptResult> {
-    return this.fallback.finishUpTo ? this.fallback.finishUpTo(bytes) : this.finish();
   }
 
   cancel(): void {

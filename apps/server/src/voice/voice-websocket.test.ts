@@ -1,5 +1,5 @@
 import { CallLog } from "./call-log.js";
-import type { BuildHandlers, ConnectionDeps } from "../ws/client-connection.js";
+import type { BuildHandlers } from "../ws/client-connection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -42,7 +42,7 @@ afterEach(async () => {
 async function startServer(
   engineOptions: FixtureEngineOptions = {},
   reply = "Son las diez de la noche. Algo más en lo que te ayude?",
-  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; speaker?: ConnectionDeps["speaker"]; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers } = {},
+  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "jarvis-voice-test-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -67,7 +67,6 @@ async function startServer(
         ownerDisplayName: "Alex",
         timezone: config.timezone,
       }),
-    speaker: overrides.speaker,
     calls: new CallLog(db),
     build: overrides.build,
     stt: overrides.stt ?? new FixtureStt({ transcript: "¿Qué hora es?", partials: ["¿Qué"] }),
@@ -321,27 +320,7 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect(client.messages.some((m) => m.type === "state" && m.state === "transcribing" && m.turnId === turnId)).toBe(false);
   });
 
-  it("drops another voice in a call, like noise, once the owner's voice is enrolled", async () => {
-    const scripted = new ScriptedRuntime(() => ({ text: "No debería correr." }));
-    const speaker = { enrolled: () => true, matches: async () => ({ owner: false, score: 0.12 }) };
-    const { db, port } = await startServer({}, undefined, { runtime: scripted, speaker });
-    const client = await VoiceClient.connect(port);
-    const ready = await client.hello();
-    expect(ready.capabilities.speakerCheck).toBe(true);
-    client.send({ type: "call.state", active: true });
-    const turnId = crypto.randomUUID();
-    client.speak(ready.conversationId, turnId);
-    expect(await client.waitFor("turn.end", (m) => m.turnId === turnId)).toMatchObject({ status: "cancelled" });
-    expect(scripted.calls).toHaveLength(0);
-    client.send({ type: "call.state", active: false });
-    await vi.waitFor(() =>
-      expect(db.prepare("SELECT end_reason, utterances, turns, other_voices, filler, unverified FROM voice_calls").all()).toEqual([
-        { end_reason: "hangup", utterances: 1, turns: 0, other_voices: 1, filler: 0, unverified: 0 },
-      ]),
-    );
-  });
-
-  it("logs a call cut by a lost connection, with the turns that started without a voiceprint verdict", async () => {
+  it("logs a call cut by a lost connection, with the utterances that became turns", async () => {
     const { db, port } = await startServer();
     const client = await VoiceClient.connect(port);
     const ready = await client.hello();
@@ -351,7 +330,7 @@ describe("voice over the WebSocket with fixture providers", () => {
     await client.waitFor("turn.end", (m) => m.turnId === turnId);
     client.socket.close();
     await vi.waitFor(() =>
-      expect(db.prepare("SELECT end_reason, utterances, turns, unverified FROM voice_calls").all()).toEqual([{ end_reason: "disconnected", utterances: 1, turns: 1, unverified: 1 }]),
+      expect(db.prepare("SELECT end_reason, utterances, turns, other_voices, unverified FROM voice_calls").all()).toEqual([{ end_reason: "disconnected", utterances: 1, turns: 1, other_voices: 0, unverified: 0 }]),
     );
   });
 
@@ -496,34 +475,6 @@ describe("voice over the WebSocket with fixture providers", () => {
     client.speak(conversationId, turnId);
     await client.waitFor("turn.end", (m) => m.turnId === turnId);
     expect((db.prepare("SELECT ack_ms FROM turns WHERE id = ?").get(turnId) as { ack_ms: number | null }).ack_ms).toBeNull();
-  });
-
-  it("ends the owner's turn where others' voices take over, transcribing only up to there", async () => {
-    let windows = 0;
-    const speaker: ConnectionDeps["speaker"] = {
-      enrolled: () => true,
-      matches: async (pcm: Buffer) => {
-        if (pcm.byteLength >= 90_000) return { owner: true, score: 0.7 };
-        windows += 1;
-        return windows === 1 ? { owner: true, score: 0.6 } : { owner: false, score: 0.1 };
-      },
-    };
-    const stt = new FixtureStt({ transcript: (heard) => `${Math.round(heard / (MIC_FORMAT.sampleRate * 2))} segundos` });
-    const { db, port } = await startServer({}, undefined, { stt, speaker });
-    const client = await VoiceClient.connect(port);
-    const { conversationId } = await client.hello();
-    client.send({ type: "call.state", active: true });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const turnId = crypto.randomUUID();
-    client.begin(conversationId, turnId);
-    for (let tenth = 0; tenth < 90; tenth += 1) {
-      client.sendFrames(turnId, 0.1);
-      await new Promise((resolve) => setTimeout(resolve, 3));
-    }
-    const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
-    expect(final.text).toBe("3 segundos");
-    await client.waitFor("turn.end", (m) => m.turnId === turnId);
-    expect((db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").get(turnId) as { endpoint_reason: string }).endpoint_reason).toBe("other_voices");
   });
 
   it("asks to tap Listo when sound goes on without a pause and ends the turn at 45 seconds", async () => {

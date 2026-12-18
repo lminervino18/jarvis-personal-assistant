@@ -91,7 +91,6 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
       peek: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
       peekFrom: (startByte) => this.transcribe(concatBytes(chunks).subarray(startByte - (startByte % 2)), options.format, options.signal),
       finish: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
-      finishUpTo: (bytes) => this.transcribe(concatBytes(chunks).subarray(0, bytes - (bytes % 2)), options.format, options.signal),
       cancel: () => {
         chunks.length = 0;
       },

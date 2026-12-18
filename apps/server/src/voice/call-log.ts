@@ -12,15 +12,15 @@ export interface CallSummary {
   utterances: number;
   /** Utterances that became a turn. */
   turns: number;
-  /** Dropped because the voiceprint said it was someone else. */
-  otherVoices: number;
   /** Dropped as filler or a backchannel while a reply was going on. */
   filler: number;
-  /** Turns that started without a voiceprint verdict: too short to judge, or no voiceprint. */
-  unverified: number;
 }
 
-/** One row per call, so cut calls and turns started by background noise can be measured. */
+/**
+ * One row per call, so cut calls and turns started by background noise can be measured. The
+ * `other_voices` and `unverified` columns belonged to the owner's voiceprint, removed on 2026-12-18,
+ * and stay at 0.
+ */
 export class CallLog {
   constructor(private readonly db: Db) {}
 
@@ -28,8 +28,8 @@ export class CallLog {
     this.db
       .prepare(
         `INSERT INTO voice_calls (id, started_at, ended_at, end_reason, utterances, turns, other_voices, filler, unverified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0)`,
       )
-      .run(randomUUID(), call.startedAt.toISOString(), call.endedAt.toISOString(), call.endReason, call.utterances, call.turns, call.otherVoices, call.filler, call.unverified);
+      .run(randomUUID(), call.startedAt.toISOString(), call.endedAt.toISOString(), call.endReason, call.utterances, call.turns, call.filler);
   }
 }

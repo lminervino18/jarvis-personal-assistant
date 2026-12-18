@@ -1,4 +1,3 @@
-import { fetchEnrollment } from "../voice/enrollment-api.js";
 import { ConnectionsGroup } from "./ConnectionsGroup.js";
 import { DevicesGroup } from "./DevicesGroup.js";
 import { AppLockRow } from "./AppLockRow.js";
@@ -23,27 +22,6 @@ interface Props {
   onToggleSpeaker(): void;
   onEnablePush(): Promise<PushResult>;
   onLogout?(): void;
-  /** Opens the voice training; without it the row is hidden. */
-  onTrainVoice?(): void;
-}
-
-function VoiceRow({ onTrain }: { onTrain(): void }) {
-  const [enrolled, setEnrolled] = useState(false);
-  useEffect(() => void fetchEnrollment().then((state) => setEnrolled(state?.enrolled === true)), []);
-  return (
-    <div className="group">
-      <div className="row">
-        <span className="row-lead">
-          <RowIcon glyph="mic" tone="violet" />
-          <span>Reconocer mi voz</span>
-        </span>
-        <button type="button" className="pill-button" onClick={onTrain}>
-          {enrolled ? "Volver a entrenar" : "Entrenar"}
-        </button>
-      </div>
-      <p className="group-footer">{enrolled ? "En las llamadas solo te escucho a vos: ignoro otras voces y ruidos." : "Leés ocho frases y aprendo tu voz, para ignorar otras voces en las llamadas."}</p>
-    </div>
-  );
 }
 
 const pushLabel: Record<PushStatus, string> = {
@@ -100,7 +78,7 @@ function useAppVersion(): string | null {
 }
 
 /** The settings themselves: voice, notifications and the account. */
-export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onEnablePush, onLogout, onTrainVoice }: Props) {
+export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onEnablePush, onLogout }: Props) {
   const [push, refreshPush] = usePushStatus();
   const appVersion = useAppVersion();
   const [busy, setBusy] = useState(false);
@@ -120,8 +98,8 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
     setMessage(sent ? "Listo: te llega en unos segundos. Bloqueá el teléfono para verlo." : "No pude mandarlo. Probá de nuevo en un rato.");
   };
 
-  const showVoice = speech || (!demo && Boolean(onTrainVoice));
   const app = nativeApp();
+  const showVoice = speech || Boolean(app);
   return (
     <>
       {showVoice && (
@@ -139,7 +117,6 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
             </div>
           )}
           {app && <TranscriptionRow app={app} />}
-          {!demo && onTrainVoice && <VoiceRow onTrain={onTrainVoice} />}
         </SettingsSection>
       )}
 

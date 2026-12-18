@@ -7,7 +7,7 @@ import Speech
 
 /// «Transcribir en el iPhone»: whether the call's words are transcribed on the phone, and the Spanish
 /// model that does it, installed ahead of the call so no call waits for a download. On by default; the
-/// audio still reaches the server for the voice check and for it to transcribe whatever the phone cannot.
+/// audio still reaches the server for it to transcribe whatever the phone cannot.
 final class PhoneTranscription {
     static let shared = PhoneTranscription()
     private static let key = "phoneTranscription"

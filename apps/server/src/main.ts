@@ -6,7 +6,6 @@ import { join, resolve } from "node:path";
 import { builtinTools, type ModelRuntime } from "@jarvis/contracts";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
-import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
 import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
@@ -24,7 +23,6 @@ import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { testflightRelease } from "./build-chat/testflight-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildWatch } from "./build-chat/build-watch.js";
-import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { CallLog } from "./voice/call-log.js";
 import { GoogleCalendarSync } from "./agenda/google-calendar-sync.js";
 import { ImageService } from "./images/image-service.js";
@@ -315,16 +313,6 @@ if (workLayout && connections.github && connections.accounts) {
 }
 services.attachments = attachments;
 if (tasks) services.statusSources.push(new AgentsStatusSource(tasks));
-
-const speakerModel = process.env.SPEAKER_MODEL ?? "/app/models/speaker.onnx";
-const speaker = existsSync(speakerModel)
-  ? new SpeakerCheck({
-      voiceprintPath: join(config.dataDir, "voice", "voiceprint.json"),
-      threshold: Number(process.env.SPEAKER_THRESHOLD ?? 0.35),
-      embed: sherpaEmbedder(speakerModel),
-    })
-  : undefined;
-if (speaker?.enrolled()) setTimeout(() => void speaker.matches(Buffer.alloc(32_000), 16_000).catch(() => undefined), 10_000).unref();
 
 const vapid = loadVapidConfig();
 const pushSubscriptions = new PushSubscriptionStore(db);
@@ -707,7 +695,6 @@ const app = await buildApp({
     });
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
-    if (speaker) registerEnrollmentRoutes(instance, helpers, { dir: join(config.dataDir, "voice", "enrollment"), speaker });
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
     registerAttachmentRoutes(instance, helpers, attachments, voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined);
     registerWelcomeRoutes(instance, helpers, { welcome, transfers, transfersDir });
@@ -789,7 +776,6 @@ const app = await buildApp({
     if (card.kind === "download" && media) return currentDownloadCard(media, transfers, card.jobId, new Date()) ?? card;
     return card;
   },
-  speaker,
   calls: new CallLog(db),
   build:
     buildChat && buildWatch

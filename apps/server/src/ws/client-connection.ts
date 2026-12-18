@@ -1,5 +1,4 @@
 import type { CallEndReason, CallLog, CallSummary } from "../voice/call-log.js";
-import type { SpeakerCheck, SpeakerVerdict } from "../voice/speaker-check.js";
 import { randomUUID } from "node:crypto";
 import {
   BinaryFrameKind,
@@ -86,8 +85,6 @@ export interface ConnectionDeps {
   /** The current state of a card stored in history (a task that moved on, a video that finished). */
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
-  /** The owner's voiceprint: in a call, speech from anyone else is dropped like noise. */
-  speaker?: Pick<SpeakerCheck, "matches" | "enrolled">;
   /** Keeps a count of what each call heard and why it ended. */
   calls?: Pick<CallLog, "record">;
   /** Hands the iPhone app the actions JARVIS asks of it, and takes its answers. */
@@ -114,19 +111,8 @@ interface Capture {
   earlyCheckpoint?: boolean;
   timer?: NodeJS.Timeout;
   sampleRate: number;
-  /** The first seconds of a call utterance, kept to check whose voice it is. */
-  voice: Buffer[];
-  voiceBytes: number;
-  /** Speech heard since the last pause, and the latest window of it, to tell when the owner stopped and others go on. */
+  /** Speech heard since the last pause, so noise without a break cannot hold the turn open forever. */
   continuousBytes: number;
-  recent: Buffer[];
-  recentBytes: number;
-  sinceCheck: number;
-  watching: boolean;
-  /** Where the last window that was the owner ended, and where the current run of other voices started, in bytes. */
-  lastOwnerBytes: number;
-  othersSince?: number;
-  othersStreak: number;
   noisyNoticeSent: boolean;
   endpoint?: { reason: string; ms: number };
   /** Why the phone ended the capture, when it did. */
@@ -143,14 +129,6 @@ const DICTATION_MAX_SECONDS = 720;
 /** Once this much audio follows the committed text, the live transcript commits it and goes on from there. */
 const LIVE_COMMIT_SECONDS = 25;
 
-/** Seconds of each call utterance used to recognize the speaker. */
-const SPEAKER_WINDOW_SECONDS = 3;
-/** Speech without a pause for this long starts being checked, window by window, for whose voice it is. */
-const WATCH_AFTER_SECONDS = 2.5;
-const WATCH_EVERY_SECONDS = 1.5;
-const WATCH_WINDOW_SECONDS = 2;
-/** Windows in a row of someone else's voice that end the owner's turn. */
-const OTHER_VOICE_WINDOWS = 2;
 /** Speech without a pause this long gets a hint to tap «Listo»; this long ends the turn anyway. */
 const NOISY_NOTICE_SECONDS = 15;
 const NOISY_CLOSE_SECONDS = 45;
@@ -362,7 +340,7 @@ export class ClientConnection implements Subscriber {
         return void this.onInvoiceIssue(message);
       case "call.state":
         this.inCall = message.active;
-        if (message.active) this.call ??= { startedAt: new Date(), utterances: 0, turns: 0, otherVoices: 0, filler: 0, unverified: 0 };
+        if (message.active) this.call ??= { startedAt: new Date(), utterances: 0, turns: 0, filler: 0 };
         else this.finishCall("hangup");
         return;
       case "warm":
@@ -392,14 +370,10 @@ export class ClientConnection implements Subscriber {
     }
   }
 
-  private countUtterance(outcome: "otherVoices" | "filler" | "turn", verified: boolean): void {
+  private countUtterance(outcome: "filler" | "turn"): void {
     if (!this.call) return;
     this.call.utterances += 1;
-    if (outcome !== "turn") this.call[outcome] += 1;
-    else {
-      this.call.turns += 1;
-      if (!verified) this.call.unverified += 1;
-    }
+    this.call[outcome === "turn" ? "turns" : "filler"] += 1;
   }
 
   private finishCall(reason: CallEndReason): void {
@@ -513,7 +487,6 @@ export class ClientConnection implements Subscriber {
         outputFormat: this.outputFormat,
         followUpWindowMs: this.deps.followUpWindowMs,
         pushPublicKey: this.deps.pushPublicKey,
-        speakerCheck: this.deps.speaker?.enrolled() === true,
       },
     });
     if (this.sendHistory) {
@@ -592,15 +565,7 @@ export class ClientConnection implements Subscriber {
       paused: false,
       generation: 0,
       sampleRate: message.format.sampleRate,
-      voice: [],
-      voiceBytes: 0,
       continuousBytes: 0,
-      recent: [],
-      recentBytes: 0,
-      sinceCheck: 0,
-      watching: false,
-      lastOwnerBytes: 0,
-      othersStreak: 0,
       noisyNoticeSent: false,
     });
     if (message.purpose !== "dictation") this.deps.orchestrator.prepareTurn(message.conversationId, message.turnId);
@@ -623,10 +588,6 @@ export class ClientConnection implements Subscriber {
     }
     capture.capture.push(frame.payload);
     if (capture.live) this.sendLivePartial(frame.turnId, capture);
-    if (this.inCall && this.deps.speaker && !capture.dictation && capture.voiceBytes < capture.sampleRate * 2 * SPEAKER_WINDOW_SECONDS) {
-      capture.voice.push(Buffer.from(frame.payload));
-      capture.voiceBytes += frame.payload.byteLength;
-    }
     if (this.inCall && !capture.dictation) this.watchContinuousSpeech(frame.turnId, capture, frame.payload);
   }
 
@@ -660,17 +621,12 @@ export class ClientConnection implements Subscriber {
   }
 
   /**
-   * Long speech without a pause is usually the owner done and others (a TV, people nearby) going on.
-   * With a voiceprint, the latest seconds are checked every 1.5 s: two windows in a row of another
-   * voice end the turn where the owner stopped. Without one, a hint comes at 15 s and the turn ends at 45 s.
+   * Long speech without a pause is usually the owner done and others (a TV, people nearby) going on:
+   * a hint to tap «Listo» comes at 15 s and the turn ends at 45 s.
    */
   private watchContinuousSpeech(turnId: string, capture: Capture, pcm: Uint8Array): void {
     const perSecond = capture.sampleRate * 2;
     capture.continuousBytes += pcm.byteLength;
-    capture.sinceCheck += pcm.byteLength;
-    capture.recent.push(Buffer.from(pcm));
-    capture.recentBytes += pcm.byteLength;
-    while (capture.recent.length > 1 && capture.recentBytes - (capture.recent[0]?.byteLength ?? 0) >= perSecond * WATCH_WINDOW_SECONDS) capture.recentBytes -= capture.recent.shift()?.byteLength ?? 0;
     if (!capture.noisyNoticeSent && capture.continuousBytes >= perSecond * NOISY_NOTICE_SECONDS) {
       capture.noisyNoticeSent = true;
       this.send({ type: "notice", level: "info", code: "noisy_turn", message: "Escucho voces o ruido sin pausa. Cuando termines, tocá «Listo»." });
@@ -679,43 +635,7 @@ export class ClientConnection implements Subscriber {
       capture.endpoint = { reason: "too_long", ms: 0 };
       this.deps.log.info({ turnId, reason: "too_long" }, "turn endpoint");
       void this.onAudioEnd(turnId);
-      return;
     }
-    const speaker = this.deps.speaker;
-    if (!speaker?.enrolled() || capture.watching || capture.continuousBytes < perSecond * WATCH_AFTER_SECONDS || capture.sinceCheck < perSecond * WATCH_EVERY_SECONDS) return;
-    capture.sinceCheck = 0;
-    capture.watching = true;
-    const windowEnd = capture.bytes;
-    const windowStart = windowEnd - capture.recentBytes;
-    void speaker
-      .matches(Buffer.concat(capture.recent), capture.sampleRate)
-      .then((verdict) => {
-        capture.watching = false;
-        if (!verdict || this.captures.get(turnId) !== capture) return;
-        this.deps.log.info({ turnId, score: verdict.score, owner: verdict.owner, atSeconds: Math.round(windowEnd / perSecond) }, "speaker window");
-        if (verdict.owner) {
-          capture.lastOwnerBytes = windowEnd;
-          capture.othersStreak = 0;
-          capture.othersSince = undefined;
-          return;
-        }
-        capture.othersSince ??= Math.max(capture.lastOwnerBytes, windowStart);
-        capture.othersStreak += 1;
-        if (capture.othersStreak >= OTHER_VOICE_WINDOWS) this.endOnOtherVoices(turnId, capture);
-      })
-      .catch(() => {
-        capture.watching = false;
-      });
-  }
-
-  /** Closes the turn at the moment the owner's voice gave way to others, transcribing only up to there. */
-  private endOnOtherVoices(turnId: string, capture: Capture): void {
-    const perSecond = capture.sampleRate * 2;
-    const upTo = Math.min(capture.bytes, (capture.othersSince ?? capture.bytes) + Math.round(perSecond * 0.4));
-    capture.endpoint = { reason: "other_voices", ms: 0 };
-    this.deps.log.info({ turnId, reason: "other_voices", keptSeconds: Math.round(upTo / perSecond) }, "turn endpoint");
-    const truncated = capture.capture.finishUpTo && upTo >= perSecond ? capture.capture.finishUpTo(upTo).catch(() => undefined) : undefined;
-    void this.onAudioEnd(turnId, truncated);
   }
 
   /**
@@ -766,11 +686,6 @@ export class ClientConnection implements Subscriber {
   /** A pause or a resume starts a new run of continuous speech. */
   private restartContinuous(capture: Capture): void {
     capture.continuousBytes = 0;
-    capture.recent = [];
-    capture.recentBytes = 0;
-    capture.sinceCheck = 0;
-    capture.othersStreak = 0;
-    capture.othersSince = undefined;
   }
 
   private closeTurn(turnId: string, generation: number, reason: "complete" | "silence"): void {
@@ -791,7 +706,6 @@ export class ClientConnection implements Subscriber {
     clearTimeout(capture.timer);
     if (capture.dictation) return this.finishDictation(turnId, capture);
     const inputEndedAt = performance.now();
-    const voiceCheck = this.checkSpeaker(turnId, capture);
     if (!capture.provisional) this.send({ type: "state", state: "transcribing", turnId });
     let transcript;
     try {
@@ -809,10 +723,8 @@ export class ClientConnection implements Subscriber {
     const running = this.deps.orchestrator.runningTurn(this.conversationId);
     const noise = running !== undefined && running.turnId !== turnId && isFillerTranscript(text);
     const backchannel = capture.provisional && (isFillerTranscript(text) || isBackchannel(text));
-    const verdict = await voiceCheck;
-    const stranger = verdict?.owner === false;
-    this.countUtterance(stranger ? "otherVoices" : noise || backchannel ? "filler" : "turn", verdict !== undefined);
-    if (noise || backchannel || stranger) {
+    this.countUtterance(noise || backchannel ? "filler" : "turn");
+    if (noise || backchannel) {
       this.deps.orchestrator.discardPrepared(turnId);
       if (backchannel) this.deps.log.info({ turnId, words: text.split(/\s+/).filter(Boolean).length }, "backchannel kept the reply playing");
       this.send({ type: "turn.end", turnId, status: "cancelled" });
@@ -832,19 +744,6 @@ export class ClientConnection implements Subscriber {
       endpoint: capture.endpoint ?? { reason: `client_${capture.endReason ?? "end"}`, ms: 0 },
       createSpeaker: this.speakerFactory(turnId, capture.replyMode),
     });
-  }
-
-  /** Whose voice a call utterance is; logs the score so the threshold can be tuned with real calls. */
-  private async checkSpeaker(turnId: string, capture: Capture): Promise<SpeakerVerdict | undefined> {
-    if (!this.deps.speaker || capture.voice.length === 0) return undefined;
-    try {
-      const verdict = await this.deps.speaker.matches(Buffer.concat(capture.voice), capture.sampleRate);
-      if (verdict) this.deps.log.info({ turnId, score: verdict.score, owner: verdict.owner, provisional: capture.provisional }, "speaker score");
-      return verdict;
-    } catch (error) {
-      this.deps.log.warn({ turnId, err: error instanceof Error ? error.message : "unknown" }, "speaker check failed");
-      return undefined;
-    }
   }
 
   private async finishDictation(turnId: string, capture: Capture): Promise<void> {

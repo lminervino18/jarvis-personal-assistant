@@ -15,7 +15,6 @@ import { Settings, SettingsSheet } from "./SettingsSheet.js";
 import { PublicationsScreen } from "./PublicationsScreen.js";
 import { AgendaScreen } from "./AgendaScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
-import { VoiceTraining } from "./VoiceTraining.js";
 import { attachTransfer } from "../transfers/api.js";
 import { nativeApp, onNotificationTap, prepareSharing, refreshSpotlight } from "../native/app.js";
 import { ownerUploads, TRANSFER_ARRIVED } from "../transfers/uploads.js";
@@ -26,7 +25,7 @@ interface Props {
   demo?: boolean;
 }
 
-type Panel = "jarvis" | "agenda" | "build" | "settings" | "voice" | "transfers" | "publications";
+type Panel = "jarvis" | "agenda" | "build" | "settings" | "transfers" | "publications";
 
 /** Hides the iPhone keyboard before a panel or the sections cover the composer. */
 function dismissKeyboard(): void {
@@ -34,7 +33,6 @@ function dismissKeyboard(): void {
 }
 
 const PANEL_PATHS: Record<string, Panel> = {
-  "/voz": "voice",
   "/archivos": "transfers",
   "/transferencias": "transfers",
   "/creaciones": "publications",
@@ -198,12 +196,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
     onToggleSpeaker: () => session.toggleSpeaker(),
     onEnablePush: () => session.enablePush(),
     onLogout,
-    onTrainVoice: () => setPanel("voice"),
   };
-
-  const voice = (embedded: boolean) => (
-    <VoiceTraining embedded={embedded} levels={session.getLevels} onStart={() => session.startSample()} onStop={() => session.stopSample()} onClose={closePanel} />
-  );
 
   const transfers = (embedded: boolean) => <TransfersScreen embedded={embedded} onClose={closePanel} />;
   const publications = (embedded: boolean) => <PublicationsScreen embedded={embedded} onClose={closePanel} />;
@@ -248,7 +241,6 @@ export function Conversation({ session, onLogout, demo }: Props) {
           )}
           {chat}
           {panel === "build" && build(true)}
-          {panel === "voice" && voice(true)}
           {panel === "transfers" && transfers(true)}
           {panel === "publications" && publications(true)}
           {panel === "agenda" && agenda(true)}
@@ -299,7 +291,6 @@ export function Conversation({ session, onLogout, demo }: Props) {
       )}
       {panel === "settings" && <SettingsSheet {...settings} onClose={closePanel} />}
       {panel === "build" && build(false)}
-      {panel === "voice" && voice(false)}
       {panel === "transfers" && transfers(false)}
       {panel === "publications" && publications(false)}
       {panel === "agenda" && agenda(false)}
