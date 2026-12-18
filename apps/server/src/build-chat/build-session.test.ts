@@ -443,8 +443,18 @@ describe("Construir as a conversation", () => {
     env.tasks.updatePublication(publication.id, { status: "published", step: "deploy", commitSha: "abc1234def" }, env.at());
     mkdirSync(join(env.workspace, ".git"), { recursive: true });
     await env.session.tick();
-    expect(env.prompts.at(-1)).toContain("El cambio nativo del iPhone llegará por TestFlight");
+    expect(env.prompts.at(-1)).toContain("No se confirmó su llegada a TestFlight");
     expect(env.prompts.at(-1)).toContain("todavía no está instalado");
+  });
+
+  it("defers automatic notices until the owner answers a pending question", () => {
+    const { store, at } = setup([]);
+    store.post("assistant", "¿Cuál?", at(), { options: ["A", "B"] });
+    expect(store.postNotice("Aviso", at())).toBe(false);
+    expect(store.messages().at(-1)?.options).toEqual(["A", "B"]);
+    store.post("owner", "A", at());
+    expect(store.postNotice("Aviso", at())).toBe(true);
+    expect(store.messages().at(-1)?.text).toBe("Aviso");
   });
 
   it("sends a failed publication back to the agent, and gives up after three in a row", async () => {

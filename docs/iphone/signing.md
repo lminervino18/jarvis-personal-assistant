@@ -105,7 +105,7 @@ push a main con apps/ios/** ─► CI compila sin firmar
                                                                                    iPhone del dueño
 ```
 
-- **Compilar** corre en el repositorio público, sin secretos, en los runners macOS gratuitos (el repositorio es público). Ya existe: `.github/workflows/ios.yml`.
+- **Compilar** corre en el repositorio público, sin secretos, en los runners macOS gratuitos (el repositorio es público). Ya existe: `.github/workflows/ios.yml`. Si GitHub no consigue una Mac libre, el servidor revisa cada 15 minutos la última corrida en `main` y reintenta solo los trabajos pendientes tras 30 minutos, 2 horas y 6 horas; si sigue sin conseguirla o hubo un fallo real, avisa en Construir.
 - **Firmar y subir** corre en un repositorio privado aparte, fuera del alcance del token que usan los agentes para publicar, con un entorno protegido de GitHub que solo acepta `main`. No ejecuta código del repositorio público: macOS firma el archivo ya compilado y Linux hace la subida y los reintentos de consulta, sin volver a firmar por un 500 transitorio de Apple.
 - **Certificado de distribución:** la clave privada del `.p12` solo vive en los secretos del entorno de firma. La clave de App Store Connect también está ahí, limitada al rol Developer y comprobada antes de usarla.
 - **La clave APNs** va al `.env` del servidor por el mismo camino que los demás secretos (`docs/deploy.md`), nunca por el chat ni por Git.

@@ -16,6 +16,7 @@ import { CodexAccountMonitor, ProviderSettingsStore, ProviderStateStore, registe
 import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore, registerNotificationSettingsRoutes } from "./push/notification-settings.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { saveBuildFiles } from "./build-chat/build-files.js";
+import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { CallLog } from "./voice/call-log.js";
@@ -278,6 +279,16 @@ if (config.tasks?.publish) {
 if (tasks) setInterval(() => tasks.autoPublish(new Date(), connections.accounts?.get("github")?.account), PUBLICATION_SYNC_MS).unref();
 services.tasks = tasks;
 const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb)) : undefined;
+if (workDb && buildChat && config.tasks?.publish && config.env === "production") {
+  const messages = new BuildChatStore(workDb);
+  const recover = iosRecovery(join(config.dataDir, "ios-recovery"), () => connections.accounts?.token("github"), (message) => {
+    if (buildChat.state().status === "working") return false;
+    return messages.postNotice(message, new Date());
+  }, fetch, () => connections.accounts?.get("github")?.connectedAt ?? "");
+  const checkIos = () => void recover(new Date()).catch(() => logger.warn("iOS recovery check failed"));
+  checkIos();
+  setInterval(checkIos, 15 * 60_000).unref();
+}
 if (workLayout && connections.github && connections.accounts) {
   services.repoProjects = new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir });
 }

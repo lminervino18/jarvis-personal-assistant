@@ -114,6 +114,13 @@ export class BuildChatStore {
     );
   }
 
+  postNotice(text: string, now: Date): boolean {
+    const last = this.messages(1)[0];
+    if (last?.role === "assistant" && last.options?.length) return false;
+    this.post("assistant", text, now);
+    return true;
+  }
+
   /** Rewrites a message the agent is still writing. */
   edit(id: number, text: string): void {
     this.db.prepare(`UPDATE build_messages SET text = ?, rev = ${NEXT_REV} WHERE id = ?`).run(text, id);
