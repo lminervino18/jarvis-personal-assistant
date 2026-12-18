@@ -26,6 +26,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         PushCenter.shared.didFail(error)
     }
 
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        if !ShareUploads.handleEvents(identifier, completion: completionHandler) { completionHandler() }
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,

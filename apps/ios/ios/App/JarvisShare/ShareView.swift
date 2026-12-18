@@ -34,8 +34,14 @@ struct ShareView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 shared
-                actions
-                if model.action != .save { note }
+                if model.sharesLink {
+                    note
+                    others
+                } else {
+                    actions
+                    if model.action != .save { note }
+                }
+                if model.conversations.count > 1 && (model.sharesLink || model.action != .save) { conversation }
                 if case .failed(let text) = model.phase {
                     Label(text, systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline)
@@ -45,7 +51,13 @@ struct ShareView: View {
             .padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) { send.padding(.horizontal, 20).padding(.bottom, 12) }
+        .safeAreaInset(edge: .bottom) {
+            Group {
+                if model.sharesLink { linkButtons } else { send }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+        }
     }
 
     private var shared: some View {
@@ -76,7 +88,7 @@ struct ShareView: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 12) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 10) {
-                ForEach(ShareModel.Action.allCases) { action in
+                ForEach(ShareModel.Action.forFiles) { action in
                     Button {
                         withAnimation(.snappy) { model.action = action }
                     } label: {
@@ -93,6 +105,70 @@ struct ShareView: View {
         }
     }
 
+    private var others: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("«Descargar» baja el video a Archivos y te avisa en el chat. «Mandar a JARVIS» lo deja en el chat con lo que le escribas, sin bajar nada.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                ForEach([ShareModel.Action.summarize, ShareModel.Action.save]) { action in
+                    Button {
+                        model.send(action)
+                    } label: {
+                        Label(action.title, systemImage: action.symbol)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .modifier(Chip(selected: false))
+                    .disabled(isSending)
+                }
+            }
+        }
+    }
+
+    private var conversation: some View {
+        HStack {
+            Text("Conversación")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Picker("Conversación", selection: $model.conversationId) {
+                ForEach(model.conversations) { item in
+                    Text(item.label).tag(Optional(item.id))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        .font(.subheadline)
+    }
+
+    private var linkButtons: some View {
+        VStack(spacing: 10) {
+            if case .sending(let step) = model.phase {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text(step)
+                }
+                .frame(maxWidth: .infinity, minHeight: 50)
+            } else {
+                Button {
+                    model.send(.download)
+                } label: {
+                    Label("Descargar", systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(Chip(selected: true))
+                .controlSize(.large)
+                Button {
+                    model.send(.chat)
+                } label: {
+                    Label("Mandar a JARVIS", systemImage: "paperplane")
+                        .frame(maxWidth: .infinity)
+                }
+                .modifier(Chip(selected: false))
+                .controlSize(.large)
+            }
+        }
+    }
+
     private var note: some View {
         TextField("Algo más para JARVIS (opcional)", text: $model.note, axis: .vertical)
             .lineLimit(1...4)
@@ -102,7 +178,7 @@ struct ShareView: View {
 
     private var send: some View {
         Button {
-            model.send()
+            model.send(model.action)
         } label: {
             HStack(spacing: 8) {
                 if case .sending(let step) = model.phase {
@@ -143,6 +219,7 @@ struct ShareView: View {
         case .analyze: "JARVIS lo revisa y te dice lo importante."
         case .convert: "JARVIS lo convierte y lo deja en Archivos."
         case .chat: "Llega al chat para seguir desde ahí."
+        case .download: "JARVIS baja el video del link a Archivos."
         }
     }
 }

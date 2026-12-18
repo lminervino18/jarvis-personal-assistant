@@ -1,12 +1,17 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// What the owner shares, and its trip to JARVIS: every file goes up to Archivos over tus, then
-/// `/api/phone/capture` saves it there or starts a turn with the action the owner picked.
+/// What the owner shares, and its trip to JARVIS. `/api/phone/capture` keeps the request on the server
+/// first; then each file goes up to Archivos over tus in a background session (`ShareUploads`), so the
+/// sheet closes at once and the server starts when the files arrive. A link offers «Descargar», which
+/// queues its video on the server without a turn, and «Mandar a JARVIS», which only brings it to the chat.
 @MainActor
 final class ShareModel: ObservableObject {
     enum Action: String, CaseIterable, Identifiable {
-        case save, summarize, analyze, convert, chat
+        case save, summarize, analyze, convert, chat, download
+
+        /// What files and texts offer; a link has its own two buttons.
+        static let forFiles: [Action] = [.save, .summarize, .analyze, .convert, .chat]
 
         var id: String { rawValue }
 
@@ -17,6 +22,7 @@ final class ShareModel: ObservableObject {
             case .analyze: "Analizar"
             case .convert: "Convertir"
             case .chat: "Al chat"
+            case .download: "Descargar"
             }
         }
 
@@ -27,6 +33,7 @@ final class ShareModel: ObservableObject {
             case .analyze: "text.magnifyingglass"
             case .convert: "arrow.triangle.2.circlepath"
             case .chat: "bubble.left"
+            case .download: "arrow.down.circle"
             }
         }
     }
@@ -38,6 +45,13 @@ final class ShareModel: ObservableObject {
         case done(String)
         case failed(String)
         case signedOut
+    }
+
+    struct Conversation: Decodable, Identifiable, Hashable {
+        let id: String
+        let title: String?
+
+        var label: String { title ?? "Sin título" }
     }
 
     struct SharedFile: Identifiable {
@@ -56,23 +70,39 @@ final class ShareModel: ObservableObject {
         }
     }
 
+    private struct CreatedUpload {
+        let id: String
+        let target: URL
+        let file: URL
+        let size: Int
+    }
+
+    private struct ConversationList: Decodable {
+        let items: [Conversation]
+    }
+
     @Published var action: Action = .save
     @Published var note = ""
+    @Published var conversationId: String?
+    @Published private(set) var conversations: [Conversation] = []
     @Published private(set) var phase: Phase = .loading
     @Published private(set) var files: [SharedFile] = []
     @Published private(set) var text: String?
 
     private let inputs: [NSExtensionItem]
     private let finish: () -> Void
-    private let shareKey = UUID().uuidString
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    private let shareKey: String
+    private let folder: URL
     private var credentials: GatewayCredentials.Value?
-    private var uploaded: [URL: String] = [:]
+    private var created: [URL: CreatedUpload] = [:]
     private var textFile: SharedFile?
 
     init(inputs: [NSExtensionItem], finish: @escaping () -> Void) {
         self.inputs = inputs
         self.finish = finish
+        let key = UUID().uuidString
+        shareKey = key
+        folder = ShareUploads.folder(for: key) ?? FileManager.default.temporaryDirectory.appendingPathComponent(key, isDirectory: true)
     }
 
     func load() {
@@ -81,6 +111,8 @@ final class ShareModel: ObservableObject {
             return
         }
         credentials = saved
+        ShareUploads.sweep()
+        Task { await loadConversations(saved) }
         Task {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var texts: [String] = []
@@ -96,6 +128,12 @@ final class ShareModel: ObservableObject {
         }
     }
 
+    /// A link and nothing else, which gets «Descargar» and «Mandar a JARVIS».
+    var sharesLink: Bool {
+        guard files.isEmpty, let text else { return false }
+        return text.range(of: "https?://", options: .regularExpression) != nil
+    }
+
     var summary: String {
         var parts: [String] = []
         if !files.isEmpty { parts.append(files.count == 1 ? "1 archivo" : "\(files.count) archivos") }
@@ -103,16 +141,19 @@ final class ShareModel: ObservableObject {
         return parts.joined(separator: " y ")
     }
 
-    func send() {
+    func send(_ chosen: Action) {
         guard let credentials, phase == .ready || isFailure else { return }
+        action = chosen
         Task {
             do {
-                let ids = try await uploadAll(credentials)
+                let uploads = try await createUploads(credentials)
                 phase = .sending("Avisando a JARVIS…")
-                try await capture(ids, credentials)
-                phase = .done(action == .save ? "Quedó en Archivos." : "JARVIS se pone con eso. Te contesta en el chat.")
+                try await capture(uploads.map(\.id), credentials)
+                startUploads(uploads, credentials)
+                phase = .done(doneMessage(uploading: !uploads.isEmpty))
+                if uploads.isEmpty { try? FileManager.default.removeItem(at: folder) }
                 try? await Task.sleep(for: .seconds(1.2))
-                close()
+                finish()
             } catch ShareError.signedOut {
                 GatewayCredentials.clear()
                 phase = .signedOut
@@ -134,15 +175,33 @@ final class ShareModel: ObservableObject {
         return false
     }
 
-    private func uploadAll(_ credentials: GatewayCredentials.Value) async throws -> [String] {
+    private func doneMessage(uploading: Bool) -> String {
+        switch action {
+        case .save: uploading ? "Se sigue subiendo aunque cierres. Queda en Archivos." : "Quedó en Archivos."
+        case .download: "JARVIS lo baja y te avisa en el chat."
+        default: uploading ? "Se sigue subiendo aunque cierres. JARVIS te contesta en el chat." : "JARVIS se pone con eso. Te contesta en el chat."
+        }
+    }
+
+    private func loadConversations(_ credentials: GatewayCredentials.Value) async {
+        var list = request("api/phone/conversations", credentials)
+        list.timeoutInterval = 8
+        guard let answer = try? await URLSession.shared.data(for: list),
+              (answer.1 as? HTTPURLResponse)?.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(ConversationList.self, from: answer.0) else { return }
+        conversations = decoded.items
+        conversationId = decoded.items.first?.id
+    }
+
+    private func createUploads(_ credentials: GatewayCredentials.Value) async throws -> [CreatedUpload] {
         var pending = files
         if action == .save, let text { pending.append(try savedText(text)) }
-        var ids: [String] = []
+        var uploads: [CreatedUpload] = []
         for (index, file) in pending.enumerated() {
-            phase = .sending(pending.count == 1 ? "Subiendo…" : "Subiendo \(index + 1) de \(pending.count)…")
-            ids.append(try await upload(file, credentials))
+            phase = .sending(pending.count == 1 ? "Preparando…" : "Preparando \(index + 1) de \(pending.count)…")
+            uploads.append(try await createUpload(file, credentials))
         }
-        return ids
+        return uploads
     }
 
     private func savedText(_ text: String) throws -> SharedFile {
@@ -156,36 +215,41 @@ final class ShareModel: ObservableObject {
         return file
     }
 
-    private func upload(_ file: SharedFile, _ credentials: GatewayCredentials.Value) async throws -> String {
-        if let id = uploaded[file.url] { return id }
+    private func createUpload(_ file: SharedFile, _ credentials: GatewayCredentials.Value) async throws -> CreatedUpload {
+        if let known = created[file.url] { return known }
         let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         var create = request("api/transfers/uploads", credentials)
         create.httpMethod = "POST"
         create.setValue("1.0.0", forHTTPHeaderField: "Tus-Resumable")
         create.setValue(String(size), forHTTPHeaderField: "Upload-Length")
         create.setValue("filename \(base64(file.name)),filetype \(base64(file.mediaType))", forHTTPHeaderField: "Upload-Metadata")
-        let (_, created) = try await URLSession.shared.data(for: create)
-        try check(created, expecting: 201)
-        guard let location = (created as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location"),
+        let (_, response) = try await URLSession.shared.data(for: create)
+        try check(response, expecting: 201)
+        guard let location = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location"),
               let target = URL(string: location, relativeTo: credentials.origin)?.absoluteURL else { throw ShareError.server }
-        if size > 0 {
-            var patch = request(target, credentials)
+        let upload = CreatedUpload(id: target.lastPathComponent, target: target, file: file.url, size: size)
+        created[file.url] = upload
+        return upload
+    }
+
+    private func startUploads(_ uploads: [CreatedUpload], _ credentials: GatewayCredentials.Value) {
+        let patches: [(request: URLRequest, file: URL)] = uploads.filter { $0.size > 0 }.map { upload -> (request: URLRequest, file: URL) in
+            var patch = request(upload.target, credentials)
             patch.httpMethod = "PATCH"
             patch.setValue("1.0.0", forHTTPHeaderField: "Tus-Resumable")
             patch.setValue("0", forHTTPHeaderField: "Upload-Offset")
             patch.setValue("application/offset+octet-stream", forHTTPHeaderField: "Content-Type")
-            let (_, patched) = try await URLSession.shared.upload(for: patch, fromFile: file.url)
-            try check(patched, expecting: 204)
+            return (request: patch, file: upload.file)
         }
-        uploaded[file.url] = target.lastPathComponent
-        return target.lastPathComponent
+        ShareUploads.start(patches, key: shareKey)
     }
 
     private func capture(_ uploads: [String], _ credentials: GatewayCredentials.Value) async throws {
-        var body: [String: Any] = ["action": action.rawValue, "uploads": uploads]
+        var body: [String: Any] = ["action": action.rawValue, "uploads": uploads, "uploading": !uploads.isEmpty]
         if action != .save, let text { body["text"] = text }
         let words = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if action != .save, !words.isEmpty { body["note"] = String(words.prefix(2_000)) }
+        if action != .save, let conversationId { body["conversationId"] = conversationId }
         var post = request("api/phone/capture", credentials)
         post.httpMethod = "POST"
         post.setValue("application/json", forHTTPHeaderField: "Content-Type")

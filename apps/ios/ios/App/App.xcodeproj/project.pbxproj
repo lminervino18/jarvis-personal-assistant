@@ -35,6 +35,8 @@
 		7A10C0012F0000030000000D /* JarvisWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A10C0012F0000030000000C /* JarvisWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7A10C0012F00000500000002 /* GatewayCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000001 /* GatewayCredentials.swift */; };
 		7A10C0012F00000500000003 /* GatewayCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000001 /* GatewayCredentials.swift */; };
+		7A10C0012F005A4E00000002 /* ShareUploads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F005A4E00000001 /* ShareUploads.swift */; };
+		7A10C0012F005A4E00000003 /* ShareUploads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F005A4E00000001 /* ShareUploads.swift */; };
 		7A10C0012F00000500000005 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000004 /* ShareViewController.swift */; };
 		7A10C0012F00000500000007 /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000006 /* ShareModel.swift */; };
 		7A10C0012F00000500000009 /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A10C0012F00000500000008 /* ShareView.swift */; };
@@ -138,6 +140,7 @@
 		7A10C0012F0000030000000B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7A10C0012F0000030000000C /* JarvisWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = JarvisWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A10C0012F00000500000001 /* GatewayCredentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayCredentials.swift; sourceTree = "<group>"; };
+		7A10C0012F005A4E00000001 /* ShareUploads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareUploads.swift; sourceTree = "<group>"; };
 		7A10C0012F00000500000004 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		7A10C0012F00000500000006 /* ShareModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareModel.swift; sourceTree = "<group>"; };
 		7A10C0012F00000500000008 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
@@ -235,6 +238,7 @@
 				7A10C0012F00000400000001 /* BuildActivityAttributes.swift */,
 				7A10C0012F00000400000004 /* BuildActivities.swift */,
 				7A10C0012F00000500000001 /* GatewayCredentials.swift */,
+				7A10C0012F005A4E00000001 /* ShareUploads.swift */,
 				7A10C0012F00000600000003 /* NativeCall.swift */,
 				7A10C0012F00000700000001 /* DocumentScanner.swift */,
 				7A10C0012F00000800000001 /* NotificationReply.swift */,
@@ -490,6 +494,7 @@
 				7A10C0012F00000400000002 /* BuildActivityAttributes.swift in Sources */,
 				7A10C0012F00000400000005 /* BuildActivities.swift in Sources */,
 				7A10C0012F00000500000002 /* GatewayCredentials.swift in Sources */,
+				7A10C0012F005A4E00000002 /* ShareUploads.swift in Sources */,
 				7A10C0012F00000600000011 /* CallAudio.swift in Sources */,
 				7A10C0012F00000600000012 /* CallConnection.swift in Sources */,
 				7A10C0012F00000600000013 /* NativeCall.swift in Sources */,
@@ -550,6 +555,7 @@
 				7A10C0012F00000500000009 /* ShareView.swift in Sources */,
 				7A10C0012F00000500000007 /* ShareModel.swift in Sources */,
 				7A10C0012F00000500000003 /* GatewayCredentials.swift in Sources */,
+				7A10C0012F005A4E00000003 /* ShareUploads.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
