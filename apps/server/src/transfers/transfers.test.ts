@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
 import { TransferPreviews } from "./transfer-previews.js";
 import { registerTransferRoutes, UPLOAD_LINK_HEADER, UPLOADS_PATH } from "./transfer-routes.js";
@@ -58,7 +59,7 @@ async function setup(freeBytes = 100 * 1024 ** 3, { shortVideos = false, reserve
   const list = async () => (await (await call("/api/transfers", { headers: OWNER })).json()) as { items: { id: string; origin: string; sender?: string; name: string; size: number }[]; links: { id: string }[] };
   const outbox = () => db.prepare("SELECT kind, payload_json AS payload FROM outbox ORDER BY created_at, kind").all() as { kind: string; payload: string }[];
   const newLink = async (label?: string) => (await (await call("/api/transfers/links", { method: "POST", headers: { ...OWNER, "content-type": "application/json" }, body: JSON.stringify(label ? { label } : {}) })).json()) as { url: string; link: { id: string } };
-  return { db, dir, clock, store, routes, call, upload, list, outbox, newLink, ffmpegCalls };
+  return { db, dir, base, clock, store, routes, call, upload, list, outbox, newLink, ffmpegCalls };
 }
 
 const video = Buffer.from(Array.from({ length: 300_000 }, (_, index) => (index * 31) % 256));
@@ -93,6 +94,27 @@ describe("the owner's own transfers", () => {
     expect(env.store.phoneUpload(id(fromComputer), env.clock.now)).toBeUndefined();
     expect(env.outbox().filter((entry) => JSON.parse(entry.payload).body?.includes("foto.jpg"))).toEqual([]);
     expect((await env.upload({ authorization: "Bearer otro" }, "x.jpg", video)).status).toBe(401);
+  });
+
+  it("keep what arrived of a share sheet upload cut halfway, under the name the phone gave it, out of Archivos", async () => {
+    const env = await setup();
+    const phone = { authorization: "Bearer phone-token", "tus-resumable": "1.0.0" };
+    const metadata = `filename ${Buffer.from("viaje.mov").toString("base64")},filetype ${Buffer.from("video/quicktime").toString("base64")}`;
+    const created = await env.call(UPLOADS_PATH, { method: "POST", headers: { ...phone, "upload-length": String(video.length), "upload-metadata": metadata } });
+    const location = created.headers.get("location") as string;
+    const id = location.split("/").pop() as string;
+    await new Promise<void>((resolve) => {
+      const patch = httpRequest(`${env.base}${location}`, {
+        method: "PATCH",
+        headers: { ...phone, "upload-offset": "0", "content-type": "application/offset+octet-stream", "content-length": String(video.length) },
+      });
+      patch.on("error", () => resolve());
+      patch.write(video.subarray(0, 100_000), () => setTimeout(() => patch.destroy(), 200));
+    });
+    await vi.waitFor(() => expect(statSync(join(env.dir, id)).size).toBe(100_000));
+    expect(JSON.parse(readFileSync(join(env.dir, `${id}.json`), "utf8"))).toMatchObject({ size: video.length, metadata: { filename: "viaje.mov" } });
+    expect(env.store.phoneUpload(id, env.clock.now)).toBeUndefined();
+    expect((await env.list()).items).toEqual([]);
   });
 
   it("need a session: nothing gets in or out without it", async () => {

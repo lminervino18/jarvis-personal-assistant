@@ -9,7 +9,9 @@ import type { Db } from "../db/database.js";
 import { downloadCard } from "../downloads/download-card.js";
 import { siteOf } from "../downloads/media-downloader.js";
 import type { MediaJob, MediaQueue } from "../downloads/media-queue.js";
+import { NOTIFICATION_TITLE } from "../push/notification.js";
 import type { Transfer, TransferStore } from "../transfers/transfer-store.js";
+import { Outbox } from "../worker/outbox.js";
 import { linksIn, resolveLink, resolveSharedText, type LinkProblem, type PageFetcher, type ResolvedLink } from "./shared-links.js";
 
 export const SHARE_ACTIONS = ["save", "summarize", "analyze", "convert", "chat", "reply", "ask", "download"] as const;
@@ -68,10 +70,12 @@ const LINK_PROBLEMS: Record<LinkProblem, string> = {
   unreachable: "No pude abrir el link acortado para ver adónde lleva, así que no bajé nada. Probá de nuevo en un rato o mandá el link completo.",
   private: "Ese link lleva a una dirección que no puedo abrir, así que no bajé nada.",
 };
-const UPLOADS_MISSING = "No me llegaron todos los archivos que compartiste desde el iPhone, así que no hice nada con ellos. Compartilos de nuevo cuando tengas buena conexión.";
+const UPLOADS_MISSING_PUSH = "No llegó entero lo que compartiste desde el iPhone. Compartilo de nuevo.";
 
 const PHONE_FORMAT: MediaFormat = "iphone";
 const WAIT_FOR_UPLOADS_MS = 24 * 3_600_000;
+const STALLED_UPLOAD_MS = 15 * 60_000;
+const MAX_NAME_LENGTH = 80;
 const SAME_DOWNLOAD_MS = 10 * 60_000;
 const KEEP_MS = 7 * 24 * 3_600_000;
 const RECENT_CONVERSATIONS = 8;
@@ -98,12 +102,17 @@ export interface ShareInboxDeps {
 /**
  * What the owner shares from the iPhone, kept in `share_requests` before the phone hears it arrived, so the
  * extension can close at once and a restart loses nothing. Each request is a turn of the owner, or with
- * «Descargar» a download queued without a turn: the owner's tap is the order.
+ * «Descargar» a download queued without a turn: the owner's tap is the order. A request whose files are
+ * still going up waits for them, also to save them; when one stops arriving it fails with a notice in the
+ * chat and a notification, never in silence.
  */
 export class ShareInbox {
   private readonly working = new Map<string, Promise<void>>();
+  private readonly outbox: Outbox;
 
-  constructor(private readonly deps: ShareInboxDeps) {}
+  constructor(private readonly deps: ShareInboxDeps) {
+    this.outbox = new Outbox(deps.db);
+  }
 
   /** What a request with this key was answered, so a retry gets the same answer. */
   answered(key: string): object | undefined {
@@ -111,11 +120,11 @@ export class ShareInbox {
     return row ? (JSON.parse(row.result) as object) : undefined;
   }
 
-  /** Keeps the request and starts on it; the answer for the phone. Saving needs nothing more: the files are in Archivos. */
+  /** Keeps the request and starts on it; the answer for the phone. Saving needs nothing more once the files are in Archivos. */
   accept(request: ShareRequest): object {
     const at = this.now().toISOString();
     const result = request.action === "save" ? { saved: request.uploads.length } : { started: true };
-    const state: State = request.action === "save" ? "done" : request.uploading && request.uploads.length > 0 ? "waiting" : "pending";
+    const state: State = request.uploading && request.uploads.length > 0 ? "waiting" : request.action === "save" ? "done" : "pending";
     const payload: Payload = { uploads: request.uploads, ...(request.text ? { text: request.text } : {}), ...(request.note ? { note: request.note } : {}) };
     const turnId = request.action === "save" || request.action === "download" ? null : randomUUID();
     this.deps.db
@@ -134,7 +143,7 @@ export class ShareInbox {
     this.runOnce();
   }
 
-  /** Moves what it can: requests whose files arrived, requests that waited too long, and the ones ready to start. */
+  /** Moves what it can: requests whose files stopped arriving or waited too long, requests whose files arrived, and the ones ready to start. */
   runOnce(): void {
     const now = this.now();
     this.expire(now);
@@ -168,21 +177,46 @@ export class ShareInbox {
   }
 
   private promote(now: Date): void {
-    const waiting = this.deps.db.prepare("SELECT id, payload FROM share_requests WHERE state = 'waiting'").all() as { id: string; payload: string }[];
+    const waiting = this.deps.db.prepare("SELECT id, action, payload FROM share_requests WHERE state = 'waiting'").all() as Pick<Row, "id" | "action" | "payload">[];
     for (const row of waiting) {
       const { uploads } = JSON.parse(row.payload) as Payload;
-      if (uploads.every((id) => this.deps.transfers.phoneUpload(id, now))) this.finish(row.id, "pending");
+      if (uploads.every((id) => this.deps.transfers.phoneUpload(id, now))) this.finish(row.id, row.action === "save" ? "done" : "pending");
     }
   }
 
   private expire(now: Date): void {
     const cutoff = new Date(now.getTime() - WAIT_FOR_UPLOADS_MS).toISOString();
-    const stale = this.deps.db.prepare("SELECT * FROM share_requests WHERE state = 'waiting' AND created_at < ?").all(cutoff) as Row[];
-    for (const row of stale) {
+    const waiting = this.deps.db.prepare("SELECT * FROM share_requests WHERE state = 'waiting'").all() as Row[];
+    for (const row of waiting) {
+      const missing = (JSON.parse(row.payload) as Payload).uploads.filter((id) => !this.deps.transfers.phoneUpload(id, now));
+      const late = row.created_at < cutoff;
+      const lost = late ? missing : missing.filter((id) => this.stalled(id, now));
+      if (lost.length === 0) continue;
       this.deps.db.transaction(() => {
-        this.post(this.conversation(row), UPLOADS_MISSING);
-        this.finish(row.id, "failed", { error: "uploads_missing" });
+        this.post(this.conversation(row), missingNotice(row.action, lost.map((id) => this.uploadName(id))));
+        this.outbox.enqueue(
+          { kind: "push", dedupeKey: `share:${row.id}:push`, payload: { title: NOTIFICATION_TITLE, category: "downloads", body: UPLOADS_MISSING_PUSH, tag: `share:${row.id}`, url: "/" } },
+          now,
+        );
+        this.finish(row.id, "failed", { error: late ? "uploads_missing" : "upload_stalled" });
       })();
+    }
+  }
+
+  private stalled(uploadId: string, now: Date): boolean {
+    const path = join(this.deps.transfersDir, uploadId);
+    if (!existsSync(path)) return false;
+    const { size, mtimeMs } = statSync(path);
+    return size > 0 && now.getTime() - mtimeMs > STALLED_UPLOAD_MS;
+  }
+
+  private uploadName(uploadId: string): string | undefined {
+    try {
+      const record = JSON.parse(readFileSync(join(this.deps.transfersDir, `${uploadId}.json`), "utf8")) as { metadata?: { filename?: unknown } };
+      const name = record.metadata?.filename;
+      return typeof name === "string" && name.trim() ? name.trim().slice(0, MAX_NAME_LENGTH) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -288,6 +322,14 @@ function onlyLink(text: string | undefined, links: ResolvedLink[] | undefined): 
   const [link] = links ?? [];
   if (!text || !link || links?.length !== 1) return undefined;
   return text.split(link.url).join("").trim() === "" ? link.url : undefined;
+}
+
+function missingNotice(action: ShareAction, names: (string | undefined)[]): string {
+  const one = names.length === 1;
+  const known = names.filter((name): name is string => name !== undefined);
+  const files = known.length === names.length ? known.map((name) => `«${name}»`).join(", ") : one ? "un archivo" : `${names.length} archivos`;
+  const outcome = action !== "save" ? "no hice nada con lo que compartiste" : one ? "no quedó en Archivos" : "no quedaron en Archivos";
+  return `No ${one ? "terminó" : "terminaron"} de llegar desde el iPhone ${files}, así que ${outcome}. ${one ? "Compartilo" : "Compartilos"} de nuevo cuando tengas buena conexión.`;
 }
 
 function hostOf(url: string): string {

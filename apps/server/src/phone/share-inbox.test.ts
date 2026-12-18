@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HistoryItem } from "@jarvis/contracts";
@@ -164,14 +164,80 @@ describe("a share kept before it is answered", () => {
     await env.inbox.idle();
     expect(env.turns[0]?.turn.attachments).toHaveLength(1);
 
-    await env.accept({ key: "w2", action: "analyze", uploads: ["never"], uploading: true });
+    await env.accept({ key: "w2", action: "analyze", uploads: ["never", "neither"], uploading: true });
     env.clock.now = new Date(START.getTime() + 25 * 3_600_000);
     env.inbox.runOnce();
     await env.inbox.idle();
     expect(env.turns).toHaveLength(1);
     expect(env.state("w2")).toMatchObject({ state: "failed", error: "uploads_missing" });
     const conversation = env.conversations.latestActive();
-    expect(env.messages(conversation?.id ?? "").at(-1)?.text).toContain("No me llegaron todos los archivos");
+    expect(env.messages(conversation?.id ?? "").at(-1)?.text).toBe(
+      "No terminaron de llegar desde el iPhone 2 archivos, así que no hice nada con lo que compartiste. Compartilos de nuevo cuando tengas buena conexión.",
+    );
+  });
+});
+
+describe("files the share sheet leaves going up", () => {
+  /** A tus upload as the server keeps it while it arrives: the bytes so far, last written at `at`, and its record. */
+  const partial = (dir: string, uploadId: string, name: string, bytes: number, at: Date) => {
+    writeFileSync(join(dir, uploadId), Buffer.alloc(bytes));
+    utimesSync(join(dir, uploadId), at, at);
+    writeFileSync(join(dir, `${uploadId}.json`), JSON.stringify({ id: uploadId, size: 10_000_000, metadata: { filename: name, filetype: "video/quicktime", owner: "owner" } }));
+  };
+  const pushes = (env: ReturnType<typeof setup>) =>
+    (env.db.prepare("SELECT payload_json AS payload FROM outbox WHERE kind = 'push'").all() as { payload: string }[]).map((row) => JSON.parse(row.payload) as { body: string; url: string; tag: string });
+  const minutes = (count: number) => new Date(START.getTime() + count * 60_000);
+
+  it("saves them quietly once they arrive, and says so when one never does, instead of claiming it was saved", async () => {
+    const env = setup();
+    expect(await env.accept({ key: "g1", action: "save", uploads: ["up1"], uploading: true })).toEqual({ saved: 1 });
+    expect(env.state("g1").state).toBe("waiting");
+    writeFileSync(join(env.dir, "up1"), "%PDF");
+    env.transfers.add({ origin: "phone", name: "contrato.pdf", mediaType: "application/pdf", size: 4, uploadId: "up1" }, START);
+    env.inbox.runOnce();
+    await env.inbox.idle();
+    expect(env.state("g1").state).toBe("done");
+    expect(env.turns).toEqual([]);
+    expect(env.messages(env.conversations.ownerConversation().id)).toEqual([]);
+
+    partial(env.dir, "up2", "IMG_0412.MOV", 0, START);
+    await env.accept({ key: "g2", action: "save", uploads: ["up2"], uploading: true });
+    env.clock.now = minutes(25 * 60);
+    env.inbox.runOnce();
+    expect(env.state("g2")).toMatchObject({ state: "failed", error: "uploads_missing" });
+    expect(env.messages(env.conversations.ownerConversation().id).at(-1)?.text).toBe(
+      "No terminó de llegar desde el iPhone «IMG_0412.MOV», así que no quedó en Archivos. Compartilo de nuevo cuando tengas buena conexión.",
+    );
+    expect(pushes(env)).toEqual([expect.objectContaining({ body: "No llegó entero lo que compartiste desde el iPhone. Compartilo de nuevo.", url: "/" })]);
+  });
+
+  it("gives up as soon as a file stops arriving halfway, and waits for one still arriving or not started", async () => {
+    const env = setup();
+    const conversation = env.conversations.create(START);
+    partial(env.dir, "moving", "viaje.mov", 4096, START);
+    partial(env.dir, "queued", "foto.jpg", 0, START);
+    await env.accept({ key: "s1", action: "summarize", uploads: ["moving", "queued"], uploading: true, conversationId: conversation.id });
+
+    env.clock.now = minutes(30);
+    utimesSync(join(env.dir, "moving"), minutes(29), minutes(29));
+    env.inbox.runOnce();
+    expect(env.state("s1").state).toBe("waiting");
+
+    env.clock.now = minutes(45);
+    env.inbox.runOnce();
+    expect(env.state("s1")).toMatchObject({ state: "failed", error: "upload_stalled" });
+    expect(env.turns).toEqual([]);
+    expect(env.messages(conversation.id).map((item) => item.text)).toEqual([
+      "No terminó de llegar desde el iPhone «viaje.mov», así que no hice nada con lo que compartiste. Compartilo de nuevo cuando tengas buena conexión.",
+    ]);
+
+    env.inbox.runOnce();
+    env.transfers.add({ origin: "phone", name: "viaje.mov", mediaType: "video/quicktime", size: 4096, uploadId: "moving" }, env.clock.now);
+    env.inbox.runOnce();
+    await env.inbox.idle();
+    expect(env.messages(conversation.id)).toHaveLength(1);
+    expect(pushes(env)).toHaveLength(1);
+    expect(env.turns).toEqual([]);
   });
 });
 
