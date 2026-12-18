@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { tableAsTsv, numericColumns } from "./blocks.js";
-import { Markdown, parseBlocks, plainText, settledText, urlLabel } from "./markdown.js";
+import { Markdown, parseBlocks, plainText, previewableLinks, settledText, urlLabel } from "./markdown.js";
 
 const html = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 
@@ -83,6 +83,24 @@ describe("assistant markdown", () => {
     expect(settledText("Te paso la tabla:\n| A | B |\n|--")).toBe("Te paso la tabla:\n| A | B |\n|--");
     expect(settledText("| A | B |\n|---|---|\n| 1 | 2")).toBe("| A | B |\n|---|---|");
     expect(settledText("Listo.")).toBe("Listo.");
+  });
+
+  it("picks the first two distinct links JARVIS wrote for previews, never those in code, texts to send or mails", () => {
+    expect(previewableLinks("Mirá **[la nota](https://news.example.test/a)** y https://news.example.test/a, también https://b.example.test/x.\n\n- https://c.example.test/")).toEqual([
+      "https://news.example.test/a",
+      "https://b.example.test/x",
+    ]);
+    const content = [
+      "Usá `https://code.example.test/inline` así:",
+      "```bash\ncurl https://code.example.test/block\n```",
+      "```mensaje Para Juan\nMirá https://send.example.test/x\n```",
+      "```mail Respuesta\nAsunto: Link\n\nhttps://mail.example.test/x\n```",
+      "| Sitio |\n|---|\n| https://table.example.test/ |",
+      "[falso](javascript:alert(1)) y [relativo](/transferencias)",
+    ].join("\n\n");
+    expect(previewableLinks(content)).toEqual(["https://table.example.test/"]);
+    expect(previewableLinks("Abrí https://jarvis.example.test/proyectos o https://otro.example.test/", "https://jarvis.example.test")).toEqual(["https://otro.example.test/"]);
+    expect(previewableLinks("Sin links.")).toEqual([]);
   });
 
   it("keeps showing old messages as before", () => {

@@ -191,6 +191,49 @@ export function plainInline(text: string): string {
   });
 }
 
+function inlineLinks(text: string): string[] {
+  return [...text.matchAll(INLINE)].flatMap((match) => {
+    const [, code, bold, boldUnderscore, strike, italic, italicUnderscore, , href, url] = match;
+    if (code !== undefined) return [];
+    const inner = bold ?? boldUnderscore ?? strike ?? italic ?? italicUnderscore;
+    if (inner !== undefined) return inlineLinks(inner);
+    const link = href ?? url;
+    return link && /^https?:\/\//i.test(link) ? [link] : [];
+  });
+}
+
+function proseLines(block: Block): string[] {
+  switch (block.kind) {
+    case "paragraph":
+    case "quote":
+      return block.lines;
+    case "heading":
+      return [block.text];
+    case "list":
+      return block.items;
+    case "table":
+      return [...block.header, ...block.rows.flat()];
+    default:
+      return [];
+  }
+}
+
+const PREVIEWED_LINKS = 2;
+
+/**
+ * The first distinct web links JARVIS wrote in its own words, bare or as Markdown, for their previews.
+ * Links inside code, texts ready to send and mails are left out: they are content, not references.
+ * So are links to the app itself (`ownOrigin`).
+ */
+export function previewableLinks(text: string, ownOrigin?: string): string[] {
+  const links = new Set<string>();
+  for (const href of parseBlocks(text).flatMap(proseLines).flatMap(inlineLinks)) {
+    const safe = safeHref(href);
+    if (safe && new URL(safe).origin !== ownOrigin && links.size < PREVIEWED_LINKS) links.add(safe);
+  }
+  return [...links];
+}
+
 function plainBlock(block: Block): string {
   switch (block.kind) {
     case "paragraph":

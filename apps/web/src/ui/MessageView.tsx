@@ -2,6 +2,7 @@ import { memo, useDeferredValue, useEffect, useState } from "react";
 import type { CardActions } from "../cards/actions.js";
 import { CardView } from "../cards/Cards.js";
 import type { ThreadMessage } from "../conversation/thread.js";
+import { LinkPreviews } from "../conversation/link-previews.js";
 import { Markdown, plainText } from "../conversation/markdown.js";
 import { copyText } from "./clipboard.js";
 import { formatTime } from "../format.js";
@@ -41,6 +42,7 @@ export const MessageView = memo(function MessageView({ message, actions }: { mes
             <Markdown text={message.streaming ? shown : message.text} streaming={message.streaming} tail={message.streaming ? <span className="cursor" aria-hidden="true" /> : null} />
           </div>
         )}
+        {message.role === "assistant" && message.text && !message.streaming && <LinkPreviews text={message.text} />}
         {message.cards.map((card, index) => (
           <CardView key={`${card.kind}:${index}`} card={card} actions={actions} />
         ))}
