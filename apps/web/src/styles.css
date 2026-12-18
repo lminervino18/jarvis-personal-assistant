@@ -817,7 +817,6 @@ button {
 .older {
   display: flex;
   margin: 0 auto 12px;
-  min-height: 36px;
   color: var(--secondary);
 }
 
@@ -5452,6 +5451,38 @@ button.activity-head:focus-visible {
   .surface {
     transition: none;
   }
+}
+
+.tone-pill,
+.pill-button,
+.connection-button,
+.message-copy,
+.ai-subtle-action,
+.project-history-toggle,
+.level-option {
+  position: relative;
+}
+
+.tone-pill::after,
+.pill-button::after,
+.connection-button::after,
+.message-copy::after,
+.ai-subtle-action::after,
+.project-history-toggle::after,
+.composer-attachment button::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
+
+.level-option::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0;
 }
 
 .set-section[data-open="true"] {
