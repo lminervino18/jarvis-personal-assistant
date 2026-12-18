@@ -23,7 +23,7 @@ export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://s.ytimg.com",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://i.ytimg.com https://tile.openstreetmap.org https://http2.mlstatic.com",
+    "img-src 'self' data: blob: https://i.ytimg.com https://tile.openstreetmap.org https://http2.mlstatic.com",
     "media-src 'self' blob:",
     `connect-src 'self' ${wsOrigin}`,
     `frame-src https://www.youtube-nocookie.com https://www.youtube.com${pagesOrigin ? ` ${pagesOrigin}` : ""}`,
