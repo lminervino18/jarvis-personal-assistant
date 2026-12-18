@@ -65,6 +65,14 @@ describe("assistant markdown", () => {
     );
   });
 
+  it("keeps code, links and the content the owner asked for when copying the whole reply", () => {
+    const code = "def f(x):\n    if x:\n        return 1\n    return 0";
+    const link = "https://www.mercadolibre.com.ar/apple-iphone-15/p/MLA27172677?pdp_filters=item_id:MLA1404190013#origin=share";
+    expect(plainText(`Así:\n\n\`\`\`python\n${code}\n\`\`\`\n\nMirá ${link} y 2*3*4 = 24.`)).toBe(`Así:\n\n${code}\n\nMirá ${link} y 2*3*4 = 24.`);
+    expect(plainText("```markdown\n# Título\n\n**negrita**\n```")).toBe("# Título\n\n**negrita**");
+    expect(plainText("```mensaje Para el grupo\nEl sábado *a las 20* 🍻\n  Traigan algo\n```")).toBe("El sábado *a las 20* 🍻\n  Traigan algo");
+  });
+
   it("lines up amounts to the right and copies a table as a spreadsheet pastes it", () => {
     const rows = [["Cancha", "$ 12.000"], ["Pelotas", "$ 8.500"]];
     expect(numericColumns(rows, 2)).toEqual([false, true]);
