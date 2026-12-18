@@ -1,7 +1,7 @@
 const SENTENCE_END = /[.!?…]["»)\]]*\s+|\n+/g;
 const ENDS_SENTENCE = /[.!?…]["»)\]]*\s*$/;
 /** How long the model may stay quiet after a finished sentence before it is spoken anyway. */
-export const NARRATION_GRACE_MS = 350;
+export const NARRATION_GRACE_MS = 250;
 
 /**
  * Keeps the last finished sentence of the reply back until the next one starts, so what the model says
