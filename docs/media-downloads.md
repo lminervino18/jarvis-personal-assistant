@@ -3,6 +3,7 @@
 The owner can ask for a video or a song in two ways:
 - **In Archivos:** paste a YouTube, X or Instagram link, or type words to search on YouTube.
 - **To Jarvis:** `transfer_from_link` with `url`, or with `search` for the first YouTube result.
+- **From the iPhone's share sheet:** «Descargar» on a link. The server cleans the link (`phone/shared-links.ts`), queues it in `iphone` format without a model turn and shows a `download` card with its progress and, at the end, the file (`docs/iphone/native.md`, «Compartir, de punta a punta»). The same link in the same format asked for in the last 10 minutes is not downloaded again (`MediaQueue.recentDownload`).
 
 The server downloads it and leaves it in Archivos for 24 hours. A push and a chat line arrive when it is done or fails.
 
