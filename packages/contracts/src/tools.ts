@@ -289,6 +289,18 @@ export const toolInputs = {
     placeId: z.string().regex(/^[A-Za-z0-9_-]{10,200}$/).optional().describe("Place ID de Google, solo si lo trajo una búsqueda"),
     source: z.enum(["search", "owner"]).optional().describe("«search» si lo encontraste vos (por defecto), «owner» si es una dirección que dio el dueño"),
   },
+  show_products: {
+    title: z.string().trim().min(1).max(80).optional().describe("Título corto de la comparación"),
+    items: z
+      .array(
+        z.object({
+          url: z.string().trim().min(8).max(500).describe("El url de la publicación tal como vino en web_read"),
+          reason: z.string().trim().min(1).max(160).optional().describe("Por qué la elegiste, en pocas palabras"),
+        }),
+      )
+      .min(1)
+      .max(4),
+  },
   task_create: {
     title: z.string().min(3).max(80),
     request: z.string().min(10).max(8000),
@@ -591,6 +603,7 @@ export const toolInputs = {
     mercadoLibre: z.string().trim().min(1).max(100).optional().describe("Búsqueda en Mercado Libre Argentina. Usá la URL https://listado.mercadolibre.com.ar/ y poné acá el producto"),
     maxPesos: z.number().int().positive().max(9999999999).optional().describe("Precio máximo en pesos para mercadoLibre"),
     cheapestFirst: z.boolean().optional().describe("Ordenar mercadoLibre por menor precio"),
+    condition: z.enum(["new", "used"]).optional().describe("Solo publicaciones nuevas o usadas en mercadoLibre, si el dueño lo pidió"),
     scroll: z.number().int().min(0).max(3).optional().describe("Pantallas a bajar en Mercado Libre en el iPhone"),
     url: z.string().trim().min(8).max(2000).describe("Link de la página (http o https)"),
     render: z.boolean().optional().describe("true para forzar la lectura con navegador del lado de Jina cuando la lectura rápida salió incompleta"),

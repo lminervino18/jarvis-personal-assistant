@@ -112,6 +112,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   png_edit: t("images", "Trabajando la imagen…", "Imagen trabajada"),
   show_document: t("display", "Preparando el texto…", "Texto listo"),
   show_place: t("display", "Marcando el lugar en el mapa…", "Lugar en el mapa"),
+  show_products: t("display", "Armando la comparación…", "Comparación lista"),
   task_create: t("tasks", "Creando una tarea en segundo plano…", "Tarea creada"),
   task_projects: t("tasks", "Listando proyectos…", "Proyectos consultados"),
   task_list: t("tasks", "Revisando tus tareas…", "Tareas consultadas"),

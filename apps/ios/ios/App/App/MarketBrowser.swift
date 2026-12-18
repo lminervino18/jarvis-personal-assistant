@@ -187,23 +187,32 @@ final class MarketBrowser: NSObject, WKNavigationDelegate {
             guard let text = try? await web.evaluateJavaScript(script, in: nil, in: .defaultClient) as? String,
                   !text.isEmpty, !denied, web.url == current else { continue }
             if text == "login" { throw Refusal("login") }
-            guard current.absoluteString.utf16.count <= 500 else { throw Refusal("unavailable") }
+            guard current.absoluteString.utf16.count <= 500,
+                  var page = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { throw Refusal("unavailable") }
             var result: [String: Any] = ["page": current.absoluteString]
-            var part = ""
-            var index = 0
-            for scalar in text.unicodeScalars.prefix(12000) {
-                if part.utf16.count + String(scalar).utf16.count > 500 {
-                    result["part\(index)"] = part
-                    index += 1
-                    if index == 24 { return result }
-                    part = ""
-                }
-                part.unicodeScalars.append(scalar)
+            Self.split(String((page.removeValue(forKey: "text") as? String ?? "").unicodeScalars.prefix(12000)), as: "part", parts: 24, into: &result)
+            if let data = try? JSONSerialization.data(withJSONObject: page), let json = String(data: data, encoding: .utf8) {
+                Self.split(json, as: "json", parts: 48, into: &result)
             }
-            result["part\(index)"] = part
             return result
         }
         throw Refusal("unavailable")
+    }
+
+    /// Hands a long text over in numbered pieces of 500 UTF-16 units, the most a phone answer value holds.
+    private static func split(_ text: String, as prefix: String, parts: Int, into result: inout [String: Any]) {
+        var part = ""
+        var index = 0
+        for scalar in text.unicodeScalars {
+            if part.utf16.count + String(scalar).utf16.count > 500 {
+                result["\(prefix)\(index)"] = part
+                index += 1
+                if index == parts { return }
+                part = ""
+            }
+            part.unicodeScalars.append(scalar)
+        }
+        if !part.isEmpty { result["\(prefix)\(index)"] = part }
     }
 
     private static let advance = #"""
@@ -214,51 +223,121 @@ final class MarketBrowser: NSObject, WKNavigationDelegate {
     })()
     """#
 
+    /// Reads the page as JSON: a search's publications (`listing`) or one publication (`product`), each
+    /// with its own link and what the page shows of it, plus `text` for the server's plain reading.
     private static let extract = #"""
     (() => {
       const finalPass = false;
       if (document.querySelector('input[type=password], #login_user_id, [href*="account-verification"], [action*="account-verification"]')) return 'login';
-      const rows = Array.from(document.querySelectorAll('.ui-search-layout__item, .poly-card')).filter(n => !n.parentElement.closest('.ui-search-layout__item, .poly-card'));
-      if (location.hostname === 'listado.mercadolibre.com.ar') {
-        return rows.filter(row => row.getBoundingClientRect().bottom > 0).slice(0, 20).map(row => {
-          const a = row.querySelector('a.poly-component__title, a.ui-search-link, a[href*="/p/MLA"], a[href*="/MLA-"]');
-          if (!a) return '';
-          const u = new URL(a.href);
-          if (!['www.mercadolibre.com.ar', 'articulo.mercadolibre.com.ar'].includes(u.hostname)) return '';
-          const offers = new Set();
-          const variants = new Set();
-          for (const params of [u.searchParams, new URLSearchParams(u.hash.slice(1))]) {
-            for (const [key, value] of params) {
-              if (!/^(pdp_filters|wid|item_id|variation|variant|attributes|seller|quantity|sku)/i.test(key)) continue;
-              if (key === 'pdp_filters') {
-                const parts = value.split('|').filter(Boolean);
-                if (!parts.length || !parts.every(p => /^item_id:MLA\d{5,15}$/.test(p))) return '';
-                for (const p of parts) offers.add(p.slice(8));
-              } else if (['wid', 'item_id'].includes(key) && /^MLA\d{5,15}$/.test(value)) offers.add(value);
-              else if (key === 'variation' && /^\d{1,20}$/.test(value)) variants.add(value);
-              else return '';
-            }
+      const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+      const textOf = (root, selector) => clean(root.querySelector(selector)?.innerText).slice(0, 200);
+      const canonical = (href) => {
+        let u;
+        try { u = new URL(href); } catch { return ''; }
+        if (!['www.mercadolibre.com.ar', 'articulo.mercadolibre.com.ar'].includes(u.hostname)) return '';
+        const offers = new Set();
+        const variants = new Set();
+        for (const params of [u.searchParams, new URLSearchParams(u.hash.slice(1))]) {
+          for (const [key, value] of params) {
+            if (!/^(pdp_filters|wid|item_id|variation|variant|attributes|seller|quantity|sku)/i.test(key)) continue;
+            if (key === 'pdp_filters') {
+              const parts = value.split('|').filter(Boolean);
+              if (!parts.length || !parts.every(p => /^item_id:MLA\d{5,15}$/.test(p))) return '';
+              for (const p of parts) offers.add(p.slice(8));
+            } else if (['wid', 'item_id'].includes(key) && /^MLA\d{5,15}$/.test(value)) offers.add(value);
+            else if (key === 'variation' && /^\d{1,20}$/.test(value)) variants.add(value);
+            else return '';
           }
-          if (offers.size > 1 || variants.size > 1) return '';
-          const id = u.hostname === 'www.mercadolibre.com.ar' ? u.pathname.match(/^\/(?:[a-zA-Z0-9-]+\/)?p\/(MLA\d{5,15})\/?$/)?.[1] : undefined;
-          const article = u.hostname === 'articulo.mercadolibre.com.ar' && /^\/MLA-\d{5,15}-[a-zA-Z0-9-]+-_JM$/.test(u.pathname);
-          if (!id && !article) return '';
-          const offer = [...offers][0];
-          const variant = [...variants][0];
-          if (offer && article && !u.pathname.startsWith('/MLA-' + offer.slice(3) + '-')) return '';
-          const selection = new URLSearchParams();
-          if (offer && id) selection.set('pdp_filters', 'item_id:' + offer);
-          if (variant) selection.set('variation', variant);
-          const path = id ? '/p/' + id : u.pathname;
-          return row.innerText.slice(0, 400) + '\n' + u.origin + path + (selection.size ? '?' + selection.toString() : '');
-        }).filter(Boolean).join('\n\n').slice(0, 12000);
+        }
+        if (offers.size > 1 || variants.size > 1) return '';
+        const id = u.hostname === 'www.mercadolibre.com.ar' ? u.pathname.match(/^\/(?:[a-zA-Z0-9-]+\/)?p\/(MLA\d{5,15})\/?$/)?.[1] : undefined;
+        const article = u.hostname === 'articulo.mercadolibre.com.ar' && /^\/MLA-\d{5,15}-[a-zA-Z0-9-]+-_JM$/.test(u.pathname);
+        if (!id && !article) return '';
+        const offer = [...offers][0];
+        const variant = [...variants][0];
+        if (offer && article && !u.pathname.startsWith('/MLA-' + offer.slice(3) + '-')) return '';
+        const selection = new URLSearchParams();
+        if (offer && id) selection.set('pdp_filters', 'item_id:' + offer);
+        if (variant) selection.set('variation', variant);
+        return u.origin + (id ? '/p/' + id : u.pathname) + (selection.size ? '?' + selection.toString() : '');
+      };
+      const priceOf = (root, selector) => {
+        const box = root.querySelector(selector);
+        if (!box) return {};
+        const fraction = textOf(box, '.andes-money-amount__fraction');
+        const cents = textOf(box, '.andes-money-amount__cents');
+        const symbol = textOf(box, '.andes-money-amount__currency-symbol');
+        return fraction ? { price: cents ? fraction + ',' + cents : fraction, ...(symbol ? { currency: symbol } : {}) } : {};
+      };
+      const mlImage = (src) => /^https:\/\/http2\.mlstatic\.com\//.test(src || '') ? String(src).slice(0, 500) : '';
+      const imageOf = (img) => mlImage(img ? img.getAttribute('data-src') || img.getAttribute('src') : '');
+      const marks = (item, all) => {
+        if (/env[ií]o gratis|llega gratis/i.test(all)) item.shipping = 'Envío gratis';
+        const condition = all.match(/\b(usado|reacondicionado)\b/i);
+        if (condition && !item.condition) item.condition = condition[0];
+        const status = all.match(/publicaci[oó]n pausada|pausada|sin stock|agotad[oa]|finalizada|no est[aá] disponible/i);
+        if (status && !item.status) item.status = status[0];
+        return item;
+      };
+      if (location.hostname === 'listado.mercadolibre.com.ar') {
+        const rows = Array.from(document.querySelectorAll('.ui-search-layout__item, .poly-card')).filter(n => !n.parentElement.closest('.ui-search-layout__item, .poly-card'));
+        const items = rows.filter(row => row.getBoundingClientRect().bottom > 0).slice(0, 20).map(row => {
+          const a = row.querySelector('a.poly-component__title, a.ui-search-link, a[href*="/p/MLA"], a[href*="/MLA-"]');
+          const url = a ? canonical(a.href) : '';
+          const title = textOf(row, '.poly-component__title, .ui-search-item__title') || clean(a?.innerText).slice(0, 200);
+          if (!url || !title) return null;
+          const item = { url, title, ...priceOf(row, '.poly-price__current .andes-money-amount, .andes-money-amount:not(.andes-money-amount--previous)') };
+          const image = imageOf(row.querySelector('img'));
+          if (image) item.image = image;
+          const seller = textOf(row, '.poly-component__seller');
+          if (seller) item.seller = seller;
+          const installments = textOf(row, '.poly-price__installments');
+          if (installments) item.installments = installments;
+          return marks(item, clean(row.innerText));
+        }).filter(Boolean);
+        if (!items.length) return '';
+        const text = items.map(item => [item.title, item.currency, item.price, item.url].filter(Boolean).join(' ')).join('\n');
+        return JSON.stringify({ page: 'listing', items, text });
       }
       const title = document.querySelector('h1.ui-pdp-title');
       if (!title) return '';
-      const price = document.querySelector('.ui-pdp-price')?.innerText || '';
+      const priceText = document.querySelector('.ui-pdp-price')?.innerText || '';
       const terms = document.querySelector('.ui-pdp-promotions')?.innerText || '';
-      if (!finalPass && (!/\d/.test(price) || !/cuotas?|sin inter[eé]s/i.test(price + ' ' + terms))) return '';
-      return [title, ...document.querySelectorAll('.ui-pdp-price, .ui-pdp-promotions, .ui-pdp-stock-information, .ui-pdp-buybox__quantity, .ui-pdp-variations, .andes-message, .ui-pdp-highlights, .ui-pdp-specs, .ui-pdp-description')].map(n => n.innerText).join('\n').slice(0,12000);
+      const notice = clean(['.ui-pdp-message', '.ui-pdp-stock-information', '.andes-message__text'].map(selector => textOf(document, selector)).join(' '));
+      const gone = /pausad|finaliz|no est[aá] disponible|sin stock|agotad/i.test(notice);
+      if (!finalPass && !gone && (!/\d/.test(priceText) || !/cuotas?|sin inter[eé]s/i.test(priceText + ' ' + terms))) return '';
+      let product = null;
+      for (const node of document.querySelectorAll('script[type="application/ld+json"]')) {
+        try {
+          const data = JSON.parse(node.textContent || '');
+          product = [data, ...(data['@graph'] || [])].flat().find(entry => [].concat(entry && entry['@type']).includes('Product')) || product;
+        } catch {}
+      }
+      const offer = [].concat(product?.offers || [])[0] || {};
+      const item = { url: canonical(location.href) || location.origin + location.pathname, title: clean(title.innerText).slice(0, 200), ...priceOf(document, '.ui-pdp-price__second-line .andes-money-amount') };
+      if (!item.price && offer.price !== undefined) item.price = String(offer.price);
+      if (!item.currency && offer.priceCurrency) item.currency = String(offer.priceCurrency);
+      const image = imageOf(document.querySelector('.ui-pdp-gallery__figure img, img.ui-pdp-image')) || mlImage([].concat(product?.image || [])[0]);
+      if (image) item.image = image;
+      const seller = textOf(document, '.ui-pdp-seller__header__title, .ui-pdp-seller__label-sold') || clean(offer.seller?.name).slice(0, 200);
+      if (seller) item.seller = seller;
+      const installments = clean(priceText + ' ' + terms).match(/(mismo precio en\s+)?\d{1,2}\s+cuotas?[^\n]{0,60}/i);
+      if (installments) item.installments = installments[0].slice(0, 200);
+      const condition = textOf(document, '.ui-pdp-header__subtitle, .ui-pdp-subtitle') || clean(offer.itemCondition);
+      if (condition) item.condition = condition.slice(0, 80);
+      const status = gone ? notice : clean(offer.availability);
+      if (status) item.status = status.slice(0, 300);
+      const variant = {};
+      for (const label of Array.from(document.querySelectorAll('.ui-pdp-variations__label')).slice(0, 6)) {
+        const [name, value] = clean(label.innerText).split(/:\s*/, 2);
+        if (name && value) variant[name.slice(0, 40)] = value.slice(0, 80);
+      }
+      if (Object.keys(variant).length) item.variant = variant;
+      const itemId = document.querySelector('input[name="item_id"]')?.value;
+      if (/^MLA\d{5,15}$/.test(itemId || '')) item.itemId = itemId;
+      marks(item, clean(document.querySelector('.ui-pdp-buybox, .ui-pdp-container__col')?.innerText));
+      const text = [title, ...document.querySelectorAll('.ui-pdp-price, .ui-pdp-promotions, .ui-pdp-stock-information, .ui-pdp-buybox__quantity, .ui-pdp-variations, .andes-message, .ui-pdp-highlights, .ui-pdp-specs, .ui-pdp-description')].map(n => n.innerText).join('\n').slice(0, 12000);
+      return JSON.stringify({ page: 'product', item, text });
     })()
     """#
 }

@@ -40,6 +40,7 @@ import { TransferPreviews } from "./transfers/transfer-previews.js";
 import { MediaConverter } from "./downloads/media-converter.js";
 import { MediaDownloader } from "./downloads/media-downloader.js";
 import { safeFetch } from "./web/safe-fetch.js";
+import { MarketShelf } from "./web/market-listings.js";
 import { WebReader } from "./web/web-reader.js";
 import { currentDownloadCard } from "./downloads/download-card.js";
 import { MediaChoices } from "./downloads/media-choices.js";
@@ -242,6 +243,7 @@ const services: ToolServices = {
   web: {
     reader: new WebReader(),
     fetchFile: (url, options) => safeFetch(url, options),
+    market: new MarketShelf(),
     beelup,
     ...(downloader
       ? {

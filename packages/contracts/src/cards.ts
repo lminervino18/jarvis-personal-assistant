@@ -358,6 +358,42 @@ export const PlaceCard = z.object({
 });
 export type PlaceCard = z.infer<typeof PlaceCard>;
 
+export const ProductCondition = z.enum(["new", "used", "refurbished"]);
+export type ProductCondition = z.infer<typeof ProductCondition>;
+
+/**
+ * One publication to buy, as JARVIS read it. `verified` is true only when its own page was read at
+ * `checkedAt`; otherwise the data is what the search listing showed. Shipping and installments only
+ * appear when the page confirmed them.
+ */
+export const ProductOption = z.object({
+  title: z.string().min(1).max(200),
+  url: z.url().max(500),
+  image: z.url().max(500).optional(),
+  price: z.number().nonnegative().optional(),
+  currency: z.enum(["ARS", "USD"]).optional(),
+  condition: ProductCondition.optional(),
+  /** The chosen variant in words: «Color: Negro · 128 GB». */
+  variant: z.string().max(160).optional(),
+  seller: z.string().max(120).optional(),
+  shipping: z.string().max(80).optional(),
+  installments: z.string().max(120).optional(),
+  verified: z.boolean(),
+  checkedAt: IsoDateTime,
+  /** Why JARVIS picked it, in a few words. */
+  reason: z.string().max(160).optional(),
+});
+export type ProductOption = z.infer<typeof ProductOption>;
+
+/** Up to four publications side by side to compare and open; built by the server from what it read. */
+export const ProductCard = z.object({
+  kind: z.literal("product"),
+  title: z.string().min(1).max(80).optional(),
+  source: z.literal("mercadolibre"),
+  options: z.array(ProductOption).min(1).max(4),
+});
+export type ProductCard = z.infer<typeof ProductCard>;
+
 export const Card = z.discriminatedUnion("kind", [
   YoutubeCard,
   SourcesCard,
@@ -380,5 +416,6 @@ export const Card = z.discriminatedUnion("kind", [
   AppCard,
   InvoiceCard,
   PlaceCard,
+  ProductCard,
 ]);
 export type Card = z.infer<typeof Card>;

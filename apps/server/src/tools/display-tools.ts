@@ -1,4 +1,5 @@
-import { distanceMeters, mapsDirectionsUrl, mapsSearchUrl, type PlaceCard } from "@jarvis/contracts";
+import { distanceMeters, mapsDirectionsUrl, mapsSearchUrl, type PlaceCard, type ProductOption } from "@jarvis/contracts";
+import type { MarketListing } from "../web/market-listings.js";
 import { fail, ok } from "./envelope.js";
 import { defineTool } from "./types.js";
 
@@ -63,4 +64,46 @@ export const showPlace = defineTool({
   },
 });
 
-export const displayTools = [showChart, showTable, showDocument, showPlace];
+function productOption(listing: MarketListing, reason: string | undefined): ProductOption {
+  return {
+    title: listing.title,
+    url: listing.url,
+    ...(listing.image ? { image: listing.image } : {}),
+    ...(listing.price !== undefined ? { price: listing.price } : {}),
+    ...(listing.currency ? { currency: listing.currency } : {}),
+    ...(listing.condition ? { condition: listing.condition } : {}),
+    ...(listing.variant ? { variant: listing.variant } : {}),
+    ...(listing.seller ? { seller: listing.seller } : {}),
+    ...(listing.shipping ? { shipping: listing.shipping } : {}),
+    ...(listing.installments ? { installments: listing.installments } : {}),
+    verified: listing.verified,
+    checkedAt: listing.checkedAt,
+    ...(reason ? { reason } : {}),
+  };
+}
+
+export const showProducts = defineTool({
+  name: "show_products",
+  description:
+    "Muestra en el chat de 1 a 4 publicaciones de Mercado Libre lado a lado para comparar y abrir: foto, precio, condición, variante, vendedor, envío, cuotas y si se verificó en la publicación o es según el listado. Pasá los url tal como vinieron en web_read (búsqueda o publicación) y un motivo corto para cada una; los datos salen de lo que se leyó, nunca de vos. Mostrá 2 a 4 opciones bien elegidas, no todo el listado.",
+  async execute(ctx, input) {
+    const shelf = ctx.services.web?.market;
+    if (!shelf) return fail("disabled", "La lectura de Mercado Libre no está configurada en el servidor.");
+    const options: ProductOption[] = [];
+    for (const item of input.items) {
+      const listing = shelf.find(item.url);
+      if (!listing) return fail("invalid_input", `No leí ${item.url} en esta charla: abrila o buscala con web_read primero.`);
+      if (listing.availability !== "available" && listing.availability !== "unknown") return fail("invalid_input", `«${listing.title}» no está disponible (pausada, finalizada o sin stock): elegí otra.`);
+      if (listing.catalog) return fail("invalid_input", `«${listing.title}» es una página de catálogo sin vendedor fijo: abrila con web_read para fijar la publicación.`);
+      if (options.some((option) => option.url === listing.url)) continue;
+      options.push(productOption(listing, item.reason));
+    }
+    ctx.emitCard({ kind: "product", source: "mercadolibre", ...(input.title ? { title: input.title } : {}), options });
+    const unverified = options.filter((option) => !option.verified).length;
+    return ok(SOURCE, [{ shown: "product", options: options.length, unverified }], {
+      note: `La comparación ya está en una tarjeta del chat con fotos, precios y links: no repitas cada dato, decí en una frase cuál recomendás y por qué.${unverified ? ` ${unverified} no se verificaron en su publicación: aclaralo.` : ""}`,
+    });
+  },
+});
+
+export const displayTools = [showChart, showTable, showDocument, showPlace, showProducts];

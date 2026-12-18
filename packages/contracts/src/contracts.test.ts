@@ -120,13 +120,21 @@ describe("document card", () => {
   });
 });
 
-describe("place card", () => {
+describe("place and product cards", () => {
   it("takes a place with coordinates in range and refuses an invented place id", () => {
     const place = { kind: "place", name: "Tu ubicación", lat: -34.6037, lng: -58.3816, accuracyMeters: 12, capturedAt: "2026-12-18T12:00:00Z", source: "iphone" };
     expect(Card.safeParse(place).success).toBe(true);
     expect(Card.safeParse({ ...place, lat: 91 }).success).toBe(false);
     expect(Card.safeParse({ ...place, placeId: "a b" }).success).toBe(false);
     expect(Card.safeParse({ kind: "place", address: "Av. Corrientes 1234, CABA", source: "owner" }).success).toBe(true);
+  });
+
+  it("compares one to four publications and says whether each was verified", () => {
+    const option = { title: "Auriculares", url: "https://articulo.mercadolibre.com.ar/MLA-123456-auriculares-_JM", price: 25000, currency: "ARS", verified: true, checkedAt: "2026-12-18T12:00:00Z" };
+    expect(Card.safeParse({ kind: "product", source: "mercadolibre", options: [option] }).success).toBe(true);
+    expect(Card.safeParse({ kind: "product", source: "mercadolibre", options: [] }).success).toBe(false);
+    expect(Card.safeParse({ kind: "product", source: "mercadolibre", options: Array(5).fill(option) }).success).toBe(false);
+    expect(Card.safeParse({ kind: "product", source: "mercadolibre", options: [{ ...option, verified: undefined }] }).success).toBe(false);
   });
 
   it("tells a browser that reads its location from the iPhone app", () => {
