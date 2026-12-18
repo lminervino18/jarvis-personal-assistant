@@ -19,9 +19,11 @@ import {
   followNativeCall,
   listenForAppActions,
   listenForNotificationTaps,
+  loadNativeFeatures,
   nativeApp,
   nativeCall,
   registerNativeDevice,
+  registerNotificationButtons,
   startBuildActivity,
 } from "./native/app.js";
 
@@ -49,7 +51,10 @@ const demo = params.has("demo");
 
 function createSession(): Session {
   const app = nativeApp();
-  if (app) listenForNotificationTaps(app);
+  if (app) {
+    listenForNotificationTaps(app);
+    void loadNativeFeatures(app).then(() => registerNotificationButtons(app));
+  }
   const push = app
     ? { registerDevice: () => registerNativeDevice(app), currentDevice: () => currentNativeDevice(app) }
     : { subscribePush: subscribeToPush, currentPushSubscription };

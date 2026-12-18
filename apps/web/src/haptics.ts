@@ -1,4 +1,9 @@
-import { nativeApp } from "./native/app.js";
+import { hasNativeFeature, nativeApp, type HapticStyle } from "./native/app.js";
+
+type HapticKind = "tap" | "lock" | "cancel";
+
+/** The taps the iPhone app plays itself, which also work while the microphone records. */
+const NATIVE_STYLE: Partial<Record<HapticKind, HapticStyle>> = { lock: "light" };
 
 let switchLabel: HTMLLabelElement | null = null;
 
@@ -7,17 +12,16 @@ let switchLabel: HTMLLabelElement | null = null;
  * Safari has no vibration API but ticks when a native switch toggles (iOS 18 and later), so a
  * hidden switch is toggled. Must run inside the tap's own handler.
  */
-export function haptic(kind: "tap" | "lock" | "cancel" = "tap"): void {
+export function haptic(kind: HapticKind = "tap"): void {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
     navigator.vibrate(kind === "lock" ? 18 : kind === "cancel" ? 28 : 12);
     return;
   }
-  if (kind === "lock" && typeof window !== "undefined" && window.navigator?.userAgent?.includes("MicLockHaptic/1")) {
-    const impact = nativeApp()?.micLockHaptic?.();
-    if (impact) {
-      void impact.catch(switchTick);
-      return;
-    }
+  const style = NATIVE_STYLE[kind];
+  const impact = style && hasNativeFeature("haptic") ? nativeApp()?.haptic?.({ style }) : undefined;
+  if (impact) {
+    void impact.catch(switchTick);
+    return;
   }
   switchTick();
 }

@@ -3,6 +3,10 @@ import type { PhoneActionKind } from "@jarvis/contracts";
 import type { NativeCall, NativeCallState, PhoneAnswer, PhoneHandler, PushResult } from "../conversation/session.js";
 import { fetchPublications, type Publication } from "../publications/api.js";
 import { fetchTransfers, formatSize, type TransferFile } from "../transfers/api.js";
+import { NOTIFICATION_BUTTONS, type NotificationButtonSet } from "./notification-buttons.js";
+
+/** The taps the iPhone can play: impacts of each weight, the three outcomes and a selection tick. */
+export type HapticStyle = "light" | "medium" | "heavy" | "soft" | "rigid" | "success" | "warning" | "error" | "selection";
 
 export interface ActivityRegistration {
   activityId: string;
@@ -61,8 +65,11 @@ export interface JarvisApp {
   setAppLock(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
   /** Runs what JARVIS asks the iPhone to do; the answer always comes, with `error` when it could not. */
   runPhoneAction(options: Parameters<PhoneHandler["run"]>[0]): Promise<PhoneAnswer>;
+  /** Plays a tap, even while the microphone records; from build 53 on (`haptic` in `features`). */
+  haptic?(options: { style: HapticStyle }): Promise<void>;
+  /** Replaces the buttons under notifications; from build 53 on (`notificationButtons` in `features`). */
+  setNotificationButtons?(options: { sets: NotificationButtonSet[] }): Promise<void>;
   /** Checks, connects or clears the non-cached Mercado Libre session stored in this iPhone's Keychain. */
-  micLockHaptic?(): Promise<void>;
   marketSession?(options: { action: "status" | "connect" | "disconnect" }): Promise<{ connected: boolean }>;
   /** Whether JARVIS may read where the iPhone is, which the owner turns on in Configuración. */
   locationSharing(): Promise<LocationSharing>;
@@ -72,7 +79,7 @@ export interface JarvisApp {
   phoneTranscription(): Promise<PhoneTranscription>;
   setPhoneTranscription(options: { enabled: boolean }): Promise<PhoneTranscription>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
-  addListener(event: "appAction", listener: (data: { action: string }) => void): Promise<ListenerHandle>;
+  addListener(event: "appAction", listener: (data: { action: string; opener?: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: ActivityToken) => void): Promise<ListenerHandle>;
   addListener(event: "callState", listener: (data: AppCallStatus) => void): Promise<ListenerHandle>;
   addListener(event: "callLevels", listener: (data: { input: number; output: number }) => void): Promise<ListenerHandle>;
@@ -90,6 +97,24 @@ const BLOCKED = "Las bloqueaste antes. Habilitalas en Ajustes del iPhone › Not
 let plugin: JarvisApp | undefined;
 const tapListeners = new Set<(url: string) => void>();
 let pendingTap: string | undefined;
+
+let features: ReadonlySet<string> = new Set();
+
+/** Reads once what this build of the app can do, so code that must decide within a tap can ask at once. */
+export async function loadNativeFeatures(app: JarvisApp): Promise<void> {
+  const info = await app.info().catch(() => undefined);
+  features = new Set(info?.features ?? []);
+}
+
+/** Whether this build of the app can do `feature`; false outside the app and until `loadNativeFeatures` answered. */
+export function hasNativeFeature(feature: string): boolean {
+  return features.has(feature);
+}
+
+/** Hands the app the buttons for notifications, when its build takes them. */
+export async function registerNotificationButtons(app: JarvisApp): Promise<void> {
+  if (hasNativeFeature("notificationButtons")) await app.setNotificationButtons?.({ sets: NOTIFICATION_BUTTONS }).catch(() => undefined);
+}
 
 /** True inside the iPhone app, which marks its user agent; the browser and the installed web app say false. */
 export function isNativeApp(userAgent = navigator.userAgent): boolean {
@@ -129,7 +154,8 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     appLock: () => invoke("appLock"),
     setAppLock: (options) => invoke("setAppLock", options),
     runPhoneAction: (options) => invoke("runPhoneAction", options),
-    micLockHaptic: () => invoke("micLockHaptic"),
+    haptic: (options) => invoke("haptic", options),
+    setNotificationButtons: (options) => invoke("setNotificationButtons", options),
     marketSession: (options) => invoke("marketSession", options),
     locationSharing: () => invoke("locationSharing"),
     setLocationSharing: (options) => invoke("setLocationSharing", options),
@@ -205,10 +231,14 @@ export const DAY_OPENERS: Record<string, string> = {
   evening: "Cierro el día. Decime qué tengo mañana y qué quedó pendiente de hoy.",
 };
 
-/** Starts a call when the owner asks for one from outside the app: Siri, the Control Center, Back Tap or an automation. */
+/**
+ * Starts a call when the owner asks for one from outside the app: Siri, the Control Center, Back Tap or
+ * an automation. «Pedile a JARVIS» brings the owner's own words, and the call opens with them.
+ */
 export function listenForAppActions(app: JarvisApp, session: { requestCall(opener?: string): void }): void {
-  void app.addListener("appAction", ({ action }) => {
-    if (action === "call") session.requestCall();
+  void app.addListener("appAction", ({ action, opener }) => {
+    if (opener?.trim()) session.requestCall(opener.trim());
+    else if (action === "call") session.requestCall();
     else if (DAY_OPENERS[action]) session.requestCall(DAY_OPENERS[action]);
   });
 }

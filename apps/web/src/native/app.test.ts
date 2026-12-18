@@ -12,6 +12,9 @@ import {
   isNativeApp,
   listenForAppActions,
   DAY_OPENERS,
+  hasNativeFeature,
+  loadNativeFeatures,
+  registerNotificationButtons,
   listenForNotificationTaps,
   nativeApp,
   nativeCall,
@@ -23,6 +26,7 @@ import {
   type ActivityToken,
   type JarvisApp,
 } from "./app.js";
+import { NOTIFICATION_BUTTONS } from "./notification-buttons.js";
 
 const TOKEN = "ab".repeat(32);
 
@@ -183,6 +187,45 @@ describe("actions the owner starts outside the app", () => {
     expect(requestCall).toHaveBeenLastCalledWith(DAY_OPENERS.morning);
     emit({ action: "evening" });
     expect(requestCall).toHaveBeenLastCalledWith(DAY_OPENERS.evening);
+  });
+
+  it("opens the call with the owner's own words when «Pedile a JARVIS» brings them", async () => {
+    let emit: (data: { action: string; opener?: string }) => void = () => {};
+    const requestCall = vi.fn();
+    listenForAppActions(fakeApp({ addListener: async (_event, listener) => ((emit = listener as typeof emit), { remove: async () => {} }) }), { requestCall });
+    await Promise.resolve();
+    emit({ action: "call", opener: "  ¿Qué tengo mañana?  " });
+    expect(requestCall).toHaveBeenLastCalledWith("¿Qué tengo mañana?");
+    emit({ action: "call", opener: " " });
+    expect(requestCall).toHaveBeenLastCalledWith();
+  });
+});
+
+describe("what each build of the app can do", () => {
+  it("answers at once after reading it once, and hands notification buttons only to builds that take them", async () => {
+    const setNotificationButtons = vi.fn(async () => {});
+    await loadNativeFeatures(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "50", features: ["call"] }) }));
+    expect(hasNativeFeature("haptic")).toBe(false);
+    await registerNotificationButtons(fakeApp({ setNotificationButtons }));
+    expect(setNotificationButtons).not.toHaveBeenCalled();
+
+    await loadNativeFeatures(fakeApp({ info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "53", features: ["haptic", "notificationButtons"] }) }));
+    expect(hasNativeFeature("haptic")).toBe(true);
+    await registerNotificationButtons(fakeApp({ setNotificationButtons }));
+    expect(setNotificationButtons).toHaveBeenCalledWith({ sets: NOTIFICATION_BUTTONS });
+
+    await loadNativeFeatures(fakeApp({ info: async () => Promise.reject(new Error("gone")) }));
+    expect(hasNativeFeature("haptic")).toBe(false);
+  });
+
+  it("knows every set of buttons the server names, with the reply's first", () => {
+    expect(NOTIFICATION_BUTTONS.map((set) => set.id)).toEqual(["jarvis.reply", "jarvis.reminder"]);
+    for (const set of NOTIFICATION_BUTTONS) {
+      for (const button of set.buttons) {
+        if (button.kind === "say") expect(button.words).toBeTruthy();
+        if (button.kind === "open") expect(button.path).toMatch(/^\//);
+      }
+    }
   });
 });
 
