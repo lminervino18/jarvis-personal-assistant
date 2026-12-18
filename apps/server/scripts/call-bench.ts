@@ -58,6 +58,7 @@ interface Scenario {
 }
 
 const SCENARIOS: Scenario[] = [
+  { name: "respuesta corta", heard: "Dale.", reply: "Listo, lo mando." },
   { name: "pregunta, una oración", heard: "¿Qué hora es?", reply: "Son las diez y cuarto." },
   { name: "pregunta, dos oraciones", heard: "¿Qué tengo mañana?", reply: "Mañana tenés dentista a las diez. Después no hay nada más." },
   { name: "punto final y palabra colgada", heard: "Pasame el de.", reply: "Te paso el del viernes." },

@@ -203,6 +203,22 @@ The gain is continuity (prosody across sentences, fewer chances of gaps), not th
 
 The one-sentence gain depends on how long the model's stream takes to end after its last word; the bench assumes 400 ms, which nobody has measured. Real numbers come from `voice-report.mjs` with `SPLIT` after a week of calls.
 
+### Simulated cost of the provisional punctuation fix (2026-12-18)
+
+Same bench and units, run on the code before and after the end-of-turn fix the same day. Simulated with fixtures, not measured in a call; the real Groq latency and decisions are in «Measured end of turn».
+
+| Scenario | Turn closed, before → after | Reply audio, before → after |
+| --- | --- | --- |
+| Short answer («Dale.») | 120 → 121 | 2182 → 2183 |
+| Question, one sentence | 118 → 510 | 2242 → 2633 |
+| Question, two sentences | 120 → 509 | 2425 → 2813 |
+| Full stop, hanging word | 509 → 510 | 2633 → 2633 |
+| Open sentence («Quiero que...») | 1512 → 1511 | 3635 → 3640 |
+| iPhone transcribes | 11 → 510 | 2134 → 2633 |
+| First turn after 30 min | 120 → 510 | 2243 → 2635 |
+
+A finished sentence or question now costs about 0.4 s more with Groq's text and 0.5 s more with the iPhone's; a short answer costs nothing.
+
 ## Rollback
 
 - `infra/scripts/deploy.sh rollback` returns to the previous image tag. No database migration is involved.
