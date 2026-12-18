@@ -650,6 +650,12 @@ export class TaskStore {
     return rows.map(toPublication);
   }
 
+  /** Publications to GitHub (and Vercel) that have not ended: the server ships them itself, in its own process. */
+  activeShipments(): Publication[] {
+    const rows = this.db.prepare("SELECT * FROM task_publications WHERE status IN ('queued', 'running') AND kind != 'jarvis' ORDER BY requested_at").all() as PublicationRow[];
+    return rows.map(toPublication);
+  }
+
   /** The commit the pull request branch `branch` of `repo` last got from a publication, if any. */
   lastShipped(repo: string, branch: string): string | undefined {
     const row = this.db

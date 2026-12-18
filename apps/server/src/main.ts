@@ -290,7 +290,10 @@ if (config.tasks?.publish) {
     }
   }, OPS_RELAY_MS).unref();
 }
-if (tasks) setInterval(() => tasks.autoPublish(new Date()), PUBLICATION_SYNC_MS).unref();
+if (tasks) {
+  tasks.recoverShipments(new Date());
+  setInterval(() => tasks.autoPublish(new Date()), PUBLICATION_SYNC_MS).unref();
+}
 services.tasks = tasks;
 const buildRepos = repoProjects ? buildRepoSource(repoProjects) : undefined;
 const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb), undefined, buildRepos) : undefined;

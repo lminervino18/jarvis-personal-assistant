@@ -88,4 +88,24 @@ describe("shipping a project task", () => {
     expect(ship.mock.calls[0]?.[1]).toBe("main");
     expect(service.cardFor(taskId)?.publication?.message).toContain("protegida");
   });
+
+  it("ends a shipment a restart cut as failed, saying it may have reached GitHub, so the next ones are not blocked", async () => {
+    const ship = vi.fn<ProjectShipper["ship"]>(async (_task, kind) => ({ kind, commit: "abc1234", url: "https://example.test", message: "Listo." }));
+    const { service, store, now, taskId } = setup(ship);
+    const cut = store.createPublication(taskId, "feat(auth): add GitHub login", now, "pr")!;
+    store.update(taskId, { status: "accepted" }, now);
+    store.updatePublication(cut.id, { status: "running", step: "push" }, now);
+    const other = service.create({ title: "Otra", request: "Otro pedido", target: { kind: "github", repo: "owner/web", base: "main" } }, now);
+    if (!other.ok) throw new Error(other.message);
+    store.update(other.task.id, { status: "ready", phase: null, iteration: 1, evidence: store.require(taskId).evidence, report: store.require(taskId).report }, now);
+    service.autoPublish(now);
+    expect(ship).not.toHaveBeenCalled();
+
+    service.recoverShipments(now);
+    expect(store.publication(taskId)).toMatchObject({ status: "failed", step: "push", message: expect.stringContaining("puede que haya llegado a GitHub") });
+    expect(store.events(taskId, 1)[0]).toMatchObject({ kind: "publish_failed", notify: true });
+    service.autoPublish(now);
+    await vi.waitFor(() => expect(service.cardFor(other.task.id)?.publication?.status).toBe("published"));
+    expect(ship).toHaveBeenCalledTimes(1);
+  });
 });

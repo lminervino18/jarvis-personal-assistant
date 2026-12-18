@@ -281,6 +281,17 @@ export class TaskService {
     }
   }
 
+  /**
+   * After a restart: the server ships to GitHub in its own process, so a shipment it had not finished
+   * is cut. It ends as failed, saying it may have reached GitHub, so it never blocks the ones after it.
+   */
+  recoverShipments(now: Date): void {
+    for (const publication of this.store.activeShipments()) {
+      const message = "El servidor se reinició mientras publicaba: puede que haya llegado a GitHub. Revisalo antes de volver a publicar.";
+      this.finishPublication(publication, this.store.get(publication.taskId), { status: "failed", step: publication.step ?? "github", message }, now);
+    }
+  }
+
   /** Reads the publisher's results and tells the owner when a publication ends. */
   syncPublications(now: Date): void {
     if (!this.spool) return;
