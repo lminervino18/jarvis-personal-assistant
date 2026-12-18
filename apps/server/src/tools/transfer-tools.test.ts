@@ -176,11 +176,12 @@ describe("transfer_from_link", () => {
     await env.media.stop();
   });
 
-  it("tells the owner in this conversation when the download ends", async () => {
+  it("shows the download's card in the chat and tells the owner in this conversation when it ends", async () => {
     const env = setup();
     const result = await runTool(env.ctx, tool("transfer_from_link"), { url: "https://x.com/a/status/1" });
     const [job] = env.media.recent();
     expect(job).toMatchObject({ conversationId: "conv-1" });
+    expect(env.cards).toEqual([expect.objectContaining({ kind: "download", jobId: job?.id, site: "X", url: "https://x.com/a/status/1", status: job?.status })]);
     expect(result).toMatchObject({ ok: true, items: [{ id: job?.id }] });
     await env.media.stop();
   });
@@ -238,6 +239,7 @@ describe("transfer_from_link", () => {
         { site: "Beelup", camera: "Cam 2" },
       ],
     });
+    expect(env.cards.filter((card) => card.kind === "download")).toHaveLength(3);
     const jobs = env.media.recent().filter((job) => job.drive);
     expect(jobs.map((job) => [job.target, job.drive?.name]).sort()).toEqual([
       ["https://beelup.com/player.php?id=22&camara=der", "Fecha 5 - Cam 2.mp4"],

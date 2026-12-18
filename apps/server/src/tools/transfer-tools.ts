@@ -1,6 +1,7 @@
 import type { MediaFormat, SendFileTo, ToolResult } from "@jarvis/contracts";
 import { z } from "zod";
 import { BeelupError, beelupId, resolveBeelupCameras, type BeelupCamera, type BeelupSource } from "../downloads/beelup.js";
+import { downloadCard } from "../downloads/download-card.js";
 import { siteOf } from "../downloads/media-downloader.js";
 import type { MediaChoices } from "../downloads/media-choices.js";
 import type { MediaQueue } from "../downloads/media-queue.js";
@@ -204,6 +205,7 @@ export const transferFromLink = defineTool({
         } : {}),
       }));
       const jobs = media.downloadBeelupCameras(link.url, format, requests, send, ctx.conversationId);
+      for (const job of jobs) ctx.emitCard(downloadCard(job, undefined));
       const items = chosen.map((camera, index) => {
         const job = jobs[index]!;
         return {
@@ -232,6 +234,7 @@ export const transferFromLink = defineTool({
       conversationId: ctx.conversationId,
     });
     if (!job) return fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.");
+    ctx.emitCard(downloadCard(job, undefined));
     return ok(SOURCE, [{ id: job.id, site: job.site, format: FORMAT_NAMES[format], status: job.status, ...(job.send ? { sendTo: job.send.name } : {}) }], {
       note: "Lo estoy bajando; cuando esté en Archivos (y enviado, si pidió mandarlo) le llega una notificación al dueño. No afirmes que ya terminó ni que se envió.",
     });
