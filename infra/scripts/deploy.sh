@@ -67,12 +67,17 @@ switch_tag() {
   if [ -x "$host_runner_installer" ]; then sudo -n "$host_runner_installer" "$1"; fi
 }
 
-# Construir's state as the server reads it from work.db; empty when the server or the database is not there.
+# "working" while any Construir session answers or works, read from work.db (sessions since work
+# migration 011, the single build_state row before); empty when the server or the database is not there.
 construir_status() {
   docker compose exec -T server node -e '
     const Database = require("better-sqlite3");
     const db = new Database(require("node:path").join(process.env.WORK_DIR ?? "/work", "work.db"), { readonly: true, fileMustExist: true });
-    process.stdout.write(db.prepare("SELECT status FROM build_state WHERE id = 1").get()?.status ?? "");
+    const sessions = db.prepare("SELECT name FROM sqlite_master WHERE type = ? AND name = ?").get("table", "build_sessions");
+    const busy = sessions
+      ? db.prepare("SELECT 1 FROM build_sessions WHERE archived_at IS NULL AND status IN (?, ?) LIMIT 1").get("thinking", "working")
+      : db.prepare("SELECT 1 FROM build_state WHERE id = 1 AND status = ?").get("working");
+    process.stdout.write(busy ? "working" : "");
   ' 2>/dev/null || true
 }
 
