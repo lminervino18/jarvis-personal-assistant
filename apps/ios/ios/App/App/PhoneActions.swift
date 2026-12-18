@@ -15,6 +15,8 @@ final class PhoneActions {
     private static let answersKey = "phoneActionAnswers"
     private static let keptAnswers = 100
     private static let placeRadius: Double = 150
+    /// The address is a bonus: past this the reading goes without it, so the server never waits for Apple's geocoder.
+    private static let addressDeadline: Duration = .milliseconds(2500)
 
     /// The kinds this iPhone runs; alarms need iOS 26.
     nonisolated static var kinds: [String] {
@@ -41,9 +43,10 @@ final class PhoneActions {
         return answer
     }
 
-    /// Whether JARVIS may read where the iPhone is, and whether iOS refused it.
+    /// Whether JARVIS may read where the iPhone is, whether iOS refused it or asks again each time
+    /// («Permitir una vez»), and whether it gives the exact place or only the area.
     func locationSharing() -> [String: Any] {
-        ["enabled": location.shared, "blocked": location.blocked]
+        ["enabled": location.shared, "blocked": location.blocked, "askAgain": location.askAgain, "precise": location.precise]
     }
 
     /// Turns the location on, asking iOS the first time, or off.
@@ -92,7 +95,7 @@ final class PhoneActions {
             place = (Self.describe(found) ?? address, spot)
         } else {
             let here = try await location.read()
-            place = (await Self.address(of: here) ?? "Donde estabas", here)
+            place = (await Self.address(of: here, within: Self.addressDeadline) ?? "Donde estabas", here)
         }
         let structured = EKStructuredLocation(title: place.title)
         structured.geoLocation = place.location
@@ -123,6 +126,8 @@ final class PhoneActions {
         return list
     }
 
+    /// Where the iPhone is, how sure iOS is (`accuracyMeters`, `precise`) and when it got the fix (`at`);
+    /// the address only when Apple's geocoder answers within `addressDeadline`.
     private func currentPlace() async throws -> [String: Any] {
         let here = try await location.read()
         var result: [String: Any] = [
@@ -130,13 +135,20 @@ final class PhoneActions {
             "longitude": here.coordinate.longitude,
             "accuracyMeters": Int(here.horizontalAccuracy.rounded()),
             "at": ISO8601DateFormatter().string(from: here.timestamp),
+            "precise": location.precise,
         ]
-        if let address = await Self.address(of: here) { result["address"] = address }
+        if let address = await Self.address(of: here, within: Self.addressDeadline) { result["address"] = address }
         return result
     }
 
-    private static func address(of spot: CLLocation) async -> String? {
-        guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(spot).first else { return nil }
+    private static func address(of spot: CLLocation, within limit: Duration) async -> String? {
+        let geocoder = CLGeocoder()
+        let deadline = Task {
+            try await Task.sleep(for: limit)
+            geocoder.cancelGeocode()
+        }
+        defer { deadline.cancel() }
+        guard let placemark = try? await geocoder.reverseGeocodeLocation(spot).first else { return nil }
         return describe(placemark)
     }
 
@@ -223,47 +235,100 @@ private extension ISO8601DateFormatter {
 }
 
 /// One reading of where the iPhone is, only while the owner keeps «Saber dónde estoy» on. It never
-/// keeps following the location: each reading starts and stops the location service.
+/// keeps following the location: each reading starts the location service and stops it as soon as it
+/// has a precise enough fix or its time is up, keeping the best fix it got. A fix older than two
+/// minutes is never used.
 @MainActor
 private final class OneLocation: NSObject, CLLocationManagerDelegate {
     private static let key = "locationShared"
-    private static let timeout: Duration = .seconds(15)
+    private static let timeout: Duration = .seconds(8)
+    private static let askTimeout: Duration = .seconds(8)
+    private static let goodEnough: CLLocationAccuracy = 25
+    private static let freshSeconds: TimeInterval = 15
+    private static let oldestSeconds: TimeInterval = 120
+    private static let deniedMessage = "iOS no le da la ubicación a JARVIS: habilitala en Ajustes › JARVIS › Ubicación (en la app, Configuración › Saber dónde estoy › Abrir Ajustes)."
     private let manager = CLLocationManager()
     private var reading: CheckedContinuation<CLLocation, Error>?
+    private var best: CLLocation?
     private var asking: CheckedContinuation<Void, Never>?
+    private var askTimer: Task<Void, Never>?
 
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.desiredAccuracy = kCLLocationAccuracyBest
     }
 
-    var shared: Bool { UserDefaults.standard.bool(forKey: Self.key) && allowed }
+    var shared: Bool { chosen && !blocked }
     var blocked: Bool { [.denied, .restricted].contains(manager.authorizationStatus) }
+    /// The owner chose «Permitir una vez»: the permission went back to undecided, so iOS asks again.
+    var askAgain: Bool { chosen && manager.authorizationStatus == .notDetermined }
+    var precise: Bool { manager.accuracyAuthorization == .fullAccuracy }
+    private var chosen: Bool { UserDefaults.standard.bool(forKey: Self.key) }
     private var allowed: Bool { [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) }
 
     func setShared(_ on: Bool) async {
-        if on, manager.authorizationStatus == .notDetermined {
-            await withCheckedContinuation { asking = $0; manager.requestWhenInUseAuthorization() }
-        }
+        if on, manager.authorizationStatus == .notDetermined { await ask(within: .seconds(60)) }
         UserDefaults.standard.set(on && allowed, forKey: Self.key)
     }
 
     func read() async throws -> CLLocation {
-        guard UserDefaults.standard.bool(forKey: Self.key) else {
+        guard chosen else {
             throw Refusal("La ubicación está apagada: el dueño la activa en Configuración › Saber dónde estoy.")
         }
-        guard allowed else { throw Refusal("iOS no le da la ubicación a JARVIS: Ajustes › JARVIS › Ubicación.") }
+        if manager.authorizationStatus == .notDetermined {
+            await ask(within: Self.askTimeout)
+            guard allowed || blocked else {
+                throw Refusal("iOS le está pidiendo permiso al dueño (la última vez eligió «Permitir una vez»): que toque «Al usar la app» y lo pida de nuevo.")
+            }
+        }
+        guard allowed else { throw Refusal(Self.deniedMessage) }
         guard reading == nil else { throw Refusal("Ya estoy leyendo la ubicación.") }
+        best = nil
         let timer = Task { [weak self] in
             try await Task.sleep(for: Self.timeout)
-            self?.finish(.failure(Refusal("El iPhone no encontró dónde está a tiempo.")))
+            self?.timeUp()
         }
         defer { timer.cancel() }
         return try await withCheckedThrowingContinuation { continuation in
             reading = continuation
-            manager.requestLocation()
+            manager.startUpdatingLocation()
         }
+    }
+
+    private func ask(within limit: Duration) async {
+        guard asking == nil else { return }
+        await withCheckedContinuation { continuation in
+            asking = continuation
+            askTimer = Task { [weak self] in
+                try? await Task.sleep(for: limit)
+                if !Task.isCancelled { self?.answered() }
+            }
+            manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    private func answered() {
+        askTimer?.cancel()
+        askTimer = nil
+        guard let asking else { return }
+        self.asking = nil
+        asking.resume()
+    }
+
+    private func consider(_ fixes: [CLLocation]) {
+        for fix in fixes where fix.horizontalAccuracy >= 0 && -fix.timestamp.timeIntervalSinceNow <= Self.oldestSeconds {
+            if best.map({ fix.horizontalAccuracy < $0.horizontalAccuracy }) ?? true { best = fix }
+        }
+        guard let best, -best.timestamp.timeIntervalSinceNow <= Self.freshSeconds,
+              best.horizontalAccuracy <= Self.goodEnough || !precise else { return }
+        finish(.success(best))
+    }
+
+    private func timeUp() {
+        let cached = manager.location.flatMap { -$0.timestamp.timeIntervalSinceNow <= Self.oldestSeconds ? $0 : nil }
+        if let fix = best ?? cached { return finish(.success(fix)) }
+        finish(.failure(Refusal("El iPhone no encontró dónde está a tiempo: puede estar sin señal de GPS ni Wi-Fi.")))
     }
 
     private func finish(_ result: Result<CLLocation, Error>) {
@@ -274,19 +339,21 @@ private final class OneLocation: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last else { return }
-        Task { @MainActor in self.finish(.success(last)) }
+        Task { @MainActor in self.consider(locations) }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        Task { @MainActor in self.finish(.failure(Refusal("No pude leer la ubicación: \(error.localizedDescription)"))) }
+        let code = (error as? CLError)?.code
+        Task { @MainActor in
+            if code == .locationUnknown { return }
+            self.finish(.failure(Refusal(code == .denied ? Self.deniedMessage : "No pude leer la ubicación: \(error.localizedDescription)")))
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
-            guard manager.authorizationStatus != .notDetermined, let asking = self.asking else { return }
-            self.asking = nil
-            asking.resume()
+            guard self.manager.authorizationStatus != .notDetermined else { return }
+            self.answered()
         }
     }
 }
