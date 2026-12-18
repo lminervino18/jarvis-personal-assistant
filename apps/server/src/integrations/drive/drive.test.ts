@@ -138,7 +138,7 @@ describe("Drive tools", () => {
       { evidence: { file: { name: "playa.jpg", kind: "image/jpeg", in: "Fotos de Gero" } } },
     ]);
 
-    expect(await call("drive_trash", { fileId: "MISSINGxxxxx" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await call("drive_trash", { fileId: "MISSINGxxxxx" })).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(proposals).toHaveLength(2);
   });
 

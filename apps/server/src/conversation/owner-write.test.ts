@@ -67,6 +67,12 @@ describe("authorizeOwnerWrite", () => {
     expect(await authorizeOwnerWrite(runtimeAnswering("PERMITIR, pero..."), base, new AbortController().signal)).toBe(false);
   });
 
+  it("asks once more when the verifier fails, before counting it as a denial", async () => {
+    const complete = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce("PERMITIR.");
+    expect(await authorizeOwnerWrite({ complete } as unknown as ModelRuntime, base, new AbortController().signal)).toBe(true);
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
   it("denies without calling the model when there is no authenticated request", async () => {
     const runtime = runtimeAnswering("PERMITIR");
     expect(await authorizeOwnerWrite(runtime, { ...base, current: "  " }, new AbortController().signal)).toBe(false);

@@ -380,6 +380,7 @@ const claudeRuntime: ModelRuntime =
         oauthToken: config.claude.oauthToken,
         usageConfigDir: config.claude.usageConfigDir,
         accounts: claudeAccounts,
+        onDeniedTool: (name) => logger.warn({ tool: name }, "chat tool denied"),
         systemPrompt: () => assistantContext().prompt,
         toolsetFor: (turnId) => toolRegistry.require(turnId),
         onRateLimit: (info, account) => planUsage.for(account).observe(info),

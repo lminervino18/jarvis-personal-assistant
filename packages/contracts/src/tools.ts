@@ -635,15 +635,11 @@ export const untrustedContentTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "whatsapp_get_file",
   "whatsapp_study_result",
   "youtube_search",
-  "task_status",
   "task_result",
   "page_responses",
   "drive_search",
   "drive_download",
-  "drive_upload_status",
-  "transfer_list",
   "transfer_suggest",
-  "app_list",
   "work_list",
   "web_read",
   "web_images",
@@ -657,6 +653,8 @@ export type BuiltinTool = (typeof builtinTools)[number];
 /**
  * Tools that change persistent state and run at most once per (turn, tool, input) idempotency key.
  */
+/** Writes that send something to other people: after third-party content they still need the check against the owner's words. */
+export const outboundTools: ReadonlySet<ToolName> = new Set<ToolName>(["gmail_send", "whatsapp_send", "whatsapp_voice_note", "drive_share", "video_send", "transfer_send"]);
 export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "whatsapp_link_qr",
   "memory_update",
