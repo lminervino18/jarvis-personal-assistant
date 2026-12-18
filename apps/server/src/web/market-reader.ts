@@ -13,6 +13,7 @@ const TEXT_PARTS = 24;
 const JSON_PARTS = 48;
 const PART_CHARS = 500;
 const SEARCH_HOST = "listado.mercadolibre.com.ar";
+const WALL_HOST = "www.mercadolibre.com.ar";
 
 export type MarketVia = "iphone" | "server";
 
@@ -67,6 +68,13 @@ function fromPhone(url: string, result: Record<string, string | number | boolean
   return { kind: "product", via: "iphone", url, ...(listing ? { listing } : {}), text };
 }
 
+function wallOf(page: URL): "bot_protection" | "login" | undefined {
+  if (page.hostname !== WALL_HOST) return undefined;
+  if (page.pathname.startsWith("/gz/account-verification")) return "bot_protection";
+  if (page.pathname.includes("/lgz/login")) return "login";
+  return undefined;
+}
+
 async function readOnPhone(deps: MarketDeps, url: string, scroll: number): Promise<MarketOutcome | undefined> {
   if (!deps.phone || url.length > PART_CHARS) return undefined;
   const visit = await deps.phone.run("market_read", { url, scroll }, { waitMs: PHONE_WAIT_MS });
@@ -74,6 +82,9 @@ async function readOnPhone(deps: MarketDeps, url: string, scroll: number): Promi
   if (visit.state === "failed" && visit.error === "login") return { kind: "refused", reason: "login" };
   if (visit.state !== "done") return undefined;
   const final = parsePublicUrl(String(visit.result.page ?? ""));
+  const wall = final && wallOf(final);
+  if (wall === "login") return { kind: "refused", reason: "login" };
+  if (wall) return { kind: "blocked", reason: wall };
   if (!final || marketPage(final, {}) !== url) return { kind: "refused", reason: "offer_changed" };
   const outcome = fromPhone(url, visit.result, deps.now().toISOString());
   return outcome.kind !== "text" || outcome.text.trim() ? outcome : undefined;
@@ -88,6 +99,9 @@ async function readOnServer(deps: MarketDeps, url: string): Promise<MarketOutcom
     throw error;
   }
   const final = parsePublicUrl(page.url);
+  const wall = final && wallOf(final);
+  if (wall === "login") return { kind: "refused", reason: "login" };
+  if (wall) return { kind: "blocked", reason: wall };
   if (!final || marketPage(final, {}) !== url) return { kind: "refused", reason: "offer_changed" };
   if (!page.contentType.includes("html")) return { kind: "refused", reason: "not_a_page" };
   const html = decodeHtml(page.body, page.contentType);
@@ -110,8 +124,9 @@ export async function readMarket(deps: MarketDeps, url: string, scroll = 0): Pro
 }
 
 /**
- * Opens the first `count` publications one by one until `deadlineMs` passes, and returns the list with
- * what their own pages say now; those it could not open stay as the search showed them.
+ * Opens the first `count` publications one by one until `deadlineMs` passes or Mercado Libre stops
+ * answering, and returns the list with what their own pages say now; those it could not open stay as
+ * the search showed them.
  */
 export async function verifyListings(deps: MarketDeps, listings: MarketListing[], count: number, deadlineMs: number): Promise<MarketListing[]> {
   const until = Date.now() + deadlineMs;
@@ -119,6 +134,7 @@ export async function verifyListings(deps: MarketDeps, listings: MarketListing[]
   for (let index = 0; index < Math.min(count, listings.length) && Date.now() < until; index++) {
     const listing = listings[index] as MarketListing;
     const outcome = await readMarket(deps, listing.url);
+    if (outcome.kind === "blocked" || outcome.kind === "unreachable") break;
     if (outcome.kind !== "product" || !outcome.listing) continue;
     verified[index] = { ...outcome.listing, ...(outcome.listing.image || !listing.image ? {} : { image: listing.image }) };
   }

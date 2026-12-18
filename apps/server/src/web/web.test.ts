@@ -405,6 +405,23 @@ describe("web tools", () => {
     expect(note).toContain("show_products");
   });
 
+  it("says Mercado Libre's verification wall is a block, not a changed offer, and stops opening publications", async () => {
+    const wall = (url: string) => `https://www.mercadolibre.com.ar/gz/account-verification?go=${encodeURIComponent(url)}&tid=x`;
+    const fetched: string[] = [];
+    const { call } = setup({ fetchFile: async (url) => {
+      fetched.push(url);
+      return url === SEARCH ? page({ url, html: market("search.html") }) : page({ url: wall(url), html: "<html><body>Verificá tu cuenta</body></html>" });
+    } });
+    const result = await call("web_read", { url: SEARCH });
+    expect(fetched).toEqual([SEARCH, UNO]);
+    const listings = result.ok ? (result.items[0] as { listings: { verified: boolean; seen?: string }[] }).listings : [];
+    expect(listings.every((listing) => !listing.verified && listing.seen === "según el listado")).toBe(true);
+    const blocked = await call("web_read", { url: UNO });
+    expect(blocked).toMatchObject({ ok: false, error: { message: expect.stringContaining("anti-bots") } });
+    expect(JSON.stringify(blocked)).not.toContain("cambió la oferta");
+    expect(JSON.stringify(blocked)).toContain("iPhone");
+  });
+
   it("filters a search by budget and condition the owner asked for", async () => {
     const { call } = setup({ fetchFile: marketSite({ "https://listado.mercadolibre.com.ar/auriculares_PriceRange_0-30000": market("search.html") }) });
     const result = await call("web_read", { url: "https://listado.mercadolibre.com.ar/", mercadoLibre: "auriculares", maxPesos: 30000, condition: "used" });

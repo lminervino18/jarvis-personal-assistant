@@ -120,7 +120,7 @@ async function marketResult(ctx: ToolContext, web: WebServices, outcome: MarketO
     case "refused":
       return fail("upstream_error", MARKET_REFUSED[outcome.reason]);
     case "blocked":
-      return fail("upstream_error", `Mercado Libre ${BLOCKED[outcome.reason]}. Decile al dueño qué pasó; no inventes precios ni stock.`, outcome.reason === "rate_limited" || outcome.reason === "server_error");
+      return fail("upstream_error", `Mercado Libre ${BLOCKED[outcome.reason]}. Decile al dueño qué pasó y que con la app de JARVIS abierta en el iPhone lo leo desde su celular; no inventes precios ni stock.`, outcome.reason === "rate_limited" || outcome.reason === "server_error");
     case "unreachable":
       return fail("upstream_error", FETCH_ERRORS[outcome.reason] ?? "No pude leer Mercado Libre.", outcome.reason === "timeout" || outcome.reason === "failed");
     case "text":
