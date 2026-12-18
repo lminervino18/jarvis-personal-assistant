@@ -103,6 +103,7 @@ describe("discreet notifications", () => {
       tag: "reminder:r-1",
       url: "/",
       category: "reminders",
+      buttons: "jarvis.reminder",
     });
   });
 

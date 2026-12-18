@@ -59,6 +59,11 @@ describe("apns payload", () => {
     expect(apnsPayload({ ...alert, category: "approvals" })).toMatchObject({ aps: { "interruption-level": "active" } });
   });
 
+  it("shows the buttons the notification asks for, and «Responder» otherwise", () => {
+    expect(apnsPayload({ ...alert, buttons: "jarvis.reminder" })).toMatchObject({ aps: { category: "jarvis.reminder" } });
+    expect(apnsPayload(alert)).toMatchObject({ aps: { category: "jarvis.reply" } });
+  });
+
   it("keeps short tags and hashes long ones to Apple's 64 bytes", () => {
     expect(collapseId("lead-alert:0b8e2a4c")).toBe("lead-alert:0b8e2a4c");
     expect(collapseId(`task:${"x".repeat(80)}`)).toMatch(/^[0-9a-f]{64}$/);

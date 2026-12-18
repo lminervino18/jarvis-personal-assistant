@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 export const NOTIFICATION_TITLE = "J.A.R.V.IS";
+/** A reminder's buttons on the iPhone: postpone it, answer it or let it go. */
+export const REMINDER_BUTTONS = "jarvis.reminder";
 export const SENSITIVE_BODY = "Tenés un recordatorio.";
 const MAX_BODY_LENGTH = 140;
 
@@ -38,6 +40,8 @@ export const PushNotification = z.object({
   tag: z.string(),
   url: z.string(),
   category: NotificationCategory.optional(),
+  /** The buttons the iPhone app shows under it, by the set's id in `apps/web/src/native/notification-buttons.ts`; «Responder» and «Ignorar» when absent. */
+  buttons: z.string().optional(),
 });
 export type PushNotification = z.infer<typeof PushNotification>;
 
@@ -47,7 +51,7 @@ export type PushDelivery = PushNotification & { badge?: number; silent?: boolean
 export function reminderNotification(reminder: { id: string; text: string; sensitive: boolean }): PushNotification {
   const text = reminder.text.trim();
   const body = reminder.sensitive ? SENSITIVE_BODY : text.length > MAX_BODY_LENGTH ? `${text.slice(0, MAX_BODY_LENGTH - 1)}…` : text;
-  return { title: NOTIFICATION_TITLE, body, tag: `reminder:${reminder.id}`, url: "/", category: "reminders" };
+  return { title: NOTIFICATION_TITLE, body, tag: `reminder:${reminder.id}`, url: "/", category: "reminders", buttons: REMINDER_BUTTONS };
 }
 
 export function missedRemindersNotification(count: number): PushNotification {

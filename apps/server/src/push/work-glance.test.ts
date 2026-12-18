@@ -41,9 +41,9 @@ describe("workItems", () => {
   it("lists each long process with its stage, newest first", () => {
     const items = workItems(sources({ tasks: [task({})], videos: [video], edits: [edit], apps: [app({})] }), NOW);
     expect(items.map((item) => item.ref)).toEqual(["edit:e1", "app:7", "video:v1", "task:t1"]);
-    expect(items.find((item) => item.kind === "task")?.content).toEqual({ stage: "Trabajando", state: "working" });
-    expect(items.find((item) => item.kind === "video")?.content).toEqual({ stage: "Armando el video", state: "working", progress: 0.4 });
-    expect(items.find((item) => item.kind === "app")?.content).toEqual({ stage: "Construyendo", state: "working", done: 1, total: 3 });
+    expect(items.find((item) => item.kind === "task")?.content).toEqual({ stage: "Trabajando", state: "working", symbol: "gearshape.2", link: "/trabajo" });
+    expect(items.find((item) => item.kind === "video")?.content).toEqual({ stage: "Armando el video", state: "working", progress: 0.4, symbol: "film", link: "/" });
+    expect(items.find((item) => item.kind === "app")?.content).toEqual({ stage: "Construyendo", state: "working", done: 1, total: 3, symbol: "square.grid.2x2", link: "/creaciones" });
   });
 
   it("leaves out Construir's own tasks, which have their activity", () => {
@@ -53,7 +53,7 @@ describe("workItems", () => {
   it("keeps a finished process for a few minutes so its activity shows the end", () => {
     const done = task({ status: "accepted", updatedAt: minutesAgo(2) });
     const old = task({ id: "t2", status: "failed", updatedAt: minutesAgo(30) });
-    expect(workItems(sources({ tasks: [done, old] }), NOW)).toEqual([expect.objectContaining({ ref: "task:t1", content: { stage: "Terminado", state: "done" } })]);
+    expect(workItems(sources({ tasks: [done, old] }), NOW)).toEqual([expect.objectContaining({ ref: "task:t1", content: { stage: "Terminado", state: "done", symbol: "gearshape.2", link: "/trabajo" } })]);
   });
 
   it("drops a process that stopped moving long ago and apps that are only being stopped", () => {
@@ -63,7 +63,7 @@ describe("workItems", () => {
 
   it("finds one process by its ref", () => {
     const all = sources({ videos: [{ ...video, status: "failed" }] });
-    expect(workItem(all, "video:v1", NOW)?.content).toEqual({ stage: "Falló", state: "failed", progress: 0.4 });
+    expect(workItem(all, "video:v1", NOW)?.content).toEqual({ stage: "Falló", state: "failed", progress: 0.4, symbol: "film", link: "/" });
     expect(workItem(all, "video:otro", NOW)).toBeUndefined();
   });
 });

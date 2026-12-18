@@ -61,7 +61,7 @@ export function apnsPayload(notification: PushDelivery): object {
   return {
     aps: {
       alert: { title: notification.title, body: notification.body },
-      category: REPLY_CATEGORY,
+      category: notification.buttons ?? REPLY_CATEGORY,
       ...(notification.silent ? {} : { sound: "default" }),
       "thread-id": notification.category ?? "general",
       "interruption-level": breaksFocus ? "time-sensitive" : "active",

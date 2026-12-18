@@ -14,9 +14,21 @@ export interface WorkActivityContent {
   progress?: number;
   done?: number;
   total?: number;
+  /** The SF Symbol it shows while it works; apps before build 53 pick one by kind. */
+  symbol?: string;
+  /** The JARVIS path a tap opens. */
+  link?: string;
 }
 
 export type WorkKind = "task" | "video" | "edit" | "app";
+
+/** How each kind of process looks on the iPhone; a new kind needs only a line here, not a new version of the app. */
+const KIND_LOOK: Record<WorkKind, { symbol: string; link: string }> = {
+  task: { symbol: "gearshape.2", link: "/trabajo" },
+  video: { symbol: "film", link: "/" },
+  edit: { symbol: "scissors", link: "/" },
+  app: { symbol: "square.grid.2x2", link: "/creaciones" },
+};
 
 /** A long process JARVIS runs for the owner, under the ref its Live Activity keeps. */
 export interface WorkItem {
@@ -95,7 +107,7 @@ export function workItems(sources: WorkSources, now: Date): WorkItem[] {
   ];
   return items
     .filter(({ item, updatedAt }) => current(item, updatedAt, now))
-    .map(({ item }) => item)
+    .map(({ item }) => ({ ...item, content: { ...item.content, ...KIND_LOOK[item.kind] } }))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }
 
