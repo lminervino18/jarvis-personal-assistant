@@ -1985,6 +1985,10 @@ button {
   padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
 }
 
+.build:not(:has(> .build-composer)) > .build-list {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
 .build-empty {
   color: var(--secondary);
   font-size: 14px;
