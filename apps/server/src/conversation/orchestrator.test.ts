@@ -584,6 +584,38 @@ describe("voice turns cut before a reply", () => {
     expect(store.turnMessages(noise.turnId).map((item) => item.role)).toEqual(["assistant"]);
   });
 
+  it("drops what the model still streams after the owner interrupted it", async () => {
+    const runtime: ModelRuntime = {
+      name: "late-fixture",
+      async *runTurn() {
+        yield { type: "session", sessionId: "s1", model: "fixture", tools: [], mcpServers: [], authSource: "fixture" };
+        for (const text of ["Primero. ", "Segundo. ", "Tercero."]) {
+          yield { type: "text_delta", text };
+          await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        yield { type: "result", sessionId: "s1", text: "", durationMs: 1, numTurns: 1, usage: noUsage };
+      },
+    };
+    const { orchestrator, hub, store, conversationId } = setup(40, { runtime });
+    const input = voiceTurn(conversationId, "contame tres cosas");
+    const deltas: string[] = [];
+    const spoken: string[] = [];
+    hub.subscribe(conversationId, {
+      send: (message) => {
+        if (message.type !== "assistant.delta") return;
+        deltas.push(message.text);
+        orchestrator.cancel(input.turnId, "barge_in");
+      },
+    });
+    const speaker = { firstAudioAt: undefined, textDelta: (text: string) => void spoken.push(text), toolStarted: () => {}, finish: async () => {}, cancel: () => {} };
+    await orchestrator.startTurn({ ...input, createSpeaker: () => speaker });
+
+    expect(deltas).toEqual(["Primero. "]);
+    expect(spoken.join("")).not.toContain("Segundo");
+    expect(store.turnMessages(input.turnId).find((item) => item.role === "assistant")?.text).toBe("Primero. ");
+    expect(store.getTurn(input.turnId)?.status).toBe("cancelled");
+  });
+
   it("does not resume a turn the owner stopped on purpose", async () => {
     const { orchestrator, runtime, conversationId } = slowSetup();
     const first = voiceTurn(conversationId, "contame un cuento");

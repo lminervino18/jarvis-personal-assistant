@@ -767,6 +767,7 @@ export class ConversationOrchestrator {
       signal,
     });
     for await (const event of events) {
+      if (signal.aborted) break;
       switch (event.type) {
         case "session":
           outcome.sessionId = event.sessionId;

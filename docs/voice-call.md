@@ -68,6 +68,7 @@ Lowering the reply also lowers its echo, so residual echo rarely survives as a c
 What an interruption discards, and the tests that cover it (`voice-websocket.test.ts`, `reply-speaker.test.ts`, `orchestrator.test.ts`):
 - **Audio.** The speaker aborts its synthesis and writes nothing after the cancel; the phone drops frames of a cancelled turn by its id.
 - **Transcripts.** A pause's checkpoint answers only its own pause; a resume or a cancel makes a late one count for nothing. Since 2026-12-18 a cancel also reaches a turn whose final transcript is still on its way (hanging up while it says «Transcribiendo»); before, that transcript started the turn anyway.
+- **Model output.** Once a turn is cancelled the orchestrator stops reading its stream: text the model still sends (Codex drains what it had queued) reaches neither the chat nor the voice, and the interrupted message keeps only what was shown before the cut.
 
 ## The owner's voice (removed 2026-12-18)
 
