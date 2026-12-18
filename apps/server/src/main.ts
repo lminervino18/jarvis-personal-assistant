@@ -116,6 +116,7 @@ import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
 import { registerTaskRoutes } from "./tasks/task-routes.js";
+import { registerProjectRoutes } from "./tasks/project-routes.js";
 import { TaskService, type TaskOutcome } from "./tasks/task-service.js";
 import { TaskStore } from "./tasks/task-store.js";
 import { WorkLayout } from "./tasks/workspace.js";
@@ -696,6 +697,7 @@ const app = await buildApp({
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
+    if (tasks && workDb) registerProjectRoutes(instance, helpers, { service: tasks, store: new TaskStore(workDb), ...(services.apps ? { apps: services.apps } : {}) });
     registerAttachmentRoutes(instance, helpers, attachments, voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined);
     registerWelcomeRoutes(instance, helpers, { welcome, transfers, transfersDir });
     const transferRoutes = registerTransferRoutes(instance, helpers, {

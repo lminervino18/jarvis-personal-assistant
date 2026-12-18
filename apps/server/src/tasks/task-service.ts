@@ -22,7 +22,8 @@ const PUBLISH_STALE_MS = 2 * 60 * 60_000;
 const SHIP_KINDS = { ship_pr: "pr", ship_main: "main", ship_new: "new" } as const;
 
 const OPEN_FOR_FEEDBACK = new Set(["awaiting_owner", "ready", "accepted", "failed"]);
-const RESUMABLE_BLOCKERS = new Set(["budget", "usage_limit", "error", "review_limit"]);
+/** Blockers the runner can get past by itself once the owner puts the task back in the queue. */
+export const RESUMABLE_BLOCKERS: ReadonlySet<string> = new Set(["budget", "usage_limit", "error", "review_limit"]);
 
 /** The chat card for a task, built only from stored state. */
 export function taskCard(task: Task, publication?: Publication): TaskCard {

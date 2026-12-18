@@ -141,6 +141,33 @@ export interface TaskEvent {
   createdAt: string;
 }
 
+/** An event with what it carries; events the runner writes name their run in `data.run`. */
+export interface TaskEventRecord extends TaskEvent {
+  data?: Record<string, unknown>;
+}
+
+/** One recorded agent session for a phase, as the runner closed it. */
+export interface TaskRunRecord {
+  id: string;
+  phase: TaskPhase;
+  iteration: number;
+  status: "running" | "succeeded" | "failed" | "interrupted";
+  models: string[];
+  errorCode?: string;
+  errorMessage?: string;
+  startedAt: string;
+  endedAt?: string;
+}
+
+export interface TaskApproval {
+  id: string;
+  kind: string;
+  description: string;
+  status: "pending" | "approved" | "rejected";
+  requestedAt: string;
+  decidedAt?: string;
+}
+
 export interface Attachment {
   id: string;
   taskId?: string;
@@ -322,6 +349,70 @@ export class TaskStore {
   listByProject(project: string, limit: number): Task[] {
     const rows = this.db.prepare("SELECT * FROM tasks WHERE project = ? AND archived_at IS NULL ORDER BY updated_at DESC LIMIT ?").all(project, limit) as TaskRow[];
     return rows.map(toTask);
+  }
+
+  /** The latest tasks not archived and not from `excludedSource`, most recently updated first. */
+  listExcept(excludedSource: string, limit: number): Task[] {
+    const rows = this.db.prepare("SELECT * FROM tasks WHERE source != ? AND archived_at IS NULL ORDER BY updated_at DESC LIMIT ?").all(excludedSource, limit) as TaskRow[];
+    return rows.map(toTask);
+  }
+
+  /** Every run of a task in the order it started. */
+  runs(taskId: string): TaskRunRecord[] {
+    const rows = this.db
+      .prepare("SELECT id, phase, iteration, status, models_json, error_code, error_message, started_at, ended_at FROM task_runs WHERE task_id = ? ORDER BY started_at, rowid")
+      .all(taskId) as {
+      id: string;
+      phase: TaskPhase;
+      iteration: number;
+      status: TaskRunRecord["status"];
+      models_json: string;
+      error_code: string | null;
+      error_message: string | null;
+      started_at: string;
+      ended_at: string | null;
+    }[];
+    return rows.map((row) => ({
+      id: row.id,
+      phase: row.phase,
+      iteration: row.iteration,
+      status: row.status,
+      models: JSON.parse(row.models_json) as string[],
+      ...(row.error_code ? { errorCode: row.error_code } : {}),
+      ...(row.error_message ? { errorMessage: row.error_message } : {}),
+      startedAt: row.started_at,
+      ...(row.ended_at ? { endedAt: row.ended_at } : {}),
+    }));
+  }
+
+  /** The latest events of a task with their data, oldest first. */
+  history(taskId: string, limit: number): TaskEventRecord[] {
+    const rows = this.db
+      .prepare("SELECT id, task_id, kind, message, notify, data_json, created_at FROM task_events WHERE task_id = ? ORDER BY id DESC LIMIT ?")
+      .all(taskId, limit) as { id: number; task_id: string; kind: string; message: string; notify: number; data_json: string | null; created_at: string }[];
+    return rows.reverse().map((row) => ({
+      id: row.id,
+      taskId: row.task_id,
+      kind: row.kind,
+      message: row.message,
+      notify: row.notify === 1,
+      createdAt: row.created_at,
+      ...(row.data_json ? { data: JSON.parse(row.data_json) as Record<string, unknown> } : {}),
+    }));
+  }
+
+  approvals(taskId: string): TaskApproval[] {
+    const rows = this.db
+      .prepare("SELECT id, kind, description, status, requested_at, decided_at FROM task_approvals WHERE task_id = ? ORDER BY requested_at, rowid")
+      .all(taskId) as { id: string; kind: string; description: string; status: TaskApproval["status"]; requested_at: string; decided_at: string | null }[];
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      description: row.description,
+      status: row.status,
+      requestedAt: row.requested_at,
+      ...(row.decided_at ? { decidedAt: row.decided_at } : {}),
+    }));
   }
 
   /**
@@ -522,6 +613,12 @@ export class TaskStore {
   publicationById(id: string): Publication | undefined {
     const row = this.db.prepare("SELECT * FROM task_publications WHERE id = ?").get(id) as PublicationRow | undefined;
     return row ? toPublication(row) : undefined;
+  }
+
+  /** Every publication of a task, oldest first. */
+  publications(taskId: string): Publication[] {
+    const rows = this.db.prepare("SELECT * FROM task_publications WHERE task_id = ? ORDER BY requested_at, rowid").all(taskId) as PublicationRow[];
+    return rows.map(toPublication);
   }
 
   /** The latest publication of a task, if the owner ever tapped Publish. */
