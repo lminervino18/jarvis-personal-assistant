@@ -198,9 +198,9 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect(row.first_audio_ms as number).toBeGreaterThanOrEqual(row.first_text_ms as number);
   });
 
-  it("closes the turn at a pause as soon as the words sound finished, without waiting for more silence", async () => {
-    const stt = new FixtureStt({ transcript: "¿Qué hora es?" });
-    const { port } = await startServer({}, undefined, { stt });
+  it("closes the turn at a pause at once after a short answer, without waiting for more silence", async () => {
+    const stt = new FixtureStt({ transcript: "Dale." });
+    const { db, port } = await startServer({}, undefined, { stt });
     const client = await VoiceClient.connect(port);
     const { conversationId } = await client.hello();
     const turnId = crypto.randomUUID();
@@ -209,9 +209,35 @@ describe("voice over the WebSocket with fixture providers", () => {
     const pausedAt = Date.now();
     client.send({ type: "audio.pause", turnId });
     const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
-    expect(final.text).toBe("¿Qué hora es?");
-    expect(Date.now() - pausedAt).toBeLessThan(1000);
+    expect(final.text).toBe("Dale.");
+    expect(Date.now() - pausedAt).toBeLessThan(400);
     await client.waitFor("turn.end", (m) => m.turnId === turnId && m.status === "completed");
+    expect(db.prepare("SELECT endpoint_reason FROM turns WHERE id = ?").pluck().get(turnId)).toBe("complete");
+  });
+
+  it("does not take Whisper's full stop at a pause as the end, and keeps one turn when the owner goes on", async () => {
+    const second = MIC_FORMAT.sampleRate * 2;
+    const stt = new FixtureStt({ transcript: (bytes) => (bytes <= second * 1.2 ? "Buscame el vuelo." : "Buscame el vuelo a Córdoba el martes.") });
+    const scripted = new ScriptedRuntime(() => ({ text: "Te busco opciones." }));
+    const { port } = await startServer({}, undefined, { stt, runtime: scripted });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId);
+    client.sendFrames(turnId, 1);
+    client.send({ type: "audio.pause", turnId, tentative: true });
+    client.send({ type: "audio.pause", turnId });
+    await new Promise((resolveTick) => setTimeout(resolveTick, 300));
+    expect(client.messages.some((m) => m.type === "transcript" && m.turnId === turnId)).toBe(false);
+    client.send({ type: "audio.resume", turnId });
+    await new Promise((resolveTick) => setTimeout(resolveTick, 400));
+    expect(client.messages.some((m) => m.type === "transcript" && m.turnId === turnId)).toBe(false);
+    client.sendFrames(turnId, 1);
+    client.send({ type: "audio.pause", turnId });
+    const final = await client.waitFor("transcript", (m) => m.final && m.turnId === turnId);
+    expect(final.text).toBe("Buscame el vuelo a Córdoba el martes.");
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(scripted.calls.map((call) => call.text.split("\n\n").at(-1))).toEqual(["Buscame el vuelo a Córdoba el martes."]);
   });
 
   it("reuses the transcription started at the tentative pause, so the real pause decides at once", async () => {

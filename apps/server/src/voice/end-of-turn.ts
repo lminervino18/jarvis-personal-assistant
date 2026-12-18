@@ -21,10 +21,16 @@ function fold(text: string): string {
     .trim();
 }
 
+function isShortAnswer(folded: string): boolean {
+  const words = folded.split(" ");
+  return words.length <= 2 && words.every((word) => SHORT_ANSWERS.has(word));
+}
+
 /**
  * Whether a transcript at a pause sounds like a finished turn in Rioplatense Spanish. A trailing
  * connector ("quiero que…", "el de…"), an open ellipsis or comma, or a self-correction marker
- * ("perdón", "o sea") means the owner is probably still talking.
+ * ("perdón", "o sea") means the owner is probably still talking. A final period or question mark is
+ * only a hint: Whisper ends almost any clip cut at a pause with one.
  */
 export function turnLooksComplete(text: string): boolean {
   const trimmed = text.trim();
@@ -34,24 +40,24 @@ export function turnLooksComplete(text: string): boolean {
   const folded = fold(trimmed);
   if (!folded) return false;
   if (TRAILING_PHRASES.some((phrase) => folded === phrase || folded.endsWith(` ${phrase}`))) return false;
-  const words = folded.split(" ");
-  if (words.length <= 2 && words.every((word) => SHORT_ANSWERS.has(word))) return true;
-  return !TRAILING_INCOMPLETE.has(words.at(-1) ?? "");
+  if (isShortAnswer(folded)) return true;
+  return !TRAILING_INCOMPLETE.has(folded.split(" ").at(-1) ?? "");
 }
 
-/** Silence, beyond the phone's own pause, before the server closes a turn whose words do not sound finished. */
+/** Silence, beyond the phone's own pause, before the server closes a turn that is not a short answer. */
 export const END_OF_TURN_WAIT_MS = { open: 1500, short: 500 } as const;
 
 /**
  * How long to wait after a pause before closing the turn, from what was heard up to it (Whisper's
- * checkpoint or the phone's own text): nothing when it sounds finished, a short wait when it ends in a
- * full stop or no words were heard, and the longest when the words hang on a connector, a comma or an
- * ellipsis, or there is no text yet, so a natural pause in the middle of a sentence is kept.
+ * checkpoint or the phone's own text). Only a short answer ("sí", "dale") closes at once; anything
+ * else that sounds finished, ends in a full stop or has no words waits a little, since its final
+ * punctuation is provisional; words that hang on a connector, a comma or an ellipsis, or no text yet,
+ * get the longest wait, so a natural pause in the middle of a sentence is kept.
  */
 export function endOfTurnWaitMs(text: string | undefined): number {
   if (text === undefined) return END_OF_TURN_WAIT_MS.open;
   const trimmed = text.trim();
   if (!/\p{L}/u.test(trimmed)) return END_OF_TURN_WAIT_MS.short;
-  if (turnLooksComplete(trimmed)) return 0;
-  return /[^.]\.$/.test(trimmed) ? END_OF_TURN_WAIT_MS.short : END_OF_TURN_WAIT_MS.open;
+  if (!turnLooksComplete(trimmed)) return /[^.]\.$/.test(trimmed) ? END_OF_TURN_WAIT_MS.short : END_OF_TURN_WAIT_MS.open;
+  return isShortAnswer(fold(trimmed)) ? 0 : END_OF_TURN_WAIT_MS.short;
 }

@@ -25,15 +25,34 @@ The phone detects speech; the server alone confirms the end of a turn.
 | Pause reported (`audio.pause`) | phone | 450 ms of silence; reuses the tentative transcription if the owner did not speak in between |
 | Resume reported (`audio.resume`) | phone | speech after a tentative pause, or 100 ms voiced after a pause |
 | Checkpoint | server | Whisper transcribes the audio so far at each pause; with iPhone transcription, the phone's own text for that pause |
-| Close now (`complete`) | server | the checkpoint sounds finished (`turnLooksComplete`): question, short answer, sentence without a trailing connector |
-| Close soon (`short`) | server | 0.5 s after the pause when the checkpoint ends in a full stop but its last word hangs ("Pasame el de."), or has no words (a breath, noise) |
+| Close now (`complete`) | server | the checkpoint is a short answer («sí», «dale», «no, gracias») |
+| Close soon (`short`) | server | 0.5 s after the pause (0.95 s of silence in total) for any other checkpoint that sounds finished or ends in a full stop or question mark, since Whisper punctuates almost any clip cut at a pause; also when it has no words (a breath, noise) |
 | Close after waiting (`silence`) | server | 1.5 s after the pause (1.95 s of silence in total) when the words hang on a connector, a comma or an ellipsis, or no checkpoint came; it was 1.8 s until 2026-12-18 |
 | Phone's text | server | waits 0.5 s at a pause and 1 s at the end for the iPhone's text, then transcribes the audio itself (1.5 s until 2026-12-18) |
 | Safety net | phone | `audio.end` after 3.5 s of silence; 115 s per utterance |
 
-`turnLooksComplete` keeps the turn open after a trailing connector or article ("quiero que…", "el de…"), an ellipsis or comma, a modal verb ("necesito"), or a self-correction marker ("perdón", "o sea"). `endOfTurnWaitMs` (`voice/end-of-turn.ts`) picks the wait from the same words. When the turn closes on a checkpoint, that transcript is reused, so there is no second Whisper call. A turn is never closed on a partial transcript: only a pause the phone reported, the owner's «Listo» or the phone's own limits close it. A turn closed too early is not lost either: if the owner goes on within 30 s, before any reply, both parts become one request (`docs/voice.md`).
+`turnLooksComplete` keeps the turn open after a trailing connector or article ("quiero que…", "el de…"), an ellipsis or comma, a modal verb ("necesito"), or a self-correction marker ("perdón", "o sea"). `endOfTurnWaitMs` (`voice/end-of-turn.ts`) picks the wait from the same words. A final period or question mark is never proof of a finished turn: until 2026-12-18 it closed the turn at once, and half of the sentences cut at a natural pause came back from Groq with one (see «Measured end of turn» below). When the turn closes on a checkpoint, that transcript is reused, so there is no second Whisper call. A turn is never closed on a partial transcript: only a pause the phone reported, the owner's «Listo» or the phone's own limits close it. A turn closed too early is not lost either: if the owner goes on within 30 s, before any reply, both parts become one request (`docs/voice.md`).
 
 If Silero cannot load, the phone falls back to the volume detector, which ends turns after 700 ms of silence (the previous behaviour). The `client audio` log line says which detector runs and what the browser applied (echo cancellation, noise suppression, gain control).
+
+## Measured end of turn (2026-12-18)
+
+Status: *validated with real service* for Groq's transcripts and the decisions taken on them; *tested with fixtures* for the server's timers; *pending owner validation* on the iPhone, whose own transcriber and Silero were not part of it.
+
+- **Audio.** No owner audio. Public-domain LibriVox Spanish recordings by two readers («La bolsa de huesos», chapter 1; «Las medias de los flamencos»), cut at their natural pauses and labelled against the book's text. Command phrases in a generic es_AR voice (piper `es_AR-daniela-high`), cut at the pause and whole. Mixes with a background voice or noise. The clips stay outside Git.
+- **Transcriber.** The production Groq account from the server container: `whisper-large-v3-turbo`, `es`, the vocabulary hint without the contact names, each clip ending with 250 ms of its own silence like a tentative checkpoint. 52 clips.
+- **Latency.** Groq answered a checkpoint in 353 ms median, 478 ms p90, 725 ms at most (clips of 0.9 to 8 s).
+- **Pauses.** In 10 minutes of read speech, 37 pauses inside a sentence lasted long enough for the phone to report them (450 ms): median 0.53 s, longest 0.77 s. Pauses between sentences: median 0.68 s.
+
+| Clips | n | Closed at once, before → after | Short wait (0.5 s) | Long wait (1.5 s) |
+| --- | --- | --- | --- | --- |
+| Cut inside a sentence | 24 | 12 → 0 | 1 → 13 | 11 → 11 |
+| Whole sentence or answer | 24 | 22 → 2 («Sí.», «Dale.») | 1 → 21 | 1 → 1 |
+| Background voice or noise alone | 4 | 3 → 2 | 0 → 1 | 1 → 1 |
+
+- **What Groq does at a cut.** It heard «Buscame el vuelo» as «¡WhatsApp!» (the hint pulled it), ended «Mandale un WhatsApp a Juan» with a period, «¿Qué tengo mañana» with a question mark, and «La correspondencia está ahí» (going on with «, toda íntegra») with a period. A comma, an ellipsis or a trailing «y» or «que» came back in the other half, which the connector check already kept open.
+- **Trade-off.** A finished sentence or question now closes at 0.95 s of silence (0.45 s for the phone plus 0.5 s), instead of when its transcript arrived: about 0.6 s with Groq, 0.45 s with the iPhone's text. That is 0.35 to 0.5 s more. Short answers still close as soon as their text arrives. In exchange a pause inside a sentence survives when the owner goes on within about 0.85 s (the 0.95 s minus the 100 ms the phone needs to report the resume), which covers every pause measured in read speech. Spontaneous speech pauses longer: a longer pause after a fragment that looks finished still closes the turn, and the 30 s merge in `docs/voice.md` joins both parts when no reply started yet.
+- **Noise.** Pink and white noise alone came back as «Gracias.», Whisper's usual invention, which counts as a short answer. It only matters when Silero takes the noise as speech, since nothing else reaches the transcriber.
 
 ## Interruptions
 

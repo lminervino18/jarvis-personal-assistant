@@ -16,15 +16,26 @@ describe("end of turn", () => {
   });
 
   it("waits after a pause only as long as the words ask for", () => {
-    expect(endOfTurnWaitMs("¿Qué hora es?")).toBe(0);
-    expect(endOfTurnWaitMs("Mandale un WhatsApp a Juan")).toBe(0);
+    for (const text of ["Sí.", "Dale", "No, gracias.", "¿Sí?"]) expect(endOfTurnWaitMs(text), text).toBe(0);
+    expect(endOfTurnWaitMs("¿Qué hora es?")).toBe(END_OF_TURN_WAIT_MS.short);
+    expect(endOfTurnWaitMs("Mandale un WhatsApp a Juan")).toBe(END_OF_TURN_WAIT_MS.short);
     expect(endOfTurnWaitMs("Pasame el de.")).toBe(END_OF_TURN_WAIT_MS.short);
+    expect(endOfTurnWaitMs("Sí, pero")).toBe(END_OF_TURN_WAIT_MS.open);
     expect(endOfTurnWaitMs("")).toBe(END_OF_TURN_WAIT_MS.short);
     expect(endOfTurnWaitMs(" … ")).toBe(END_OF_TURN_WAIT_MS.short);
     for (const text of ["Quiero que...", "Quiero que", "Buscá el de mañana,", "Revisá el correo y", undefined]) {
       expect(endOfTurnWaitMs(text), String(text)).toBe(END_OF_TURN_WAIT_MS.open);
     }
     expect(END_OF_TURN_WAIT_MS.short).toBeLessThan(END_OF_TURN_WAIT_MS.open);
+  });
+
+  it("never closes at once on Whisper's punctuation of a sentence cut at a pause", () => {
+    for (const text of ["Mándale un WhatsApp a Juan.", "La correspondencia está ahí.", "Hacename una reunión con Lorenzo.", "¿Qué temo mañana?", "¡WhatsApp!", "Busca Meduela.", "Dice Alberto, tengo algo que te puede"]) {
+      expect(endOfTurnWaitMs(text), text).toBe(END_OF_TURN_WAIT_MS.short);
+    }
+    for (const text of ["Los pescados, como no caminan,", "Invitaron a las ranas y los sapos a los flamencos y", "Pero está en un error y es verosímil que..."]) {
+      expect(endOfTurnWaitMs(text), text).toBe(END_OF_TURN_WAIT_MS.open);
+    }
   });
 
   it("treats short acknowledgements during the reply as backchannel, not as a new turn", () => {
