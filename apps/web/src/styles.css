@@ -933,17 +933,37 @@ button {
 
 .card-status {
   margin-top: 6px;
-  color: var(--cyan);
+  color: var(--tone-cyan);
   font-size: 14px;
 }
 
-.card-status[data-status="failed"],
+.card-status[data-status="connected"],
+.card-status[data-status="live"],
+.card-status[data-status="ready"],
+.card-status[data-status="done"],
+.card-status[data-status="accepted"],
+.card-status[data-status="sent"] {
+  color: var(--tone-green);
+}
+
 .card-status[data-status="awaiting_owner"],
-.card-status[data-status="error"],
 .card-status[data-status="expired"],
 .card-status[data-status="blocked"],
 .card-status[data-status="needs_action"] {
-  color: var(--orange);
+  color: var(--tone-orange);
+}
+
+.card-status[data-status="failed"],
+.card-status[data-status="error"],
+.card-status[data-status="disconnected"] {
+  color: var(--tone-red);
+}
+
+.card-status[data-status="cancelled"],
+.card-status[data-status="stopped"],
+.card-status[data-status="disabled"],
+.card-status[data-status="ended"] {
+  color: var(--secondary);
 }
 
 .card-task {
@@ -953,8 +973,8 @@ button {
 
 .card-blocker {
   padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(255, 159, 10, 0.12);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--tone-orange) 12%, transparent);
 }
 
 .card.invoice-card {
@@ -1310,9 +1330,12 @@ button {
   font-size: 14px;
 }
 
-.banner-warning,
+.banner-warning {
+  border-color: color-mix(in srgb, var(--tone-orange) 55%, transparent);
+}
+
 .banner-error {
-  border-color: rgba(255, 159, 10, 0.55);
+  border-color: color-mix(in srgb, var(--tone-red) 55%, transparent);
 }
 
 .composer {
@@ -2917,10 +2940,11 @@ span.product-image {
 .connection-button {
   flex: none;
   min-width: 92px;
+  min-height: 30px;
   padding: 6px 12px;
   border: 0;
   border-radius: 999px;
-  background: rgba(10, 132, 255, 0.16);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
   font: inherit;
   font-size: 13px;
@@ -2931,7 +2955,7 @@ span.product-image {
 }
 
 .connection-button[data-danger="true"] {
-  background: rgba(255, 69, 58, 0.12);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
   color: var(--red);
 }
 
@@ -4870,17 +4894,22 @@ button.activity-head:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 40px;
-  padding: 0 16px;
-  border: 0.5px solid var(--glass-edge);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.08);
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
   color: var(--label);
   font: inherit;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.document-open:hover,
+.document-copy:hover {
+  background: var(--fill-strong);
 }
 
 .document-open:active,
@@ -4890,7 +4919,6 @@ button.activity-head:focus-visible {
 
 .document-copy[data-on="true"],
 .document-panel .document-copy {
-  border-color: transparent;
   background: var(--accent);
   color: #fff;
 }
@@ -4966,12 +4994,12 @@ button.activity-head:focus-visible {
 .document-close {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--fill);
   color: var(--label);
   cursor: pointer;
 }
@@ -5945,7 +5973,7 @@ button.activity-head:focus-visible {
   padding: 6px 14px;
   border: 0;
   border-radius: 999px;
-  background: rgba(10, 132, 255, 0.16);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
   font: inherit;
   font-size: 13px;
@@ -5955,7 +5983,7 @@ button.activity-head:focus-visible {
 }
 
 .pill-button:hover:not(:disabled) {
-  background: rgba(10, 132, 255, 0.24);
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .pill-button:active:not(:disabled) {
