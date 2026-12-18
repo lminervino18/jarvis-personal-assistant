@@ -54,6 +54,7 @@ Firma armada el 2026-12-15 en el repositorio privado `jarvis-signing`:
 - Están como secretos del entorno `testflight`, que solo acepta la rama `main`. GitHub no permite aprobación por toque en un repositorio privado del plan gratis, y la decisión del 2026-12-11 tampoco la pide.
 - El workflow toma el archivo que deja el job `archive` de `ios.yml` en `main`, lo firma con `xcodebuild -exportArchive` en macOS y comprueba en cada parte la firma de distribución, el App Group, `get-task-allow` apagado y `aps-environment` de producción. Un job Linux verifica el SHA-256 del IPA firmado y lo sube con la API de App Store Connect.
 - Cada 30 minutos un job barato en Ubuntu busca una build nueva de `main` y consulta primero a Apple. Si la subida ya está procesándose, no reserva macOS ni vuelve a subirla; cuando Apple la completa, deja la etiqueta `testflight/<build>`.
+- GitHub corre ese programado cada 3 a 6 horas, no cada 30 minutos. Por eso, desde el 2026-12-18, el servidor de JARVIS revisa cada 5 minutos la última corrida de `ios.yml` en `main` y, apenas termina en verde, dispara la firma de ese commit con la conexión de GitHub del dueño (`build-chat/testflight-release.ts`). Manda cada corrida una sola vez. El permiso `repo` alcanza para disparar el workflow, pero no para cambiarlo. El programado queda como respaldo.
 - Todo lo que corre está escrito en el archivo del workflow. El token de GitHub de JARVIS tiene solo el permiso `repo`, sin `workflow`, así que puede leer ese repositorio pero no cambiar lo que se ejecuta con los secretos.
 
 Clave de App Store Connect (2026-12-15): el dueño no puede usar la web de App Store Connect, así que el titular hizo una clave de equipo con rol Developer en lugar de una individual. Una clave de equipo ve todas las apps de la cuenta, así que el workflow solo actúa sobre JARVIS y, antes de cada subida, pide un reporte financiero: si no recibe 403, la clave tiene más que el rol Developer y no se usa. `altool` y `xcodebuild` no aceptan claves individuales; la subida usa la API REST (`buildUploads`), que sirve para las dos.
@@ -118,7 +119,7 @@ push a main con apps/ios/** ─► CI compila sin firmar
 | Cambio | Ejemplo | Cómo llega |
 | --- | --- | --- |
 | Web o servidor | una pantalla, una herramienta | deploy de siempre; la app lo ve al recargar |
-| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila, macOS solo firma, Linux sube y comprueba el estado en Apple cada 30 minutos; TestFlight la instala |
+| Nativo | Swift, una extensión, `Info.plist` | versión nueva: CI compila; apenas pasa, el servidor manda a firmar en macOS, Linux la sube y Apple la procesa; TestFlight la instala. Del push al teléfono, entre media hora y una hora y pico |
 | Capacidad nueva | App Group, HealthKit | la empresa actualiza el App ID; después, versión nueva |
 | Contrato compartido | un campo nuevo de la pasarela | primero el servidor, compatible con versiones viejas; después, la app |
 
