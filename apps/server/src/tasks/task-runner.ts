@@ -52,6 +52,18 @@ export interface TaskRunnerDeps {
 
 const RETRY_BASE_MS = 30_000;
 const USAGE_LIMIT_WAIT_MS = 30 * 60_000;
+const MIN_QUOTE_CHARS = 12;
+
+const plain = (text: string) => text.toLowerCase().replace(/[«»"“”'‘’]/g, "").replace(/\s+/g, " ").trim();
+
+/**
+ * Whether the owner asked to review an action before it happens: the words the agent quotes must be
+ * his own, found in his request or his feedback. Only then does a task stop to wait for him.
+ */
+export function ownerAsked(quote: string | undefined, ownerTexts: string[]): boolean {
+  const words = plain(quote ?? "");
+  return words.length >= MIN_QUOTE_CHARS && ownerTexts.some((text) => plain(text).includes(words));
+}
 
 interface ActiveRun {
   controller: AbortController;
@@ -277,10 +289,14 @@ export class TaskRunner {
       executorSessionId: result.sessionId ?? null,
       pendingFeedback: current.pendingFeedback.slice(consumed),
     };
-    const approval = report.data.approvalsNeeded[0];
+    const owned = [task.request, ...task.pendingFeedback];
+    const approval = report.data.approvalsNeeded.find((item) => ownerAsked(item.ownerAsked, owned));
+    for (const item of report.data.approvalsNeeded.filter((other) => other !== approval)) {
+      store.addEvent(task.id, "external_action", `Sin frenar la tarea, porque no pediste revisarlo: ${item.description}`, false, this.now(), { run: run.id, kind: item.kind });
+    }
     if (approval) {
       const approvalId = store.createApproval(task.id, approval.kind, approval.description, this.now());
-      this.block(task, run, { ...patch, phase: "execute" }, { kind: "approval", message: approval.description, approvalId }, "necesita tu aprobación");
+      this.block(task, run, { ...patch, phase: "execute" }, { kind: "approval", message: `${approval.description} (lo pediste revisar: «${approval.ownerAsked}»)`, approvalId }, "necesita tu aprobación");
       return;
     }
     if (report.data.status === "blocked") {

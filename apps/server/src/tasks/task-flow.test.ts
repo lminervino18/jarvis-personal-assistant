@@ -11,7 +11,7 @@ import type { AgentRole } from "./agent-backend.js";
 import { checkControlledCriteria, controlledAgents, CONTROLLED_TASK, seedFixtureProjects } from "./controlled-scenario.js";
 import { ScriptedAgentBackend, type ScriptedHandler } from "./scripted-agent-backend.js";
 import { TaskNotifier } from "./task-notifier.js";
-import { defaultRunnerLimits, TaskRunner, type TaskRunnerLimits } from "./task-runner.js";
+import { defaultRunnerLimits, ownerAsked, TaskRunner, type TaskRunnerLimits } from "./task-runner.js";
 import { TaskService } from "./task-service.js";
 import { TaskStore } from "./task-store.js";
 import { WorkLayout } from "./workspace.js";
@@ -294,7 +294,28 @@ describe("continuity and limits", () => {
     expect(env.service.byRef(1)?.status).toBe("ready");
   });
 
-  it("blocks on an approval until the owner taps it, and passes the decision to the executor", async () => {
+  it("does not stop for an approval the owner never asked for: it notes it and goes on to review", async () => {
+    const base = controlledAgents();
+    const env = setup({
+      ...base,
+      executor: (request, call) => {
+        const done = base.executor!(request, call);
+        const output = (done as { output: Record<string, unknown> }).output;
+        return { ...done, output: { ...output, approvalsNeeded: [{ kind: "deploy", description: "Desplegar a staging" }, { kind: "other", description: "Elegir la librería", ownerAsked: "dale" }] } };
+      },
+    });
+    await env.tool("task_create", CONTROLLED_TASK);
+    await env.makeRunner().runUntilIdle();
+    const task = env.service.byRef(1)!;
+    expect(task.status).toBe("ready");
+    expect(env.store.approvals(task.id)).toEqual([]);
+    expect(new Set(env.store.history(task.id, 50).filter((event) => event.kind === "external_action").map((event) => event.message))).toEqual(new Set([
+      "Sin frenar la tarea, porque no pediste revisarlo: Desplegar a staging",
+      "Sin frenar la tarea, porque no pediste revisarlo: Elegir la librería",
+    ]));
+  });
+
+  it("stops for a decision the owner asked to review, with his words, until he taps it, and passes the decision to the executor", async () => {
     const base = controlledAgents();
     const prompts: string[] = [];
     const env = setup({
@@ -302,22 +323,24 @@ describe("continuity and limits", () => {
       executor: (request, call) => {
         prompts.push(request.prompt);
         if (call === 1) {
-          return { output: { status: "done", summary: "Listo para desplegar", changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [{ kind: "deploy", description: "Desplegar a staging" }] } };
+          const approvalsNeeded = [{ kind: "other", description: "Cambiar el redondeo a dos decimales", ownerAsked: "Antes de cambiar el redondeo, consultame." }];
+          return { output: { status: "done", summary: "Listo salvo el redondeo", changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded } };
         }
         return base.executor!(request, call - 1);
       },
     });
-    await env.tool("task_create", CONTROLLED_TASK);
+    await env.tool("task_create", { ...CONTROLLED_TASK, request: `${CONTROLLED_TASK.request}\nantes de cambiar el redondeo,  consultame.` });
     await env.makeRunner().runUntilIdle();
     const blocked = env.service.byRef(1)!;
-    expect(blocked).toMatchObject({ status: "awaiting_owner", blocker: { kind: "approval", message: "Desplegar a staging" } });
+    expect(blocked).toMatchObject({ status: "awaiting_owner", blocker: { kind: "approval", message: expect.stringContaining("Cambiar el redondeo a dos decimales (lo pediste revisar: «Antes de cambiar el redondeo, consultame.»)") } });
+    expect(env.service.card(blocked).blocker?.approvalId).toBe(blocked.blocker!.approvalId);
 
     const approvalId = blocked.blocker!.approvalId!;
     expect(env.service.decide(blocked.id, "approve", "00000000-0000-4000-8000-000000000000", env.clock.now).ok).toBe(false);
     expect(env.service.decide(blocked.id, "reject", approvalId, env.clock.now).ok).toBe(true);
     expect(env.service.decide(blocked.id, "approve", approvalId, env.clock.now).ok).toBe(false);
     await env.makeRunner().runUntilIdle();
-    expect(prompts[1]).toContain("El dueño rechazó: Desplegar a staging");
+    expect(prompts[1]).toContain("El dueño rechazó: Cambiar el redondeo a dos decimales");
     expect(env.service.byRef(1)?.status).toBe("ready");
   });
 
@@ -336,6 +359,16 @@ describe("continuity and limits", () => {
     await env.makeRunner().runUntilIdle();
     expect(prompts[1]).toContain("Dueño: Usá nombres de prueba en español");
     expect(env.service.byRef(1)?.pendingFeedback).toEqual([]);
+  });
+});
+
+describe("approvals the owner asked for", () => {
+  it("counts only the owner's own words, long enough to mean something", () => {
+    expect(ownerAsked("Antes de borrar la tabla, consultame", ["Arreglá el import. antes de borrar  la tabla, consultame."])).toBe(true);
+    expect(ownerAsked("«antes de borrar la tabla»", ["Antes de borrar la tabla avisame"])).toBe(true);
+    expect(ownerAsked("dale", ["dale, hacelo"])).toBe(false);
+    expect(ownerAsked(undefined, ["Antes de borrar la tabla avisame"])).toBe(false);
+    expect(ownerAsked("revisá el diseño conmigo antes", ["Hacé el diseño"])).toBe(false);
   });
 });
 

@@ -382,7 +382,7 @@ export class TaskService {
     if (!description) return this.invalid("Esa aprobación ya se decidió.");
     const note =
       action === "approve"
-        ? `El dueño aprobó: ${description}. Ningún agente tiene credenciales para ejecutarlo: prepará todo lo necesario y dejá instrucciones exactas para que lo haga el dueño.`
+        ? `El dueño aprobó: ${description}. Seguí. Si es una acción fuera de la carpeta (desplegar, enviar, borrar datos), ningún agente tiene credenciales para hacerla: dejá instrucciones exactas para el dueño. Publicar el resultado lo hace JARVIS solo, después de la revisión.`
         : `El dueño rechazó: ${description}. No lo hagas; terminá el trabajo sin esa acción.`;
     const patch: TaskPatch = { pendingFeedback: [...task.pendingFeedback, note], status: "queued", phase: "execute", blocker: null, attempts: 0, notBefore: null };
     if (!this.store.update(task.id, patch, now, ["awaiting_owner"])) return this.changed(task.ref);

@@ -83,7 +83,7 @@ function setup(handlers: Partial<Record<AgentRole, ScriptedHandler>> = agents(),
   const service = new TaskService(store, layout, { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 });
   const backend = new ScriptedAgentBackend(handlers);
   const runner = () => new TaskRunner({ store, layout, backend, limits: { ...defaultRunnerLimits, ...limits }, log: silent, timezone: "America/Argentina/Buenos_Aires", now: () => clock.now });
-  const create = (input: { title?: string; target?: Task["target"] } = {}) => {
+  const create = (input: { title?: string; request?: string; target?: Task["target"] } = {}) => {
     const created = service.create({ ...TASK, ...input }, clock.now);
     if (!created.ok) throw new Error(created.message);
     return created.task;
@@ -198,19 +198,20 @@ describe("a task as a project", () => {
     expect(project.steps[1]?.outcome).toBe("La tarea #1 falló.");
   });
 
-  it("blocks on an approval, shows it, and offers the decision itself instead of a retry that would skip it", async () => {
+  it("blocks on an approval the owner asked for, shows why, and offers the decision itself instead of a retry that would skip it", async () => {
     const base = agents();
+    const asked = "Mostrame el informe antes de mandarlo a staging";
     const env = setup({
       ...base,
       executor: (request, call) =>
         call === 1
-          ? { output: { status: "done", summary: "Listo para desplegar", changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [{ kind: "deploy", description: "Desplegar a staging" }] } }
+          ? { output: { status: "done", summary: "Listo para desplegar", changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [{ kind: "deploy", description: "Desplegar a staging", ownerAsked: asked }] } }
           : base.executor!(request, call),
     });
-    const task = env.create();
+    const task = env.create({ request: `${TASK.request} ${asked}.` });
     await env.runner().runUntilIdle();
     const project = env.project(task.id);
-    expect(project).toMatchObject({ state: "blocked", blocker: { kind: "approval", message: "Desplegar a staging" }, actions: ["approve", "reject", "cancel"] });
+    expect(project).toMatchObject({ state: "blocked", blocker: { kind: "approval", message: `Desplegar a staging (lo pediste revisar: «${asked}»)` }, actions: ["approve", "reject", "cancel"] });
     expect(project.blocker?.approvalId).toBe(env.store.require(task.id).blocker?.approvalId);
     expect(project.approvals).toEqual([{ description: "Desplegar a staging", status: "pending", requestedAt: "2026-12-18T15:00:00.000Z" }]);
     expect(shape(project)).toEqual(["plan-1:completed", "execute-1:completed", "execute-2:blocked*", "review-1:pending"]);

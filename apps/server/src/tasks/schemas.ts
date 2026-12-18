@@ -28,7 +28,15 @@ export const ExecutionReport = z.object({
   deliverables: z.array(z.object({ path: Short, description: Short })).max(20),
   criteria: z.array(z.object({ id: z.string().max(10), status: z.enum(["met", "not_met", "unsure"]), evidence: Short })).max(12),
   questions: z.array(Short).max(5),
-  approvalsNeeded: z.array(z.object({ kind: z.enum(["deploy", "publish", "delete", "send", "production", "other"]), description: Short })).max(3),
+  approvalsNeeded: z
+    .array(
+      z.object({
+        kind: z.enum(["deploy", "publish", "delete", "send", "production", "other"]),
+        description: Short,
+        ownerAsked: Short.optional().describe("The owner's own words asking to review this before it happens, copied from the request or his feedback. Without them the task does not stop."),
+      }),
+    )
+    .max(3),
   commitTitle: z.string().max(100).optional().describe("Only when the project context asks for it: a one-line Conventional Commit title in English."),
   destination: z
     .object({ to: z.enum(["base", "pull_request"]), reason: Short })
