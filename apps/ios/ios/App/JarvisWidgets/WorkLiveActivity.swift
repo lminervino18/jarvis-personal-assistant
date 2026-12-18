@@ -113,6 +113,7 @@ private struct WorkSymbol: View {
 private extension WorkActivityAttributes {
     var link: URL? {
         switch kind {
+        case "task": URL(string: "jarvis:///proyectos")
         case "app": URL(string: "jarvis:///creaciones")
         default: URL(string: "jarvis:///")
         }
