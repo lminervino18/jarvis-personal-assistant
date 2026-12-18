@@ -294,6 +294,19 @@ export class MediaQueue {
     return link ? this.insert({ source: "link", target: link.url, site: link.site, ...common }) : undefined;
   }
 
+  /** The plain download of this same link and format asked for since `since`, unless it failed or was cancelled. */
+  recentDownload(url: string, format: MediaFormat, since: Date): MediaJob | undefined {
+    const link = siteOf(url);
+    if (!link) return undefined;
+    const row = this.deps.db
+      .prepare(
+        `SELECT * FROM media_jobs WHERE source = 'link' AND target = ? AND format = ? AND edit_json IS NULL AND send_json IS NULL AND drive_json IS NULL
+           AND status IN ('queued', 'running', 'done') AND created_at > ? ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(link.url, format, since.toISOString()) as Row | undefined;
+    return row ? toJob(row) : undefined;
+  }
+
   get(id: string): MediaJob | undefined {
     const row = this.deps.db.prepare("SELECT * FROM media_jobs WHERE id = ?").get(id) as Row | undefined;
     return row ? toJob(row) : undefined;

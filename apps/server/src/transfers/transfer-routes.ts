@@ -13,6 +13,7 @@ import type { Db } from "../db/database.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
 import { safeFileName } from "../tasks/workspace.js";
 import { Outbox } from "../worker/outbox.js";
+import { currentDownloadCard } from "../downloads/download-card.js";
 import type { MediaChoices } from "../downloads/media-choices.js";
 import type { MediaJob, MediaQueue } from "../downloads/media-queue.js";
 import { previewKind, type PreviewSize, type TransferPreviews } from "./transfer-previews.js";
@@ -361,6 +362,13 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     if (outcome.ok) return { card: deps.choices.card(outcome.choice) };
     const status = { not_found: 404, expired: 410, chosen: 409, failed: 500 }[outcome.reason];
     return reply.code(status).send({ error: outcome.reason, ...(outcome.choice ? { card: deps.choices.card(outcome.choice) } : {}) });
+  });
+
+  app.get("/api/transfers/downloads/:id", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const card = params.success && deps.media ? currentDownloadCard(deps.media, store, params.data.id, now()) : undefined;
+    return card ?? reply.code(404).send({ error: "not_found" });
   });
 
   app.delete("/api/transfers/downloads/:id", async (request, reply) => {

@@ -40,6 +40,7 @@ import { MediaConverter } from "./downloads/media-converter.js";
 import { MediaDownloader } from "./downloads/media-downloader.js";
 import { safeFetch } from "./web/safe-fetch.js";
 import { WebReader } from "./web/web-reader.js";
+import { currentDownloadCard } from "./downloads/download-card.js";
 import { MediaChoices } from "./downloads/media-choices.js";
 import { MediaQueue } from "./downloads/media-queue.js";
 import { BeelupSource } from "./downloads/beelup.js";
@@ -752,6 +753,7 @@ const app = await buildApp({
       const choice = mediaChoices.get(card.choiceId);
       return choice ? mediaChoices.card(choice) : card;
     }
+    if (card.kind === "download" && media) return currentDownloadCard(media, transfers, card.jobId, new Date()) ?? card;
     return card;
   },
   speaker,
