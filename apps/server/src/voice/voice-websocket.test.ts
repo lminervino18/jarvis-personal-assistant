@@ -420,6 +420,25 @@ describe("voice over the WebSocket with fixture providers", () => {
     expect(client.messages.filter((m) => m.type === "audio.end")).toHaveLength(1);
   });
 
+  it("drops a turn the owner cancels while it is being transcribed, so its late transcript starts nothing", async () => {
+    const stt = new FixtureStt({ transcript: "Mandale a Juan que llego tarde.", latencyMs: 300 });
+    const scripted = new ScriptedRuntime(() => ({ text: "No debería correr." }));
+    const { db, port } = await startServer({}, undefined, { stt, runtime: scripted });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.begin(conversationId, turnId);
+    client.sendFrames(turnId, 1);
+    client.send({ type: "audio.end", turnId, reason: "manual" });
+    await client.waitFor("state", (m) => m.state === "transcribing" && m.turnId === turnId);
+    client.send({ type: "turn.cancel", turnId, reason: "user_stop" });
+    await client.waitFor("state", (m) => m.state === "idle" && client.messages.indexOf(m) > client.messages.findIndex((t) => t.type === "state" && t.state === "transcribing"));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(client.messages.some((m) => m.type === "transcript" && m.turnId === turnId)).toBe(false);
+    expect(scripted.calls).toHaveLength(0);
+    expect(db.prepare("SELECT count(*) FROM turns WHERE id = ?").pluck().get(turnId)).toBe(0);
+  });
+
   it("keeps thinking when the owner only makes noise before the reply", async () => {
     const transcripts = ["qué tengo mañana", "mmm"];
     const stt: SpeechToTextService = {

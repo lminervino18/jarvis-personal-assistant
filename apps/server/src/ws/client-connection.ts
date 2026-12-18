@@ -146,6 +146,8 @@ export class ClientConnection implements Subscriber {
   private inCall = false;
   private call?: Omit<CallSummary, "endedAt" | "endReason">;
   private readonly captures = new Map<string, Capture>();
+  /** Captures that ended and wait for their transcript, so a cancel still reaches them. */
+  private readonly transcribing = new Map<string, Capture>();
   private readonly helloTimer: NodeJS.Timeout;
   private readonly reauthTimer: NodeJS.Timeout;
   private readonly build?: BuildChannel;
@@ -286,9 +288,10 @@ export class ClientConnection implements Subscriber {
       case "audio.resume":
         return this.onAudioResume(message.turnId);
       case "turn.cancel": {
-        const capture = this.captures.get(message.turnId);
+        const capture = this.captures.get(message.turnId) ?? this.transcribing.get(message.turnId);
         if (capture) {
           this.captures.delete(message.turnId);
+          this.transcribing.delete(message.turnId);
           clearTimeout(capture.timer);
           capture.controller.abort();
           capture.capture.cancel();
@@ -743,6 +746,7 @@ export class ClientConnection implements Subscriber {
     if (capture.dictation) return this.finishDictation(turnId, capture);
     const inputEndedAt = performance.now();
     if (!capture.provisional) this.send({ type: "state", state: "transcribing", turnId });
+    this.transcribing.set(turnId, capture);
     let transcript;
     try {
       transcript = (await ready) ?? (await capture.capture.finish());
@@ -753,6 +757,8 @@ export class ClientConnection implements Subscriber {
       this.send({ type: "error", code: "stt_failed", message: "No pude transcribir el audio. Probá de nuevo o escribime.", turnId, retryable: true });
       this.send({ type: "state", state: "idle" });
       return;
+    } finally {
+      this.transcribing.delete(turnId);
     }
     if (capture.controller.signal.aborted) return;
     const text = isStockPhrase(transcript.text) ? "" : transcript.text.trim();

@@ -65,6 +65,10 @@ Speech that starts while the reply plays is a candidate, not an interruption:
 
 Lowering the reply also lowers its echo, so residual echo rarely survives as a candidate, while the owner's voice does. The stop button still cuts everything at once.
 
+What an interruption discards, and the tests that cover it (`voice-websocket.test.ts`, `reply-speaker.test.ts`, `orchestrator.test.ts`):
+- **Audio.** The speaker aborts its synthesis and writes nothing after the cancel; the phone drops frames of a cancelled turn by its id.
+- **Transcripts.** A pause's checkpoint answers only its own pause; a resume or a cancel makes a late one count for nothing. Since 2026-12-18 a cancel also reaches a turn whose final transcript is still on its way (hanging up while it says «Transcribiendo»); before, that transcript started the turn anyway.
+
 ## The owner's voice (removed 2026-12-18)
 
 The CAM++ voiceprint (enrollment at `/voz`, `sherpa-onnx-node`, `SPEAKER_THRESHOLD`) dropped real utterances under its threshold, ran on the server's event loop and kept the phone from stopping a reply on its own. The owner decided to remove it: there is no enrollment, no speaker model in the image and no `speakerCheck` capability. Voice activity detection, backchannels, barge-in candidates and the 15 s / 45 s limits on continuous speech stay. The old recordings and `voiceprint.json` in `DATA_DIR/voice` are no longer read; deleting them is a manual step.
