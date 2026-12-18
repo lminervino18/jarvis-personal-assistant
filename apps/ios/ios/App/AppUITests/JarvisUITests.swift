@@ -6,7 +6,7 @@ final class JarvisUITests: XCTestCase {
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-    private let sections = ["Agenda", "Archivos", "Creaciones", "Trabajo", "Construir"]
+    private let sections = ["Agenda", "Archivos", "Creaciones", "Construir"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
