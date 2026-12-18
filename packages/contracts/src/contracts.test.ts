@@ -46,6 +46,17 @@ describe("protocol", () => {
     expect(ClientMessage.safeParse({ type: "build.request", text: "a".repeat(12_000) }).success).toBe(true);
   });
 
+  it("addresses Construir sessions and still takes what older clients send", () => {
+    expect(ClientMessage.safeParse({ type: "build.list" }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.list", sessions: true, sessionId: "main" }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.request", text: "hola", sessionId: "../x" }).success).toBe(false);
+    expect(ClientMessage.safeParse({ type: "build.session", action: "rename", sessionId: "main", name: "  Botones  " }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.session", action: "delete", sessionId: "main" }).success).toBe(false);
+    expect(ClientMessage.safeParse({ type: "build.view", sessionId: null }).success).toBe(true);
+    const tool = { id: 3, role: "tool", text: "pnpm check", at: "2026-12-18T10:00:00Z", tool: { name: "Bash", status: "error", output: "1 failed" } };
+    expect(ServerMessage.safeParse({ type: "build.update", seq: 1, sessionId: "main", messages: [tool], state: { status: "thinking", steps: [] } }).success).toBe(true);
+  });
+
   it("does not let the server emit client-owned states", () => {
     expect(ServerMessage.safeParse({ type: "state", seq: 1, state: "thinking" }).success).toBe(true);
     expect(ServerMessage.safeParse({ type: "state", seq: 1, state: "listening" }).success).toBe(false);

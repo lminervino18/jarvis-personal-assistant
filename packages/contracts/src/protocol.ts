@@ -184,38 +184,108 @@ export const InvoiceIssueMessage = z.object({
   hash: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-/** Opens or refreshes Construir: the server answers with `build.chat`. */
-export const BuildListMessage = z.object({ type: z.literal("build.list") });
+/** A Construir session: one Claude Code conversation with its own copy of a project. */
+export const BuildSessionId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
-/** A change the owner wants in JARVIS itself; it becomes a task on the jarvis project without going through the model. */
-export const BuildRequestMessage = z.object({ type: z.literal("build.request"), text: z.string().trim().min(1).max(MAX_TEXT_CHARS), attachmentIds: z.array(z.uuid()).max(10).optional() });
+/**
+ * Opens or refreshes Construir: the server answers with `build.chat`. With `sessions`, the client
+ * understands sessions and gets `sessionId` (the one asked for, or the latest); without it, the
+ * answer has the shape older clients know.
+ */
+export const BuildListMessage = z.object({ type: z.literal("build.list"), sessions: z.boolean().optional(), sessionId: BuildSessionId.optional() });
 
-/** Stops what the Construir agent is doing right now. */
-export const BuildStopMessage = z.object({ type: z.literal("build.stop") });
+/** What the owner writes to a Construir session; without `sessionId` it goes to the latest one. */
+export const BuildRequestMessage = z.object({
+  type: z.literal("build.request"),
+  text: z.string().trim().min(1).max(MAX_TEXT_CHARS),
+  attachmentIds: z.array(z.uuid()).max(10).optional(),
+  sessionId: BuildSessionId.optional(),
+});
 
-/** One line of the Construir conversation. */
+/** Interrupts the turn a session is running; without `sessionId`, every session that is working. */
+export const BuildStopMessage = z.object({ type: z.literal("build.stop"), sessionId: BuildSessionId.optional() });
+
+/**
+ * Manages Construir sessions: `create` (optional `name` and `project`), `rename` (`sessionId`, `name`),
+ * `end` (stops it and archives its copy) and `retry` (after an error). Closing a tab never reaches the server.
+ */
+export const BuildSessionMessage = z.object({
+  type: z.literal("build.session"),
+  action: z.enum(["create", "rename", "end", "retry"]),
+  sessionId: BuildSessionId.optional(),
+  name: z.string().trim().min(1).max(60).optional(),
+  project: z.string().regex(/^[a-z0-9-]{1,64}$/).optional(),
+});
+
+/** Which session the owner is looking at, so its notifications stay quiet; `null` once Construir is hidden. */
+export const BuildViewMessage = z.object({ type: z.literal("build.view"), sessionId: BuildSessionId.nullable() });
+
+/** What one tool call of the agent did: its name, a short summary of what it touched, and how it ended. */
+export const BuildToolEvent = z.object({
+  name: z.string().max(80),
+  status: z.enum(["running", "ok", "error"]),
+  /** The path, command or search, cut short. */
+  input: z.string().max(400).optional(),
+  /** The end of what a command printed, or the error, cut short. */
+  output: z.string().max(6000).optional(),
+  files: z.array(z.string().max(300)).max(60).optional(),
+});
+export type BuildToolEvent = z.infer<typeof BuildToolEvent>;
+
+/** One line of the Construir conversation; `tool` lines are the agent's activity. */
 export const BuildChatMessage = z.object({
   id: z.number().int(),
-  role: z.enum(["owner", "assistant"]),
+  role: z.enum(["owner", "assistant", "tool"]),
   text: z.string().max(60_000),
   at: z.string(),
   files: z.array(z.string().max(200)).max(10).optional(),
   /** Answers the agent offers when it asks something; the owner may also write their own. */
   options: z.array(z.string().max(120)).max(4).optional(),
+  tool: BuildToolEvent.optional(),
 });
 export type BuildChatMessage = z.infer<typeof BuildChatMessage>;
 
+/**
+ * Where a session is: `thinking` answers or reads, `working` changes code (real work), `queued` waits
+ * for a free slot, `asking` waits for the owner's answer, `waiting` for a plan or provider, `error`
+ * needs the owner's retry. Clients that do not send `sessions` only get idle, working, waiting and offline.
+ */
+export const BuildSessionStatus = z.enum(["idle", "queued", "thinking", "working", "asking", "waiting", "error", "offline"]);
+export type BuildSessionStatus = z.infer<typeof BuildSessionStatus>;
+
 /** Where the Construir agent is: its steps (the progress bar), what it is doing and how a publication goes. */
 export const BuildChatState = z.object({
-  status: z.enum(["idle", "working", "waiting", "offline"]),
+  status: BuildSessionStatus,
   activity: z.string().max(200).optional(),
   steps: z.array(z.object({ text: z.string().max(200), status: z.enum(["pending", "in_progress", "completed"]) })).max(60),
   resumeAt: z.string().optional(),
   publication: z
     .object({ status: z.enum(["queued", "running", "published", "failed"]), step: z.string().max(40).optional(), title: z.string().max(100) })
     .optional(),
+  /** Why a session stopped with an error, in the owner's words. */
+  error: z.string().max(300).optional(),
+  /** The current request changed code, so it is real work and not a question. */
+  work: z.boolean().optional(),
 });
 export type BuildChatState = z.infer<typeof BuildChatState>;
+
+/** A session as its tab shows it. */
+export const BuildSessionSummary = z.object({
+  id: BuildSessionId,
+  name: z.string().max(60),
+  project: z.string().max(64),
+  status: BuildSessionStatus,
+  activity: z.string().max(200).optional(),
+  work: z.boolean(),
+  publishing: z.boolean().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type BuildSessionSummary = z.infer<typeof BuildSessionSummary>;
+
+/** A project a session can work on. */
+export const BuildProject = z.object({ id: z.string().max(64), name: z.string().max(160) });
+export type BuildProject = z.infer<typeof BuildProject>;
 
 const Pixels = z.number().int().min(0).max(10_000);
 
@@ -282,6 +352,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BuildListMessage,
   BuildRequestMessage,
   BuildStopMessage,
+  BuildSessionMessage,
+  BuildViewMessage,
   ClientViewportMessage,
   ClientAudioMessage,
   WarmMessage,
@@ -402,9 +474,23 @@ export const ServerMessage = z.discriminatedUnion("type", [
     code: z.string(),
     message: z.string(),
   }),
-  ServerBase.extend({ type: z.literal("build.chat"), messages: z.array(BuildChatMessage).max(300), state: BuildChatState }),
+  /** One Construir session in full, with the list of sessions and projects when the client asked with `sessions`. */
+  ServerBase.extend({
+    type: z.literal("build.chat"),
+    sessionId: BuildSessionId.optional(),
+    sessions: z.array(BuildSessionSummary).max(40).optional(),
+    projects: z.array(BuildProject).max(30).optional(),
+    messages: z.array(BuildChatMessage).max(600),
+    state: BuildChatState,
+  }),
   /** What changed in Construir since the last `build.chat` or `build.update`: messages are replaced by id. */
-  ServerBase.extend({ type: z.literal("build.update"), messages: z.array(BuildChatMessage).max(300), state: BuildChatState }),
+  ServerBase.extend({
+    type: z.literal("build.update"),
+    sessionId: BuildSessionId.optional(),
+    sessions: z.array(BuildSessionSummary).max(40).optional(),
+    messages: z.array(BuildChatMessage).max(600),
+    state: BuildChatState,
+  }),
   ServerBase.extend({ type: z.literal("pong"), t: z.number() }),
   ServerBase.extend({ type: z.literal("phone.action"), id: Id, kind: PhoneActionKind, payload: PhoneValues }),
 ]);
