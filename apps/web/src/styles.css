@@ -4166,74 +4166,13 @@ button.activity-head:focus-visible {
   gap: 16px;
 }
 
-.work-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 10px;
-}
-
-.work-summary > div {
-  display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--grouped);
-}
-
-.work-summary span {
-  color: var(--secondary);
-  font-size: 13px;
-}
-
-.work-summary strong {
-  font-size: 17px;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-
-.work-columns {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(250px, 1fr);
-  gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  padding-bottom: 6px;
-  -webkit-overflow-scrolling: touch;
-}
-
-.work-column {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.04);
-  scroll-snap-align: start;
-}
-
-.work-column h3 {
-  display: flex;
-  justify-content: space-between;
-  margin: 2px 4px;
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.work-column h3 span,
 .work-empty {
+  margin: 0 4px 4px;
   color: var(--tertiary);
   font-size: 13px;
   font-weight: 500;
 }
 
-.work-empty {
-  margin: 0 4px 4px;
-}
-
-.work-column ul,
 .work-day ul {
   display: grid;
   gap: 8px;
@@ -4242,101 +4181,10 @@ button.activity-head:focus-visible {
   list-style: none;
 }
 
-.work-card {
-  border-radius: 14px;
-  background: var(--grouped);
-}
-
-.work-card[data-open="true"] {
-  background: var(--fill);
-}
-
-.work-card-head {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 12px;
-  border: 0;
-  background: none;
-  color: var(--label);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.work-card-head strong {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.work-card-head span {
-  color: var(--secondary);
-  font-size: 13px;
-}
-
-.work-card-head .work-card-meeting {
-  color: var(--cyan);
-}
-
-.work-card-body {
-  display: grid;
-  gap: 10px;
-  padding: 0 12px 12px;
-  font-size: 14px;
-}
-
-.work-card-body p {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-.work-card-reason {
-  color: var(--secondary);
-}
-
-.work-card-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-}
-
-.work-card-links a,
 .work-event a {
   color: var(--accent);
   font-weight: 600;
   text-decoration: none;
-}
-
-.work-proposal {
-  display: grid;
-  gap: 6px;
-  padding: 10px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.22);
-}
-
-.work-proposal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--secondary);
-  font-size: 13px;
-}
-
-.work-proposal p {
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.work-chips,
-.work-ask-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
 }
 
 .work-chip {
@@ -4350,45 +4198,6 @@ button.activity-head:focus-visible {
   font-size: 13px;
   font-weight: 560;
   cursor: pointer;
-}
-
-.work-chip:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.work-chip-primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: #fff;
-}
-
-.work-chip-lost {
-  color: var(--red);
-}
-
-.work-ask {
-  display: grid;
-  gap: 8px;
-}
-
-.work-ask label {
-  display: grid;
-  gap: 6px;
-  color: var(--secondary);
-  font-size: 13px;
-}
-
-.work-ask input {
-  min-height: 40px;
-  padding: 0 12px;
-  border: 0.5px solid var(--glass-edge);
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.25);
-  color: var(--label);
-  font: inherit;
-  font-size: 16px;
-  color-scheme: dark;
 }
 
 .work-week {
@@ -4450,14 +4259,6 @@ button.activity-head:focus-visible {
 .work-event-title {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.work-card-send {
-  padding: 0 12px 12px;
-}
-
-.work-card-send .work-chip {
-  width: 100%;
 }
 
 .ai-priority {
@@ -5088,9 +4889,6 @@ button.activity-head:focus-visible {
   line-height: 1.4;
 }
 
-.work-summary > div,
-.work-column,
-.work-card,
 .transfer-drop,
 .transfer-upload,
 .transfer-download,
@@ -5100,14 +4898,6 @@ button.activity-head:focus-visible {
   border-radius: 20px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.04));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.work-card {
-  border-radius: 16px;
-}
-
-.work-card[data-open="true"] {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.06));
 }
 
 .transfer-drop {
@@ -5122,7 +4912,6 @@ button.activity-head:focus-visible {
 
 .transfer-download h3,
 .transfer-links h3,
-.work-column h3,
 .work-day h3 {
   color: var(--secondary);
   font-size: 13px;
@@ -5134,11 +4923,6 @@ button.activity-head:focus-visible {
 .work-chip,
 .button {
   border-radius: 999px;
-}
-
-.work-summary strong {
-  font-size: 19px;
-  letter-spacing: -0.01em;
 }
 
 @media (max-width: 459px) {

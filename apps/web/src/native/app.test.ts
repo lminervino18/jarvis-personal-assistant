@@ -111,9 +111,9 @@ describe("notification taps in the app", () => {
     vi.runAllTimers();
     expect([first, second]).toEqual([["/agenda"], ["/agenda"]]);
     stopSecond();
-    emit({ url: "/trabajo" });
+    emit({ url: "/creaciones" });
     await vi.runAllTimersAsync();
-    expect([first, second]).toEqual([["/agenda", "/trabajo"], ["/agenda"]]);
+    expect([first, second]).toEqual([["/agenda", "/creaciones"], ["/agenda"]]);
     stopFirst();
     vi.useRealTimers();
   });

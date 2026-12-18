@@ -507,7 +507,7 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null, initialA
       {snapshot ? (
         <>
           <PriorityCard title="Charla" caption="Chat, voz, WhatsApp y resúmenes" kind="chat" snapshot={snapshot} visual={visual} busy={saving} onChoose={(id) => choose("chat", id)} />
-          <PriorityCard title="Construir" caption="Construir, apps, tareas, páginas y mails a clientes" kind="build" snapshot={snapshot} visual={visual} busy={saving} onChoose={(id) => choose("build", id)} />
+          <PriorityCard title="Construir" caption="Construir, apps, tareas y páginas" kind="build" snapshot={snapshot} visual={visual} busy={saving} onChoose={(id) => choose("build", id)} />
         </>
       ) : (
         <div className="ai-card ai-priority">

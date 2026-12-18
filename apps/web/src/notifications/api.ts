@@ -1,5 +1,5 @@
 export type NotificationLevel = "sound" | "quiet" | "off";
-export type NotificationCategory = "approvals" | "reminders" | "whatsapp" | "leads" | "agents" | "creations" | "downloads" | "server" | "studies";
+export type NotificationCategory = "approvals" | "reminders" | "whatsapp" | "agents" | "creations" | "downloads" | "server" | "studies";
 export type NotificationLevels = Record<NotificationCategory, NotificationLevel>;
 
 /** How the owner set each category to arrive; null when the server could not be reached. */

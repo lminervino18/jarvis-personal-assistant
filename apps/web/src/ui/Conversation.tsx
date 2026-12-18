@@ -13,7 +13,6 @@ import { SectionDrawer } from "./SectionDrawer.js";
 import { SectionNav, type Section } from "./SectionNav.js";
 import { Settings, SettingsSheet } from "./SettingsSheet.js";
 import { PublicationsScreen } from "./PublicationsScreen.js";
-import { WorkScreen } from "./WorkScreen.js";
 import { AgendaScreen } from "./AgendaScreen.js";
 import { TransfersScreen } from "./TransfersScreen.js";
 import { VoiceTraining } from "./VoiceTraining.js";
@@ -27,7 +26,7 @@ interface Props {
   demo?: boolean;
 }
 
-type Panel = "jarvis" | "agenda" | "build" | "settings" | "voice" | "transfers" | "publications" | "work";
+type Panel = "jarvis" | "agenda" | "build" | "settings" | "voice" | "transfers" | "publications";
 
 /** Hides the iPhone keyboard before a panel or the sections cover the composer. */
 function dismissKeyboard(): void {
@@ -40,7 +39,7 @@ const PANEL_PATHS: Record<string, Panel> = {
   "/transferencias": "transfers",
   "/creaciones": "publications",
   "/publicaciones": "publications",
-  "/trabajo": "work",
+  "/trabajo": "jarvis",
   "/agenda": "agenda",
   "/construir": "build",
 };
@@ -88,6 +87,9 @@ export function Conversation({ session, onLogout, demo }: Props) {
   const composerHeight = useElementHeight(dock, COMPOSER_FALLBACK_PX);
   const [panel, setPanel] = useState<Panel>(() => PANEL_PATHS[window.location.pathname] ?? "jarvis");
   const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    if (PANEL_PATHS[window.location.pathname] === "jarvis") window.history.replaceState(null, "", "/");
+  }, []);
   const refreshBuild = useCallback(() => session.refreshBuild(), [session]);
   useEffect(() => {
     const open = (url: unknown) => {
@@ -202,7 +204,6 @@ export function Conversation({ session, onLogout, demo }: Props) {
 
   const transfers = (embedded: boolean) => <TransfersScreen embedded={embedded} onClose={closePanel} />;
   const publications = (embedded: boolean) => <PublicationsScreen embedded={embedded} onClose={closePanel} />;
-  const work = (embedded: boolean) => <WorkScreen embedded={embedded} onClose={closePanel} />;
   const agenda = (embedded: boolean) => <AgendaScreen embedded={embedded} onClose={closePanel} />;
 
   const chat = (
@@ -247,7 +248,6 @@ export function Conversation({ session, onLogout, demo }: Props) {
           {panel === "voice" && voice(true)}
           {panel === "transfers" && transfers(true)}
           {panel === "publications" && publications(true)}
-          {panel === "work" && work(true)}
           {panel === "agenda" && agenda(true)}
           {panel === "settings" && (
             <section className="settings-page" aria-labelledby="settings-page-title">
@@ -299,7 +299,6 @@ export function Conversation({ session, onLogout, demo }: Props) {
       {panel === "voice" && voice(false)}
       {panel === "transfers" && transfers(false)}
       {panel === "publications" && publications(false)}
-      {panel === "work" && work(false)}
       {panel === "agenda" && agenda(false)}
       <SectionDrawer enabled={!snapshot.callActive} open={drawer && !snapshot.callActive} onOpenChange={showDrawer}>
         {sections}

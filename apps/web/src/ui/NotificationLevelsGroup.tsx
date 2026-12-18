@@ -6,7 +6,6 @@ const CATEGORIES: { id: NotificationCategory; name: string; hint: string }[] = [
   { id: "approvals", name: "Aprobaciones", hint: "Algo espera tu OK" },
   { id: "reminders", name: "Recordatorios", hint: "Los que me pediste" },
   { id: "whatsapp", name: "WhatsApp", hint: "Tus chats y el vínculo" },
-  { id: "leads", name: "Clientes", hint: "Pedidos que encajan con vos" },
   { id: "agents", name: "Agentes", hint: "Tareas en segundo plano" },
   { id: "creations", name: "Creaciones", hint: "Imágenes, videos, páginas y apps" },
   { id: "downloads", name: "Descargas", hint: "Descargas, Drive y archivos" },
