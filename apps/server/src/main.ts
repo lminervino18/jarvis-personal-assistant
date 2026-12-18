@@ -21,6 +21,7 @@ import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore, registerNotifica
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { saveBuildFiles } from "./build-chat/build-files.js";
 import { iosRecovery } from "./build-chat/ios-recovery.js";
+import { testflightRelease } from "./build-chat/testflight-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { SpeakerCheck, sherpaEmbedder } from "./voice/speaker-check.js";
 import { CallLog } from "./voice/call-log.js";
@@ -292,6 +293,16 @@ if (workDb && buildChat && config.tasks?.publish && config.env === "production")
   const checkIos = () => void recover(new Date()).catch(() => logger.warn("iOS recovery check failed"));
   checkIos();
   setInterval(checkIos, 15 * 60_000).unref();
+  const release = testflightRelease(join(config.dataDir, "ios-testflight"), () => connections.accounts?.token("github"));
+  const sendToTestflight = () =>
+    void release()
+      .then((sent) => {
+        if (sent && sent.status < 300) logger.info({ build: sent.build }, "iOS build sent to TestFlight signing");
+        else if (sent) logger.warn({ build: sent.build, status: sent.status }, "GitHub refused to start the TestFlight signing");
+      })
+      .catch(() => logger.warn("TestFlight release check failed"));
+  sendToTestflight();
+  setInterval(sendToTestflight, 5 * 60_000).unref();
 }
 if (workLayout && connections.github && connections.accounts) {
   services.repoProjects = new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir });
