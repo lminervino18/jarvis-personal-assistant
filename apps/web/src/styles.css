@@ -1923,27 +1923,30 @@ button {
 .build-header {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(env(safe-area-inset-top) + 12px) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
-  border-bottom: 1px solid var(--separator);
+  padding: calc(env(safe-area-inset-top) + 12px) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
 }
 
 .build-header h2 {
   margin: 0;
-  font-size: 22px;
-  letter-spacing: -0.02em;
+  font-size: 28px;
+  letter-spacing: -0.03em;
 }
 
 .build-header p {
-  margin: 2px 0 0;
+  max-width: 48ch;
+  margin: 4px 0 0;
   color: var(--secondary);
   font-size: 14px;
+  line-height: 1.4;
 }
 
 .build-done {
+  flex: none;
   min-height: 44px;
+  margin-top: -3px;
   padding: 0 4px;
   border: 0;
   background: none;
@@ -5718,23 +5721,6 @@ button.activity-head:focus-visible {
 }
 
 /* Every screen shares one look: the same header, the same cards, the same small titles and buttons. */
-.build-header {
-  border-bottom: 0;
-  padding-bottom: 6px;
-}
-
-.build-header h2 {
-  font-size: 28px;
-  letter-spacing: -0.03em;
-}
-
-.build-header p {
-  max-width: 48ch;
-  margin-top: 4px;
-  font-size: 14px;
-  line-height: 1.4;
-}
-
 .transfer-drop,
 .transfer-upload,
 .transfer-download,
@@ -6029,6 +6015,11 @@ button.activity-head:focus-visible {
 
 .project-list .set-section {
   margin-top: 0;
+}
+
+.build-list > * + .project-list,
+.build-list > * + .project-banner {
+  margin-top: 12px;
 }
 
 .project .set-title small {
