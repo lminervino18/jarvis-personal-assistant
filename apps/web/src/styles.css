@@ -18,6 +18,22 @@
   --glass-edge: rgba(255, 255, 255, 0.16);
   --glass-shine: rgba(255, 255, 255, 0.34);
   --radius: 22px;
+  --tone-blue: #4aa3ff;
+  --tone-violet: #b58cff;
+  --tone-cyan: var(--jarvis);
+  --tone-orange: #ffa733;
+  --tone-green: #3ddc75;
+  --tone-red: #ff6961;
+  --tone-gray: #b4b4bd;
+  --surface: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.035));
+  --surface-raised: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
+  --surface-edge: rgba(255, 255, 255, 0.08);
+  --surface-shine: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --radius-xl: 24px;
+  --radius-lg: 20px;
+  --radius-md: 16px;
+  --radius-sm: 12px;
+  --radius-xs: 8px;
   --topbar-h: 64px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
@@ -4682,10 +4698,10 @@ button.activity-head:focus-visible {
   --tone: var(--accent);
   margin-top: 12px;
   overflow: hidden;
-  border: 0.5px solid rgba(255, 255, 255, 0.08);
-  border-radius: 24px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.035));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
   transition: border-color 0.25s ease, box-shadow 0.3s ease, background 0.25s ease;
 }
 
@@ -4693,28 +4709,87 @@ button.activity-head:focus-visible {
   margin-top: 4px;
 }
 
-.set-section[data-tone="violet"] {
-  --tone: #b58cff;
+[data-tone="violet"] {
+  --tone: var(--tone-violet);
 }
 
-.set-section[data-tone="cyan"] {
-  --tone: var(--jarvis);
+[data-tone="cyan"] {
+  --tone: var(--tone-cyan);
 }
 
-.set-section[data-tone="orange"] {
-  --tone: #ffa733;
+[data-tone="orange"] {
+  --tone: var(--tone-orange);
 }
 
-.set-section[data-tone="green"] {
-  --tone: #3ddc75;
+[data-tone="green"] {
+  --tone: var(--tone-green);
 }
 
-.set-section[data-tone="blue"] {
-  --tone: #4aa3ff;
+[data-tone="blue"] {
+  --tone: var(--tone-blue);
 }
 
-.set-section[data-tone="gray"] {
-  --tone: #b4b4bd;
+[data-tone="red"] {
+  --tone: var(--tone-red);
+}
+
+[data-tone="gray"] {
+  --tone: var(--tone-gray);
+}
+
+/* The surface every panel, card and block shares with Configuración; `data-tone` tints it. */
+.surface {
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
+}
+
+.surface[data-tone] {
+  border-color: color-mix(in srgb, var(--tone) 26%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 7%, rgba(255, 255, 255, 0.06)), rgba(255, 255, 255, 0.03));
+}
+
+.tone-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone, var(--accent)) 16%, transparent);
+  color: var(--tone, var(--accent));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.2s ease;
+}
+
+.tone-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--tone, var(--accent)) 24%, transparent);
+}
+
+.tone-pill:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.tone-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tone-pill:focus-visible {
+  outline: 2px solid var(--tone, var(--accent));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tone-pill,
+  .surface {
+    transition: none;
+  }
 }
 
 .set-section[data-open="true"] {
