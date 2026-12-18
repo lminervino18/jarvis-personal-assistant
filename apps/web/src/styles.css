@@ -2855,18 +2855,17 @@ span.product-image {
 .settings-page {
   height: 100%;
   overflow-y: auto;
-  padding: 40px var(--column);
+  padding: 28px var(--column) 40px;
 }
 
 .settings-page > * {
   max-width: 560px;
-  margin-inline: auto;
 }
 
 .settings-page h2 {
-  margin-block: 0;
+  margin-block: 0 10px;
   font-size: 28px;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
 }
 
 .build-embedded {
