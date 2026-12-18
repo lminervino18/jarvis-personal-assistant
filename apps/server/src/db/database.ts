@@ -62,6 +62,7 @@ import { sql as appExpirySql } from "./work-migrations/008-app-expiry.js";
 import { sql as buildFilesSql } from "./work-migrations/009-build-files.js";
 import { sql as buildLiveSql } from "./work-migrations/010-build-live.js";
 import { sql as buildSessionsSql } from "./work-migrations/011-build-sessions.js";
+import { sql as buildReposSql } from "./work-migrations/012-build-repos.js";
 
 export type Db = Database.Database;
 
@@ -141,6 +142,7 @@ export const workMigrations: Migration[] = [
   { version: 9, name: "build-files", sql: buildFilesSql },
   { version: 10, name: "build-live", sql: buildLiveSql },
   { version: 11, name: "build-sessions", sql: buildSessionsSql },
+  { version: 12, name: "build-repos", sql: buildReposSql },
 ];
 
 /**

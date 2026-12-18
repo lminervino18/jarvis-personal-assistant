@@ -19,6 +19,7 @@ import { CodexAccountMonitor, ProviderSettingsStore, ProviderStateStore, registe
 import { NOTIFICATION_SETTINGS_FILE, NotificationSettingsStore, registerNotificationSettingsRoutes } from "./push/notification-settings.js";
 import { BuildChatService } from "./build-chat/build-chat-service.js";
 import { saveBuildFiles } from "./build-chat/build-files.js";
+import { buildRepoSource } from "./build-chat/build-repos.js";
 import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { testflightRelease } from "./build-chat/testflight-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
@@ -265,6 +266,7 @@ const services: ToolServices = {
 
 const workDb = config.tasks ? openMigratedDatabase(join(config.tasks.workDir, "work.db"), workMigrations) : undefined;
 const workLayout = config.tasks ? new WorkLayout(config.tasks.workDir) : undefined;
+const repoProjects = workLayout && connections.github && connections.accounts ? new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir }) : undefined;
 const tasks =
   config.tasks && workDb && workLayout
     ? new TaskService(
@@ -273,7 +275,7 @@ const tasks =
         { defaultBudgetUsd: config.tasks.defaultBudgetUsd, maxAttachmentBytes: config.tasks.maxAttachmentBytes },
         config.tasks.publish ? new PublicationSpool(config.tasks.publish.dir, config.tasks.publish.signingKey) : undefined,
         connections.github && connections.accounts
-          ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain })
+          ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, ...(repoProjects ? { projects: repoProjects } : {}) })
           : undefined,
       )
     : undefined;
@@ -290,7 +292,8 @@ if (config.tasks?.publish) {
 }
 if (tasks) setInterval(() => tasks.autoPublish(new Date(), connections.accounts?.get("github")?.account), PUBLICATION_SYNC_MS).unref();
 services.tasks = tasks;
-const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb)) : undefined;
+const buildRepos = repoProjects ? buildRepoSource(repoProjects, () => connections.accounts?.get("github")?.account) : undefined;
+const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb), undefined, buildRepos) : undefined;
 const buildWatch = buildChat ? new BuildWatch(() => buildChat.version()) : undefined;
 if (workDb && buildChat && config.tasks?.publish && config.env === "production") {
   const recover = iosRecovery(join(config.dataDir, "ios-recovery"), () => connections.accounts?.token("github"), (message) => {
@@ -311,9 +314,7 @@ if (workDb && buildChat && config.tasks?.publish && config.env === "production")
   sendToTestflight();
   setInterval(sendToTestflight, 5 * 60_000).unref();
 }
-if (workLayout && connections.github && connections.accounts) {
-  services.repoProjects = new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir });
-}
+if (repoProjects) services.repoProjects = repoProjects;
 services.attachments = attachments;
 if (tasks) services.statusSources.push(new AgentsStatusSource(tasks));
 
@@ -797,6 +798,7 @@ const app = await buildApp({
           },
           stop: (sessionId) => buildChat.stop(sessionId),
           session: (action) => buildChat.session(action),
+          repos: () => buildChat.repos(),
           viewed: (sessionId, previous) => buildChat.viewed(sessionId, previous),
         }
       : undefined,

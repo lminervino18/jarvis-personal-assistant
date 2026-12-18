@@ -8,7 +8,7 @@ import { z } from "zod";
 import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
 import type { ExecutionReport } from "../tasks/schemas.js";
-import type { TaskStore } from "../tasks/task-store.js";
+import type { Publication, TaskStore } from "../tasks/task-store.js";
 import { providerFailoverErrors, type AgentBackend, type AgentDynamicTool, type AgentErrorCode, type AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
 import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
@@ -18,7 +18,7 @@ import { enabledProviders, prefixSessionId, sessionOwner, stripSessionPrefix, ty
 import type { AgentProviderHealth } from "../tasks/provider-health.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import type { BuildMessage, BuildSessionStore, BuildState, BuildStatus, BuildTodo, BuildToolDetail } from "./build-chat-store.js";
-import { buildPrompt, REVIEWER_PROMPT } from "./build-prompt.js";
+import { buildPrompt, publishDescription, reviewerPrompt, type BuildPromptRepo } from "./build-prompt.js";
 import { allowEverything, describeTool, toolLine, toolOutput, WRITING_TOOLS } from "./build-tools.js";
 
 export { allowEverything, describeTool, runsInBackground } from "./build-tools.js";
@@ -46,8 +46,13 @@ export interface BuildSessionDeps {
   workspace: string;
   /** The bare clone of the project that the session worktrees share. */
   mirror: string;
-  /** The project folder: `repo` is the deployed commit and `setup.sh` installs dependencies. */
+  /** The project folder: `repo` is the deployed commit (or the latest of the base branch) and `setup.sh` installs dependencies. */
   projectDir: string;
+  /**
+   * One of the owner's GitHub repositories the session works on instead of JARVIS: its project folder
+   * name, where it publishes and the branch of its pull request. Such a session has no server operations.
+   */
+  repo?: BuildPromptRepo & { project: string };
   model: string;
   reviewerModel: string;
   /** Environment for the Claude Code process: PATH, HOME, the subscription token. */
@@ -92,7 +97,7 @@ const ASKED = "Lorenzo ya ve la pregunta con las opciones. Terminá el turno ya,
 const FRESH_SESSION = "[Aviso del sistema] Esta sesión es nueva: arriba está lo último de la conversación, incluido lo que trabajó otro motor. Si había un trabajo a medias, revisá los cambios que ya hay en el código antes de seguir.";
 const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
-const LATER_MOVE = "Mientras tanto se publicó otra versión de producción. Tu trabajo sin publicar sigue sobre la base anterior: cuando publiques, se reubica solo sobre la versión nueva.";
+const laterMove = (upstream: string) => `Mientras tanto se publicó otra versión de ${upstream}. Tu trabajo sin publicar sigue sobre la base anterior: cuando publiques, se reubica solo sobre la versión nueva.`;
 const HUNG_ERROR = "El turno dejó de responder y lo corté.";
 const HUNG_NOTICE = "El turno se colgó: dejó de dar señales y lo corté para no trabar la sesión. Conservé tu pedido y el código tal como quedaron; tocá «Reintentar» y lo retomo revisando primero qué quedó hecho.";
 const UNCERTAIN_ERROR = "Se cortó en un punto que no puedo repetir sin revisar.";
@@ -647,7 +652,7 @@ export class BuildSession {
       // pnpm and project skills use relative symlinks. cpSync resolves them to
       // absolute paths by default, breaking dependencies in the review copy.
       cpSync(this.deps.workspace, cwd, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-      return await backend.run({ role: "reviewer", taskId: "build-review", prompt: `${REVIEWER_PROMPT}\n\nCommit base: ${base}. Devolvé JSON con approved y problems.`, dirs: { cwd, readable: [], forbiddenRoot: join(this.deps.layout.root, "build-reviews") }, outputSchema: CodexReviewOutput, signal });
+      return await backend.run({ role: "reviewer", taskId: "build-review", prompt: `${reviewerPrompt(this.deps.repo?.repo)}\n\nCommit base: ${base}. Devolvé JSON con approved y problems.`, dirs: { cwd, readable: [], forbiddenRoot: join(this.deps.layout.root, "build-reviews") }, outputSchema: CodexReviewOutput, signal });
     } finally {
       rmSync(reviewRoot, { recursive: true, force: true });
     }
@@ -712,7 +717,7 @@ export class BuildSession {
     const previous = this.deps.store.state().sessionId;
     const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
     const run = (resume: string | undefined) =>
-      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place())}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.deps.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
+      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place(), this.deps.repo)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
       let result = await run(resumeSessionId);
@@ -885,6 +890,16 @@ export class BuildSession {
     draft.editedAt = Date.now();
   }
 
+  /** The server operations, for JARVIS only: a session on another repository never operates the server. */
+  private get ops(): OpsSpool | undefined {
+    return this.deps.repo ? undefined : this.deps.ops;
+  }
+
+  /** Where the session's work lands: production for JARVIS, the base branch for a repository. */
+  private upstream(): string {
+    return this.deps.repo ? `la rama ${this.deps.repo.base}` : "producción";
+  }
+
   /** Where this session works, for its prompt. */
   private place(): { workspace: string; setup?: string } {
     const setup = join(this.deps.projectDir, "setup.sh");
@@ -894,7 +909,7 @@ export class BuildSession {
   private options(base: string, resume: string | undefined): Options {
     const publish = tool(
       "publicar",
-      "Publica en producción el cambio que hay en la carpeta: el publicador lo vuelve a chequear, lo commitea con este título, lo sube a GitHub y lo despliega. Usala solo con pnpm check en verde y el revisor conforme. Una publicación a la vez: el resultado llega después como aviso del sistema.",
+      publishDescription(this.deps.repo),
       {
         commitTitle: z.string().max(100).describe("Título Conventional Commit en inglés, de una línea, por ejemplo «feat(transfers): select several files and download them as a zip»"),
         summary: z.string().max(2000).describe("Qué cambia, en castellano y sin código, para el registro"),
@@ -940,14 +955,14 @@ export class BuildSession {
       allowDangerouslySkipPermissions: true,
       canUseTool: allowEverything,
       sandbox: { enabled: false },
-      systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place()) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place(), this.deps.repo) },
       settingSources: ["project"],
       settings: { disableClaudeAiConnectors: true },
-      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.deps.ops ? [publish, steps, ask, server] : [publish, steps, ask], alwaysLoad: true }) },
+      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, server] : [publish, steps, ask], alwaysLoad: true }) },
       agents: {
         revisor: {
           description: "Revisor independiente: revisa el cambio completo antes de publicar y devuelve los problemas o «aprobado».",
-          prompt: REVIEWER_PROMPT,
+          prompt: reviewerPrompt(this.deps.repo?.repo),
           tools: ["Read", "Glob", "Grep", "Bash"],
           model: this.deps.reviewerModel,
         },
@@ -958,7 +973,7 @@ export class BuildSession {
 
   /** Leaves a server operation for the publisher and waits for its answer; a rollback can take most of an hour. */
   async serverOperation(input: { accion: (typeof OPS_ACTIONS)[number]; servicio?: string; desde?: string; lineas?: number; base?: "jarvis" | "trabajo"; sql?: string; buscar?: string; limite?: number }, signal?: AbortSignal): Promise<string> {
-    const ops = this.deps.ops;
+    const ops = this.ops;
     if (!ops?.available()) return "No tengo acceso al servidor desde acá.";
     const id = this.operationTurnKey && MUTABLE_SERVER_ACTIONS.has(input.accion) ? buildOperationId(this.operationTurnKey, input) : randomUUID();
     const existing = ops.result(id);
@@ -1029,9 +1044,9 @@ export class BuildSession {
       return `La sesión «${other}» está publicando ahora y se publica de a una. Terminá el turno con una línea: cuando esa publicación termine te aviso para que publiques.`;
     }
     const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).split("\n").filter(Boolean);
-    if (unresolved.length) return `Hay conflictos sin resolver en ${unresolved.join(", ")}: resolvelos, marcalos con git add, corré pnpm check y volvé a publicar.`;
+    if (unresolved.length) return `Hay conflictos sin resolver en ${unresolved.join(", ")}: resolvelos, marcalos con git add, corré los chequeos y volvé a publicar.`;
     const moved = (await this.deployedHead()) === state.baseCommit ? undefined : await this.followProduction(state.baseCommit);
-    if (moved?.conflicts.length) return `Mientras trabajabas se publicó otra versión de producción. Puse tu trabajo encima y quedaron conflictos en ${moved.conflicts.join(", ")}: resolvelos (quedaron marcados), marcalos con git add, corré pnpm check y volvé a publicar.`;
+    if (moved?.conflicts.length) return `Mientras trabajabas se publicó otra versión de ${this.upstream()}. Puse tu trabajo encima y quedaron conflictos en ${moved.conflicts.join(", ")}: resolvelos (quedaron marcados), marcalos con git add, corré los chequeos y volvé a publicar.`;
     const base = moved?.base ?? state.baseCommit;
     await this.git(["add", "-A"], workspace);
     const patch = await this.git(["diff", "--cached", "--binary", base], workspace);
@@ -1040,7 +1055,9 @@ export class BuildSession {
     const files = (await this.git(["diff", "--cached", "--name-only", base], workspace)).split("\n").filter(Boolean);
     const stat = await this.git(["diff", "--cached", "--stat", base], workspace);
     const now = this.now();
-    const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: BUILD_PROJECT, source: BUILD_CHAT_SOURCE, budgetUsd: 0 }, now);
+    const repo = this.deps.repo;
+    const target = repo ? { target: { kind: "github" as const, repo: repo.repo, base: repo.base, branch: repo.branch } } : {};
+    const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: repo?.project ?? BUILD_PROJECT, source: BUILD_CHAT_SOURCE, budgetUsd: 0, ...target }, now);
     const folder = layout.paths(task.id).runner;
     mkdirSync(folder, { recursive: true });
     const diffPath = join(folder, "publish.patch");
@@ -1049,7 +1066,7 @@ export class BuildSession {
     tasks.update(task.id, { status: "ready", iteration: 1, report, evidence: { iteration: 1, changedFiles: files.slice(0, 200), diffStat: stat.slice(-2000), diffPath }, finishedAt: now.toISOString() }, now, ["queued"]);
     this.markWork();
     store.update({ shipTaskId: task.id, publishWaiting: false }, now);
-    return `Listo: lo mandé al publicador.${moved ? " Antes puse tu trabajo encima de la versión nueva de producción, sin conflictos." : ""} Cuando termine te llega un aviso del sistema con el resultado.`;
+    return `Listo: lo mandé ${repo ? `a publicar en ${repo.repo}` : "al publicador"}.${moved ? ` Antes puse tu trabajo encima de la versión nueva de ${this.upstream()}, sin conflictos.` : ""} Cuando termine te llega un aviso del sistema con el resultado.`;
   }
 
   /** Tells the agent how its last publication ended, so it explains it to the owner or fixes it. */
@@ -1062,8 +1079,7 @@ export class BuildSession {
     const now = this.now();
     if (publication.status === "published") {
       store.update({ reportedTaskId: state.shipTaskId, resetNeeded: true, failedShips: 0 }, now);
-      const native = tasks.get(state.shipTaskId)?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
-      store.post("system", `La publicación «${publication.commitTitle}» terminó bien: ${native ? "el servidor ya está en producción" : "ya está en producción"}${publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : ""}.${native ? " La versión de iPhone todavía tiene que pasar las pruebas de GitHub, la firma y el procesamiento de Apple. No se confirmó su llegada a TestFlight y el cambio todavía no está instalado." : ""}`, now);
+      store.post("system", `La publicación «${publication.commitTitle}» terminó bien: ${this.landed(publication, state.shipTaskId)}`, now);
       store.notify("published", now);
       return;
     }
@@ -1079,11 +1095,22 @@ export class BuildSession {
     store.post("system", `La publicación «${publication.commitTitle}» falló ${why || "sin detalle"}. Revisá el motivo, arreglalo y volvé a publicar.`, now);
   }
 
+  /** Where a publication that ended well landed, in words for the agent. */
+  private landed(publication: Publication, taskId: string): string {
+    const commit = publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : "";
+    const repo = this.deps.repo;
+    if (repo && publication.kind === "pr") return `el pull request contra ${repo.base} de ${repo.repo} está al día${publication.url ? ` (${publication.url})` : ""}.`;
+    if (repo) return `ya está en la rama ${repo.base} de ${repo.repo}${commit}.`;
+    const native = this.deps.tasks.get(taskId)?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
+    if (!native) return `ya está en producción${commit}.`;
+    return `el servidor ya está en producción${commit}. La versión de iPhone todavía tiene que pasar las pruebas de GitHub, la firma y el procesamiento de Apple. No se confirmó su llegada a TestFlight y el cambio todavía no está instalado.`;
+  }
+
   /** A publication that waited for another session's goes on once that one ended. */
   private releasePublication(state: BuildState): void {
     if (!state.publishWaiting || this.deps.otherPublishing?.()) return;
     this.deps.store.update({ publishWaiting: false }, this.now());
-    this.deps.store.post("system", "Terminó la publicación de la otra sesión: ya podés publicar. Al publicar, tu trabajo se pone solo encima de la versión nueva de producción.", this.now());
+    this.deps.store.post("system", `Terminó la publicación de la otra sesión: ya podés publicar. Al publicar, tu trabajo se pone solo encima de la versión nueva de ${this.upstream()}.`, this.now());
   }
 
   private source(): string {
@@ -1122,11 +1149,11 @@ export class BuildSession {
     }
     if (!state.resetNeeded) {
       if ((await this.deployedHead()) === state.baseCommit) return { base: state.baseCommit };
-      if (await this.hasWork(state.baseCommit)) return { base: state.baseCommit, note: LATER_MOVE };
+      if (await this.hasWork(state.baseCommit)) return { base: state.baseCommit, note: laterMove(this.upstream()) };
     }
     const moved = await this.followProduction(state.baseCommit);
     if (!moved.conflicts.length) return { base: moved.base };
-    return { base: moved.base, note: `Se publicó una versión nueva de producción y puse tu trabajo encima: quedaron conflictos en ${moved.conflicts.join(", ")}. Resolvelos (quedaron marcados), marcalos con git add, corré pnpm check y volvé a publicar.` };
+    return { base: moved.base, note: `Se publicó una versión nueva de ${this.upstream()} y puse tu trabajo encima: quedaron conflictos en ${moved.conflicts.join(", ")}. Resolvelos (quedaron marcados), marcalos con git add, corré los chequeos y volvé a publicar.` };
   }
 
   /** A new worktree of the deployed commit, from the project's bare clone. Dependencies are installed by the agent when it needs them. */

@@ -82,10 +82,21 @@ export interface BuildState {
   updatedAt?: string;
 }
 
+/** One of the owner's GitHub repositories a session works on instead of JARVIS, and how its work gets there. */
+export interface BuildSessionRepo {
+  /** `owner/name`, as GitHub spells it. */
+  repo: string;
+  /** The branch the session starts from and publishes to. */
+  base: string;
+  /** Straight onto `base` (the owner's own repository) or as a pull request (anyone else's). */
+  publish: "main" | "pr";
+}
+
 interface SessionRow {
   id: string;
   name: string;
   project: string;
+  repo_json: string | null;
   worktree: string | null;
   status: BuildStatus;
   activity: string | null;
@@ -114,6 +125,7 @@ export interface BuildSessionInfo {
   id: string;
   name: string;
   project: string;
+  repo?: BuildSessionRepo;
   status: BuildStatus;
   activity?: string;
   work: boolean;
@@ -135,6 +147,7 @@ const toInfo = (row: SessionRow): BuildSessionInfo => ({
   work: row.work === 1,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+  ...(row.repo_json ? { repo: JSON.parse(row.repo_json) as BuildSessionRepo } : {}),
   ...(row.activity ? { activity: row.activity } : {}),
   ...(row.worktree ? { worktree: row.worktree } : {}),
   ...(row.ship_task_id ? { shipTaskId: row.ship_task_id } : {}),
@@ -215,12 +228,12 @@ export const FIRST_SESSION = "main";
 export class BuildChatStore {
   constructor(private readonly db: Db) {}
 
-  create(input: { name?: string; project?: string; id?: string }, now: Date): string {
+  create(input: { name?: string; project?: string; repo?: BuildSessionRepo; id?: string }, now: Date): string {
     const id = input.id ?? randomUUID();
     const count = (this.db.prepare("SELECT count(*) AS n FROM build_sessions").get() as { n: number }).n;
     this.db
-      .prepare(`INSERT INTO build_sessions (id, name, project, rev, created_at, updated_at) VALUES (?, ?, ?, ${NEXT_REV}, ?, ?)`)
-      .run(id, input.name?.trim() || `Sesión ${count + 1}`, input.project ?? "jarvis", now.toISOString(), now.toISOString());
+      .prepare(`INSERT INTO build_sessions (id, name, project, repo_json, rev, created_at, updated_at) VALUES (?, ?, ?, ?, ${NEXT_REV}, ?, ?)`)
+      .run(id, input.name?.trim() || `Sesión ${count + 1}`, input.project ?? "jarvis", input.repo ? JSON.stringify(input.repo) : null, now.toISOString(), now.toISOString());
     return id;
   }
 
@@ -248,9 +261,11 @@ export class BuildChatStore {
     return (this.db.prepare("SELECT * FROM build_sessions WHERE archived_at IS NOT NULL AND worktree IS NOT NULL").all() as SessionRow[]).map(toInfo);
   }
 
-  /** The session touched last, where a message without a session goes. */
-  latest(): BuildSessionInfo | undefined {
-    const row = this.db.prepare("SELECT * FROM build_sessions WHERE archived_at IS NULL ORDER BY updated_at DESC, created_at DESC LIMIT 1").get() as SessionRow | undefined;
+  /** The session touched last, of `project` when given. */
+  latest(project?: string): BuildSessionInfo | undefined {
+    const row = this.db
+      .prepare(`SELECT * FROM build_sessions WHERE archived_at IS NULL${project ? " AND project = ?" : ""} ORDER BY updated_at DESC, created_at DESC LIMIT 1`)
+      .get(...(project ? [project] : [])) as SessionRow | undefined;
     return row ? toInfo(row) : undefined;
   }
 

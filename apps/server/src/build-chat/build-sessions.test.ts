@@ -223,7 +223,7 @@ describe("Construir sessions: turns that hang", () => {
     expect(session.busy).toBe(false);
     expect(env.chats.session("main").state().status).toBe("error");
 
-    env.service.session({ action: "retry", sessionId: "main" });
+    await env.service.session({ action: "retry", sessionId: "main" });
     env.service.request("Después de eso");
     await session.tick();
     expect(env.chats.session("main").messages().at(-1)?.text).toBe("Acá estoy.");
@@ -294,7 +294,7 @@ describe("Construir sessions in the runner", () => {
     const workspace = env.chats.get(id)!.worktree!;
     expect(existsSync(join(workspace, ".git"))).toBe(true);
 
-    expect(env.service.session({ action: "end", sessionId: id })).toEqual({ sessionId: id });
+    expect(await env.service.session({ action: "end", sessionId: id })).toEqual({ sessionId: id });
     expect(env.service.sessions()).toEqual([]);
     await manager.tick();
     expect(existsSync(workspace)).toBe(false);

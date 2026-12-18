@@ -365,6 +365,7 @@ export class ClientConnection implements Subscriber {
       case "build.request":
       case "build.stop":
       case "build.session":
+      case "build.repos":
       case "build.view":
         if (this.build) this.build.handle(message);
         else this.send({ type: "notice", level: "warning", code: "build_unavailable", message: "El modo construir no está configurado." });

@@ -1,4 +1,4 @@
-import type { ClientMessage, OutgoingServerMessage } from "@jarvis/contracts";
+import type { BuildRepo, ClientMessage, OutgoingServerMessage } from "@jarvis/contracts";
 import type { BuildSessionAction, BuildView } from "../build-chat/build-chat-service.js";
 
 /** Construir, as a set of sessions with agents that change JARVIS. */
@@ -11,11 +11,14 @@ export interface BuildHandlers {
   /** Stores what the owner wrote; answers the session it went to. */
   request(text: string, attachmentIds: string[] | undefined, sessionId: string | undefined): string;
   stop(sessionId?: string): void;
-  session(action: BuildSessionAction): { sessionId?: string; error?: string };
+  /** Creating a session on a repository waits for the server to bring its copy up to date. */
+  session(action: BuildSessionAction): Promise<{ sessionId?: string; error?: string }>;
+  /** The owner's GitHub repositories a new session can work on, or why there are none. */
+  repos(): Promise<{ repos: BuildRepo[]; error?: string }>;
   viewed(sessionId: string | null, previous?: string): void;
 }
 
-export type BuildClientMessage = Extract<ClientMessage, { type: "build.list" | "build.request" | "build.stop" | "build.session" | "build.view" }>;
+export type BuildClientMessage = Extract<ClientMessage, { type: "build.list" | "build.request" | "build.stop" | "build.session" | "build.repos" | "build.view" }>;
 
 /** How long Construir stays watched after the client last said it is open. */
 const WATCH_TTL_MS = 45_000;
@@ -50,12 +53,15 @@ export class BuildChannel {
         this.handlers.stop(message.sessionId);
         if (this.watching?.legacy) this.open(this.watching.sessionId, true);
         return;
-      case "build.session": {
-        const result = this.handlers.session(message);
-        if (result.error) this.send({ type: "notice", level: "warning", code: "build_session", message: result.error });
-        else if (message.action === "create" && result.sessionId) this.open(result.sessionId, false);
+      case "build.session":
+        void this.handlers.session(message).then((result) => {
+          if (result.error) this.send({ type: "notice", level: "warning", code: "build_session", message: result.error });
+          else if (message.action === "create" && result.sessionId) this.open(result.sessionId, false);
+        });
         return;
-      }
+      case "build.repos":
+        void this.handlers.repos().then((answer) => this.send({ type: "build.repos", ...answer }));
+        return;
       case "build.view":
         if (message.sessionId && !this.watching) return this.open(message.sessionId, false);
         if (message.sessionId && this.watching) this.watching.until = Date.now() + WATCH_TTL_MS;

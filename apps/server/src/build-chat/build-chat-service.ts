@@ -1,14 +1,18 @@
-import type { BuildChatMessage, BuildChatState, BuildProject, BuildSessionStatus, BuildSessionSummary } from "@jarvis/contracts";
+import type { BuildChatMessage, BuildChatState, BuildProject, BuildRepo, BuildSessionStatus, BuildSessionSummary } from "@jarvis/contracts";
+import { ProjectError } from "../projects/repo-projects.js";
 import type { TaskStore } from "../tasks/task-store.js";
 import type { BuildChatStore, BuildMessage, BuildSessionInfo, BuildSessionStore } from "./build-chat-store.js";
+import type { BuildRepoSource } from "./build-repos.js";
 
 const RUNNER_STALE_MS = 2 * 60_000;
 const MAX_OPEN_SESSIONS = 12;
 const RUNNING = new Set<BuildSessionStatus>(["thinking", "working"]);
 const STOPPABLE = new Set<BuildSessionStatus>(["thinking", "working", "queued"]);
 const RETRY_NOTE = "Lorenzo pidió retomar después de un corte. Antes de repetir nada, revisá el código, las publicaciones y las operaciones del servidor: no repitas efectos que ya ocurrieron.";
+const NOT_CONNECTED = "GitHub no está conectado: conectalo desde Configuración › GitHub.";
+const REPO_FAILED = "No pude preparar el repositorio; probá de nuevo en un rato.";
 
-/** The projects a session can work on. Only JARVIS: other repositories go through the chat as tasks. */
+/** The projects a session can work on besides the owner's GitHub repositories, which come from `BuildRepoSource`. */
 export const BUILD_PROJECTS: BuildProject[] = [{ id: "jarvis", name: "JARVIS" }];
 
 /** What clients from before sessions understand of a status. */
@@ -38,6 +42,8 @@ export interface BuildSessionAction {
   sessionId?: string;
   name?: string;
   project?: string;
+  /** One of the owner's GitHub repositories, for a session that works on it instead of JARVIS. */
+  repo?: string;
 }
 
 const toWire = (message: BuildMessage): BuildChatMessage => ({
@@ -64,6 +70,7 @@ export class BuildChatService {
     private readonly chats: BuildChatStore,
     private readonly tasks: TaskStore,
     private readonly now: () => Date = () => new Date(),
+    private readonly repoSource?: BuildRepoSource,
   ) {}
 
   /** The open sessions, oldest first, as their tabs show them. */
@@ -72,9 +79,9 @@ export class BuildChatService {
     return this.chats.active().map((info) => this.summary(info, alive));
   }
 
-  /** A whole session, or the latest one; `legacy` gives the shape clients from before sessions know. */
+  /** A whole session, or the latest one; `legacy` gives the shape clients from before sessions know, always of JARVIS. */
   view(sessionId?: string, legacy = false): BuildView {
-    const target = this.target(sessionId);
+    const target = this.target(sessionId, legacy);
     if (!target) return { messages: [], state: this.emptyState(legacy), ...(legacy ? {} : { sessions: [], projects: BUILD_PROJECTS }) };
     const store = this.chats.session(target);
     if (legacy) return { sessionId: target, messages: store.messages().map(toWire), state: legacyState(this.stateOf(store)) };
@@ -83,7 +90,7 @@ export class BuildChatService {
 
   /** What changed in a session after `rev`, with its state and, for clients that know sessions, the tabs. */
   changes(sessionId: string | undefined, legacy: boolean, rev: number): BuildView {
-    const target = this.target(sessionId);
+    const target = this.target(sessionId, legacy);
     if (!target) return { messages: [], state: this.emptyState(legacy), ...(legacy ? {} : { sessions: [] }) };
     const store = this.chats.session(target);
     const messages = store.changedSince(rev).filter((message) => !legacy || message.role !== "tool").map(toWire);
@@ -101,10 +108,10 @@ export class BuildChatService {
     return `${this.chats.version()}:${this.alive()}`;
   }
 
-  /** Stores what the owner wrote in a session, the latest one when none is given; answers the session it went to. */
+  /** Stores what the owner wrote in a session, the latest one on JARVIS when none is given; answers the session it went to. */
   request(text: string, files?: BuildMessage["files"], sessionId?: string): string {
     const now = this.now();
-    const target = this.target(sessionId) ?? this.chats.create({}, now);
+    const target = this.target(sessionId, true) ?? this.chats.create({}, now);
     const store = this.chats.session(target);
     if (store.state().status === "error") this.resume(store);
     store.post("owner", text, now, files ? { files } : {});
@@ -119,15 +126,20 @@ export class BuildChatService {
     }
   }
 
-  /** Creates, renames, ends or retries a session; answers the session it touched, or why it could not. */
-  session(input: BuildSessionAction): { sessionId?: string; error?: string } {
-    const now = this.now();
-    if (input.action === "create") {
-      if (this.chats.active().length >= MAX_OPEN_SESSIONS) return { error: `Ya hay ${MAX_OPEN_SESSIONS} sesiones abiertas: terminá alguna antes de abrir otra.` };
-      const project = input.project ?? BUILD_PROJECTS[0]!.id;
-      if (!BUILD_PROJECTS.some((item) => item.id === project)) return { error: "Por ahora Construir trabaja solo sobre JARVIS." };
-      return { sessionId: this.chats.create({ ...(input.name ? { name: input.name } : {}), project }, now) };
+  /** The owner's GitHub repositories a new session can work on, or why there are none. */
+  async repos(): Promise<{ repos: BuildRepo[]; error?: string }> {
+    if (!this.repoSource) return { repos: [], error: NOT_CONNECTED };
+    try {
+      return { repos: await this.repoSource.list() };
+    } catch (error) {
+      return { repos: [], error: error instanceof ProjectError ? error.message : REPO_FAILED };
     }
+  }
+
+  /** Creates, renames, ends or retries a session; answers the session it touched, or why it could not. */
+  async session(input: BuildSessionAction): Promise<{ sessionId?: string; error?: string }> {
+    if (input.action === "create") return this.create(input);
+    const now = this.now();
     const info = input.sessionId ? this.chats.get(input.sessionId) : undefined;
     if (!info || info.archivedAt) return { error: "Esa sesión ya no está." };
     if (input.action === "rename") {
@@ -140,6 +152,27 @@ export class BuildChatService {
       if (store.state().status === "error") this.resume(store);
     }
     return { sessionId: info.id };
+  }
+
+  /** A new session on JARVIS, or on one of the owner's repositories once the server has its copy up to date. */
+  private async create(input: BuildSessionAction): Promise<{ sessionId?: string; error?: string }> {
+    const full = () => this.chats.active().length >= MAX_OPEN_SESSIONS;
+    const tooMany = { error: `Ya hay ${MAX_OPEN_SESSIONS} sesiones abiertas: terminá alguna antes de abrir otra.` };
+    if (full()) return tooMany;
+    const name = input.name ? { name: input.name } : {};
+    if (!input.repo) {
+      const project = input.project ?? BUILD_PROJECTS[0]!.id;
+      if (!BUILD_PROJECTS.some((item) => item.id === project)) return { error: "Ese proyecto no existe: elegí JARVIS o uno de tus repositorios." };
+      return { sessionId: this.chats.create({ ...name, project }, this.now()) };
+    }
+    if (!this.repoSource) return { error: NOT_CONNECTED };
+    try {
+      const prepared = await this.repoSource.prepare(input.repo);
+      if (full()) return tooMany;
+      return { sessionId: this.chats.create({ ...name, project: prepared.project, repo: prepared.repo }, this.now()) };
+    } catch (error) {
+      return { error: error instanceof ProjectError ? error.message : REPO_FAILED };
+    }
   }
 
   /** The owner has a session on screen, so its notifications stay quiet; `null` clears the one they had. */
@@ -167,10 +200,9 @@ export class BuildChatService {
     return this.chats.active().some((info) => RUNNING.has(info.status));
   }
 
-  /** A notice from JARVIS itself in the latest session, unless it waits for the owner's answer. */
+  /** A notice from JARVIS itself in the latest session on JARVIS, unless it waits for the owner's answer. */
   postNotice(text: string): boolean {
-    const latest = this.chats.latest();
-    const id = latest?.id ?? this.chats.create({}, this.now());
+    const id = this.target(undefined, true) ?? this.chats.create({}, this.now());
     return this.chats.session(id).postNotice(text, this.now());
   }
 
@@ -179,10 +211,11 @@ export class BuildChatService {
     store.post("system", RETRY_NOTE, this.now());
   }
 
-  private target(sessionId: string | undefined): string | undefined {
+  /** The session asked for, or the latest one: on JARVIS for `jarvisOnly`, since clients from before sessions only know JARVIS. */
+  private target(sessionId: string | undefined, jarvisOnly = false): string | undefined {
     const asked = sessionId ? this.chats.get(sessionId) : undefined;
     if (asked && !asked.archivedAt) return asked.id;
-    return this.chats.latest()?.id;
+    return this.chats.latest(jarvisOnly ? BUILD_PROJECTS[0]!.id : undefined)?.id;
   }
 
   private alive(): boolean {
@@ -200,6 +233,7 @@ export class BuildChatService {
       id: info.id,
       name: info.name.slice(0, 60),
       project: info.project,
+      projectName: (info.repo?.repo ?? BUILD_PROJECTS.find((project) => project.id === info.project)?.name ?? info.project).slice(0, 160),
       status: alive ? info.status : "offline",
       work: info.work,
       createdAt: info.createdAt,

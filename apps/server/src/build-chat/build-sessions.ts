@@ -8,7 +8,10 @@ import { BuildSession, cleanBuildReviews, type BuildSessionDeps } from "./build-
 const exec = promisify(execFile);
 const TICK_MS = 1_000;
 
-export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "publishLock" | "otherPublishing"> {
+/** The branch a session's pull requests come from, one per session so each publication updates the same pull request. */
+export const sessionBranch = (id: string) => `jarvis/construir-${id.slice(0, 8).toLowerCase()}`;
+
+export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "repo" | "publishLock" | "otherPublishing"> {
   chats: BuildChatStore;
   /** How many sessions may run a turn at once; the rest wait in line. */
   maxRunning?: number;
@@ -20,7 +23,8 @@ export function buildPaths(root: string) {
     /** The checkout Construir had before sessions, kept for the session the migration made from it. */
     legacy: join(root, "build", "repo"),
     session: (id: string) => join(root, "build", "sessions", id),
-    mirror: (project: string) => join(root, "build-git", `${project}.git`),
+    /** The bare clone a session's worktree comes from: one for JARVIS, one per repository as `owner__name`. */
+    mirror: (info: Pick<BuildSessionInfo, "project" | "repo">) => join(root, "build-git", `${info.repo ? info.repo.repo.replace("/", "__") : info.project}.git`),
     archive: (id: string) => join(root, "build-archive", `${id}.patch`),
     project: (project: string) => join(root, "projects", project),
   };
@@ -86,8 +90,9 @@ export class BuildSessions {
       ...shared,
       store,
       workspace,
-      mirror: this.paths.mirror(info.project),
+      mirror: this.paths.mirror(info),
       projectDir: this.paths.project(info.project),
+      ...(info.repo ? { repo: { ...info.repo, project: info.project, branch: sessionBranch(info.id) } } : {}),
       publishLock: (run) => this.publishLock(info.project, run),
       otherPublishing: () => this.otherPublishing(info),
     });
@@ -124,7 +129,7 @@ export class BuildSessions {
       const workspace = info.worktree;
       if (workspace && existsSync(join(workspace, ".git"))) await this.archive(info.id, workspace);
       if (workspace) rmSync(workspace, { recursive: true, force: true });
-      const mirror = this.paths.mirror(info.project);
+      const mirror = this.paths.mirror(info);
       if (existsSync(mirror)) await this.git(["worktree", "prune"], mirror).catch(() => "");
       this.deps.chats.session(info.id).update({ worktree: null, status: "idle", activity: null, stopRequested: false }, this.now());
       this.deps.log.info({ session: info.id }, "build session archived");

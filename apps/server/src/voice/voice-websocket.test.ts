@@ -602,6 +602,7 @@ describe("Construir over the WebSocket", () => {
       request: (text, _files, sessionId) => service.request(text, undefined, sessionId),
       stop: (sessionId) => service.stop(sessionId),
       session: (action) => service.session(action),
+      repos: () => service.repos(),
       viewed: (sessionId, previous) => service.viewed(sessionId, previous),
     };
     return { chats, build };
@@ -633,7 +634,9 @@ describe("Construir over the WebSocket", () => {
     client.send({ type: "build.session", action: "create", name: "Botones" });
     const opened = await client.waitFor("build.chat", (message) => message.sessions?.length === 1);
     const sessionId = opened.sessionId!;
-    expect(opened.sessions?.[0]).toMatchObject({ id: sessionId, name: "Botones", project: "jarvis", status: "idle" });
+    expect(opened.sessions?.[0]).toMatchObject({ id: sessionId, name: "Botones", project: "jarvis", projectName: "JARVIS", status: "idle" });
+    client.send({ type: "build.repos" });
+    expect(await client.waitFor("build.repos")).toMatchObject({ repos: [], error: expect.stringContaining("GitHub no está conectado") });
     const store = chats.session(sessionId);
     store.post("tool", "Corre los chequeos", new Date(), { tool: { name: "Bash", status: "running", input: "pnpm check" } });
     store.update({ status: "thinking" }, new Date());
