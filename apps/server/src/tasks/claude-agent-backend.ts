@@ -1,7 +1,9 @@
 import { query, type Options, type SDKMessage, type SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
+import { accountEnv, ORIGINAL_ACCOUNT, sessionIn, tagSession, type ClaudeAccounts } from "../runtime/claude-accounts.js";
 import type { Effort } from "../runtime/claude-runtime.js";
 import { createAgentPolicyHook, OUTPUT_TOOL } from "./agent-policy.js";
 import type { AgentBackend, AgentErrorCode, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
+import { handoff } from "./agent-provider-router.js";
 import { isClaudeQuotaError } from "./provider-interruption.js";
 import { jsonSchemaOf } from "./schemas.js";
 
@@ -21,6 +23,8 @@ export interface ClaudeAgentConfig {
   configDir?: string;
   /** Long-lived subscription token from `claude setup-token`. Without it, the local Claude Code login is used. */
   oauthToken?: string;
+  /** The owner's Claude accounts; without them every session uses `configDir` and `oauthToken`. */
+  accounts?: ClaudeAccounts;
   baseEnv?: NodeJS.ProcessEnv;
   onDenied?(role: AgentRole, tool: string, reason: string): void;
   onStderr?(line: string): void;
@@ -116,10 +120,36 @@ export class ClaudeAgentBackend implements AgentBackend {
     return this.config.allowedFamilies.some((family) => lower === family || lower.includes(`-${family}-`) || lower.startsWith(`${family}-`));
   }
 
+  /**
+   * Runs the session on the first Claude account that can. An account Claude refuses for its quota or login
+   * rests, and the next one takes over from the verified Git state, as a session lives in its account's folder.
+   */
   async run(request: AgentRunRequest): Promise<AgentRunResult> {
+    const accounts = this.config.accounts;
+    const candidates = accounts ? accounts.usable().map((account) => account.id) : [ORIGINAL_ACCOUNT];
+    let spent = { costUsd: 0, turns: 0 };
+    let refused: AgentRunResult | undefined;
+    for (const [index, account] of candidates.entries()) {
+      const resume = sessionIn(account, request.resumeSessionId);
+      const takesOver = index > 0 || (request.resumeSessionId !== undefined && resume === undefined);
+      const result = await this.runAs(account, { ...request, resumeSessionId: resume, ...(takesOver ? { prompt: handoff(request, "claude") } : {}) });
+      spent = { costUsd: spent.costUsd + result.costUsd, turns: spent.turns + result.turns };
+      const tagged = { ...result, ...spent, ...(result.sessionId ? { sessionId: tagSession(account, result.sessionId) } : {}) };
+      const reason = result.error?.code === "usage_limit" ? "quota" : result.error?.code === "auth" ? "login" : undefined;
+      if (!accounts || !reason || request.signal.aborted) return tagged;
+      accounts.rest(account, reason, result.error?.retryAfterMs);
+      refused = tagged;
+    }
+    const blocked = accounts?.blocked();
+    const retryAfterMs = blocked?.retryAt ? Math.max(0, blocked.retryAt - Date.now()) : undefined;
+    const error = refused?.error ?? { code: blocked?.reason === "quota" ? "usage_limit" : "auth", message: "Ninguna cuenta de Claude puede trabajar ahora" };
+    return { ...(refused ?? { ...spent, models: [] }), error: { ...error, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) } };
+  }
+
+  private async runAs(account: string, request: AgentRunRequest): Promise<AgentRunResult> {
     const controller = new AbortController();
     const result: AgentRunResult = { costUsd: 0, turns: 0, models: [] };
-    const stream = query({ prompt: request.prompt, options: this.options(request, controller) });
+    const stream = query({ prompt: request.prompt, options: this.options(account, request, controller) });
     let stopReason: StopReason | undefined;
     let killTimer: NodeJS.Timeout | undefined;
     const stop = (reason: StopReason) => {
@@ -162,7 +192,7 @@ export class ClaudeAgentBackend implements AgentBackend {
     return result;
   }
 
-  private options(request: AgentRunRequest, controller: AbortController): Options {
+  private options(account: string, request: AgentRunRequest, controller: AbortController): Options {
     const { config } = this;
     const { role, dirs } = request;
     const tools = ROLE_TOOLS[role].filter((tool) => config.bash || tool !== "Bash");
@@ -184,7 +214,7 @@ export class ClaudeAgentBackend implements AgentBackend {
       abortController: controller,
       cwd: dirs.cwd,
       additionalDirectories: dirs.readable,
-      env: this.env(),
+      env: accountEnv(agentEnvironment(config), config.accounts?.configDir(account)),
       model: config.models[role],
       effort: config.effort[role],
       maxTurns: config.maxTurns[role],
@@ -215,10 +245,6 @@ export class ClaudeAgentBackend implements AgentBackend {
       outputFormat: { type: "json_schema", schema: jsonSchemaOf(request.outputSchema) },
       stderr: config.onStderr,
     };
-  }
-
-  private env(): Record<string, string> {
-    return agentEnvironment(this.config);
   }
 
   private absorb(message: SDKMessage, result: AgentRunResult): void {

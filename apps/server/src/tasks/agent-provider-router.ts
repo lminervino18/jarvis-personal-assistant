@@ -11,6 +11,7 @@ import {
   type NormalizedProviderSettings,
   type ProviderId,
 } from "../runtime/provider-router.js";
+import type { ClaudeAccounts } from "../runtime/claude-accounts.js";
 import { AgentProviderHealth } from "./provider-health.js";
 
 /** The settings the server mirrors into the work folder; defaults when missing or invalid. */
@@ -22,7 +23,8 @@ export function readAgentProviderSettings(path: string): NormalizedProviderSetti
   }
 }
 
-function handoff(request: AgentRunRequest, from: ProviderId): string {
+/** The prompt for a session that takes over interrupted work: the verified Git state first, then the request. */
+export function handoff(request: AgentRunRequest, from: ProviderId): string {
   // A repository may configure fsmonitor or other helpers. The transfer probe must not
   // execute repository-controlled helpers in the credential-bearing runner process.
   const status = spawnSync("git", ["-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "status", "--short", "--branch"], {
@@ -43,9 +45,9 @@ export class AgentProviderRouter implements AgentBackend {
   /** The runner's circuits, shared with Construir and Apps so all of them skip a provider that just failed. */
   readonly health: AgentProviderHealth;
 
-  constructor(private readonly backends: Partial<Record<ProviderId, AgentBackend>>, private readonly settingsPath: string, statePath: string, private readonly now: () => number = Date.now) {
+  constructor(private readonly backends: Partial<Record<ProviderId, AgentBackend>>, private readonly settingsPath: string, statePath: string, private readonly now: () => number = Date.now, claudeAccounts?: ClaudeAccounts) {
     this.runsCommands = Object.values(backends).some((backend) => backend?.runsCommands === true);
-    this.health = new AgentProviderHealth(statePath, now);
+    this.health = new AgentProviderHealth(statePath, now, claudeAccounts);
   }
 
   async run(request: AgentRunRequest): Promise<AgentRunResult> {

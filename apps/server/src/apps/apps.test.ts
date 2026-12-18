@@ -19,6 +19,7 @@ import { AppSpool, signAppRequest, verifyAppRequest, type AppRequest } from "./a
 import { AppStore } from "./app-store.js";
 import type { AgentBackend, AgentRunRequest } from "../tasks/agent-backend.js";
 import type { ProviderSettings } from "../runtime/provider-router.js";
+import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "../runtime/claude-accounts.js";
 
 const KEY = "k".repeat(40);
 const silent = { info: () => {}, warn: () => {} };
@@ -334,6 +335,35 @@ describe("app builder", () => {
     await builder.tick();
     expect(store.require(app.id)).toMatchObject({ status: "queued", activity: "Esperando disponibilidad de IA", pending: "una lista" });
     expect(store.require(app.id).error).toBeUndefined();
+  });
+
+  it("builds on the next Claude account when the first one runs out, in that account's own folder", async () => {
+    const root = temp();
+    const store = new AppStore(openMigratedDatabase(":memory:", workMigrations));
+    const accounts = new ClaudeAccounts({ listPath: join(root, "accounts.json"), statePath: join(root, "account-state.json"), root: join(root, "logins") });
+    accounts.save([{ id: "aaaaaaaaaaaa", enabled: true }, { id: ORIGINAL_ACCOUNT, enabled: true }]);
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } } as unknown as SDKMessage;
+    const envs: Record<string, string>[] = [];
+    const ref: { builder?: AppBuilder } = {};
+    const queryFn = ((input: { options: { env: Record<string, string> } }) => {
+      envs.push(input.options.env);
+      const id = store.withStatus("building")[0]!.id;
+      const script = envs.length === 1
+        ? (async function* () { yield { ...init, session_id: "t1" } as SDKMessage; yield quota; })()
+        : (async function* () {
+            yield { ...init, session_id: "o1" } as SDKMessage;
+            writeFileSync(join(root, "work", "apps", String(id), "app", "server.mjs"), "x");
+            ref.builder!.publish(id, { resumen: "Listo", links: [] });
+          })();
+      return Object.assign(script, { interrupt: async () => {} }) as unknown as Query;
+    }) as never;
+    ref.builder = new AppBuilder({ store, workDir: join(root, "work"), model: "m", reviewerModel: "m", env: { CLAUDE_CODE_OAUTH_TOKEN: "agent-token" }, accounts, log: silent, queryFn });
+    const app = store.create({ slug: "cuentas", title: "Cuentas", secret: newSecret(), request: "una app" }, now);
+    await ref.builder.tick();
+    expect(envs[0]).toEqual({ CLAUDE_CONFIG_DIR: join(root, "logins", "aaaaaaaaaaaa") });
+    expect(envs[1]).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "agent-token" });
+    expect(accounts.resting("aaaaaaaaaaaa")?.reason).toBe("quota");
+    expect(store.require(app.id)).toMatchObject({ status: "built", sessionId: "o1" });
   });
 
   it("checks the production contract", () => {

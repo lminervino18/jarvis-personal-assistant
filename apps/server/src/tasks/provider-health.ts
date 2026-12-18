@@ -1,4 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { ClaudeAccounts } from "../runtime/claude-accounts.js";
 import { ALL_PROVIDERS } from "../runtime/model-profiles.js";
 import type { ProviderId } from "../runtime/provider-router.js";
 import type { AgentErrorCode } from "./agent-backend.js";
@@ -27,28 +28,40 @@ export function readProviderCircuits(path: string): Record<ProviderId, ProviderC
 /**
  * Each provider's circuit in the agent runner, shared by tasks, Construir and Apps: a provider that
  * failed for its own reasons (quota, login, outage) is skipped until it can be retried. The server
- * reads the same file to show the owner what the runner sees.
+ * reads the same file to show the owner what the runner sees. With the owner's Claude accounts, Claude's
+ * quota and login belong to each account: Claude works while one of them can.
  */
 export class AgentProviderHealth {
   private circuits: Record<ProviderId, ProviderCircuit>;
 
-  constructor(private readonly path: string, private readonly now: () => number = Date.now) {
+  constructor(private readonly path: string, private readonly now: () => number = Date.now, private readonly claudeAccounts?: ClaudeAccounts) {
     this.circuits = readProviderCircuits(path);
   }
 
   usable(id: ProviderId): boolean {
-    return this.circuits[id].retryAt <= this.now();
+    return this.circuits[id].retryAt <= this.now() && (!this.accountsOf(id) || this.claudeAccounts!.pick() !== undefined);
   }
 
   /** When the first of these providers can be tried again; undefined when one is usable now. */
   nextRetryAt(ids: readonly ProviderId[]): number | undefined {
     if (ids.length === 0 || ids.some((id) => this.usable(id))) return undefined;
-    return Math.min(...ids.map((id) => this.circuits[id].retryAt));
+    return Math.min(...ids.map((id) => this.retryAt(id)));
   }
 
   failed(id: ProviderId, code: AgentErrorCode, retryAfterMs?: number): void {
+    if (this.accountsOf(id) && (code === "usage_limit" || code === "auth")) return;
     this.circuits[id] = { retryAt: this.now() + (retryAfterMs ?? COOLDOWN_MS[code] ?? DEFAULT_COOLDOWN_MS), lastError: code };
     this.save();
+  }
+
+  private accountsOf(id: ProviderId): boolean {
+    return id === "claude" && this.claudeAccounts !== undefined;
+  }
+
+  private retryAt(id: ProviderId): number {
+    const circuit = this.circuits[id].retryAt;
+    if (!this.accountsOf(id)) return circuit;
+    return Math.max(circuit, this.claudeAccounts!.blocked()?.retryAt ?? circuit);
   }
 
   succeeded(id: ProviderId): void {

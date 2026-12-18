@@ -230,6 +230,15 @@ export class ProviderRouter implements ModelRuntime {
     try { this.persist?.(this.state()); } catch { /* metrics never fail a user turn */ }
   }
 
+  /** Lets a resting provider be tried again now, as when the owner adds a Claude account while the others rest. */
+  clearCooldown(id: ProviderId): void {
+    const state = this.health.get(id)!;
+    if (state.retryAt <= this.now()) return;
+    state.retryAt = 0;
+    state.lastError = undefined;
+    this.saveState();
+  }
+
   configure(settings: ProviderSettings): void {
     const parsed = parseProviderSettings(settings);
     if (!parsed) throw new Error("invalid provider settings");

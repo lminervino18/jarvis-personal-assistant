@@ -40,6 +40,7 @@ const RunnerEnv = z.object({
   TIMEZONE: z.string().default("America/Argentina/Buenos_Aires"),
   AGENT_CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
   AGENT_CLAUDE_CONFIG_DIR: z.string().optional(),
+  CLAUDE_ACCOUNTS_DIR: z.string().optional(),
   AGENT_MODEL_PLANNER: ModelName.default("claude-sonnet-5-5"),
   AGENT_MODEL_EXECUTOR: ModelName.default("claude-sonnet-5-5"),
   AGENT_MODEL_REVIEWER: ModelName.default("claude-sonnet-5-5"),
@@ -63,10 +64,12 @@ const RunnerEnv = z.object({
 
 export interface RunnerConfig {
   workDir: string;
+  /** The login folders of the Claude accounts the owner linked, the same folder the server links them into. */
+  claudeAccountsDir: string;
   logLevel: string;
   timezone: string;
   limits: TaskRunnerLimits;
-  agent: Omit<ClaudeAgentConfig, "onDenied" | "onStderr" | "baseEnv">;
+  agent: Omit<ClaudeAgentConfig, "onDenied" | "onStderr" | "baseEnv" | "accounts">;
 }
 
 /**
@@ -84,6 +87,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
   const roles = <T>(planner: T, executor: T, reviewer: T): Record<AgentRole, T> => ({ planner, executor, reviewer });
   return {
     workDir,
+    claudeAccountsDir: resolve(parsed.CLAUDE_ACCOUNTS_DIR ?? join(workDir, "claude-accounts")),
     logLevel: parsed.LOG_LEVEL,
     timezone: parsed.TIMEZONE,
     limits: {

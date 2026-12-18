@@ -12,6 +12,7 @@ import type { TaskStore } from "../tasks/task-store.js";
 import { providerFailoverErrors, type AgentBackend, type AgentDynamicTool, type AgentErrorCode, type AgentRunResult } from "../tasks/agent-backend.js";
 import { jsonSchemaOf } from "../tasks/schemas.js";
 import { claudeLoginRefusal, ClaudeLoginError, claudeProviderInterruption, isClaudeQuotaError } from "../tasks/provider-interruption.js";
+import { accountEnv, ORIGINAL_ACCOUNT, sessionIn, tagSession, type ClaudeAccounts, type RestReason } from "../runtime/claude-accounts.js";
 import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import { enabledProviders, prefixSessionId, sessionOwner, stripSessionPrefix, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
 import type { AgentProviderHealth } from "../tasks/provider-health.js";
@@ -41,6 +42,8 @@ export interface BuildSessionDeps {
   reviewerModel: string;
   /** Environment for the Claude Code process: PATH, HOME, the subscription token. */
   env: Record<string, string>;
+  /** The owner's Claude accounts; without them Claude always signs in with `env`. */
+  accounts?: ClaudeAccounts;
   log: { info(data: object, message?: string): void; warn(data: object, message?: string): void };
   timezone: string;
   now?: () => Date;
@@ -190,6 +193,8 @@ export class BuildSession {
   private timer: NodeJS.Timeout | undefined;
   private crashes = 0;
   private operationTurnKey?: string;
+  /** The Claude account of the running turn, whose folder holds its session. */
+  private account = ORIGINAL_ACCOUNT;
 
   constructor(private readonly deps: BuildSessionDeps) {}
 
@@ -322,20 +327,29 @@ export class BuildSession {
     let currentPrompt = prompt();
     let claudeLimitedUntil: number | undefined;
     let nextRetryAfterMs: number | undefined;
-    for (const [index, id] of plan.entries()) {
-      const hasNext = index < plan.length - 1;
+    const queue = [...plan];
+    let otherTried = false;
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      const hasNext = queue.length > 0;
       if (id === "claude") {
+        const account = this.deps.accounts?.pick()?.id ?? ORIGINAL_ACCOUNT;
         let limitedUntil: number | undefined;
         try {
-          limitedUntil = await this.runClaude(currentPrompt, base);
+          limitedUntil = await this.runClaude(account, currentPrompt, base);
           this.crashes = 0;
         } catch (error) {
           if (claudeProviderInterruption(error)) {
             const quota = isClaudeQuotaError(error);
+            const login = error instanceof ClaudeLoginError;
             if (quota) claudeLimitedUntil = claudeLimitedUntil ?? this.now().getTime() + USAGE_WAIT_MS;
-            this.record("claude", { code: quota ? "usage_limit" : error instanceof ClaudeLoginError ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
+            this.record("claude", { code: quota ? "usage_limit" : login ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
             this.deps.log.warn({ err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude build session interrupted");
-            if (hasNext || index > 0) {
+            if ((quota || login) && this.restAccount(account, quota ? "quota" : "login", quota ? claudeLimitedUntil! - this.now().getTime() : undefined)) {
+              queue.unshift("claude");
+              currentPrompt = `[Transferencia de JARVIS: la cuenta de Claude ${quota ? "agotó su cuota" : "perdió su sesión"} y sigue otra. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked()}`;
+              continue;
+            }
+            if (hasNext || otherTried) {
               currentPrompt = `[Transferencia de JARVIS: Claude ${quota ? "agotó su cuota" : "se interrumpió"}. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${asked()}`;
               continue;
             }
@@ -351,6 +365,11 @@ export class BuildSession {
         if (limitedUntil) {
           claudeLimitedUntil = limitedUntil;
           this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
+          if (this.restAccount(account, "quota", limitedUntil - this.now().getTime())) {
+            queue.unshift("claude");
+            currentPrompt = `[Transferencia de JARVIS: la cuenta de Claude agotó su cuota y sigue otra. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt()}`;
+            continue;
+          }
           if (hasNext) {
             currentPrompt = `[Transferencia de JARVIS: Claude agotó su cuota. Inspeccioná el árbol de trabajo, los cambios ya hechos y el estado de publicación antes de actuar; no repitas efectos persistentes.]\n\n${prompt()}`;
             continue;
@@ -366,6 +385,7 @@ export class BuildSession {
       }
       const backend = this.externalBackend(id);
       if (!backend) continue;
+      otherTried = true;
       const outcome = await this.tryExternalBackend(id, backend, base, currentPrompt);
       this.record(id, outcome.done ? undefined : outcome.failure);
       if (outcome.done || store.state().stopRequested) {
@@ -405,26 +425,33 @@ export class BuildSession {
     return `[Historial relevante de JARVIS]\n${lines}\n[Fin del historial]`;
   }
 
-  /** A new Claude session that follows earlier messages, such as after another provider took turns, starts with them. */
-  private opening(prompt: string, sessionId: string | undefined): string {
-    if (sessionOwner(sessionId) === "claude") return prompt;
+  /** Rests a Claude account that ran out or lost its login; whether another account can take the turn now. */
+  private restAccount(account: string, reason: RestReason, retryAfterMs?: number): boolean {
+    return this.deps.accounts?.rest(account, reason, retryAfterMs) ?? false;
+  }
+
+  /** A new Claude session that follows earlier messages, such as after another provider or account took turns, starts with them. */
+  private opening(prompt: string, resumes: boolean): string {
+    if (resumes) return prompt;
     const thisTurn = new Set(this.turnMessages.map((message) => message.id));
     if (!this.deps.store.messages(24).some((message) => !thisTurn.has(message.id))) return prompt;
     return `${this.history()}\n\n${FRESH_SESSION}\n\n${prompt}`;
   }
 
   /** One Claude turn over a live input, so new messages fold into it; answers until when the plan refuses, if it does. */
-  private async runClaude(prompt: string, base: string): Promise<number | undefined> {
-    const sessionId = this.deps.store.state().sessionId;
+  private async runClaude(account: string, prompt: string, base: string): Promise<number | undefined> {
+    const stored = this.deps.store.state().sessionId;
+    const resume = sessionOwner(stored) === "claude" ? sessionIn(account, stored) : undefined;
+    this.account = account;
     const input = new LiveInput();
-    input.push(this.opening(prompt, sessionId));
+    input.push(this.opening(prompt, resume !== undefined));
     this.live = input;
     this.draft = undefined;
     this.streamed = [];
     this.spoke = false;
     let limitedUntil: number | undefined;
     try {
-      const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, sessionId) });
+      const stream = (this.deps.queryFn ?? query)({ prompt: input, options: this.options(base, resume) });
       this.stream = stream;
       for await (const message of stream) {
         limitedUntil = this.absorb(message) ?? limitedUntil;
@@ -602,7 +629,7 @@ export class BuildSession {
     const refusal = claudeLoginRefusal(message);
     if (refusal) throw refusal;
     if (message.type === "system" && message.subtype === "init") {
-      store.update({ sessionId: message.session_id }, this.now());
+      store.update({ sessionId: tagSession(this.account, message.session_id) }, this.now());
       return undefined;
     }
     if (message.type === "stream_event") {
@@ -674,7 +701,7 @@ export class BuildSession {
     draft.editedAt = Date.now();
   }
 
-  private options(base: string, sessionId: string | undefined): Options {
+  private options(base: string, resume: string | undefined): Options {
     const publish = tool(
       "publicar",
       "Publica en producción el cambio que hay en la carpeta: el publicador lo vuelve a chequear, lo commitea con este título, lo sube a GitHub y lo despliega. Usala solo con pnpm check en verde y el revisor conforme. Una publicación a la vez: el resultado llega después como aviso del sistema.",
@@ -715,10 +742,10 @@ export class BuildSession {
     const ask = tool("preguntar", ASK_DESCRIPTION, AskInput.shape, async (input) => text(this.ask(input.pregunta, input.opciones)), { alwaysLoad: true });
     return {
       cwd: this.deps.workspace,
-      env: this.deps.env,
+      env: accountEnv(this.deps.env, this.deps.accounts?.configDir(this.account)),
       model: this.deps.model,
       includePartialMessages: true,
-      ...(sessionId && sessionOwner(sessionId) === "claude" ? { resume: sessionId } : {}),
+      ...(resume ? { resume } : {}),
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       canUseTool: allowEverything,

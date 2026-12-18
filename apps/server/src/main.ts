@@ -7,7 +7,11 @@ import { builtinTools, type ModelRuntime } from "@jarvis/contracts";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { registerEnrollmentRoutes } from "./voice/enrollment-routes.js";
-import { PlanUsageMonitor, registerUsageRoutes } from "./runtime/plan-usage.js";
+import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
+import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
+import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
+import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
+import { buildRuntimeEnv } from "./runtime/runtime-env.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
 import { AntigravityAccountMonitor, AntigravityRuntime, safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
 import { ProviderRouter, type ProviderId } from "./runtime/provider-router.js";
@@ -343,7 +347,13 @@ for (const warning of voice.warnings) logger.warn(warning);
 
 const toolRegistry = new TurnToolRegistry();
 const store = new ConversationStore(db);
-const planUsage = new PlanUsageMonitor(join(config.dataDir, "claude-usage.json"), () => new Date(), config.claude.allowOverage);
+const planUsage = new AccountPlanUsage(config.dataDir, config.claude.allowOverage);
+const claudeAccounts = new ClaudeAccounts({
+  listPath: join(config.dataDir, "claude-accounts.json"),
+  ...(config.tasks ? { mirrorPath: join(config.tasks.workDir, "claude-accounts.json") } : {}),
+  statePath: join(config.tasks?.workDir ?? config.dataDir, "claude-account-state.json"),
+  root: config.claude.accountsDir,
+});
 const claudeRuntime: ModelRuntime =
   config.runtime === "scripted"
     ? new ScriptedRuntime()
@@ -358,9 +368,10 @@ const claudeRuntime: ModelRuntime =
         configDir: config.claude.configDir,
         oauthToken: config.claude.oauthToken,
         usageConfigDir: config.claude.usageConfigDir,
+        accounts: claudeAccounts,
         systemPrompt: () => assistantContext().prompt,
         toolsetFor: (turnId) => toolRegistry.require(turnId),
-        onRateLimit: (info) => planUsage.observe(info),
+        onRateLimit: (info, account) => planUsage.for(account).observe(info),
       });
 const codexBinary = process.env.CODEX_BINARY ?? "codex";
 const codexCwd = join(config.dataDir, "codex-chat");
@@ -392,6 +403,17 @@ const providerRouter = new ProviderRouter(
   (turnId) => providerCheckpoint(db, turnId),
 );
 const codexAccount = new CodexAccountMonitor(codexBinary, codexCwd);
+const claudeBinary = config.runtime === "claude" ? bundledClaudeBinary() : undefined;
+if (config.runtime === "claude" && !claudeBinary) logger.warn("the Claude Code binary was not found: Claude accounts cannot be linked");
+const claudeLinker = claudeBinary
+  ? new ClaudeAccountLinker({ binary: claudeBinary, root: config.claude.accountsDir, env: (configDir) => buildRuntimeEnv(process.env, { timezone: config.timezone, configDir, planUsage: true }) })
+  : undefined;
+if (claudeLinker && config.claude.usageConfigDir) {
+  claudeLinker
+    .status(config.claude.usageConfigDir)
+    .then((status) => status.loggedIn && claudeAccounts.describe(ORIGINAL_ACCOUNT, { email: status.email, plan: status.plan, org: status.org }))
+    .catch(() => undefined);
+}
 const runtime: ModelRuntime = config.runtime === "scripted" ? claudeRuntime : providerRouter;
 
 const pageStore = new PageStore(db);
@@ -502,7 +524,9 @@ if (runtime.complete) {
 /** Whether each provider's own usage report lets it take ordinary work now. */
 const hasQuota: Record<ProviderId, () => Promise<boolean>> = {
   claude: async () => {
-    const observed = planUsage.read();
+    const account = claudeAccounts.pick();
+    if (!account) return false;
+    const observed = planUsage.for(account.id).read();
     return observed?.allowed !== false || observed.stale === true;
   },
   codex: async () => {
@@ -666,7 +690,18 @@ const app = await buildApp({
   registerRoutes: async (instance, helpers) => {
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
-    registerUsageRoutes(instance, helpers, planUsage, claudeRuntime instanceof ClaudeAgentRuntime ? (signal) => claudeRuntime.planUsage(signal) : undefined);
+    const askPlan = claudeRuntime instanceof ClaudeAgentRuntime ? (account: string) => (signal: AbortSignal) => claudeRuntime.planUsage(signal, account) : undefined;
+    registerUsageRoutes(instance, helpers, () => {
+      const account = claudeAccounts.pick()?.id ?? ORIGINAL_ACCOUNT;
+      return { monitor: planUsage.for(account), ...(askPlan ? { ask: askPlan(account) } : {}) };
+    });
+    registerClaudeAccountRoutes(instance, helpers, {
+      accounts: claudeAccounts,
+      usage: planUsage,
+      ...(askPlan ? { ask: askPlan } : {}),
+      ...(claudeLinker ? { linker: claudeLinker } : {}),
+      changed: () => providerRouter.clearCooldown("claude"),
+    });
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (speaker) registerEnrollmentRoutes(instance, helpers, { dir: join(config.dataDir, "voice", "enrollment"), speaker });

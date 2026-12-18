@@ -12,6 +12,7 @@ import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backe
 import { CodexAgentBackend } from "./tasks/codex-agent-backend.js";
 import { AntigravityAgentBackend } from "./tasks/antigravity-agent-backend.js";
 import { AgentProviderRouter, readAgentProviderSettings } from "./tasks/agent-provider-router.js";
+import { ClaudeAccounts } from "./runtime/claude-accounts.js";
 import { safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
 import { loadRunnerConfig } from "./tasks/runner-config.js";
 import { TaskRunner } from "./tasks/task-runner.js";
@@ -33,8 +34,14 @@ if (config.agent.bash && config.agent.sandboxRequired) {
   }
 }
 const db = openMigratedDatabase(join(config.workDir, "work.db"), workMigrations);
+const claudeAccounts = new ClaudeAccounts({
+  listPath: join(config.workDir, "claude-accounts.json"),
+  statePath: join(config.workDir, "claude-account-state.json"),
+  root: config.claudeAccountsDir,
+});
 const claudeBackend = new ClaudeAgentBackend({
   ...config.agent,
+  accounts: claudeAccounts,
   onDenied: (role, tool, reason) => logger.warn({ role, tool, reason }, "agent tool denied"),
 });
 const settingsPath = join(config.workDir, "ai-providers.json");
@@ -67,6 +74,8 @@ const backend = new AgentProviderRouter(
   { claude: claudeBackend, codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   settingsPath,
   join(config.workDir, "ai-agent-provider-state.json"),
+  Date.now,
+  claudeAccounts,
 );
 const taskStore = new TaskStore(db);
 const layout = new WorkLayout(config.workDir);
@@ -80,6 +89,7 @@ const build = new BuildSession({
   model: config.agent.models.executor,
   reviewerModel: config.agent.models.reviewer,
   env: { ...agentEnvironment(config.agent), CI: "true" },
+  accounts: claudeAccounts,
   log: logger,
   timezone: config.timezone,
   ops: new OpsSpool(join(config.workDir, "ops")),
@@ -94,6 +104,7 @@ const apps = new AppBuilder({
   model: config.agent.models.executor,
   reviewerModel: config.agent.models.reviewer,
   env: { ...agentEnvironment(config.agent), CI: "true" },
+  accounts: claudeAccounts,
   log: logger,
   backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   providerSettings: () => readAgentProviderSettings(settingsPath),

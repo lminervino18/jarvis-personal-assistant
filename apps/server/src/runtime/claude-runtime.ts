@@ -5,6 +5,7 @@ import type { TurnSecurityState } from "../tools/types.js";
 import { temporalContext } from "../util/time.js";
 import { resolveClaudeModel, RuntimeCompletionError } from "./model-profiles.js";
 import { isClaudeQuotaError } from "../tasks/provider-interruption.js";
+import { ORIGINAL_ACCOUNT, sessionIn, tagSession, type ClaudeAccounts } from "./claude-accounts.js";
 import type { PlanUsageReport } from "./plan-usage.js";
 import { buildRuntimeEnv } from "./runtime-env.js";
 import { createMapperState, mapSdkMessage } from "./sdk-events.js";
@@ -37,13 +38,29 @@ export interface ClaudeRuntimeOptions {
   oauthToken?: string;
   /** A Claude config dir with a full account login, used only to read the plan usage; the chat token cannot. */
   usageConfigDir?: string;
+  /** The owner's Claude accounts. Without them every call signs in with `configDir` and `oauthToken`. */
+  accounts?: ClaudeAccounts;
   baseEnv?: NodeJS.ProcessEnv;
   systemPrompt(): string;
   toolsetFor(turnId: string): TurnToolset;
   now?: () => Date;
   onDeniedTool?: (name: string) => void;
   onStderr?: (line: string) => void;
-  onRateLimit?: (info: SDKRateLimitInfo) => void;
+  onRateLimit?: (info: SDKRateLimitInfo, account: string) => void;
+}
+
+type RuntimeError = Extract<RuntimeEvent, { type: "error" }>;
+
+/** An account refusal another account may not have: out of quota or signed out. */
+function accountRefusal(code: string): "quota" | "login" | undefined {
+  return code === "quota_exceeded" ? "quota" : code === "auth_failed" ? "login" : undefined;
+}
+
+/** The event with its session id under the account that holds the session. */
+function underAccount(account: string, event: RuntimeEvent): RuntimeEvent {
+  if (event.type === "session" || event.type === "result") return { ...event, sessionId: tagSession(account, event.sessionId) };
+  if (event.type === "error" && event.sessionId) return { ...event, sessionId: tagSession(account, event.sessionId) };
+  return event;
 }
 
 const WARM_PROMPT = "[calentamiento interno del sistema, no es un pedido del dueño: respondé solamente «ok»]";
@@ -111,6 +128,7 @@ async function* continueFrom<T>(first: Promise<IteratorResult<T>>, iterator: Asy
 }
 
 interface PreparedTurn {
+  account: string;
   resumeSessionId: string | undefined;
   stream: Query;
   messages: AsyncIterable<SDKMessage>;
@@ -147,7 +165,52 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     return this.complete({ system: SUMMARY_SYSTEM_PROMPT, prompt, role: "fast", model: this.options.summaryModel ?? DEFAULT_SUMMARY_MODEL, effort: "low" }, signal);
   }
 
+  /** The accounts to try, in the owner's order; the original account alone when there are no others. */
+  private candidates(): string[] {
+    return this.options.accounts ? this.options.accounts.usable().map((account) => account.id) : [ORIGINAL_ACCOUNT];
+  }
+
+  private env(account: string, planUsage = false): Record<string, string> {
+    const options = this.options;
+    const linked = options.accounts?.configDir(account);
+    const login = linked
+      ? { configDir: linked }
+      : planUsage && options.usageConfigDir
+        ? { configDir: options.usageConfigDir }
+        : { configDir: options.configDir, oauthToken: options.oauthToken };
+    return buildRuntimeEnv(options.baseEnv ?? process.env, { timezone: options.timezone, ...(planUsage ? { planUsage: true } : {}), ...login });
+  }
+
+  /** Rests an account Claude refused for its quota or login; whether another account can take the work now. */
+  private rest(account: string, code: string, retryAfterMs?: number): boolean {
+    const reason = accountRefusal(code);
+    if (!reason || !this.options.accounts) return false;
+    return this.options.accounts.rest(account, reason, retryAfterMs);
+  }
+
+  /** Why no account can take the call, and when the first one comes back. */
+  private noAccount(): RuntimeError {
+    const blocked = this.options.accounts?.blocked();
+    const retryAfterMs = blocked?.retryAt ? Math.max(0, blocked.retryAt - Date.now()) : undefined;
+    return blocked?.reason === "login"
+      ? { type: "error", code: "auth_failed", message: "No Claude account is signed in", ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) }
+      : { type: "error", code: "quota_exceeded", message: "Every Claude account has exhausted its quota", ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
+  }
+
   async complete(request: CompletionRequest, signal: AbortSignal): Promise<string> {
+    for (const account of this.candidates()) {
+      try {
+        return await this.completeAs(account, request, signal);
+      } catch (error) {
+        if (signal.aborted || !(error instanceof RuntimeCompletionError) || !accountRefusal(error.code) || !this.options.accounts) throw error;
+        this.rest(account, error.code, error.retryAfterMs);
+      }
+    }
+    const refusal = this.noAccount();
+    throw new RuntimeCompletionError(refusal.code as "quota_exceeded" | "auth_failed", refusal.message, refusal.retryAfterMs);
+  }
+
+  private async completeAs(account: string, request: CompletionRequest, signal: AbortSignal): Promise<string> {
     const options = this.options;
     const resolved = resolveClaudeModel(request.role ?? "completion", {
       model: options.model,
@@ -165,11 +228,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
       options: {
         abortController,
         cwd: options.workspaceDir,
-        env: buildRuntimeEnv(options.baseEnv ?? process.env, {
-          timezone: options.timezone,
-          configDir: options.configDir,
-          oauthToken: options.oauthToken,
-        }),
+        env: this.env(account),
         systemPrompt: { type: "custom", prompt: request.system, snapshot: false },
         settingSources: [],
         settings: { disableClaudeAiConnectors: true },
@@ -189,7 +248,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     try {
       for await (const message of untilAborted(stream, signal)) {
         if (message.type === "rate_limit_event") {
-          options.onRateLimit?.(message.rate_limit_info);
+          options.onRateLimit?.(message.rate_limit_info, account);
           const info = message.rate_limit_info;
           if (info.status === "rejected" || (!options.allowOverage && (info.isUsingOverage || info.overageInUse))) {
             const retryAfterMs = typeof info.resetsAt === "number" ? Math.max(0, info.resetsAt * 1000 - Date.now()) : undefined;
@@ -234,7 +293,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
    * The plan's real usage, asked to the Claude process itself (the same data as /usage). It starts a
    * process, sends no model request and costs no quota; undefined when the account has no plan limits.
    */
-  async planUsage(signal: AbortSignal): Promise<PlanUsageReport | undefined> {
+  async planUsage(signal: AbortSignal, account = ORIGINAL_ACCOUNT): Promise<PlanUsageReport | undefined> {
     const abortController = new AbortController();
     const abort = () => abortController.abort();
     if (signal.aborted) abort();
@@ -253,7 +312,7 @@ export class ClaudeAgentRuntime implements ModelRuntime {
       options: {
         abortController,
         cwd: options.workspaceDir,
-        env: buildRuntimeEnv(options.baseEnv ?? process.env, { timezone: options.timezone, planUsage: true, ...(options.usageConfigDir ? { configDir: options.usageConfigDir } : { configDir: options.configDir, oauthToken: options.oauthToken }) }),
+        env: this.env(account, true),
         settingSources: [],
         tools: [],
         persistSession: false,
@@ -275,16 +334,12 @@ export class ClaudeAgentRuntime implements ModelRuntime {
   }
 
   /** Options shared by turns and warm-ups, so both send a byte-identical prefix to the prompt cache. */
-  private conversationOptions(toolset: TurnToolset, allowed: ReadonlySet<string>, abortController: AbortController): Options {
+  private conversationOptions(account: string, toolset: TurnToolset, allowed: ReadonlySet<string>, abortController: AbortController): Options {
     const options = this.options;
     return {
       abortController,
       cwd: options.workspaceDir,
-      env: buildRuntimeEnv(options.baseEnv ?? process.env, {
-        timezone: options.timezone,
-        configDir: options.configDir,
-        oauthToken: options.oauthToken,
-      }),
+      env: this.env(account),
       includePartialMessages: true,
       systemPrompt: { type: "custom", prompt: options.systemPrompt(), snapshot: false },
       settingSources: [],
@@ -305,17 +360,19 @@ export class ClaudeAgentRuntime implements ModelRuntime {
   }
 
   async warm(turnId: string, signal: AbortSignal): Promise<void> {
+    const account = this.candidates()[0];
+    if (!account) return;
     const abortController = new AbortController();
     const abort = () => abortController.abort();
     if (signal.aborted) abort();
     signal.addEventListener("abort", abort, { once: true });
     const stream = query({
       prompt: WARM_PROMPT,
-      options: { ...this.conversationOptions(this.options.toolsetFor(turnId), new Set(), abortController), maxTurns: 1, persistSession: false },
+      options: { ...this.conversationOptions(account, this.options.toolsetFor(turnId), new Set(), abortController), maxTurns: 1, persistSession: false },
     });
     try {
       for await (const message of untilAborted(stream, signal)) {
-        if (message.type === "rate_limit_event") this.options.onRateLimit?.(message.rate_limit_info);
+        if (message.type === "rate_limit_event") this.options.onRateLimit?.(message.rate_limit_info, account);
         if (message.type === "result") return;
       }
     } finally {
@@ -324,8 +381,15 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     }
   }
 
+  /**
+   * Starts the process for the next turn before its prompt exists. A session stored under another account
+   * cannot be resumed, so the process starts fresh: the turn then asks for a new session and finds it ready.
+   */
   prepare(turnId: string, resumeSessionId: string | undefined): void {
     for (const other of [...this.prepared.keys()]) this.discard(other);
+    const account = this.candidates()[0];
+    if (!account) return;
+    const resume = sessionIn(account, resumeSessionId);
     const toolset = this.options.toolsetFor(turnId);
     const abortController = new AbortController();
     let send: (message: SDKUserMessage) => void = () => {};
@@ -335,14 +399,14 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     }
     const stream = query({
       prompt: prompt(),
-      options: { ...this.conversationOptions(toolset, new Set(toolset.allowedTools), abortController), resume: resumeSessionId, maxTurns: this.options.maxTurns, persistSession: true },
+      options: { ...this.conversationOptions(account, toolset, new Set(toolset.allowedTools), abortController), resume, maxTurns: this.options.maxTurns, persistSession: true },
     });
     const iterator = stream[Symbol.asyncIterator]();
     const started = iterator.next();
     started.catch(() => {});
     const timer = setTimeout(() => this.discard(turnId), PREPARED_TTL_MS);
     timer.unref();
-    this.prepared.set(turnId, { resumeSessionId, stream, messages: continueFrom(started, iterator), send, abortController, timer });
+    this.prepared.set(turnId, { account, resumeSessionId: resume, stream, messages: continueFrom(started, iterator), send, abortController, timer });
   }
 
   discard(turnId: string): void {
@@ -354,10 +418,10 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     prepared.stream.close();
   }
 
-  /** The prepared process for this turn, when it resumes the same session the turn needs. */
-  private takePrepared(turnId: string, resumeSessionId: string | undefined): PreparedTurn | undefined {
+  /** The prepared process for this turn, when it runs on the same account and resumes the same session. */
+  private takePrepared(turnId: string, account: string, resumeSessionId: string | undefined): PreparedTurn | undefined {
     const prepared = this.prepared.get(turnId);
-    if (!prepared || prepared.resumeSessionId !== resumeSessionId) {
+    if (!prepared || prepared.account !== account || prepared.resumeSessionId !== resumeSessionId) {
       this.discard(turnId);
       return undefined;
     }
@@ -366,11 +430,48 @@ export class ClaudeAgentRuntime implements ModelRuntime {
     return prepared;
   }
 
+  /**
+   * One turn on the first account that can take it. When Claude refuses an account for its quota or login
+   * before anything was shown, the account rests and the next one takes the turn: a fresh session goes on
+   * with the same seed, and a resumed one asks the orchestrator for a new seeded session, since a session
+   * lives in its account's folder.
+   */
   async *runTurn(input: RuntimeTurnInput): AsyncIterable<RuntimeEvent> {
+    for (const account of this.candidates()) {
+      const resume = sessionIn(account, input.resumeSessionId);
+      if (input.resumeSessionId && !resume) {
+        yield { type: "error", code: "resume_failed", message: "The Claude session belongs to another account" };
+        return;
+      }
+      let shown = false;
+      let refusal: RuntimeError | undefined;
+      for await (const event of this.turnAs(account, { ...input, resumeSessionId: resume })) {
+        if (event.type === "error" && accountRefusal(event.code) && this.options.accounts) {
+          refusal = event;
+          break;
+        }
+        if (event.type === "text_delta" || event.type === "tool_start" || event.type === "tool_run" || event.type === "tool_end") shown = true;
+        yield underAccount(account, event);
+      }
+      if (!refusal) return;
+      const another = this.rest(account, refusal.code, refusal.retryAfterMs);
+      if (shown || !another) {
+        yield underAccount(account, another ? { ...refusal, retryAfterMs: 0 } : { ...this.noAccount(), ...(refusal.sessionId ? { sessionId: refusal.sessionId } : {}) });
+        return;
+      }
+      if (input.resumeSessionId) {
+        yield { type: "error", code: "resume_failed", message: "The Claude account changed; the session starts again" };
+        return;
+      }
+    }
+    yield this.noAccount();
+  }
+
+  private async *turnAs(account: string, input: RuntimeTurnInput): AsyncIterable<RuntimeEvent> {
     const options = this.options;
     const now = options.now?.() ?? new Date();
     const toolset = options.toolsetFor(input.turnId);
-    const prepared = this.takePrepared(input.turnId, input.resumeSessionId);
+    const prepared = this.takePrepared(input.turnId, account, input.resumeSessionId);
     const abortController = prepared?.abortController ?? new AbortController();
     const abort = () => abortController.abort();
     if (input.signal.aborted) abort();
@@ -384,13 +485,13 @@ export class ClaudeAgentRuntime implements ModelRuntime {
       prepared?.stream ??
       query({
         prompt: single(message),
-        options: { ...this.conversationOptions(toolset, allowed, abortController), resume: input.resumeSessionId, maxTurns: options.maxTurns, persistSession: true },
+        options: { ...this.conversationOptions(account, toolset, allowed, abortController), resume: input.resumeSessionId, maxTurns: options.maxTurns, persistSession: true },
       });
 
     let finished = false;
     try {
       for await (const message of untilAborted(prepared?.messages ?? stream, input.signal)) {
-        if (message.type === "rate_limit_event") options.onRateLimit?.(message.rate_limit_info);
+        if (message.type === "rate_limit_event") options.onRateLimit?.(message.rate_limit_info, account);
         for (const event of mapSdkMessage(message, state)) {
           yield event;
           if (event.type === "error") {

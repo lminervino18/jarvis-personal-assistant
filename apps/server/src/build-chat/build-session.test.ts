@@ -12,6 +12,7 @@ import type { AgentBackend, AgentRunRequest } from "../tasks/agent-backend.js";
 import { CodexAgentBackend } from "../tasks/codex-agent-backend.js";
 import { AgentProviderHealth } from "../tasks/provider-health.js";
 import type { ProviderSettings } from "../runtime/provider-router.js";
+import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "../runtime/claude-accounts.js";
 import { BuildChatService } from "./build-chat-service.js";
 import { BuildChatStore } from "./build-chat-store.js";
 import { allowEverything, buildOperationId, BuildSession, describeTool, runsInBackground, type BuildSessionDeps } from "./build-session.js";
@@ -574,6 +575,26 @@ describe("Construir with Codex", () => {
     expect(env.store.state()).toMatchObject({ sessionId: "codex:thread-2", status: "idle" });
     expect(env.visible().at(-1)).toBe("assistant: Continué y terminé.");
     expect(env.store.pending()).toEqual([]);
+  });
+
+  it("goes on with the next Claude account when the first runs out, and keeps each session under its account", async () => {
+    const quota = { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Date.parse("2026-11-28T14:00:00Z") / 1000 } } as unknown as SDKMessage;
+    const root = mkdtempSync(join(tmpdir(), "jarvis-construir-accounts-"));
+    dirs.push(root);
+    const accounts = new ClaudeAccounts({ listPath: join(root, "accounts.json"), statePath: join(root, "state.json"), root: join(root, "logins"), now: () => Date.parse("2026-11-28T10:00:00Z") });
+    accounts.save([{ id: "aaaaaaaaaaaa", enabled: true }, { id: ORIGINAL_ACCOUNT, enabled: true }]);
+    const env = setup([
+      async function* () { yield init("t1"); yield quota; },
+      async function* () { yield init("o1"); yield say({ type: "text", text: "Seguí con la otra cuenta." }); yield done(); },
+    ], undefined, { accounts });
+    env.service.request("Hacé algo largo");
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(2);
+    expect(env.prompts[1]).toContain("la cuenta de Claude agotó su cuota y sigue otra");
+    expect(env.prompts[1]).toContain("Hacé algo largo");
+    expect(accounts.resting("aaaaaaaaaaaa")?.reason).toBe("quota");
+    expect(env.store.state()).toMatchObject({ sessionId: "o1", status: "idle" });
+    expect(env.visible().at(-1)).toBe("assistant: Seguí con la otra cuenta.");
   });
 
   it("retains the original Construir request when both providers are quota-limited", async () => {

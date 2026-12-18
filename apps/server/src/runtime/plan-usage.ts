@@ -1,7 +1,9 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { FastifyInstance } from "fastify";
 import type { RouteHelpers } from "../app.js";
+import { ORIGINAL_ACCOUNT } from "./claude-accounts.js";
 
 export interface PlanWindow { utilization: number; resetsAt?: string; checkedAt: string; stale?: boolean }
 export interface PlanUsage {
@@ -112,18 +114,50 @@ export class PlanUsageMonitor {
   }
 }
 
-/** Refresh never sends a model request; it returns the last officially observed event. */
-export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, monitor: PlanUsageMonitor, ask?: (signal: AbortSignal) => Promise<PlanUsageReport | undefined>): void {
+export type PlanUsageAsk = (signal: AbortSignal) => Promise<PlanUsageReport | undefined>;
+
+/** One plan monitor per Claude account, each in its own file; the original account keeps the first one. */
+export class AccountPlanUsage {
+  private readonly monitors = new Map<string, PlanUsageMonitor>();
+
+  constructor(private readonly dataDir: string, private readonly allowOverage = false, private readonly now: () => Date = () => new Date()) {}
+
+  for(account: string): PlanUsageMonitor {
+    let monitor = this.monitors.get(account);
+    if (!monitor) {
+      monitor = new PlanUsageMonitor(this.path(account), this.now, this.allowOverage);
+      this.monitors.set(account, monitor);
+    }
+    return monitor;
+  }
+
+  /** Drops what was read about an account the owner unlinked. */
+  forget(account: string): void {
+    if (account === ORIGINAL_ACCOUNT) return;
+    this.monitors.delete(account);
+    rmSync(this.path(account), { force: true });
+  }
+
+  private path(account: string): string {
+    return join(this.dataDir, account === ORIGINAL_ACCOUNT ? "claude-usage.json" : `claude-usage-${account}.json`);
+  }
+}
+
+/** The plan of the account in use. Refresh never sends a model request; it returns the last officially observed event. */
+export function registerUsageRoutes(app: FastifyInstance, helpers: RouteHelpers, current: () => { monitor: PlanUsageMonitor; ask?: PlanUsageAsk }): void {
+  const answer = async (force: boolean) => {
+    const { monitor, ask } = current();
+    if (ask) await monitor.refresh(ask, force, undefined, app.log);
+    return monitor.read();
+  };
   app.get("/api/usage", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    if (ask) await monitor.refresh(ask, false, undefined, app.log);
-    const usage = monitor.read();
+    const usage = await answer(false);
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
   app.post("/api/usage/refresh", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    if (ask) await monitor.refresh(ask, true, undefined, app.log);
-    const usage = monitor.read();
+    const usage = await answer(true);
     return usage ? reply.send(usage) : reply.code(503).send({ error: "unavailable" });
   });
 }

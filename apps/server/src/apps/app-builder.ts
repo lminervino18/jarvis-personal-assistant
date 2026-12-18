@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { allowEverything, describeTool } from "../build-chat/build-session.js";
+import { accountEnv, ORIGINAL_ACCOUNT, sessionIn, tagSession, type ClaudeAccounts } from "../runtime/claude-accounts.js";
 import { enabledProviders, sessionOwner, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
 import { providerFailoverErrors, type AgentBackend, type AgentErrorCode, type AgentRunResult } from "../tasks/agent-backend.js";
 import type { AgentProviderHealth } from "../tasks/provider-health.js";
@@ -26,6 +27,8 @@ export interface AppBuilderDeps {
   model: string;
   reviewerModel: string;
   env: Record<string, string>;
+  /** The owner's Claude accounts; without them Claude always signs in with `env`. */
+  accounts?: ClaudeAccounts;
   log: { info(data: object, message?: string): void; warn(data: object, message?: string): void };
   now?: () => Date;
   queryFn?: typeof query;
@@ -75,6 +78,8 @@ export class AppBuilder {
   private current: number | undefined;
   private codexAbort: AbortController | undefined;
   private crashes = new Map<number, number>();
+  /** The Claude account of the running build, whose folder holds its session. */
+  private account = ORIGINAL_ACCOUNT;
 
   constructor(private readonly deps: AppBuilderDeps) {}
 
@@ -158,13 +163,18 @@ export class AppBuilder {
     }
     let claudeLimitedUntil: number | undefined;
     let nextRetryAfterMs: number | undefined;
-    for (const [index, id] of plan.entries()) {
-      const hasNext = index < plan.length - 1;
+    const queue = [...plan];
+    let otherTried = false;
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      const hasNext = queue.length > 0;
       if (id === "claude") {
+        const account = this.deps.accounts?.pick()?.id ?? ORIGINAL_ACCOUNT;
+        this.account = account;
         let limitedUntil: number | undefined;
         let lastText = "";
         try {
-          const stream = (this.deps.queryFn ?? query)({ prompt, options: this.options(app) });
+          const stored = store.require(app.id).sessionId;
+          const stream = (this.deps.queryFn ?? query)({ prompt, options: this.options(app, sessionOwner(stored) === "claude" ? sessionIn(account, stored) : undefined) });
           this.stream = stream;
           for await (const message of stream) {
             const result = this.absorb(app, message);
@@ -175,10 +185,15 @@ export class AppBuilder {
         } catch (error) {
           if (claudeProviderInterruption(error)) {
             const quota = isClaudeQuotaError(error);
+            const login = error instanceof ClaudeLoginError;
             if (quota) claudeLimitedUntil = claudeLimitedUntil ?? this.now().getTime() + USAGE_WAIT_MS;
-            this.record("claude", { code: quota ? "usage_limit" : error instanceof ClaudeLoginError ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
+            this.record("claude", { code: quota ? "usage_limit" : login ? "auth" : "unavailable", ...(quota ? { retryAfterMs: claudeLimitedUntil! - this.now().getTime() } : {}) });
             log.warn({ app: app.id, err: (error instanceof Error ? error.message : String(error)).slice(0, 200), quota, hasNext }, "Claude app session interrupted");
-            if (hasNext || index > 0) continue;
+            if ((quota || login) && this.deps.accounts?.rest(account, quota ? "quota" : "login", quota ? claudeLimitedUntil! - this.now().getTime() : undefined)) {
+              queue.unshift("claude");
+              continue;
+            }
+            if (hasNext || otherTried) continue;
             if (quota) break;
             if (error instanceof ClaudeLoginError) {
               this.defer(app.id, LOGIN_RETRY_MS);
@@ -196,6 +211,10 @@ export class AppBuilder {
         if (limitedUntil) {
           claudeLimitedUntil = limitedUntil;
           this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
+          if (this.deps.accounts?.rest(account, "quota", limitedUntil - this.now().getTime())) {
+            queue.unshift("claude");
+            continue;
+          }
           if (hasNext) continue;
           break;
         }
@@ -205,6 +224,7 @@ export class AppBuilder {
       }
       const backend = this.externalBackend(id);
       if (!backend) continue;
+      otherTried = true;
       const outcome = await this.tryExternalBackend(id, backend, app, prompt);
       this.record(id, outcome.failure);
       if (outcome.published || store.require(app.id).status !== "building") return;
@@ -327,7 +347,7 @@ export class AppBuilder {
     const refusal = claudeLoginRefusal(message);
     if (refusal) throw refusal;
     if (message.type === "system" && message.subtype === "init") {
-      store.update(app.id, { sessionId: message.session_id }, this.now());
+      store.update(app.id, { sessionId: tagSession(this.account, message.session_id) }, this.now());
       return {};
     }
     if (message.type === "rate_limit_event") {
@@ -350,7 +370,7 @@ export class AppBuilder {
     return said ? { text: said } : {};
   }
 
-  private options(app: App): Options {
+  private options(app: App, resume: string | undefined): Options {
     const publish = tool(
       "publicar_app",
       "Publica la app que está en app/: el servidor la empaqueta, la arranca en su contenedor y le avisa a Lorenzo con el link. Usala solo con la app probada y el revisor conforme.",
@@ -372,9 +392,9 @@ export class AppBuilder {
     );
     return {
       cwd: this.folder(app),
-      env: this.deps.env,
+      env: accountEnv(this.deps.env, this.deps.accounts?.configDir(this.account)),
       model: this.deps.model,
-      ...(app.sessionId && sessionOwner(app.sessionId) === "claude" ? { resume: app.sessionId } : {}),
+      ...(resume ? { resume } : {}),
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       canUseTool: allowEverything,
