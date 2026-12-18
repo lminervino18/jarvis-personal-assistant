@@ -7,7 +7,7 @@
     "errorPath": "offline.html"
   },
   "ios": {
-    "appendUserAgent": "JARVIS-iOS MicLockHaptic/1",
+    "appendUserAgent": "JARVIS-iOS",
     "backgroundColor": "#04060b",
     "contentInset": "never",
     "scrollEnabled": false,

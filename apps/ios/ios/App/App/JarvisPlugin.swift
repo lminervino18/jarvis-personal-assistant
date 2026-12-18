@@ -14,7 +14,8 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "JarvisPlugin"
     let jsName = "Jarvis"
     let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "micLockHaptic", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setNotificationButtons", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "info", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "pushStatus", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "takeOpened", returnType: CAPPluginReturnPromise),
@@ -47,14 +48,16 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         Bundle.main.infoDictionary?["JarvisAPNsEnvironment"] as? String ?? "production"
     }
 
-    @objc func micLockHaptic(_ call: CAPPluginCall) {
+    /// Plays the tap the web asks for, even while the call or the dictation records.
+    @objc func haptic(_ call: CAPPluginCall) {
+        let style = call.getString("style") ?? "light"
         DispatchQueue.main.async {
             let session = AVAudioSession.sharedInstance()
             let restore = !session.allowHapticsAndSystemSoundsDuringRecording
             if restore {
                 try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             }
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Self.play(style)
             if restore {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     try? session.setAllowHapticsAndSystemSoundsDuringRecording(false)
@@ -64,12 +67,42 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private static func play(_ style: String) {
+        switch style {
+        case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+        case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        case "error": UINotificationFeedbackGenerator().notificationOccurred(.error)
+        case "selection": UISelectionFeedbackGenerator().selectionChanged()
+        default: UIImpactFeedbackGenerator(style: impact(style)).impactOccurred()
+        }
+    }
+
+    private static func impact(_ style: String) -> UIImpactFeedbackGenerator.FeedbackStyle {
+        switch style {
+        case "medium": .medium
+        case "heavy": .heavy
+        case "soft": .soft
+        case "rigid": .rigid
+        default: .light
+        }
+    }
+
+    /// Keeps the buttons the web hands for notifications; they show from the next notification on.
+    @objc func setNotificationButtons(_ call: CAPPluginCall) {
+        guard let sets = call.getArray("sets"), JSONSerialization.isValidJSONObject(sets),
+              let data = try? JSONSerialization.data(withJSONObject: sets), NotificationReply.save(data)
+        else { return call.reject("Los botones no son válidos.", "bad_request") }
+        call.resolve()
+    }
+
     override func load() {
         PushCenter.shared.onOpen = { [weak self] url in
             self?.notifyListeners("pushOpened", data: ["url": url], retainUntilConsumed: true)
         }
-        AppActions.shared.onAction = { [weak self] action in
-            self?.notifyListeners("appAction", data: ["action": action.rawValue], retainUntilConsumed: true)
+        AppActions.shared.onAction = { [weak self] action, opener in
+            var data = ["action": action.rawValue]
+            if let opener { data["opener"] = opener }
+            self?.notifyListeners("appAction", data: data, retainUntilConsumed: true)
         }
         BuildActivities.shared.onToken = { [weak self] activityId, token in
             let data = ["activityId": activityId, "token": token, "environment": Self.apnsEnvironment]
@@ -101,7 +134,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription"],
+            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription", "haptic", "notificationButtons"],
             "phoneActions": PhoneActions.kinds,
         ])
     }

@@ -8,20 +8,21 @@ final class AppActions {
         case call, morning, evening
     }
 
-    private var pending: Action?
+    private var pending: (action: Action, opener: String?)?
 
-    var onAction: ((Action) -> Void)? {
+    var onAction: ((Action, String?) -> Void)? {
         didSet { deliver() }
     }
 
-    func request(_ action: Action) {
-        pending = action
+    /// `opener` is what the call opens with, such as the owner's words from «Pedile a JARVIS».
+    func request(_ action: Action, opener: String? = nil) {
+        pending = (action, opener)
         deliver()
     }
 
     private func deliver() {
-        guard let action = pending, let onAction else { return }
-        pending = nil
-        onAction(action)
+        guard let pending, let onAction else { return }
+        self.pending = nil
+        onAction(pending.action, pending.opener)
     }
 }

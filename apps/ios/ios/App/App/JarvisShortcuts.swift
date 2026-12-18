@@ -21,5 +21,17 @@ struct JarvisShortcuts: AppShortcutsProvider {
             shortTitle: "Cierre del día",
             systemImageName: "moon.stars"
         )
+        AppShortcut(
+            intent: AskIntent(),
+            phrases: ["Pedile a \(.applicationName)", "Preguntale a \(.applicationName)"],
+            shortTitle: "Pedile a JARVIS",
+            systemImageName: "text.bubble"
+        )
+        AppShortcut(
+            intent: SendIntent(),
+            phrases: ["Mandale un mensaje a \(.applicationName)", "Avisale a \(.applicationName)"],
+            shortTitle: "Mandale a JARVIS",
+            systemImageName: "paperplane"
+        )
     }
 }

@@ -8,7 +8,7 @@ struct WorkLiveActivity: Widget {
         ActivityConfiguration(for: WorkActivityAttributes.self) { context in
             WorkLockScreen(attributes: context.attributes, state: context.state)
                 .activitySystemActionForegroundColor(context.state.tint)
-                .widgetURL(context.attributes.link)
+                .widgetURL(context.state.url ?? context.attributes.link)
         } dynamicIsland: { context in
             let state = context.state
             return DynamicIsland {
@@ -31,7 +31,7 @@ struct WorkLiveActivity: Widget {
             } minimal: {
                 WorkSymbol(kind: context.attributes.kind, state: state)
             }
-            .widgetURL(context.attributes.link)
+            .widgetURL(state.url ?? context.attributes.link)
             .keylineTint(state.tint)
         }
     }
@@ -95,7 +95,7 @@ private struct WorkSymbol: View {
     let state: WorkActivityAttributes.ContentState
 
     var body: some View {
-        Image(systemName: state.state == "failed" ? "exclamationmark.triangle.fill" : WorkSymbol.name(kind))
+        Image(systemName: state.state == "failed" ? "exclamationmark.triangle.fill" : state.symbol ?? WorkSymbol.name(kind))
             .foregroundStyle(state.tint)
             .contentTransition(.symbolEffect(.replace))
     }
@@ -132,5 +132,9 @@ private extension WorkActivityAttributes.ContentState {
     var fraction: Double? {
         if let done, let total, total > 0 { return Double(done) / Double(total) }
         return progress.map { min(max($0, 0), 1) }
+    }
+
+    var url: URL? {
+        link.flatMap { URL(string: "jarvis://\($0)") }
     }
 }
