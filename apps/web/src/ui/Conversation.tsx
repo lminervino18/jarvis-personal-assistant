@@ -63,7 +63,7 @@ function CallBar({ session, snapshot, label }: { session: Session; snapshot: Ses
       <Core state={snapshot.state} label={label} getLevels={session.getLevels} />
       <div className="call-bar-text">
         <strong>En llamada · {useElapsed()}</strong>
-        <span>{snapshot.callMuted ? "Micrófono silenciado" : label}</span>
+        <span>{snapshot.callMuted ? "Micrófono silenciado" : (snapshot.callHint ?? label)}{snapshot.testVoice ? " · voz de prueba" : ""}</span>
       </div>
       <button type="button" className="glass-button glass" aria-pressed={snapshot.callMuted} aria-label={snapshot.callMuted ? "Activar micrófono" : "Silenciar micrófono"} onClick={() => void session.toggleCallMute()}>
         <MicIcon muted={snapshot.callMuted} />
@@ -281,6 +281,7 @@ export function Conversation({ session, onLogout, demo }: Props) {
           muted={snapshot.callMuted}
           capturing={snapshot.capturing}
           hint={snapshot.callHint}
+          testVoice={snapshot.testVoice}
           activity={session.activity}
           getLevels={session.getLevels}
           onMute={() => void session.toggleCallMute()}

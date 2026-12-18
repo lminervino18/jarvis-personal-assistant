@@ -122,7 +122,7 @@ class FakeEngine implements AudioEngine {
   }
 }
 
-function readyMessage(voice: boolean, followUpWindowMs = 12_000) {
+function readyMessage(voice: boolean, followUpWindowMs = 12_000, testVoice = false) {
   return {
     type: "ready",
     protocol: 1,
@@ -135,21 +135,30 @@ function readyMessage(voice: boolean, followUpWindowMs = 12_000) {
       outputFormat: voice ? { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 } : null,
       followUpWindowMs,
       pushPublicKey: null,
+      ...(testVoice ? { testVoice } : {}),
     },
   };
 }
+
+type VoiceAnswer = { available: boolean; reason?: string } | null;
 
 function setup(overrides: Partial<SessionDeps> = {}) {
   const sockets: FakeSocket[] = [];
   const engines: FakeEngine[] = [];
   let ids = 0;
   let clock = 0;
+  const voice: { answer: VoiceAnswer } = { answer: { available: true } };
   const session = new Session({
     url: "ws://test/ws",
     transport: (_url, handlers) => {
       const socket = new FakeSocket(handlers);
       sockets.push(socket);
-      return { send: (data) => socket.sent.push(data), close: () => {} };
+      const send = (data: string | Uint8Array) => {
+        socket.sent.push(data);
+        const answer = voice.answer;
+        if (typeof data === "string" && answer && data.includes('"voice.check"')) queueMicrotask(() => socket.server({ type: "voice.status", ...answer }));
+      };
+      return { send, close: () => {} };
     },
     createEngine: (options) => {
       const engine = new FakeEngine(options);
@@ -162,14 +171,14 @@ function setup(overrides: Partial<SessionDeps> = {}) {
   });
   const socket = () => sockets.at(-1) as FakeSocket;
   const engine = () => engines[0] as FakeEngine;
-  const connect = (voice = false, followUpWindowMs = 12_000) => {
+  const connect = (speech = false, followUpWindowMs = 12_000, testVoice = false) => {
     session.start();
     socket().handlers.open();
-    socket().server(readyMessage(voice, followUpWindowMs));
+    socket().server(readyMessage(speech, followUpWindowMs, testVoice));
     socket().server({ type: "history", conversationId: CONVERSATION, items: [], hasMore: false });
     socket().server({ type: "state", state: "idle" });
   };
-  return { session, socket, engine, connect, advance: (ms: number) => void (clock += ms) };
+  return { session, socket, engine, connect, voice, advance: (ms: number) => void (clock += ms) };
 }
 
 beforeEach(() => {
@@ -346,6 +355,29 @@ describe("Session call run by the iPhone app", () => {
     connect(true);
     await session.startCall();
     expect(session.getSnapshot()).toMatchObject({ callActive: false, notice: { level: "warning", text: "No tengo permiso para usar el micrófono." } });
+  });
+
+  it("never hands the app a call when JARVIS's voice is out, and says why", async () => {
+    const nativeCall = appCall();
+    const { session, connect, voice } = setup({ nativeCall });
+    voice.answer = { available: false, reason: "ElevenLabs se quedó sin créditos" };
+    connect(true);
+    await session.startCall();
+    expect(nativeCall.start).not.toHaveBeenCalled();
+    expect(session.getSnapshot()).toMatchObject({
+      callActive: false,
+      notice: { level: "warning", text: "No puedo empezar la llamada: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando." },
+    });
+  });
+
+  it("shows the reason the app gives when its call ended because JARVIS's voice went out", async () => {
+    const nativeCall = appCall();
+    const { session, connect } = setup({ nativeCall });
+    connect(true);
+    await session.startCall();
+    const hint = "Corté la llamada porque la voz de JARVIS dejó de estar disponible: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando.";
+    session.appCallChanged({ ...listening, active: false, ended: "voiceUnavailable", hint });
+    expect(session.getSnapshot()).toMatchObject({ callActive: false, notice: { level: "warning", text: hint } });
   });
 
   it("says why the app's call ended by itself", async () => {
@@ -982,6 +1014,78 @@ describe("speaker, voice notes and calls", () => {
     expect(await session.playWelcome(new ArrayBuffer(4))).toBe(false);
     expect(engine().clips).toEqual([]);
     expect(session.getSnapshot().audioBlocked).toBe(false);
+  });
+
+  it("asks whether JARVIS's voice can speak and does not open a call when it cannot", async () => {
+    const { session, socket, connect, engine, voice } = setup();
+    voice.answer = { available: false, reason: "ElevenLabs se quedó sin créditos" };
+    connect(true);
+    await session.startCall();
+    expect(socket().last("voice.check")).toEqual({ type: "voice.check" });
+    expect(engine().micStarts).toBe(0);
+    expect(socket().last("call.state")).toBeUndefined();
+    expect(session.getSnapshot()).toMatchObject({
+      callActive: false,
+      micOpen: false,
+      notice: { level: "warning", text: "No puedo empezar la llamada: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando." },
+    });
+    expect(session.sendText("¿Qué hora es?")).toBe(true);
+  });
+
+  it("goes ahead in JARVIS's voice when the server does not answer the check", async () => {
+    const { session, connect, voice } = setup();
+    voice.answer = null;
+    connect(true);
+    const starting = session.startCall();
+    await vi.advanceTimersByTimeAsync(5000);
+    await starting;
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, testVoice: false });
+  });
+
+  it("ends the call and says why when the voice is lost in the middle of a reply", async () => {
+    const { session, socket, connect } = setup();
+    connect(true);
+    await session.startCall();
+    socket().server({ type: "voice.status", available: false, reason: "ElevenLabs se quedó sin créditos" });
+    expect(socket().last("call.state")).toEqual({ type: "call.state", active: false });
+    expect(session.getSnapshot()).toMatchObject({
+      callActive: false,
+      micOpen: false,
+      notice: { level: "warning", text: "Corté la llamada porque la voz de JARVIS dejó de estar disponible: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando." },
+    });
+  });
+
+  it("shows on the call screen when one reply could not be said, and keeps the call", async () => {
+    const { session, socket, connect } = setup();
+    connect(true);
+    await session.startCall();
+    socket().server({ type: "notice", level: "warning", code: "voice_failed", message: "No pude decir esta respuesta; quedó escrita en el chat." });
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, callHint: "No pude decir esta respuesta; quedó escrita en el chat.", notice: null });
+  });
+
+  it("speaks with the device's own voice, labeled as a test, only when a development server allows it", async () => {
+    const spoken: string[] = [];
+    let finish: () => void = () => {};
+    const systemVoice = { speak: vi.fn((text: string, onEnd: () => void) => (spoken.push(text), (finish = onEnd))), cancel: vi.fn() };
+    const { session, socket, connect, engine, voice } = setup({ systemVoice });
+    voice.answer = { available: false, reason: "ElevenLabs se quedó sin créditos" };
+    connect(true, 12_000, true);
+    await session.startCall();
+    expect(session.getSnapshot()).toMatchObject({ callActive: true, testVoice: true });
+    engine().feed(0.0008, 40);
+    engine().feed(0.1, 25);
+    expect(socket().last("audio.begin")).toMatchObject({ replyMode: "text" });
+    const turnId = socket().last("audio.begin")?.turnId as string;
+    socket().server({ type: "state", state: "transcribing", turnId });
+    socket().server({ type: "assistant.done", turnId, messageId: "m1", text: "Son las **tres**: mirá https://example.com/x", interrupted: false });
+    socket().server({ type: "turn.end", turnId, status: "completed" });
+    socket().server({ type: "state", state: "idle" });
+    expect(spoken).toEqual(["Son las tres: mirá el enlace"]);
+    expect(session.getSnapshot().state).toBe("speaking");
+    finish();
+    expect(session.getSnapshot().state).toBe("listening");
+    session.endCall();
+    expect(session.getSnapshot().testVoice).toBe(false);
   });
 
   it("tells the server when a call starts and ends, so it can speak background news", async () => {

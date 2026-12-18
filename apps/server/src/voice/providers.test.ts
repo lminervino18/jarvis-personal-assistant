@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
-import { ElevenLabsEngine } from "./elevenlabs-tts.js";
+import { ElevenLabsEngine, elevenLabsQuota } from "./elevenlabs-tts.js";
 import { OpenAiCompatibleStt } from "./openai-stt.js";
 import { decodeWav, encodeWav, toBytes, toSamples } from "./pcm.js";
 import { PiperEngine } from "./piper-tts.js";
@@ -206,6 +206,42 @@ describe("ElevenLabsEngine", () => {
   });
 });
 
+describe("ElevenLabs voice check", () => {
+  const probe = (respond: () => Response | Promise<Response>) => {
+    const asked: { url: string; key: string | null }[] = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
+      asked.push({ url, key: new Headers(init.headers).get("xi-api-key") });
+      return respond();
+    }) as unknown as typeof fetch;
+    return { asked, check: () => elevenLabsQuota({ apiKey: "k", baseUrl: "https://el.example", fetch: fetcher })(idle.signal) };
+  };
+  const plan = (body: object) => () => Response.json(body);
+
+  it("reads the characters left in the subscription", async () => {
+    const left = probe(plan({ character_count: 900, character_limit: 10_000 }));
+    expect(await left.check()).toEqual({ available: true });
+    expect(left.asked).toEqual([{ url: "https://el.example/v1/user/subscription", key: "k" }]);
+    expect(await probe(plan({ character_count: 9_990, character_limit: 10_000 })).check()).toEqual({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+    expect(await probe(plan({ character_count: 10_000, character_limit: 10_000, can_extend_character_limit: true, allowed_to_extend_character_limit: true })).check()).toEqual({ available: true });
+  });
+
+  it("says why when the key is rejected or the service is down, and does not guess when it cannot tell", async () => {
+    const rejected = JSON.stringify({ detail: { status: "invalid_api_key" } });
+    expect(await probe(() => new Response(rejected, { status: 401 })).check()).toEqual({ available: false, reason: "ElevenLabs rechazó la clave de la API" });
+    expect(await probe(() => new Response("", { status: 503 })).check()).toEqual({ available: false, reason: "ElevenLabs no responde" });
+    expect(await probe(() => Promise.reject(new Error("offline"))).check()).toEqual({ available: false, reason: "ElevenLabs no responde" });
+    const scoped = JSON.stringify({ detail: { status: "missing_permissions" } });
+    expect(await probe(() => new Response(scoped, { status: 401 })).check()).toBeUndefined();
+    expect(await probe(plan({ tier: "free" })).check()).toBeUndefined();
+  });
+
+  it("treats a rejected key as a voice only the owner can bring back", async () => {
+    const fetcher = (async () => new Response(JSON.stringify({ detail: { status: "invalid_api_key" } }), { status: 401 })) as unknown as typeof fetch;
+    const engine = new ElevenLabsEngine({ apiKey: "k", voiceId: "v", fetch: fetcher });
+    await expect(collect(engine.synthesize("Hola.", { signal: idle.signal, previousText: undefined }))).rejects.toBeInstanceOf(SpeechUnavailableError);
+  });
+});
+
 describe("PiperEngine", () => {
   it("posts the sentence, strips the WAV header and slices the PCM", async () => {
     const pcm = tone(22050, 0.35);
@@ -259,6 +295,13 @@ describe("createVoiceServices", () => {
       false,
       ["STT_PROVIDER=fixture is not allowed in production", "TTS_PROVIDER=fixture is not allowed in production"],
     ]);
+  });
+
+  it("allows the test voice only in development", () => {
+    expect(createVoiceServices({ VOICE_DEV_FALLBACK: "1" }, options).testVoice).toBe(true);
+    expect(createVoiceServices({}, options).testVoice).toBe(false);
+    const production = createVoiceServices({ VOICE_DEV_FALLBACK: "1" }, { allowFixtures: false });
+    expect([production.testVoice, production.warnings]).toEqual([false, ["VOICE_DEV_FALLBACK=1 is not allowed in production"]]);
   });
 
   it("rejects an invalid provider name or intensity", () => {

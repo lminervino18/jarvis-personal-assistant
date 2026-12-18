@@ -44,6 +44,10 @@ export interface QueuedSpeakerOptions {
   effectIntensity: number;
   /** Pre-synthesized phrases to say while the reply takes long. */
   acks?: AckLibrary;
+  /** Hears a synthesis failure as soon as it happens, before `finish()` rejects with it. */
+  onFailure?(error: unknown): void;
+  /** The provider's audio is going out. */
+  onReplyAudio?(): void;
 }
 
 export class QueuedReplySpeaker implements ReplySpeaker {
@@ -67,6 +71,7 @@ export class QueuedReplySpeaker implements ReplySpeaker {
   private streamHeard = false;
   private acknowledged = false;
   private writing: Promise<void> = Promise.resolve();
+  private providerHeard = false;
   private bytesWritten = 0;
 
   constructor(private readonly options: QueuedSpeakerOptions) {
@@ -90,7 +95,7 @@ export class QueuedReplySpeaker implements ReplySpeaker {
     const audio = this.options.acks?.get(kind);
     if (!audio || this.stopped || this.begun || this.acknowledged) return false;
     this.acknowledged = true;
-    void this.write(this.process(audio));
+    void this.write(this.process(audio), false);
     return true;
   }
 
@@ -159,7 +164,7 @@ export class QueuedReplySpeaker implements ReplySpeaker {
     } catch (error) {
       if (this.cancelled) return;
       if (this.streamHeard) {
-        this.failure = error;
+        this.fail(error);
         return;
       }
       this.stream = undefined;
@@ -172,7 +177,7 @@ export class QueuedReplySpeaker implements ReplySpeaker {
     try {
       while (this.queue.length > 0 && !this.stopped) await this.speak(this.queue.shift() as string);
     } catch (error) {
-      if (!this.cancelled) this.failure = error;
+      if (!this.cancelled) this.fail(error);
     } finally {
       this.running = false;
     }
@@ -189,18 +194,23 @@ export class QueuedReplySpeaker implements ReplySpeaker {
     this.lastSpoken = text;
   }
 
+  private fail(error: unknown): void {
+    this.failure = error;
+    this.options.onFailure?.(error);
+  }
+
   private process(chunk: Uint8Array): Uint8Array {
     const samples = this.resampler.process(toSamples(this.aligner.push(chunk)));
     return toBytes(this.effect.process(samples));
   }
 
   /** Writes in call order, so an acknowledgment already on its way is never interleaved with the reply. */
-  private write(pcm: Uint8Array): Promise<void> {
-    this.writing = this.writing.then(() => this.writeNow(pcm));
+  private write(pcm: Uint8Array, reply = true): Promise<void> {
+    this.writing = this.writing.then(() => this.writeNow(pcm, reply));
     return this.writing;
   }
 
-  private async writeNow(pcm: Uint8Array): Promise<void> {
+  private async writeNow(pcm: Uint8Array, reply: boolean): Promise<void> {
     const { sink, output } = this.options;
     for (let offset = 0; offset < pcm.byteLength; offset += MAX_FRAME_BYTES) {
       if (this.cancelled) return;
@@ -208,6 +218,10 @@ export class QueuedReplySpeaker implements ReplySpeaker {
         this.begun = true;
         sink.begin(output, this.effect.active);
         this.firstAudioAt = performance.now();
+      }
+      if (reply && !this.providerHeard) {
+        this.providerHeard = true;
+        this.options.onReplyAudio?.();
       }
       const frame = pcm.subarray(offset, offset + MAX_FRAME_BYTES);
       this.bytesWritten += frame.byteLength;

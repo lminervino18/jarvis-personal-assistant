@@ -314,7 +314,7 @@ export function followNativeCall(
 
 export function appCallState(status: AppCallStatus): NativeCallState {
   const state = AssistantState.safeParse(status.state);
-  const ended = status.ended === "signedOut" || status.ended === "unavailable" ? status.ended : undefined;
+  const ended = status.ended === "signedOut" || status.ended === "unavailable" || status.ended === "voiceUnavailable" ? status.ended : undefined;
   return {
     active: status.active,
     state: state.success ? state.data : "listening",

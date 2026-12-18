@@ -1,6 +1,7 @@
 import WebSocket from "ws";
 import type { SpeechStream, StreamingSpeechEngine, SynthesisRequest } from "./reply-speaker.js";
 import { SpeechUnavailableError } from "./types.js";
+import type { VoiceProbe } from "./voice-health.js";
 
 const PCM_RATES = [16000, 22050, 24000, 44100] as const;
 
@@ -67,11 +68,52 @@ class AudioQueue {
 }
 
 const NO_CREDITS = "ElevenLabs se quedó sin créditos";
+const BAD_KEY = "ElevenLabs rechazó la clave de la API";
+const DOWN = "ElevenLabs no responde";
+/** Fewer characters left than this cannot carry a reply. */
+const MIN_CHARACTERS = 100;
 
-/** The error for a refused request; running out of credits is told apart because only the owner can fix it. */
+/** The error for a refused request; running out of credits or a rejected key is told apart because only the owner can fix it. */
 export async function elevenLabsFailure(response: Response, what: string): Promise<Error> {
   const body = await response.text().catch(() => "");
-  return body.includes("quota_exceeded") ? new SpeechUnavailableError(NO_CREDITS) : new Error(`${what} with status ${response.status}`);
+  if (body.includes("quota_exceeded")) return new SpeechUnavailableError(NO_CREDITS);
+  if (response.status === 401 && !body.includes("missing_permissions")) return new SpeechUnavailableError(BAD_KEY);
+  return new Error(`${what} with status ${response.status}`);
+}
+
+interface Subscription {
+  character_count?: unknown;
+  character_limit?: unknown;
+  can_extend_character_limit?: unknown;
+  allowed_to_extend_character_limit?: unknown;
+}
+
+/**
+ * Asks ElevenLabs for the characters left this period (`GET /v1/user/subscription`). A plan that may
+ * go over its limit is never out of credits. A key without permission to read the subscription
+ * answers undefined, so only the last real failure decides.
+ */
+export function elevenLabsQuota(options: { apiKey: string; baseUrl?: string; fetch?: typeof fetch }): VoiceProbe {
+  const { apiKey, baseUrl = "https://api.elevenlabs.io" } = options;
+  return async (signal) => {
+    let response: Response;
+    try {
+      response = await (options.fetch ?? fetch)(`${baseUrl}/v1/user/subscription`, { headers: { "xi-api-key": apiKey }, signal });
+    } catch {
+      return { available: false, reason: DOWN };
+    }
+    if (response.status >= 500) return { available: false, reason: DOWN };
+    if (!response.ok) {
+      const failure = await elevenLabsFailure(response, "elevenlabs subscription");
+      return failure instanceof SpeechUnavailableError ? { available: false, reason: failure.message } : undefined;
+    }
+    const plan = (await response.json().catch(() => undefined)) as Subscription | undefined;
+    const used = plan?.character_count;
+    const limit = plan?.character_limit;
+    if (typeof used !== "number" || typeof limit !== "number") return undefined;
+    const extendable = plan?.can_extend_character_limit === true && plan.allowed_to_extend_character_limit === true;
+    return extendable || limit - used >= MIN_CHARACTERS ? { available: true } : { available: false, reason: NO_CREDITS };
+  };
 }
 
 export function isElevenLabsRate(rate: number): rate is ElevenLabsRate {
@@ -81,8 +123,8 @@ export function isElevenLabsRate(rate: number): rate is ElevenLabsRate {
 /**
  * ElevenLabs text-to-speech as raw PCM. A reply uses one WebSocket to the stream-input endpoint,
  * opened before the first sentence exists so the handshake is off the critical path, with one
- * flushed message per sentence. The HTTP stream endpoint (one request per sentence, previous_text
- * for prosody) remains for fallback.
+ * flushed message per sentence. When the socket fails before any audio, the reply goes on over the
+ * HTTP stream endpoint (one request per sentence, previous_text for prosody).
  */
 export class ElevenLabsEngine implements StreamingSpeechEngine {
   readonly sampleRate: ElevenLabsRate;

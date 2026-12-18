@@ -1,7 +1,8 @@
 import type { AudioFormat } from "@jarvis/contracts";
 import type { AckLibrary } from "./acknowledgment.js";
 import { QueuedReplySpeaker, type SpeechEngine } from "./reply-speaker.js";
-import type { AudioSink, ReplySpeaker, TextToSpeechService } from "./types.js";
+import { SpeechUnavailableError, type ReplySpeaker, type SpeakerOptions, type TextToSpeechService } from "./types.js";
+import { VoiceHealth, type VoiceAvailability, type VoiceProbe } from "./voice-health.js";
 
 export const DEFAULT_ROBOTIC_INTENSITY = 0.15;
 
@@ -10,6 +11,8 @@ export interface EngineTtsOptions {
   engine: SpeechEngine;
   effectIntensity?: number;
   acks?: AckLibrary;
+  /** The provider's own check of whether it can speak, such as its remaining credits. */
+  probe?: VoiceProbe;
 }
 
 /** Adapts a sentence-level SpeechEngine to the TextToSpeechService contract. */
@@ -18,12 +21,18 @@ export class EngineTextToSpeech implements TextToSpeechService {
   private readonly engine: SpeechEngine;
   private readonly effectIntensity: number;
   readonly acks: AckLibrary | undefined;
+  private readonly health: VoiceHealth;
 
   constructor(options: EngineTtsOptions) {
     this.provider = options.provider;
     this.engine = options.engine;
     this.effectIntensity = options.effectIntensity ?? DEFAULT_ROBOTIC_INTENSITY;
     this.acks = options.acks;
+    this.health = new VoiceHealth(options.probe);
+  }
+
+  check(): Promise<VoiceAvailability> {
+    return this.health.check();
   }
 
   available(): boolean {
@@ -36,7 +45,7 @@ export class EngineTextToSpeech implements TextToSpeechService {
     return ranked[0] ?? null;
   }
 
-  createSpeaker(options: { turnId: string; output: AudioFormat; sink: AudioSink; signal: AbortSignal }): ReplySpeaker {
+  createSpeaker(options: SpeakerOptions): ReplySpeaker {
     return new QueuedReplySpeaker({
       engine: this.engine,
       output: options.output,
@@ -44,6 +53,11 @@ export class EngineTextToSpeech implements TextToSpeechService {
       signal: options.signal,
       effectIntensity: this.effectIntensity,
       ...(this.acks ? { acks: this.acks } : {}),
+      onReplyAudio: () => this.health.spoke(),
+      onFailure: (error) => {
+        if (error instanceof SpeechUnavailableError) this.health.failed(error.message);
+        options.onFailure?.(error);
+      },
     });
   }
 }

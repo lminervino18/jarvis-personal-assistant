@@ -27,6 +27,7 @@ import { EngineTextToSpeech } from "./engine-tts.js";
 import { FixtureSpeechEngine, FixtureStt, type FixtureEngineOptions } from "./fixture-providers.js";
 import { toBytes } from "./pcm.js";
 import { SpeechUnavailableError, type SpeechToTextService } from "./types.js";
+import type { VoiceProbe } from "./voice-health.js";
 
 const PASSWORD = "correct horse battery staple";
 const passwordHash = await hashPassword(PASSWORD);
@@ -42,7 +43,7 @@ afterEach(async () => {
 async function startServer(
   engineOptions: FixtureEngineOptions = {},
   reply = "Son las diez de la noche. Algo más en lo que te ayude?",
-  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers } = {},
+  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers; probe?: VoiceProbe; testVoice?: boolean } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "jarvis-voice-test-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -68,9 +69,10 @@ async function startServer(
         timezone: config.timezone,
       }),
     calls: new CallLog(db),
+    testVoice: overrides.testVoice,
     build: overrides.build,
     stt: overrides.stt ?? new FixtureStt({ transcript: "¿Qué hora es?", partials: ["¿Qué"] }),
-    tts: new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: 0.15, ...(overrides.acks ? { acks: overrides.acks } : {}) }),
+    tts: new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: 0.15, ...(overrides.acks ? { acks: overrides.acks } : {}), ...(overrides.probe ? { probe: overrides.probe } : {}) }),
     orchestrator: new ConversationOrchestrator({
       store,
       hub,
@@ -475,6 +477,55 @@ describe("voice over the WebSocket with fixture providers", () => {
     client.speak(conversationId, turnId);
     await client.waitFor("turn.end", (m) => m.turnId === turnId);
     expect((db.prepare("SELECT ack_ms FROM turns WHERE id = ?").get(turnId) as { ack_ms: number | null }).ack_ms).toBeNull();
+  });
+
+  it("answers whether the voice can speak before a call, with the provider's reason when it cannot", async () => {
+    const probe: VoiceProbe = async () => ({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+    const out = await VoiceClient.connect((await startServer({}, undefined, { probe })).port);
+    await out.hello();
+    out.send({ type: "voice.check" });
+    expect(await out.waitFor("voice.status")).toMatchObject({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+
+    const fine = await VoiceClient.connect((await startServer()).port);
+    await fine.hello();
+    fine.send({ type: "voice.check" });
+    expect(await fine.waitFor("voice.status")).toMatchObject({ available: true });
+  });
+
+  it("says a test voice is allowed only when the server runs in development with it on", async () => {
+    const { port } = await startServer({}, undefined, { testVoice: true });
+    const client = await VoiceClient.connect(port);
+    expect((await client.hello()).capabilities.testVoice).toBe(true);
+    const plain = await VoiceClient.connect((await startServer()).port);
+    expect((await plain.hello()).capabilities.testVoice).toBeUndefined();
+  });
+
+  it("tells the call at once when the voice runs out mid-reply, and remembers it for the next call", async () => {
+    const { port } = await startServer({ failWhen: () => true, failure: new SpeechUnavailableError("ElevenLabs se quedó sin créditos") });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    client.send({ type: "call.state", active: true });
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    const lost = await client.waitFor("voice.status");
+    expect(lost).toMatchObject({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(client.messages.indexOf(lost)).toBeLessThan(client.messages.findIndex((m) => m.type === "turn.end" && m.turnId === turnId));
+    client.messages.length = 0;
+    client.send({ type: "voice.check" });
+    expect(await client.waitFor("voice.status")).toMatchObject({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+  });
+
+  it("keeps the call going with a visible notice when one reply's voice fails for a passing reason", async () => {
+    const { port } = await startServer({ failWhen: () => true });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    client.send({ type: "call.state", active: true });
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    expect(await client.waitFor("notice", (m) => m.code === "voice_failed")).toMatchObject({ level: "warning" });
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(client.messages.some((m) => m.type === "voice.status")).toBe(false);
   });
 
   it("asks to tap Listo when sound goes on without a pause and ends the turn at 45 seconds", async () => {

@@ -220,6 +220,36 @@ final class CallSessionTests: XCTestCase {
         XCTAssertNil(speaker.turnId)
     }
 
+    func testAsksWhetherJarvisVoiceCanSpeakOnceConnected() {
+        connect()
+        XCTAssertEqual(Array(link.types.prefix(2)), ["call.state", "voice.check"])
+        session.receive(["type": "voice.status", "available": true])
+        XCTAssertNil(session.status.ended)
+        XCTAssertEqual(session.status.phase, .listening)
+    }
+
+    func testEndsTheCallSayingWhyWhenJarvisVoiceIsOut() {
+        connect()
+        _ = reply()
+        session.receive(["type": "voice.status", "available": false, "reason": "ElevenLabs se quedó sin créditos"])
+        XCTAssertEqual(session.status.ended, .voiceUnavailable)
+        XCTAssertEqual(session.status.hint, "Corté la llamada porque la voz de JARVIS no está disponible: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando.")
+        XCTAssertEqual(speaker.stops, 1)
+        XCTAssertEqual(link.last("call.state")?["active"] as? Bool, false)
+        let sent = link.sent.count
+        feed(probability(0.9), 40)
+        XCTAssertEqual(link.sent.count, sent)
+    }
+
+    func testShowsAReplyThatCouldNotBeSaidAndKeepsTheCall() {
+        connect()
+        session.receive(["type": "notice", "level": "warning", "code": "voice_failed", "message": "No pude decir esta respuesta; quedó escrita en el chat."])
+        XCTAssertEqual(session.status.hint, "No pude decir esta respuesta; quedó escrita en el chat.")
+        XCTAssertNil(session.status.ended)
+        feed(probability(0.9), 10)
+        XCTAssertNil(session.status.hint)
+    }
+
     func testRealWordsOverTheReplyInterruptIt() throws {
         connect()
         let turnId = reply()

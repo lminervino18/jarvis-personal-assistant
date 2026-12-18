@@ -31,7 +31,7 @@ public protocol CallTranscriber: AnyObject {
 }
 
 public enum CallEnd: String {
-    case hangup, farewell, signedOut, unavailable
+    case hangup, farewell, signedOut, unavailable, voiceUnavailable
 }
 
 /// Where the call is, for the screen, the Live Activity and the island.
@@ -45,7 +45,8 @@ public struct CallStatus: Equatable {
     public var state: String
     public var muted: Bool
     public var ended: CallEnd?
-    /// What the server asked the owner to change (a noisy room).
+    /// What the server asked the owner to change (a noisy room), a reply that could not be said, or
+    /// why the call ended when JARVIS's voice is out.
     public var hint: String?
 }
 
@@ -93,13 +94,15 @@ public final class CallSession: VoiceLoopHandlers {
         CallStatus(phase: phase, state: state, muted: muted, ended: ended, hint: hint)
     }
 
-    /// The connection is ready on `conversationId`; `tts` says whether replies can be spoken.
+    /// The connection is ready on `conversationId`; `tts` says whether replies can be spoken. The server
+    /// is asked whether JARVIS's voice can speak, and the call ends with the reason when it cannot.
     public func connected(conversationId: String, tts: Bool) {
         guard ended == nil else { return }
         self.conversationId = conversationId
         replyMode = tts ? "voice" : "text"
         serverState = "idle"
         link?.send(["type": "call.state", "active": true])
+        link?.send(["type": "voice.check"])
         publish()
         if let words = pendingWords {
             pendingWords = nil
@@ -178,8 +181,11 @@ public final class CallSession: VoiceLoopHandlers {
             if let turnId { speaker.end(turnId: turnId) }
         case "conversation.end":
             finish(.farewell)
+        case "voice.status":
+            if message["available"] as? Bool == false { voiceLost(message["reason"] as? String) }
         case "notice":
-            if message["code"] as? String == "noisy_turn" { hint = message["message"] as? String }
+            let code = message["code"] as? String
+            if code == "noisy_turn" || code == "voice_failed" { hint = message["message"] as? String }
         default:
             break
         }
@@ -238,6 +244,13 @@ public final class CallSession: VoiceLoopHandlers {
         finish(reason)
     }
 
+    /// JARVIS's voice cannot speak: the call never goes on in silence or in another voice.
+    private func voiceLost(_ reason: String?) {
+        guard ended == nil else { return }
+        hint = "Corté la llamada porque la voz de JARVIS no está disponible: \(reason ?? "no dijo por qué"). El chat por escrito sigue funcionando."
+        fail(.voiceUnavailable)
+    }
+
     public func voiceStarted(duringPlayback: Bool) -> Bool {
         guard let conversationId, ended == nil else { return false }
         let overReply = speaker.turnId != nil
@@ -250,6 +263,7 @@ public final class CallSession: VoiceLoopHandlers {
         guard link?.send(begin) == true else { return false }
         captureTurn = turnId
         captureSamples = 0
+        hint = nil
         transcriber?.begin(turnId: turnId)
         if overReply {
             bargeCandidate = turnId

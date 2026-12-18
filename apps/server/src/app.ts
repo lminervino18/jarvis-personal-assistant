@@ -38,6 +38,8 @@ export interface AppDeps {
   onInvoiceIssue?: ConnectionDeps["onInvoiceIssue"];
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
+  /** Development only: clients may speak with their own voice while JARVIS's is out. */
+  testVoice?: boolean;
   calls?: ConnectionDeps["calls"];
   phone?: ConnectionDeps["phone"];
   /** Lets integration modules add their own routes (OAuth callbacks, device gateway). */
@@ -153,6 +155,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         onInvoiceIssue: deps.onInvoiceIssue,
         refreshCard: deps.refreshCard,
         build: deps.build,
+        testVoice: deps.testVoice,
         calls: deps.calls,
         phone: deps.phone,
       });

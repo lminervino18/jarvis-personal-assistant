@@ -23,7 +23,7 @@ import type { ConversationOrchestrator, Logger } from "../conversation/orchestra
 import { DeviceCapture } from "../voice/device-capture.js";
 import { turnLooksComplete } from "../voice/end-of-turn.js";
 import { isBackchannel, isFillerTranscript, isStockPhrase } from "../voice/filler.js";
-import type { AudioSink, SpeechCapture, SpeechToTextService, TextToSpeechService, TranscriptResult } from "../voice/types.js";
+import { SpeechUnavailableError, VOICE_NOT_CONFIGURED, type AudioSink, type SpeechCapture, type SpeechToTextService, type TextToSpeechService, type TranscriptResult } from "../voice/types.js";
 import type { z } from "zod";
 
 const HELLO_TIMEOUT_MS = 10_000;
@@ -85,6 +85,8 @@ export interface ConnectionDeps {
   /** The current state of a card stored in history (a task that moved on, a video that finished). */
   refreshCard?(card: Card): Card;
   build?: BuildHandlers;
+  /** Development only: with JARVIS's voice out, clients may speak with their own voice, labeled as a test voice. */
+  testVoice?: boolean;
   /** Keeps a count of what each call heard and why it ended. */
   calls?: Pick<CallLog, "record">;
   /** Hands the iPhone app the actions JARVIS asks of it, and takes its answers. */
@@ -343,6 +345,11 @@ export class ClientConnection implements Subscriber {
         if (message.active) this.call ??= { startedAt: new Date(), utterances: 0, turns: 0, filler: 0 };
         else this.finishCall("hangup");
         return;
+      case "voice.check": {
+        const status = this.outputFormat ? await this.deps.tts.check() : { available: false, reason: VOICE_NOT_CONFIGURED };
+        this.send({ type: "voice.status", ...status });
+        return;
+      }
       case "warm":
         if (this.conversationId) this.deps.orchestrator.warm(this.conversationId);
         return;
@@ -487,6 +494,7 @@ export class ClientConnection implements Subscriber {
         outputFormat: this.outputFormat,
         followUpWindowMs: this.deps.followUpWindowMs,
         pushPublicKey: this.deps.pushPublicKey,
+        ...(this.deps.testVoice ? { testVoice: true } : {}),
       },
     });
     if (this.sendHistory) {
@@ -511,7 +519,19 @@ export class ClientConnection implements Subscriber {
       this.send({ type: "notice", level: "warning", code: "tts_unavailable", message: "La voz no está disponible; respondo por texto." });
       return undefined;
     }
-    return (signal: AbortSignal) => this.deps.tts.createSpeaker({ turnId, output, sink: this.audioSink(turnId), signal });
+    return (signal: AbortSignal) => this.deps.tts.createSpeaker({ turnId, output, sink: this.audioSink(turnId), signal, onFailure: (error) => this.voiceFailed(error) });
+  }
+
+  /**
+   * Tells this client at once that the reply's voice broke: a voice only the owner can bring back ends
+   * the call on the phone with its reason; anything else leaves the reply written and the call going.
+   */
+  private voiceFailed(error: unknown): void {
+    if (error instanceof SpeechUnavailableError) {
+      this.send({ type: "voice.status", available: false, reason: error.message });
+      return;
+    }
+    if (this.inCall) this.send({ type: "notice", level: "warning", code: "voice_failed", message: "No pude decir esta respuesta; quedó escrita en el chat." });
   }
 
   private audioSink(turnId: string): AudioSink {

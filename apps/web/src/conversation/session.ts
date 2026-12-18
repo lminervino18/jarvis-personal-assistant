@@ -19,6 +19,7 @@ import { ActivityStore } from "../activity/activity-store.js";
 import { MicError, type AudioEngine } from "../audio/engine.js";
 import { levelFromDbfs, pcm16ToBytes, rmsDbfs } from "../audio/pcm.js";
 import type { PcmPlayerOptions } from "../audio/playback.js";
+import { speakable, type SystemVoice } from "../audio/system-voice.js";
 import { VoiceLoop, type DetectorFactory } from "../audio/voice-loop.js";
 import { ProtocolClient, defaultSocketUrl, type CloseInfo, type ConnectionStatus, type TransportFactory } from "../protocol/client.js";
 import { deriveState, isBusy } from "./assistant-state.js";
@@ -47,6 +48,8 @@ export interface SessionSnapshot {
   /** Replies to typed and dictated messages are spoken. A call always speaks. */
   speakerOn: boolean;
   callActive: boolean;
+  /** Development only: the call speaks with the device's own voice because JARVIS's is out. */
+  testVoice: boolean;
   callMuted: boolean;
   dictation: "idle" | "recording" | "transcribing";
   /** What the server has understood so far of the dictation in progress. */
@@ -103,6 +106,8 @@ export interface SessionDeps {
   nativeCall?: NativeCall;
   /** What the iPhone app does when JARVIS asks: alarms, reminders with a place, the current location. */
   phone?: PhoneHandler;
+  /** The device's own voice, for calls only while the server allows a test voice (development). */
+  systemVoice?: SystemVoice;
 }
 
 export type PhoneAction = Extract<ServerMessage, { type: "phone.action" }>;
@@ -136,14 +141,23 @@ export interface NativeCallState {
   muted: boolean;
   capturing: boolean;
   hint: string | null;
-  /** Why it ended, when it did by itself: the session expired or the iPhone's audio failed. */
-  ended?: "signedOut" | "unavailable";
+  /** Why it ended, when it did by itself: the session expired, the iPhone's audio failed or JARVIS's voice is out (its reason in `hint`). */
+  ended?: "signedOut" | "unavailable" | "voiceUnavailable";
 }
 
 const APP_CALL_ENDED: Record<NonNullable<NativeCallState["ended"]>, string> = {
   signedOut: "La sesión venció y se cortó la llamada. Entrá de nuevo para seguir.",
   unavailable: "Se cortó el audio del iPhone y terminé la llamada.",
+  voiceUnavailable: "Corté la llamada porque la voz de JARVIS no está disponible. El chat por escrito sigue funcionando.",
 };
+
+type VoiceStatus = Pick<Extract<ServerMessage, { type: "voice.status" }>, "available" | "reason">;
+
+/** How long a call waits for the server to say whether the voice can speak; without an answer it goes ahead. */
+const VOICE_CHECK_MS = 5000;
+const VOICE_NOT_CONFIGURED = "la voz no está configurada en el servidor";
+const callRefused = (reason = "la voz de JARVIS no está disponible") => `No puedo empezar la llamada: ${reason}. El chat por escrito sigue funcionando.`;
+const callLost = (reason = "no dijo por qué") => `Corté la llamada porque la voz de JARVIS dejó de estar disponible: ${reason}. El chat por escrito sigue funcionando.`;
 
 interface TurnTiming {
   inputEndedAt: number;
@@ -203,6 +217,11 @@ export class Session {
   private micStarting = false;
   private speakerOn = readSpeakerPreference();
   private callActive = false;
+  private callStarting = false;
+  private callVoice: "jarvis" | "test" = "jarvis";
+  private voiceWaiters: ((status: VoiceStatus | null) => void)[] = [];
+  private testSpeaking = false;
+  private testVoiceTurn = 0;
   private callRequested = false;
   private callOpener: string | undefined;
   private readonly pendingLiveActivities = new Map<string, ActivityRegistration>();
@@ -338,6 +357,7 @@ export class Session {
   stopAll(): void {
     const capturing = this.captureTurn;
     const turnId = capturing ?? this.activeTurn ?? this.engine?.player.turnId ?? null;
+    this.stopTestVoice();
     this.voice.cancel();
     this.captureTurn = null;
     this.interruptAssistant("user_stop", turnId);
@@ -353,10 +373,56 @@ export class Session {
     await this.openMicrophone(INITIAL_LISTEN_MS);
   }
 
-  /** Hands-free conversation: the microphone stays open and every reply is spoken until the call ends. `opener` is sent as the owner's first turn, so JARVIS speaks first. */
+  /**
+   * Hands-free conversation: the microphone stays open and every reply is spoken until the call ends.
+   * `opener` is sent as the owner's first turn, so JARVIS speaks first. The server says first whether
+   * JARVIS's voice can speak; when it cannot, the call does not start and the notice says why. Only a
+   * development server lets the call go on with the device's own voice, shown as a test voice.
+   */
   async startCall(opener?: string): Promise<void> {
-    if (this.callActive) return;
-    if (this.deps.nativeCall && (await this.startAppCall(this.deps.nativeCall, opener))) return;
+    if (this.callActive || this.callStarting) return;
+    this.callStarting = true;
+    if (!this.deps.nativeCall) void this.ensureEngine().resume().catch(() => undefined);
+    try {
+      const voice = await this.checkVoice();
+      if (voice && !voice.available && !this.canTestVoice()) return this.setNotice("warning", callRefused(voice.reason));
+      this.callVoice = voice && !voice.available ? "test" : "jarvis";
+      if (this.callVoice === "jarvis" && this.deps.nativeCall && (await this.startAppCall(this.deps.nativeCall, opener))) return;
+      await this.startWebCall(opener);
+    } finally {
+      this.callStarting = false;
+    }
+  }
+
+  private canTestVoice(): boolean {
+    return this.capabilities?.testVoice === true && this.deps.systemVoice !== undefined;
+  }
+
+  /** Asks the server whether JARVIS's voice can speak now; null when it did not answer in time. */
+  private checkVoice(): Promise<VoiceStatus | null> {
+    if (!this.capabilities?.tts) return Promise.resolve({ available: false, reason: VOICE_NOT_CONFIGURED });
+    if (!this.client.send({ type: "voice.check" })) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const answer = (status: VoiceStatus | null) => {
+        clearTimeout(timer);
+        this.voiceWaiters = this.voiceWaiters.filter((waiter) => waiter !== answer);
+        resolve(status);
+      };
+      const timer = setTimeout(() => answer(null), VOICE_CHECK_MS);
+      this.voiceWaiters.push(answer);
+    });
+  }
+
+  /** The answer to a check, or the voice lost in the middle of a reply: a call in JARVIS's voice ends and says why. */
+  private onVoiceStatus(status: VoiceStatus): void {
+    const waiting = [...this.voiceWaiters];
+    if (waiting.length > 0) return waiting.forEach((answer) => answer(status));
+    if (status.available || !this.callActive || this.appCall || this.callVoice === "test") return;
+    this.endCall();
+    this.setNotice("warning", callLost(status.reason));
+  }
+
+  private async startWebCall(opener?: string): Promise<void> {
     this.engine?.stopClip?.();
     this.callActive = true;
     this.callMuted = false;
@@ -419,7 +485,7 @@ export class Session {
       this.appCallEnding = false;
       if (!this.appCall) return;
       this.leaveAppCall();
-      if (state.ended) this.setNotice("warning", APP_CALL_ENDED[state.ended]);
+      if (state.ended) this.setNotice("warning", state.ended === "voiceUnavailable" && state.hint ? state.hint : APP_CALL_ENDED[state.ended]);
       return;
     }
     if (this.appCallEnding) return;
@@ -454,6 +520,7 @@ export class Session {
       return;
     }
     this.callActive = false;
+    this.callVoice = "jarvis";
     this.callMuted = false;
     this.client.send({ type: "call.state", active: false });
     if (this.dictation !== "recording") this.letScreenSleep();
@@ -1051,12 +1118,19 @@ export class Session {
         if (this.appCall) break;
         if (this.callActive) this.client.send({ type: "call.state", active: false });
         this.callActive = false;
+        this.callVoice = "jarvis";
         this.callMuted = false;
         if (this.dictation !== "recording") this.letScreenSleep();
         this.closeMicrophone();
         break;
+      case "voice.status":
+        this.onVoiceStatus(message);
+        break;
+      case "assistant.done":
+        if (!message.interrupted && this.callActive && this.callVoice === "test" && !this.appCall) this.speakTestVoice(message.text);
+        break;
       case "notice":
-        if (message.code === "noisy_turn" && this.callActive) {
+        if ((message.code === "noisy_turn" || message.code === "voice_failed") && this.callActive) {
           this.callHint = message.message;
           this.emit();
           break;
@@ -1181,9 +1255,11 @@ export class Session {
   private beginUtterance(): boolean {
     const conversationId = this.client.conversationId;
     if (!conversationId || this.status !== "ready") return false;
+    this.stopTestVoice();
+    this.callHint = null;
     const overReply = this.engine?.player.active === true;
     const turnId = this.newId();
-    const replyMode = this.capabilities?.tts ? "voice" : "text";
+    const replyMode = this.speaksReplies() ? "voice" : "text";
     const begin = { type: "audio.begin", conversationId, turnId, format: STT_INPUT_FORMAT, replyMode, ...(overReply ? { duringPlayback: true } : {}) } as const;
     if (!this.client.send(begin)) return false;
     this.captureTurn = turnId;
@@ -1223,7 +1299,36 @@ export class Session {
     this.voice.cancel();
     this.captureTurn = null;
     if (this.bargeCandidate === turnId) return;
-    this.markTurnSent(turnId, "transcribing", this.capabilities?.tts === true, this.pausedAt ?? undefined);
+    this.markTurnSent(turnId, "transcribing", this.speaksReplies(), this.pausedAt ?? undefined);
+  }
+
+  /** Whether a spoken turn gets its reply in JARVIS's voice: not with the test voice, which speaks the written reply here. */
+  private speaksReplies(): boolean {
+    return this.capabilities?.tts === true && !(this.callActive && this.callVoice === "test");
+  }
+
+  private speakTestVoice(text: string): void {
+    const voice = this.deps.systemVoice;
+    const words = speakable(text);
+    if (!voice || !words) return;
+    const turn = ++this.testVoiceTurn;
+    this.testSpeaking = true;
+    this.voice.setPlaying(true);
+    voice.speak(words, () => {
+      if (turn !== this.testVoiceTurn) return;
+      this.testSpeaking = false;
+      this.voice.setPlaying(false);
+      this.rearm();
+      this.emit();
+    });
+  }
+
+  private stopTestVoice(): void {
+    if (!this.testSpeaking) return;
+    this.testVoiceTurn += 1;
+    this.testSpeaking = false;
+    this.deps.systemVoice?.cancel();
+    this.voice.setPlaying(false);
   }
 
   private sendFrame(pcm: Int16Array): void {
@@ -1255,12 +1360,12 @@ export class Session {
     this.callHint = null;
     if (!turnId) return;
     this.client.send({ type: "audio.end", turnId, reason });
-    this.markTurnSent(turnId, "transcribing", this.capabilities?.tts === true);
+    this.markTurnSent(turnId, "transcribing", this.speaksReplies());
     this.emit();
   }
 
   private rearm(): void {
-    const idle = this.serverState === "idle" && !this.engine?.player.active && !this.captureTurn;
+    const idle = this.serverState === "idle" && !this.engine?.player.active && !this.captureTurn && !this.testSpeaking;
     if (!this.micOpen || !idle) return;
     if (this.callActive) {
       this.voice.startWindow(CALL_LISTEN_MS);
@@ -1273,7 +1378,7 @@ export class Session {
 
   private replyMode(): ReplyMode {
     if (this.appCall) return "text";
-    return this.capabilities?.tts && (this.callActive || this.speakerOn) ? "voice" : "text";
+    return this.speaksReplies() && (this.callActive || this.speakerOn) ? "voice" : "text";
   }
 
   private async openMicrophone(windowMs: number): Promise<void> {
@@ -1325,7 +1430,7 @@ export class Session {
         server: this.serverState,
         capturing,
         micOpen: this.micOpen,
-        playing: this.engine?.player.active === true || this.engine?.clipPlaying === true,
+        playing: this.engine?.player.active === true || this.engine?.clipPlaying === true || this.testSpeaking,
       });
     return {
       connection: this.status,
@@ -1337,6 +1442,7 @@ export class Session {
       micOpen: this.micOpen,
       speakerOn: this.speakerOn,
       callActive: this.callActive,
+      testVoice: this.callActive && this.callVoice === "test",
       callMuted: this.callMuted,
       dictation: this.dictation,
       dictationPartial: this.dictationPartial,

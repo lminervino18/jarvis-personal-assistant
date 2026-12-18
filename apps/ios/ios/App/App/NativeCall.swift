@@ -2,6 +2,7 @@ import AVFoundation
 import JarvisVoice
 import os
 import UIKit
+import UserNotifications
 
 /// The call in the app itself, so it goes on with the screen locked or in another app: the microphone,
 /// the reply and the socket live here, and the web only shows what this reports. Controls come from the
@@ -161,6 +162,7 @@ final class NativeCall {
             self.status = status
             self.onStatus?(status)
             CallActivity.shared.show(status)
+            if status.ended == .voiceUnavailable, UIApplication.shared.applicationState != .active { Self.notify(status.hint) }
         }
         guard let ended = status.ended, !closing else { return }
         closing = true
@@ -170,6 +172,15 @@ final class NativeCall {
         } else {
             queue.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.close() }
         }
+    }
+
+    /// Says why the call ended when the app is not on screen to show it, as with a call started from Siri.
+    private static func notify(_ text: String?) {
+        let content = UNMutableNotificationContent()
+        content.title = "J.A.R.V.IS"
+        content.body = text ?? "Corté la llamada porque la voz de JARVIS no está disponible."
+        content.userInfo = ["url": "/"]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { _ in }
     }
 
     private func drained() {

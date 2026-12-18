@@ -4,7 +4,7 @@ import { EngineTextToSpeech } from "./engine-tts.js";
 import { FixtureSpeechEngine, type FixtureEngineOptions } from "./fixture-providers.js";
 import { concatBytes } from "./pcm.js";
 import type { StreamingSpeechEngine } from "./reply-speaker.js";
-import type { AudioSink } from "./types.js";
+import { SpeechUnavailableError, type AudioSink } from "./types.js";
 
 const FORMAT_22K: AudioFormat = { encoding: "pcm_s16le", sampleRate: 22050, channels: 1 };
 const FORMAT_16K: AudioFormat = { encoding: "pcm_s16le", sampleRate: 16000, channels: 1 };
@@ -50,15 +50,18 @@ function setup(options: FixtureEngineOptions & { effect?: number; output?: Audio
   const engine = new FixtureSpeechEngine(options);
   const sink = new RecordingSink();
   const controller = new AbortController();
+  const failures: unknown[] = [];
   const tts = new EngineTextToSpeech({ provider: "fixture", engine, effectIntensity: options.effect ?? 0 });
   const speaker = tts.createSpeaker({
     turnId: "turn-1",
     output: options.output ?? FORMAT_22K,
     sink,
     signal: options.signal ?? controller.signal,
+    onFailure: (error) => failures.push(error),
   });
-  return { engine, sink, speaker, controller };
+  return { engine, sink, speaker, controller, failures, tts };
 }
+
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -205,6 +208,17 @@ describe("QueuedReplySpeaker", () => {
     speaker.textDelta("Esto falla desde el principio.");
     await expect(speaker.finish()).rejects.toThrow();
     expect(sink.events).toEqual([]);
+  });
+
+  it("reports a synthesis failure as soon as it happens and tells the voice check about a lost voice", async () => {
+    const lost = new SpeechUnavailableError("ElevenLabs se quedó sin créditos");
+    const { failures, speaker, tts } = setup({ failWhen: () => true, failure: lost });
+    expect(await tts.check()).toEqual({ available: true });
+    speaker.textDelta("Esto no va a sonar. Nada");
+    await tick(20);
+    expect(failures).toEqual([lost]);
+    await expect(speaker.finish()).rejects.toBe(lost);
+    expect(await tts.check()).toEqual({ available: false, reason: "ElevenLabs se quedó sin créditos" });
   });
 
   it("stays silent for replies without speakable text", async () => {

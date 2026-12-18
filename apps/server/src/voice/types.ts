@@ -1,5 +1,6 @@
 import type { AudioFormat } from "@jarvis/contracts";
 import type { AckKind } from "./acknowledgment.js";
+import type { VoiceAvailability } from "./voice-health.js";
 
 /** The voice provider refused for a reason only the owner can fix, such as running out of credits; the message is worded for the owner. */
 export class SpeechUnavailableError extends Error {}
@@ -64,8 +65,21 @@ export interface TextToSpeechService {
   available(): boolean;
   /** Picks the best output format among those the client can play, or null if none fits. */
   chooseOutputFormat(clientFormats: readonly AudioFormat[]): AudioFormat | null;
-  createSpeaker(options: { turnId: string; output: AudioFormat; sink: AudioSink; signal: AbortSignal }): ReplySpeaker;
+  /** Whether the voice can speak now, from its last failure and the provider's own check, cached briefly. */
+  check(): Promise<VoiceAvailability>;
+  /** `onFailure` hears a synthesis failure as soon as it happens, before `finish()` rejects with it. */
+  createSpeaker(options: SpeakerOptions): ReplySpeaker;
 }
+
+export interface SpeakerOptions {
+  turnId: string;
+  output: AudioFormat;
+  sink: AudioSink;
+  signal: AbortSignal;
+  onFailure?(error: unknown): void;
+}
+
+export const VOICE_NOT_CONFIGURED = "la voz no está configurada en el servidor";
 
 export const unavailableStt: SpeechToTextService = {
   provider: "none",
@@ -79,6 +93,7 @@ export const unavailableTts: TextToSpeechService = {
   provider: "none",
   available: () => false,
   chooseOutputFormat: () => null,
+  check: async () => ({ available: false, reason: VOICE_NOT_CONFIGURED }),
   createSpeaker() {
     throw new Error("text-to-speech is not configured");
   },

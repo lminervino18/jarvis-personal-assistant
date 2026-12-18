@@ -326,6 +326,7 @@ describe("the call run by the app", () => {
   it("reads an unknown state as listening, and keeps only the endings the owner should hear about", () => {
     expect(appCallState({ active: true, state: "dancing" })).toEqual({ active: true, state: "listening", muted: false, capturing: false, hint: null });
     expect(appCallState({ active: false, ended: "signedOut" })).toMatchObject({ active: false, ended: "signedOut" });
+    expect(appCallState({ active: false, ended: "voiceUnavailable", hint: "ElevenLabs se quedó sin créditos" })).toMatchObject({ ended: "voiceUnavailable", hint: "ElevenLabs se quedó sin créditos" });
     expect(appCallState({ active: false, ended: "hangup" })).not.toHaveProperty("ended");
   });
 });

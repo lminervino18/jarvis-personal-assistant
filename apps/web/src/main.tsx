@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
 import { fetchAuthState } from "./auth/api.js";
 import { WebAudioEngine } from "./audio/engine.js";
+import { browserVoice } from "./audio/system-voice.js";
 import { parseIntegrationResult } from "./conversation/integration-result.js";
 import { browserLocation } from "./conversation/browser-location.js";
 import { Session } from "./conversation/session.js";
@@ -59,9 +60,11 @@ function createSession(): Session {
   const push = app
     ? { registerDevice: () => registerNativeDevice(app), currentDevice: () => currentNativeDevice(app) }
     : { subscribePush: subscribeToPush, currentPushSubscription };
+  const systemVoice = browserVoice();
   const session = new Session({
     createEngine: (options) => new WebAudioEngine(options),
     loadDetectors: () => import("./audio/silero.js").then((module) => module.loadSileroDetectors()),
+    ...(systemVoice ? { systemVoice } : {}),
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
     pushOffer,

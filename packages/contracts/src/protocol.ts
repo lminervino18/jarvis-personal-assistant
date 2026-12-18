@@ -329,6 +329,9 @@ export type CaptureReport = Omit<z.infer<typeof ClientAudioMessage>, "type">;
 /** Whether this client is in a voice call, so the server can say background news aloud. */
 export const CallStateMessage = z.object({ type: z.literal("call.state"), active: z.boolean() });
 
+/** Asks whether JARVIS's voice can speak now, before a call opens; the answer is `voice.status`. */
+export const VoiceCheckMessage = z.object({ type: z.literal("voice.check") });
+
 /** The owner is about to talk or type: the server can warm the model's prompt cache meanwhile. */
 export const WarmMessage = z.object({ type: z.literal("warm") });
 
@@ -363,6 +366,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ClientAudioMessage,
   WarmMessage,
   CallStateMessage,
+  VoiceCheckMessage,
   PingMessage,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -408,6 +412,8 @@ export const ServerMessage = z.discriminatedUnion("type", [
       outputFormat: AudioFormat.nullable(),
       followUpWindowMs: z.number().int().nonnegative(),
       pushPublicKey: z.string().nullable(),
+      /** Development only: with JARVIS's voice out, a call may speak with the device's own voice, shown as «voz de prueba». */
+      testVoice: z.boolean().optional(),
     }),
   }),
   ServerBase.extend({
@@ -442,6 +448,12 @@ export const ServerMessage = z.discriminatedUnion("type", [
   ServerBase.extend({ type: z.literal("activity"), ...ActivityEvent.shape }),
   ServerBase.extend({ type: z.literal("card"), turnId: Id.optional(), card: Card }),
   ServerBase.extend({ type: z.literal("audio.begin"), turnId: Id, format: AudioFormat, processed: z.boolean() }),
+  /**
+   * Whether JARVIS's voice can speak, with the reason in words for the owner when it cannot: the answer
+   * to `voice.check`, and sent unasked when the voice is lost in the middle of a reply. A call never
+   * goes on in another voice.
+   */
+  ServerBase.extend({ type: z.literal("voice.status"), available: z.boolean(), reason: z.string().max(300).optional() }),
   ServerBase.extend({
     type: z.literal("audio.end"),
     turnId: Id,

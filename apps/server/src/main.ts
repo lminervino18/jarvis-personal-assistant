@@ -776,6 +776,7 @@ const app = await buildApp({
     if (card.kind === "download" && media) return currentDownloadCard(media, transfers, card.jobId, new Date()) ?? card;
     return card;
   },
+  testVoice: voice.testVoice,
   calls: new CallLog(db),
   build:
     buildChat && buildWatch

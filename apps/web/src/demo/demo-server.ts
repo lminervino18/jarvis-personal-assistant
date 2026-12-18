@@ -266,6 +266,9 @@ export class DemoServer {
       case "ping":
         this.emit({ type: "pong", t: message.t });
         break;
+      case "voice.check":
+        this.emit({ type: "voice.status", available: true });
+        break;
       default:
         break;
     }

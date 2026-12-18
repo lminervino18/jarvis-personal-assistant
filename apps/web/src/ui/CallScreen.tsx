@@ -12,8 +12,10 @@ interface Props {
   muted: boolean;
   /** The owner is being heard: «Listo» ends the turn by hand. */
   capturing: boolean;
-  /** Why the turn stays open, such as noise without a pause. */
+  /** Why the turn stays open, such as noise without a pause, or that a reply could not be said. */
   hint: string | null;
+  /** Development only: the call speaks with the device's own voice. */
+  testVoice: boolean;
   activity: ActivityStore;
   getLevels(): LevelReading;
   onMute(): void;
@@ -26,7 +28,7 @@ interface Props {
  * The call on a phone: the core moving with the voices, mute and hang up, «Listo» to end a turn
  * when noise keeps it open and «Callar» to stop a reply. No text; everything said is saved in the chat.
  */
-export function CallScreen({ state, label, muted, capturing, hint, activity, getLevels, onMute, onFinish, onStopReply, onHangUp }: Props) {
+export function CallScreen({ state, label, muted, capturing, hint, testVoice, activity, getLevels, onMute, onFinish, onStopReply, onHangUp }: Props) {
   const elapsed = useElapsed();
   return (
     <div className="call" role="dialog" aria-modal="true" aria-label="Llamada con Jarvis" data-state={state}>
@@ -37,6 +39,7 @@ export function CallScreen({ state, label, muted, capturing, hint, activity, get
       <p className="call-status" role="status" data-state={state}>
         {muted ? "Micrófono silenciado" : (hint ?? label)} · <span className="call-clock">{elapsed}</span>
       </p>
+      {testVoice && <p className="call-test-voice">Voz de prueba</p>}
       <div className="call-actions">
         {capturing && !muted && (
           <button type="button" className="call-pill glass" onClick={onFinish}>
