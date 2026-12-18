@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MODEL_PROVIDERS, providerEnabledKey, type ModelProviderId, type ProviderEnabledKey } from "@jarvis/contracts";
 import { resetLabel } from "./UsageGroup.js";
 import { StatusDot, type DotStatus } from "./SettingsParts.js";
+import { ClaudeAccounts, type ClaudeAccountsData } from "./ClaudeAccounts.js";
 
 export type ProviderId = ModelProviderId;
 type AntigravityFamily = "auto" | "gemini" | "claude";
@@ -402,18 +403,28 @@ function LimitMeter({ title, percent, resetAt, emptyText = "Sin datos" }: { titl
 }
 
 /** Owner-only AI provider settings: active engine, clean switcher (exhausted disabled), and 2-limit quota meters per provider. */
-export function AIGroup({ initialSnapshot = null, initialClaude = null }: { initialSnapshot?: AISnapshot | null; initialClaude?: ClaudeUsageData | null } = {}) {
+export function AIGroup({ initialSnapshot = null, initialClaude = null, initialAccounts = null }: { initialSnapshot?: AISnapshot | null; initialClaude?: ClaudeUsageData | null; initialAccounts?: ClaudeAccountsData | null } = {}) {
   const [snapshot, setSnapshot] = useState<AISnapshot | null>(initialSnapshot);
   const [claude, setClaude] = useState<ClaudeUsageData | null>(initialClaude);
+  const [accounts, setAccounts] = useState<ClaudeAccountsData | null>(initialAccounts);
   const [expanded, setExpanded] = useState<ProviderId | null>(null);
   const [refreshing, setRefreshing] = useState<ProviderId | null>(null);
   const [login, setLogin] = useState<{ verificationUrl: string; userCode: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const refresh = async () => {
-    const [next, usage] = await Promise.all([json<AISnapshot>("/api/ai"), json<ClaudeUsageData>("/api/usage")]);
+    const [next, usage, linked] = await Promise.all([json<AISnapshot>("/api/ai"), json<ClaudeUsageData>("/api/usage"), json<ClaudeAccountsData>("/api/ai/claude/accounts")]);
     if (next) setSnapshot(next);
     if (usage) setClaude(usage);
+    if (linked) setAccounts(linked);
+  };
+
+  const changeAccounts = (next: ClaudeAccountsData) => {
+    setAccounts(next);
+    void Promise.all([json<AISnapshot>("/api/ai"), json<ClaudeUsageData>("/api/usage")]).then(([nextSnapshot, usage]) => {
+      if (nextSnapshot) setSnapshot(nextSnapshot);
+      if (usage) setClaude(usage);
+    });
   };
 
   useEffect(() => {
@@ -457,8 +468,9 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
   const refreshProvider = async (id: ProviderId) => {
     setRefreshing(id);
     if (id === "claude") {
-      const next = await json<ClaudeUsageData>("/api/usage/refresh", { method: "POST" });
+      const [next, linked] = await Promise.all([json<ClaudeUsageData>("/api/usage/refresh", { method: "POST" }), json<ClaudeAccountsData>("/api/ai/claude/accounts/refresh", { method: "POST" })]);
       if (next) setClaude(next);
+      if (linked) setAccounts(linked);
     } else {
       await json("/api/ai/refresh", { method: "POST" });
     }
@@ -546,6 +558,8 @@ export function AIGroup({ initialSnapshot = null, initialClaude = null }: { init
               <div className="ai-limits">
                   {id === "claude" && (
                     <>
+                      {accounts && <ClaudeAccounts data={accounts} onChange={changeAccounts} />}
+                      {accounts && accounts.accounts.length > 1 && <span className="ai-limit-label">Límites de la cuenta en uso</span>}
                       <LimitMeter
                         title="Límite de sesión (5 h)"
                         percent={claude?.session ? claude.session.utilization * 100 : undefined}

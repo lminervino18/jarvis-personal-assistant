@@ -4575,6 +4575,83 @@ button.activity-head:focus-visible {
   transform: scale(1);
 }
 
+.ai-accounts {
+  display: grid;
+  gap: 10px;
+}
+
+.ai-account-list {
+  display: grid;
+  gap: 8px;
+}
+
+.ai-account-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ai-tile.ai-tile-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 36px 10px 12px;
+  border-radius: 16px;
+  text-align: left;
+}
+
+.ai-tile-row .ai-logo {
+  flex: none;
+  border-radius: 11px;
+}
+
+.ai-account-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-account-text .ai-tile-name {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-tile-row .ai-tile-check {
+  top: 50%;
+  right: 10px;
+  margin-top: -10px;
+}
+
+.ai-link-form {
+  display: grid;
+  gap: 10px;
+}
+
+.ai-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+  transition: border-color 0.16s ease;
+}
+
+.ai-input:focus {
+  border-color: #e89275;
+}
+
+.ai-input::placeholder {
+  color: var(--tertiary);
+}
+
 .ai-priority-foot {
   margin: 12px 2px 0;
   color: var(--secondary);
