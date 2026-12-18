@@ -76,6 +76,10 @@ export function CalendarIcon({ size = 20 }: { size?: number }) {
   return <Icon size={size} d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2ZM5 10v10h14V10H5Zm2 2h4v4H7v-4Z" />;
 }
 
+export function ProjectsIcon({ size = 20 }: { size?: number }) {
+  return <Icon size={size} d="M4 3h16a1 1 0 0 1 1 1v4H3V4a1 1 0 0 1 1-1Zm-1 7h8v11H4a1 1 0 0 1-1-1V10Zm10 0h8v10a1 1 0 0 1-1 1h-7V10Zm-8 2v2h4v-2H5Zm10 0v2h4v-2h-4Zm-10 4v2h4v-2H5Z" />;
+}
+
 export function GlobeIcon({ size = 20 }: { size?: number }) {
   return (
     <Icon
