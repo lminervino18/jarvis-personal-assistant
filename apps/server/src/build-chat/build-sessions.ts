@@ -11,7 +11,7 @@ const TICK_MS = 1_000;
 /** The branch a session's pull requests come from, one per session so each publication updates the same pull request. */
 export const sessionBranch = (id: string) => `jarvis/construir-${id.slice(0, 8).toLowerCase()}`;
 
-export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "repo" | "publishLock" | "otherPublishing"> {
+export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "repo" | "publishLock" | "copyLock" | "otherPublishing"> {
   chats: BuildChatStore;
   /** How many sessions may run a turn at once; the rest wait in line. */
   maxRunning?: number;
@@ -93,7 +93,8 @@ export class BuildSessions {
       mirror: this.paths.mirror(info),
       projectDir: this.paths.project(info.project),
       ...(info.repo ? { repo: { ...info.repo, project: info.project, branch: sessionBranch(info.id) } } : {}),
-      publishLock: (run) => this.publishLock(info.project, run),
+      publishLock: (run) => this.serialize(`publish:${info.project}`, run),
+      copyLock: (run) => this.serialize(`copy:${info.project}`, run),
       otherPublishing: () => this.otherPublishing(info),
     });
     this.sessions.set(info.id, session);
@@ -107,11 +108,14 @@ export class BuildSessions {
     return this.paths.session(info.id);
   }
 
-  /** Runs one publication preparation of a project at a time, so two sessions never ship against the same base. */
-  private publishLock<T>(project: string, run: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(project) ?? Promise.resolve();
+  /**
+   * Runs one job of a kind at a time per project: preparing a publication, so two sessions never ship
+   * against the same base, or making a session's copy, since they share the project's bare clone.
+   */
+  private serialize<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(key) ?? Promise.resolve();
     const next = previous.then(run, run);
-    this.locks.set(project, next.catch(() => undefined));
+    this.locks.set(key, next.catch(() => undefined));
     return next;
   }
 

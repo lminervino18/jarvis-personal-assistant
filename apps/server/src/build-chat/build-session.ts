@@ -74,6 +74,8 @@ export interface BuildSessionDeps {
   health?: AgentProviderHealth;
   /** Runs a publication while no other session of the project is preparing one. */
   publishLock?: <T>(run: () => Promise<T>) => Promise<T>;
+  /** Makes the session's copy while no other session of the project makes one: they share its bare clone. */
+  copyLock?: <T>(run: () => Promise<T>) => Promise<T>;
   /** The name of another session of the project whose publication has not ended. */
   otherPublishing?: () => string | undefined;
   /** How long a turn may go without a sign of life or in total before it counts as hung, and how long an interrupted hung turn gets to end. */
@@ -1146,7 +1148,7 @@ export class BuildSession {
    */
   private async prepareWorktree(): Promise<{ base: string; note?: string }> {
     const { store, workspace } = this.deps;
-    if (!existsSync(join(workspace, ".git"))) return { base: await this.createWorktree() };
+    if (!existsSync(join(workspace, ".git"))) return { base: await (this.deps.copyLock ? this.deps.copyLock(() => this.createWorktree()) : this.createWorktree()) };
     const state = store.state();
     const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).trim();
     if (unresolved) {

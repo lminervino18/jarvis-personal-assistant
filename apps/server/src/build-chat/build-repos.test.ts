@@ -300,6 +300,73 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(env.turns.at(-1)?.prompt).toContain("protegida");
   });
 
+  it("keeps two sessions on the same repository apart: each sees only its own unpublished work", async () => {
+    const env = world();
+    env.origin("owner/app");
+    const one = await env.open("owner/app");
+    const two = await env.open("owner/app");
+    env.service.request("¿Qué hay en el README?", undefined, one);
+    env.service.request("¿Qué hay en el README?", undefined, two);
+    await env.manager.tick();
+    const [first, second] = [one, two].map((id) => env.chats.get(id)!.worktree!);
+    expect(first).not.toBe(second);
+    writeFileSync(join(first!, "mine.ts"), "export const mine = 1;\n");
+    writeFileSync(join(first!, "README.md"), "# cambiado en la primera\n");
+
+    expect(existsSync(join(second!, "mine.ts"))).toBe(false);
+    expect(readFileSync(join(second!, "README.md"), "utf8")).toBe("# owner/app\n");
+    expect(git(second!, "status", "--porcelain")).toBe("");
+    expect(git(first!, "status", "--porcelain")).toContain("README.md");
+    expect(git(first!, "status", "--porcelain")).toContain("?? mine.ts");
+    expect([one, two].map((id) => env.chats.session(id).state().status)).toEqual(["idle", "idle"]);
+    expect(env.logs.filter((line) => line.includes("build session failed"))).toEqual([]);
+  });
+
+  it("integrates two sessions publishing to the same repository: the second goes on top of the first, nothing is overwritten", async () => {
+    const env = world();
+    const origin = env.origin("owner/app");
+    const [one, two] = [await env.open("owner/app"), await env.open("owner/app")];
+    for (const id of [one, two]) env.service.request("¿Qué hay en el README?", undefined, id);
+    await env.manager.tick();
+    const direct = { destination: "base" as const, reason: "CLAUDE.md: push a main" };
+    writeFileSync(join(env.chats.get(one)!.worktree!, "a.ts"), "export const a = 1;\n");
+    writeFileSync(join(env.chats.get(two)!.worktree!, "b.ts"), "export const b = 1;\n");
+
+    const [first, second] = await Promise.all([env.session(one).ship({ commitTitle: "feat: add a", summary: "a", ...direct }), env.session(two).ship({ commitTitle: "feat: add b", summary: "b", ...direct })]);
+    expect(first).toMatch(/^Listo:/);
+    expect(second).toContain("está publicando ahora");
+    expect(await env.publish(one)).toMatchObject({ status: "published" });
+    await env.manager.tick();
+    expect(env.chats.session(two).state().publishWaiting).toBe(false);
+
+    expect(await env.session(two).ship({ commitTitle: "feat: add b", summary: "b", ...direct })).toContain("puse tu trabajo encima de la versión nueva de la rama main, sin conflictos");
+    expect(await env.publish(two)).toMatchObject({ status: "published" });
+    expect(git(origin, "log", "--format=%s", "main").split("\n")).toEqual(["feat: add b", "feat: add a", "init"]);
+    expect(git(origin, "ls-tree", "--name-only", "main").split("\n").sort()).toEqual(["README.md", "a.ts", "b.ts"]);
+  });
+
+  it("leaves a real conflict between two sessions marked in the second one's copy, with both sides, and publishes nothing over the first", async () => {
+    const env = world();
+    const origin = env.origin("owner/app");
+    const [one, two] = [await env.open("owner/app"), await env.open("owner/app")];
+    for (const id of [one, two]) env.service.request("¿Qué hay en el README?", undefined, id);
+    await env.manager.tick();
+    const direct = { destination: "base" as const, reason: "CLAUDE.md: push a main" };
+    writeFileSync(join(env.chats.get(one)!.worktree!, "README.md"), "# owner/app\n\nde la primera\n");
+    const second = env.chats.get(two)!.worktree!;
+    writeFileSync(join(second, "README.md"), "# owner/app\n\nde la segunda\n");
+    await env.session(one).ship({ commitTitle: "docs: first", summary: "a", ...direct });
+    expect(await env.publish(one)).toMatchObject({ status: "published" });
+    await env.manager.tick();
+
+    expect(await env.session(two).ship({ commitTitle: "docs: second", summary: "b", ...direct })).toContain("quedaron conflictos en README.md");
+    const readme = readFileSync(join(second, "README.md"), "utf8");
+    expect(readme).toContain("de la primera");
+    expect(readme).toContain("de la segunda");
+    expect(env.chats.session(two).state().shipTaskId).toBeUndefined();
+    expect(git(origin, "log", "--format=%s", "main").split("\n")).toEqual(["docs: first", "init"]);
+  });
+
   it("runs sessions on two repositories at once, each from its own clone, and lets both publish", async () => {
     const gate = { open: false };
     const blocking: Script = async function* () {
