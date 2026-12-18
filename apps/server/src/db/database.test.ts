@@ -63,6 +63,22 @@ describe("database", () => {
     }
   });
 
+  it("drops the lead hunt's tables and keeps the agenda when upgrading", () => {
+    const db = openDatabase(":memory:");
+    try {
+      migrate(db, migrations.filter(({ version }) => version < 47));
+      const now = new Date().toISOString();
+      db.prepare("INSERT INTO lead_inputs_seen (key, seen_at) VALUES ('hn:1', ?)").run(now);
+      db.prepare("INSERT INTO calendar_events (id, title, start_utc, timezone, status, created_at, updated_at) VALUES ('e1', 'Dentista', ?, 'UTC', 'confirmed', ?, ?)").run(now, now, now);
+      expect(migrate(db, migrations.filter(({ version }) => version <= 47))).toEqual([47]);
+      const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'lead%'").pluck().all();
+      expect(tables).toEqual([]);
+      expect(db.prepare("SELECT title FROM calendar_events").pluck().all()).toEqual(["Dentista"]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("enforces agreement status values", () => {
     const db = openMigratedDatabase(":memory:");
     const now = new Date().toISOString();
