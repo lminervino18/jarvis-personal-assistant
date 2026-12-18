@@ -1,6 +1,7 @@
 import type { Card, TaskCardAction } from "@jarvis/contracts";
 import { useState } from "react";
 import { formatDateTime, safeHref } from "../format.js";
+import { blockerLabels } from "../activity/registry.js";
 import type { CardActions } from "./actions.js";
 import { QrCode } from "./QrCode.js";
 import { YoutubeCard } from "./YoutubeCard.js";
@@ -199,15 +200,6 @@ const taskPhase: Record<NonNullable<Of<"task">["phase"]>, string> = {
   review: "revisión",
 };
 
-const blockerLabel: Record<NonNullable<Of<"task">["blocker"]>["kind"], string> = {
-  question: "Pregunta",
-  approval: "Pide tu aprobación",
-  review_limit: "No pasó la revisión",
-  budget: "Sin presupuesto",
-  usage_limit: "Límite de uso de Claude",
-  error: "Error",
-};
-
 const publishStep: Record<string, string> = {
   verify: "verificando",
   prepare: "preparando",
@@ -277,7 +269,7 @@ function TaskCard({ card, actions }: { card: Of<"task">; actions: CardActions })
       </p>
       {card.blocker && (
         <div className="card-blocker">
-          <p className="card-kicker">{blockerLabel[card.blocker.kind]}</p>
+          <p className="card-kicker">{blockerLabels[card.blocker.kind]}</p>
           <p>{card.blocker.message}</p>
         </div>
       )}

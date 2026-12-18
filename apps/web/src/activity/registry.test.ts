@@ -1,6 +1,20 @@
-import { toolNames } from "@jarvis/contracts";
+import { ProjectAction, ProjectBlockerKind, ProjectState, ProjectStepKind, PublishChannel, toolNames } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
-import { externalPresentations, failureLabel, integrations, presentTool, sanitizeToolName, toolPresentations } from "./registry.js";
+import { glyphPath } from "./glyphs.js";
+import {
+  blockerLabels,
+  externalPresentations,
+  failureLabel,
+  integrations,
+  presentTool,
+  projectActionPresentations,
+  projectStates,
+  projectSteps,
+  publishChannels,
+  runErrorLabel,
+  sanitizeToolName,
+  toolPresentations,
+} from "./registry.js";
 
 const logoFiles = Object.keys(import.meta.glob("/public/logos/*.png", { query: "?url", eager: false }));
 
@@ -48,5 +62,22 @@ describe("tool presentation registry", () => {
     expect(failureLabel(gmail, "auth_expired")).toBe("Hay que reconectar Gmail");
     expect(failureLabel(gmail, "something_new")).toBe("No se pudo completar con Gmail");
     expect(failureLabel(gmail, undefined)).toBe("No se pudo completar con Gmail");
+  });
+
+  it("presents every project state, step, action and blocker with its own words and a drawn glyph", () => {
+    const states = ProjectState.options.map((state) => projectStates[state]);
+    expect(new Set(states.map((state) => state.label)).size).toBe(states.length);
+    expect(new Set(states.map((state) => state.glyph)).size).toBe(states.length);
+    for (const presentation of [...states, ...ProjectAction.options.map((action) => projectActionPresentations[action])]) expect(glyphPath(presentation.glyph)).toMatch(/^M/);
+    for (const kind of ProjectStepKind.options) expect(glyphPath(projectSteps[kind].glyph)).toMatch(/^M/);
+    for (const kind of ProjectBlockerKind.options) expect(blockerLabels[kind]).toBeTruthy();
+    for (const channel of PublishChannel.options) expect(publishChannels[channel]).toBeTruthy();
+  });
+
+  it("reads the runner's error codes and falls back for a code it does not know", () => {
+    expect(runErrorLabel("timeout")).toBe("Se pasó del tiempo");
+    expect(runErrorLabel("lease_expired")).toBe("Se cortó el proceso");
+    expect(runErrorLabel("something_new")).toBe("Error");
+    expect(runErrorLabel(undefined)).toBe("Error");
   });
 });

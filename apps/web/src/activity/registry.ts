@@ -1,8 +1,32 @@
-import type { ToolName } from "@jarvis/contracts";
+import type { ProjectAction, ProjectApproval, ProjectBlockerKind, ProjectFinding, ProjectState, ProjectStepKind, PublishChannel, ToolName } from "@jarvis/contracts";
 
 export type ToolCategory = "web" | "mail" | "messaging" | "files" | "media" | "agenda" | "memory" | "tasks" | "system";
 
-export type GlyphName = "globe" | "video" | "image" | "document" | "calendar" | "bell" | "memory" | "person" | "bolt" | "chart" | "transfer" | "gear";
+export type GlyphName =
+  | "globe"
+  | "video"
+  | "image"
+  | "document"
+  | "calendar"
+  | "bell"
+  | "memory"
+  | "person"
+  | "bolt"
+  | "chart"
+  | "transfer"
+  | "gear"
+  | "clock"
+  | "play"
+  | "pause"
+  | "check"
+  | "warning"
+  | "cross"
+  | "retry"
+  | "list"
+  | "code"
+  | "search"
+  | "upload"
+  | "grid";
 
 /** A local logo under `public/logos` (a PNG) or a drawn glyph. Nothing is fetched from third parties. */
 export type Visual = { kind: "logo"; name: string } | { kind: "glyph"; name: GlyphName };
@@ -217,4 +241,100 @@ export function waitingLabel(tool: PresentedTool): string {
 
 export function preparingLabel(tool: PresentedTool): string {
   return `Preparando ${integrations[tool.integration].name}…`;
+}
+
+/** The shared tones (`data-tone`) a state can take. */
+export type Tone = "blue" | "green" | "orange" | "red" | "violet" | "cyan" | "gray";
+
+export interface StatePresentation {
+  label: string;
+  glyph: GlyphName;
+  tone: Tone;
+}
+
+/** A project or step state always shows as a word, a glyph and a color together, never as color alone. */
+export const projectStates: Record<ProjectState, StatePresentation> = {
+  pending: { label: "Pendiente", glyph: "clock", tone: "gray" },
+  running: { label: "En ejecución", glyph: "play", tone: "cyan" },
+  completed: { label: "Completado", glyph: "check", tone: "green" },
+  blocked: { label: "Bloqueado", glyph: "pause", tone: "orange" },
+  failed: { label: "Fallido", glyph: "warning", tone: "red" },
+  cancelled: { label: "Cancelado", glyph: "cross", tone: "gray" },
+};
+
+export interface StepPresentation {
+  label: string;
+  /** Who does this kind of step. */
+  agent: string;
+  glyph: GlyphName;
+  /** The headings of the step's criteria and of its list of changes, for the kinds that have them. */
+  findings?: string;
+  changes?: string;
+}
+
+export const projectSteps: Record<ProjectStepKind, StepPresentation> = {
+  plan: { label: "Planificar", agent: "Agente planificador", glyph: "list", findings: "Criterios de aceptación", changes: "Entregables previstos" },
+  execute: { label: "Ejecutar", agent: "Agente ejecutor", glyph: "code", changes: "Cambios" },
+  review: { label: "Revisar", agent: "Revisor independiente", glyph: "search", findings: "Criterios revisados", changes: "Pedidos del revisor" },
+  publish: { label: "Publicar", agent: "Publicación automática", glyph: "upload" },
+  build: { label: "Construir", agent: "Constructor de apps", glyph: "grid" },
+};
+
+/** The buttons a project offers; the server decides which ones apply. */
+export const projectActionPresentations: Record<ProjectAction, StatePresentation> = {
+  stop: { label: "Detener", glyph: "pause", tone: "orange" },
+  resume: { label: "Reanudar", glyph: "play", tone: "cyan" },
+  retry: { label: "Reintentar", glyph: "retry", tone: "blue" },
+};
+
+/** The reviewer's verdict on one criterion. */
+export const findingStates: Record<NonNullable<ProjectFinding["status"]>, StatePresentation> = {
+  pass: { label: "Pasa", glyph: "check", tone: "green" },
+  fail: { label: "No pasa", glyph: "cross", tone: "red" },
+  unverified: { label: "Sin verificar", glyph: "warning", tone: "orange" },
+};
+
+export const approvalStates: Record<ProjectApproval["status"], StatePresentation> = {
+  pending: { label: "Esperando tu decisión", glyph: "clock", tone: "orange" },
+  approved: { label: "Aprobada", glyph: "check", tone: "green" },
+  rejected: { label: "Rechazada", glyph: "cross", tone: "gray" },
+};
+
+export const publishChannels: Record<PublishChannel, string> = {
+  jarvis: "Publicador de JARVIS (producción)",
+  pr: "GitHub · pull request",
+  main: "GitHub · rama base",
+  new: "GitHub y Vercel · proyecto nuevo",
+  app: "Servidor de apps",
+};
+
+/** Why a task waits for the owner, the same in its chat card and in Proyectos. */
+export const blockerLabels: Record<ProjectBlockerKind, string> = {
+  question: "Pregunta",
+  approval: "Pide tu aprobación",
+  review_limit: "No pasó la revisión",
+  budget: "Sin presupuesto",
+  usage_limit: "Límite de uso de Claude",
+  error: "Error",
+  paused: "La detuviste",
+};
+
+const RUN_ERRORS: Record<string, string> = {
+  unavailable: "Claude no estaba disponible",
+  timeout: "Se pasó del tiempo",
+  internal: "Falló el ejecutor",
+  invalid_output: "El informe no respetó el formato",
+  usage_limit: "Se agotó el uso del plan",
+  max_turns: "Se quedó sin turnos",
+  auth: "Credenciales inválidas",
+  model_policy: "Usó un modelo no permitido",
+  resume_failed: "No pudo retomar la sesión",
+  lease_expired: "Se cortó el proceso",
+  cancelled: "Se detuvo",
+  budget: "Sin presupuesto",
+};
+
+/** The runner's error code in words; an unknown code gets a generic line. */
+export function runErrorLabel(code: string | undefined): string {
+  return (code ? RUN_ERRORS[code] : undefined) ?? "Error";
 }
