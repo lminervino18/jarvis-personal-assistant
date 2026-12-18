@@ -67,6 +67,8 @@ export interface JarvisApp {
   runPhoneAction(options: Parameters<PhoneHandler["run"]>[0]): Promise<PhoneAnswer>;
   /** Plays a tap, even while the microphone records; from build 53 on (`haptic` in `features`). */
   haptic?(options: { style: HapticStyle }): Promise<void>;
+  /** Opens the iPhone's share sheet with this content; `completed` is false when the owner closed it. From build 53 on (`share` in `features`). */
+  share?(options: { title?: string; text?: string; url?: string }): Promise<{ completed: boolean }>;
   /** Replaces the buttons under notifications; from build 53 on (`notificationButtons` in `features`). */
   setNotificationButtons?(options: { sets: NotificationButtonSet[] }): Promise<void>;
   /** Checks, connects or clears the non-cached Mercado Libre session stored in this iPhone's Keychain. */
@@ -156,6 +158,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     runPhoneAction: (options) => invoke("runPhoneAction", options),
     haptic: (options) => invoke("haptic", options),
     setNotificationButtons: (options) => invoke("setNotificationButtons", options),
+    share: (options) => invoke("share", options),
     marketSession: (options) => invoke("marketSession", options),
     locationSharing: () => invoke("locationSharing"),
     setLocationSharing: (options) => invoke("setLocationSharing", options),

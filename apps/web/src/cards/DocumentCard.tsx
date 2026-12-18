@@ -1,8 +1,9 @@
 import type { Card } from "@jarvis/contracts";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Markdown } from "../conversation/markdown.js";
+import { Markdown, plainText } from "../conversation/markdown.js";
 import { useDialogFocus } from "../hooks.js";
+import { copyText } from "../ui/clipboard.js";
 
 type DocumentData = Extract<Card, { kind: "document" }>;
 
@@ -24,25 +25,6 @@ function Glyph({ d }: { d: string }) {
   );
 }
 
-/** Copies on a phone and a computer, also where the clipboard API is not allowed. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.style.cssText = "position:fixed;opacity:0;top:0;left:0";
-    document.body.append(area);
-    area.contentEditable = "true";
-    area.select();
-    area.setSelectionRange(0, text.length);
-    const done = document.execCommand("copy");
-    area.remove();
-    return done;
-  }
-}
-
 function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -50,7 +32,7 @@ function useCopy(text: string) {
     const timer = setTimeout(() => setCopied(false), COPIED_MS);
     return () => clearTimeout(timer);
   }, [copied]);
-  return { copied, copy: () => void copyText(text).then(setCopied) };
+  return { copied, copy: () => void copyText(plainText(text)).then(setCopied) };
 }
 
 function Panel({ card, onClose }: { card: DocumentData; onClose(): void }) {
