@@ -762,14 +762,14 @@ button {
   border: 0;
   border-radius: var(--radius-xs);
   background: none;
-  color: var(--tertiary);
+  color: var(--secondary);
   font: inherit;
   cursor: pointer;
 }
 
 .message-copy:hover,
 .message-copy:focus-visible {
-  color: var(--secondary);
+  color: var(--label);
   background: var(--fill);
 }
 
@@ -5047,7 +5047,7 @@ button.activity-head:focus-visible {
 
 .work-empty {
   margin: 0;
-  color: var(--tertiary);
+  color: var(--secondary);
   font-size: 13px;
   font-weight: 500;
 }
