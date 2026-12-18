@@ -418,6 +418,12 @@ export function blockOf(status: number, headers: Record<string, string>, title: 
   return undefined;
 }
 
+/** Only the page's `<title>` and its meta tags (Open Graph, Twitter and the plain ones), without reading the rest. */
+export function readMeta(html: string): { title?: string; named: Record<string, string>; openGraph: Record<string, string>; twitter: Record<string, string> } {
+  const title = clean(blocks(html, lowerAscii(html), "title").next().value?.inner ?? "");
+  return { ...(title ? { title } : {}), ...metaTags(html) };
+}
+
 /** Reads what a page says without running it: text, metadata, data embedded for scripts, links, images and videos. */
 export function readHtml(html: string, baseUrl: string, status = 200, headers: Record<string, string> = {}): PageRead {
   const { named, openGraph, twitter } = metaTags(html);

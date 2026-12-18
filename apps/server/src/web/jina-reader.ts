@@ -29,7 +29,7 @@ type Fetch = (url: string, options: { timeoutMs: number; maxBytes: number; accep
 const SECRET_PATHS = /(^|[/_.-])(reset|verify|confirm|unsubscribe|invite|share|oauth|auth|login|signin|magic|token|session|activate|callback|private|secure|checkout|invoice|account)([/_.-]|$)/i;
 
 /** Long random-looking text, as opposed to a readable slug made of words. */
-function opaque(value: string): boolean {
+export function opaque(value: string): boolean {
   const text = decodeURIComponentSafe(value);
   if (text.length < 16 || !/^[A-Za-z0-9_\-+/=.]+$/.test(text) || !/\d/.test(text) || !/[A-Za-z]/.test(text)) return false;
   const parts = text.split("-");

@@ -37,6 +37,8 @@ import { TransferStore } from "./transfers/transfer-store.js";
 import { TransferPreviews } from "./transfers/transfer-previews.js";
 import { MediaConverter } from "./downloads/media-converter.js";
 import { MediaDownloader } from "./downloads/media-downloader.js";
+import { LinkPreviews } from "./web/link-preview.js";
+import { registerLinkPreviewRoutes } from "./web/link-preview-routes.js";
 import { safeFetch } from "./web/safe-fetch.js";
 import { MarketShelf } from "./web/market-listings.js";
 import { WebReader } from "./web/web-reader.js";
@@ -741,6 +743,7 @@ const app = await buildApp({
     registerCalendarRoutes(instance, helpers, new CalendarStore(db));
     if (invoices) registerInvoiceRoutes(instance, helpers, invoices);
     registerContactRoutes(instance, helpers, new ContactStore(db));
+    registerLinkPreviewRoutes(instance, helpers, new LinkPreviews());
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
     registerDeviceRoutes(instance, helpers, {
       devices,
