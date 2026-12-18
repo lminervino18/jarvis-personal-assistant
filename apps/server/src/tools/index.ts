@@ -3,7 +3,6 @@ import type { ToolName } from "@jarvis/contracts";
 import { agreementsTools } from "./agreements-tools.js";
 import { appTools } from "./app-tools.js";
 import { calendarTools } from "./calendar-tools.js";
-import { workTools } from "./work-tools.js";
 import { contactsTools } from "./contacts-tools.js";
 import { displayTools } from "./display-tools.js";
 import { gmailTools } from "./gmail-tools.js";
@@ -56,7 +55,6 @@ export const allTools: readonly AnyToolDefinition[] = [
   ...pdfTools,
   ...pngTools,
   ...chatStudyTools,
-  ...workTools,
   ...webTools,
 ];
 

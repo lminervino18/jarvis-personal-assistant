@@ -67,11 +67,6 @@ import { registerContactRoutes } from "./agenda/contacts-routes.js";
 import { registerCalendarRoutes } from "./agenda/calendar-routes.js";
 import { DeviceStore } from "./devices/device-store.js";
 import { createGmailIntegration } from "./integrations/gmail/setup.js";
-import { LeadHunter } from "./clients/lead-hunter.js";
-import { LeadReplies } from "./clients/lead-replies.js";
-import { LeadStore } from "./clients/lead-store.js";
-import { WorkBoard } from "./clients/work-board.js";
-import { registerWorkRoutes } from "./clients/work-routes.js";
 import { PairingStore } from "./integrations/whatsapp/pairing-store.js";
 import { WhatsAppStatusSource } from "./integrations/whatsapp/status.js";
 import { YoutubeService } from "./integrations/youtube/youtube-service.js";
@@ -131,8 +126,6 @@ import type { TaskActionOutcome } from "./ws/client-connection.js";
 const PUBLICATION_SYNC_MS = 5_000;
 const OPS_RELAY_MS = 1_000;
 const APP_SYNC_MS = 3_000;
-const LEAD_HUNT_TICK_MS = 2 * 60_000;
-const LEAD_REPLIES_TICK_MS = 2 * 60_000;
 
 function cardOutcome(service: TaskService, outcome: TaskOutcome): TaskActionOutcome {
   return outcome.ok ? { ok: true, card: service.card(outcome.task), message: outcome.message } : { ok: false, message: outcome.message };
@@ -513,27 +506,6 @@ if (media && runtime.complete) {
     }),
   );
 }
-const leadStore = new LeadStore(db);
-const clientSettingsPath = join(config.dataDir, "clients", "settings.json");
-const workBoard = new WorkBoard({ store: leadStore, calendar: new CalendarStore(db), settingsPath: clientSettingsPath, timezone: config.timezone });
-services.work = workBoard;
-if (runtime.complete) {
-  const clients = {
-    store: leadStore,
-    complete: runtime.complete.bind(runtime),
-    outbox: new Outbox(db),
-    profilePath: join(config.dataDir, "clients", "profile.md"),
-    settingsPath: clientSettingsPath,
-    timezone: config.timezone,
-    log: logger,
-  };
-  const leadHunter = new LeadHunter({ ...clients, ...(gmail.service ? { gmail: gmail.service } : {}) });
-  setInterval(() => void leadHunter.tick(new Date()), LEAD_HUNT_TICK_MS).unref();
-  if (gmail.service) {
-    const leadReplies = new LeadReplies({ ...clients, gmail: gmail.service, board: workBoard });
-    setInterval(() => void leadReplies.tick(new Date()), LEAD_REPLIES_TICK_MS).unref();
-  }
-}
 /** Whether each provider's own usage report lets it take ordinary work now. */
 const hasQuota: Record<ProviderId, () => Promise<boolean>> = {
   claude: async () => {
@@ -751,7 +723,6 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
-    registerWorkRoutes(instance, helpers, workBoard);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db));
     registerContactRoutes(instance, helpers, new ContactStore(db));
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });

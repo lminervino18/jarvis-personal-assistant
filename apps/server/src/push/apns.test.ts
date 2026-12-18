@@ -65,7 +65,7 @@ describe("apns payload", () => {
   });
 
   it("keeps short tags and hashes long ones to Apple's 64 bytes", () => {
-    expect(collapseId("lead-alert:0b8e2a4c")).toBe("lead-alert:0b8e2a4c");
+    expect(collapseId("reminder:0b8e2a4c")).toBe("reminder:0b8e2a4c");
     expect(collapseId(`task:${"x".repeat(80)}`)).toMatch(/^[0-9a-f]{64}$/);
   });
 });

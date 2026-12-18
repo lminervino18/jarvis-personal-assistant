@@ -7,7 +7,7 @@ export const SENSITIVE_BODY = "Tenés un recordatorio.";
 const MAX_BODY_LENGTH = 140;
 
 /** What a notification is about; the owner chose how each one reaches them (`docs/iphone/decisions.md`). */
-export const NotificationCategory = z.enum(["agents", "approvals", "creations", "downloads", "reminders", "leads", "whatsapp", "server", "studies"]);
+export const NotificationCategory = z.enum(["agents", "approvals", "creations", "downloads", "reminders", "whatsapp", "server", "studies"]);
 export type NotificationCategory = z.infer<typeof NotificationCategory>;
 
 /** How a category reaches the owner: with sound, silently (no sound or vibration), or not at all. */
@@ -15,7 +15,7 @@ export const NotificationLevel = z.enum(["sound", "quiet", "off"]);
 export type NotificationLevel = z.infer<typeof NotificationLevel>;
 
 /** Categories the owner marked urgent: they rank first in the iPhone's notification list. */
-export const URGENT_CATEGORIES: ReadonlySet<NotificationCategory> = new Set(["approvals", "reminders", "leads", "whatsapp"]);
+export const URGENT_CATEGORIES: ReadonlySet<NotificationCategory> = new Set(["approvals", "reminders", "whatsapp"]);
 
 /** Categories that sound through the iPhone's Focus modes: only the server's own trouble (owner's decision, `docs/iphone/decisions.md`). */
 export const FOCUS_BREAKING_CATEGORIES: ReadonlySet<NotificationCategory> = new Set(["server"]);
@@ -27,7 +27,6 @@ export const DEFAULT_NOTIFICATION_LEVELS: Record<NotificationCategory, Notificat
   creations: "sound",
   downloads: "sound",
   reminders: "sound",
-  leads: "sound",
   whatsapp: "sound",
   server: "sound",
   studies: "off",
