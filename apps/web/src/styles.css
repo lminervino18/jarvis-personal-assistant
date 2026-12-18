@@ -4442,10 +4442,6 @@ button.activity-head:focus-visible {
   font-size: 14px;
 }
 
-.work-event[data-work="true"] {
-  border-left-color: var(--cyan);
-}
-
 .work-event-time {
   color: var(--secondary);
   font-variant-numeric: tabular-nums;

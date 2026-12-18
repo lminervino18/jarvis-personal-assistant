@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDialogFocus } from "../hooks.js";
-import { addDays, fetchCalendar, formatTime, weekDays, weekLabel, weekStart, type CalendarEntry } from "../work/api.js";
+import { addDays, fetchCalendar, formatTime, weekDays, weekLabel, weekStart, type CalendarEntry } from "../agenda/api.js";
 
 const CALENDAR_REFRESH_MS = 60_000;
 
@@ -42,7 +42,7 @@ function CalendarView() {
               ) : (
                 <ul>
                   {day.map((event) => (
-                    <li key={`${event.id}:${event.startUtc}`} className="work-event" data-work={event.work}>
+                    <li key={`${event.id}:${event.startUtc}`} className="work-event">
                       <span className="work-event-time">{event.allDay ? "Todo el día" : formatTime(event.startUtc)}</span>
                       <span className="work-event-title">{event.title}</span>
                       {event.location?.startsWith("https://") && (
@@ -67,7 +67,7 @@ interface Props {
   embedded?: boolean;
 }
 
-/** Agenda: the week of everything JARVIS scheduled, client meetings marked; the owner asks JARVIS to add, move or cancel. */
+/** Agenda: the week of everything JARVIS scheduled; the owner asks JARVIS to add, move or cancel. */
 export function AgendaScreen({ onClose, embedded }: Props) {
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
