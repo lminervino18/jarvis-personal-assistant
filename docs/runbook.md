@@ -14,7 +14,7 @@ All commands run on the server in `/opt/jarvis` as the deploy user. First deploy
 | --- | --- |
 | Web login | Browse to the domain and sign in with the owner password. Sessions last `SESSION_TTL_DAYS`. |
 | Push notifications | Sign in on the phone, allow notifications when the app asks. Requires the `VAPID_*` keys. Without them reminders reach the chat only. |
-| Claude | `claude setup-token` on your computer, set `CLAUDE_CODE_OAUTH_TOKEN` in `/etc/jarvis/jarvis.env`, then `docker compose up -d server`. |
+| Claude | `claude setup-token` on your computer, set `CLAUDE_CODE_OAUTH_TOKEN` in `/etc/jarvis/jarvis.env`, then `docker compose up -d server`. To add more Claude accounts, use Configuración → Motores → Claude → Agregar cuenta: open the link, authorize with that account, paste the code. Tap an account to make it the one JARVIS uses (`docs/ai-providers.md`). |
 | Gmail | Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `TOKEN_ENCRYPTION_KEY`, restart the server, then open `https://<domain>/api/integrations/google/start?label=personal` while signed in. Details and the Testing-mode seven-day expiry in `docs/integrations/gmail.md`. |
 | WhatsApp (experimental) | Add `WHATSAPP_ENABLED=true` and `TOKEN_ENCRYPTION_KEY`, enable the profile, `docker compose up -d whatsapp-bridge`, then open Configuración in the app and scan the QR it shows from WhatsApp, Linked devices. If the session is lost later, Jarvis tells you and the same screen offers a new QR. One container only. Read `docs/integrations/whatsapp.md` for the ban risk first. |
 | YouTube | Set `YOUTUBE_API_KEY`, restart the server. |
@@ -45,6 +45,8 @@ docker compose exec worker node -e 'const D=require("better-sqlite3");const db=n
 `claude setup-token` prints an OAuth token valid for about a year. Put a yearly reminder in your calendar. To renew: run it on your computer, replace `CLAUDE_CODE_OAUTH_TOKEN`, `docker compose up -d server`, and ask the assistant something simple. If the account ever shows as logged out, revoke the old token from your Claude account settings. If Anthropic changes the plan rules, `docs/claude-runtime.md` is where the route was checked.
 
 Configuración reads the plan usage with a second, full login in `/data/claude-usage`, because the token cannot. If the percentages stop showing, log in again on the server: run `claude auth login --claudeai` from the bundled Claude Code binary inside `jarvis-server-1`, with `CLAUDE_CONFIG_DIR=/data/claude-usage` and no `CLAUDE_CODE_OAUTH_TOKEN`. Open the printed link with the plan's account, authorize, and paste the code it shows. No restart is needed.
+
+A linked account that shows «Sin sesión» lost its login: remove it with «Quitar» and add it again. Its folder is `<work>/claude-accounts/<id>`, and no token from it is ever copied elsewhere.
 
 ## Delegated tasks
 

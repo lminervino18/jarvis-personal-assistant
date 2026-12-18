@@ -179,3 +179,22 @@ Sin desplegar: volver a `main` y conservar la rama `feat/ai-provider-failover`. 
 Configuración ya no ofrece el orden de los tres motores ni «Solo X». Muestra dos tarjetas, **Charla** (chat, voz, WhatsApp y resúmenes) y **Construir** (Construir, apps, tareas, páginas y mails a clientes), y en cada una el dueño elige **un solo** motor como primera opción. El resto queda detrás, en el orden que ya tenían, como respaldo automático: si el elegido se queda sin cuota o sin sesión, el trabajo pasa solo al siguiente que pueda. La tarjeta dice quién lo toma ahora y por qué.
 
 No cambió el servidor: elegir en Charla guarda `primary` y `fallbackOrder` con ese motor primero, y elegir en Construir guarda `creationOrder`, siempre con `mode: "automatic"`. Los motores salen de `MODEL_PROVIDERS`, así que uno nuevo aparece como una opción más. Para apagar un motor se usa su interruptor, más abajo. Código: `apps/web/src/ui/AIGroup.tsx` (`PriorityCard`, `prioritySettings`).
+
+## Varias cuentas de Claude (2026-12-18)
+
+Configuración → Motores → Claude lista las cuentas de Claude de JARVIS. La primera prendida es la que se usa, para todo: chat, voz, WhatsApp, Construir, apps y tareas. Tocar una la pone primera. El interruptor la prende o la apaga, y «Agregar cuenta» vincula otra.
+
+**Respaldo.** Si la cuenta en uso se queda sin cuota o pierde la sesión, descansa y el trabajo pasa a la siguiente cuenta prendida. Solo cuando no queda ninguna pasa a OpenAI o Antigravity, según la prioridad de siempre. Una cuenta sin cuota vuelve cuando se reinicia su ventana, y una sin sesión se reintenta a los 5 minutos. Los descansos viven en `<work>/claude-account-state.json`, que comparten el servidor y el runner. El circuito de Claude en el runner (`tasks/provider-health.ts`) ya no se abre por cuota ni por login cuando hay cuentas, porque de eso se encarga la cuenta.
+
+**Vincular.** «Agregar cuenta» corre `claude auth login --claudeai` (el binario que trae el SDK) en una carpeta nueva, `<work>/claude-accounts/<id>`. Ese es un login completo con su propio `CLAUDE_CONFIG_DIR`. El dueño abre el link, autoriza con la cuenta y pega el código que muestra Claude. El servidor la ve como `/work/claude-accounts` y el runner como `/srv/jarvis/work/claude-accounts`: es la misma carpeta, del UID 10001 y con modo 700, que no entra en los backups. La lista de cuentas está en `/data/claude-accounts.json`, copiada a `<work>/claude-accounts.json` para el runner. `CLAUDE_ACCOUNTS_DIR` permite apuntar a otra carpeta. Código: `runtime/claude-accounts.ts`, `runtime/claude-login.ts`, `runtime/claude-account-routes.ts` y `apps/web/src/ui/ClaudeAccounts.tsx`.
+
+**La cuenta original** es la de siempre, con `CLAUDE_CODE_OAUTH_TOKEN` en el chat, `AGENT_CLAUDE_CODE_OAUTH_TOKEN` en el runner y los porcentajes leídos de `/data/claude-usage`. No se puede quitar, solo apagar. Su email y su plan salen de ese login completo. El video sigue usando siempre el token original.
+
+**Sesiones.** Cada sesión vive en la carpeta de su cuenta, así que su id se guarda con el id de la cuenta delante (`<id>:<sesión>`); las de la cuenta original quedan como antes. Si la cuenta cambia, la sesión vieja no se retoma:
+- el chat arranca una sesión nueva con el resumen (`resume_failed`);
+- las tareas siguen con el traspaso verificado de Git;
+- Construir y las apps arrancan con los mensajes y el árbol de trabajo.
+
+**Porcentajes.** Cada cuenta tiene su archivo de uso: `claude-usage.json` la original y `claude-usage-<id>.json` las demás. Los medidores de Claude muestran la cuenta en uso.
+
+Estado: implementado y probado con fixtures; falta que el dueño vincule la primera cuenta.
