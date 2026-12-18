@@ -3280,7 +3280,8 @@ span.product-image {
   flex: none;
 }
 
-.build-closed-list {
+.build-closed-list,
+.build-closed-list.surface {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;

@@ -98,7 +98,7 @@ function Progress({ state, onStop, onRetry }: { state: BuildChatState; onStop():
   const publishing = state.publication?.status === "queued" || state.publication?.status === "running";
   const busy = running(state) || publishing;
   if (!line && !busy) return null;
-  const tone = state.status === "error" || state.status === "offline" ? "red" : state.status === "queued" || state.status === "waiting" ? "orange" : "cyan";
+  const tone = state.status === "error" ? "red" : state.status === "queued" || state.status === "waiting" || state.status === "offline" ? "orange" : "cyan";
   return (
     <div className="build-progress surface" data-tone={tone} data-status={state.status}>
       {progress !== null && busy && (
