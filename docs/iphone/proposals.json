@@ -230,10 +230,10 @@
     {
       "id": "buen-dia", "cap": "auto", "nombre": "Buen día hablado",
       "que": "Al apagar la alarma, JARVIS te cuenta cómo viene el día.",
-      "ejemplo": "«Buen día. Tenés dos reuniones, el agente terminó la página y entró un lead que vale la pena.»",
+      "ejemplo": "«Buen día. Tenés dos reuniones, el agente terminó la página y el video que pediste está listo.»",
       "web": { "s": "si", "t": "Atajo con la automatización «Alarma», que corre sola." },
       "app": { "s": "si", "t": "La automatización llama a la acción «Buen día» de la app: sin URL ni tokens a mano." },
-      "atajos": "necesario", "existe": { "s": "no", "t": "Hay un resumen de leads a las 10, nada más." },
+      "atajos": "necesario", "existe": { "s": "no", "t": "No había resumen de la mañana; el de clientes de las 10 se quitó el 2026-12-18." },
       "costo": "0", "permisos": "Ninguno.",
       "limites": "Ninguna app se entera sola de que apagaste la alarma: el disparador es de Atajos y lo creás una vez (en iOS 27 viene dentro del atajo). Que hable con el teléfono bloqueado está por probarse.",
       "rec": "si", "recomendacion": "Sí: es la automatización con más uso diario.",
@@ -413,14 +413,14 @@
       "ejemplo": "Un pedido de React con buen presupuesto suena; uno de WordPress barato espera al resumen.",
       "web": { "s": "si", "t": "Lo decide el servidor." },
       "app": { "s": "si", "t": "Igual." },
-      "atajos": "no", "existe": { "s": "parcial", "t": "lead-hunter manda un push por cada hallazgo y hay un resumen diario, sin umbral." },
+      "atajos": "no", "existe": { "s": "no", "t": "La búsqueda de clientes y la sección Trabajo se quitaron el 2026-12-18." },
       "costo": "0", "permisos": "Ninguno.",
       "limites": "Ninguna.",
-      "rec": "si", "recomendacion": "Sí, dentro de los avisos con criterio.",
+      "rec": "no", "recomendacion": "No: la búsqueda de clientes se quitó el 2026-12-18.",
       "clase": "quick", "esfuerzo": "S", "deps": ["avisos-inteligentes"], "plataformas": [],
       "prefs": [],
       "detalle": "Umbral configurable en el notificador para la categoría leads.",
-      "verif": "confirmada", "origen": "leads-que-valen", "reclasif": ["backend"], "refs": ["apps/server/src/clients/lead-hunter.ts"]
+      "verif": "confirmada", "origen": "leads-que-valen", "reclasif": ["backend"], "refs": []
     },
     {
       "id": "salud-en-resumen", "cap": "salud", "nombre": "Salud en el resumen",

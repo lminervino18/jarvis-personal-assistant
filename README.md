@@ -56,7 +56,6 @@ A personal assistant for one person, powered by Claude. You talk to it by text o
 **Work for you**
 - Delegated tasks: background agents plan, do and review work in your repositories.
 - Construir: you change JARVIS itself from the chat. A reviewer agent checks the change, and it publishes itself. It also watches the server and can restart services or roll back.
-- Clients: finds freelance project requests that fit your profile, applies by mail and answers the clients, and hands you the conversation when it needs you.
 
 **Choose the engine**
 - Claude, OpenAI (Codex) and Antigravity. Configuración sets which one goes first for talking and for creating, and another takes over when one runs out.

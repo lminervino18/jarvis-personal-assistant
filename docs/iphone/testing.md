@@ -48,7 +48,7 @@ Se fijan después de dos semanas con las métricas nuevas:
 Hacer cada paso con la app instalada y anotar el resultado en la página de decisiones o en el chat.
 
 1. **Avisos repetidos.** Con el teléfono bloqueado, pedir en el chat «recordame algo en 1 minuto». ¿Llega 1 aviso o varios?
-2. **Destino del aviso.** La próxima vez que llegue un aviso de un lead (apunta a `/trabajo`), tocarlo con la app cerrada: ¿abre Trabajo o el inicio? Cuando exista la sección Integración iPhone, usar su botón «Aviso de prueba».
+2. **Destino del aviso.** La próxima vez que llegue el aviso de una app lista (apunta a `/creaciones`), tocarlo con la app cerrada: ¿abre Creaciones o el inicio? Cuando exista la sección Integración iPhone, usar su botón «Aviso de prueba».
 3. **Pantalla en llamada.** Empezar una llamada y no tocar nada durante más tiempo que el bloqueo automático (Ajustes › Pantalla › Bloqueo automático). ¿Se apaga la pantalla? ¿Sigue escuchando después?
 4. **Interrupción.** En una llamada, invocar Siri y cancelarla. ¿JARVIS sigue escuchando?
 5. **AirPods.** En Ajustes › Notificaciones › Anunciar notificaciones: ¿aparece J.A.R.V.IS en la lista de apps?

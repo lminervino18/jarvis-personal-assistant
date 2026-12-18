@@ -30,11 +30,11 @@ Exportada desde la página de decisiones; el detalle completo vive en su base (`
 - Hablar: `boton-accion` (abre la llamada), `llamada-en-segundo-plano` (conversación continua, sigue en el fondo, respuestas habladas y escritas).
 - Compartir: `compartir-con-jarvis` (modo C con resumir, analizar, guardar en Transferencias, adjuntar a la conversación y convertir; destino por defecto Transferencias), `escaner-documentos`, `camara-bloqueada`.
 - Avisos: `avisos-inteligentes`, `avisos-con-botones` (abrir, responder, ignorar), `avisos-urgentes` (solo servidor caído).
-  - Por categoría: aprobaciones, recordatorios, leads y WhatsApp urgentes; agentes, creaciones, descargas y servidor al instante; estudios de chats nunca. Desde el 2026-12-14 cada categoría se cambia en Configuración › Notificaciones.
+  - Por categoría: aprobaciones, recordatorios y WhatsApp urgentes; agentes, creaciones, descargas y servidor al instante; estudios de chats nunca. Desde el 2026-12-14 cada categoría se cambia en Configuración › Notificaciones. La categoría de clientes (leads) se quitó el 2026-12-18 con la búsqueda de clientes.
   - Contenido completo con el teléfono bloqueado; solo por la app del iPhone; número del ícono = aprobaciones pendientes; sin horario de silencio.
 - Pantallas: `widgets-inicio` (hablar, agentes, guardar una idea), `widgets-bloqueo` (agentes, llamada), `actividades-en-vivo` (Construir y agentes, creaciones y la llamada; etapa, progreso medible, tiempo y detener; tocar abre la tarea).
 - Automatizaciones: `buen-dia` (agentes de la noche, pendientes y noticias; hablado y escrito), `cierre-del-dia` (hablado), `airpods-conectar` (opcional).
-- Productividad: `alarmas-reales`, `recordatorios-apple`, `spotlight`, `leads-que-valen`, `agenda-en-calendario` (un calendario propio, conectado del todo y agendado hablando).
+- Productividad: `alarmas-reales`, `recordatorios-apple`, `spotlight`, `leads-que-valen` (quitada el 2026-12-18 con la búsqueda de clientes), `agenda-en-calendario` (un calendario propio, conectado del todo y agendado hablando).
 - Personal y dispositivos: `ubicacion-puntual`, `contactos`, `salud-en-resumen`, `esp32-bluetooth`.
 - Voz: `audio-nativo` (interrumpirlo hablándole encima), `voz-mas-rapida`, `stt-en-el-telefono`.
 - Seguridad: `face-id` para entrar.
@@ -89,6 +89,7 @@ Se pueden cambiar si el dueño lo pide.
 | 2026-12-11 | Selección del dueño registrada; fases reordenadas por sus prioridades | Página de decisiones completa | — |
 | 2026-12-11 | Aviso inmediato para pedidos de 80 puntos o más | Solo 5 pedidos pasaron 60 y uno llegó a 80 desde el 27-11 | 60 (el umbral del resumen): sonaría demasiado |
 | 2026-12-11 | La agenda pasa a su propia sección | El dueño quiere ver su calendario dentro de JARVIS; estaba escondida en Trabajo | Dejarla como pestaña de Trabajo |
+| 2026-12-18 | Se quitan la búsqueda de clientes y la sección Trabajo | Decisión del dueño; la agenda sigue en su sección y sus datos salen de `/api/agenda/calendar` | Mantenerlas |
 | 2026-12-11 | Sin sueño en Salud por ahora | La Galaxy Fit3 no funciona con iPhone (Samsung); queda el tiempo en cama | — |
 | 2026-12-14 | Con la app instalada, los avisos van solo a la app; la web los recibe si la app no está o Apple dice que se desinstaló | El dueño eligió «solo por la app del iPhone» | Mandar por los dos canales; elegir según el último dispositivo usado |
 | 2026-12-14 | La app pide iOS 18 o posterior | Los controles del Centro de control y la pantalla bloqueada necesitan iOS 18; el iPhone del dueño tiene iOS 26 | Mantener iOS 16 con dos versiones de cada intención |

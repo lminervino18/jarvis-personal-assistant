@@ -15,7 +15,7 @@ Cada función tiene un único núcleo en el servidor o en `apps/web`, y adaptado
 | Automatizaciones | eventos y reglas con interruptor central | — | filtro de Concentración, intents | automatizaciones personales |
 | Configuración | sección iPhone de Configuración | la misma | la misma, más versión y permisos nativos | — |
 | Auth | sesión por cookie y tokens de dispositivo revocables | cookie | cookie en la vista web, token en el llavero para extensiones | token como pregunta de importación |
-| Links profundos | rutas de la web (`/trabajo`, `/t/<id>`) | `navigate` del aviso | links universales a la misma ruta | «Abrir URL» |
+| Links profundos | rutas de la web (`/agenda`, `/t/<id>`) | `navigate` del aviso | links universales a la misma ruta | «Abrir URL» |
 
 ## Fases
 
@@ -23,7 +23,7 @@ Ordenadas por la selección del dueño del 2026-12-11 (`decisions.md`): sus tres
 
 **Fase 0. Sin app, ya.** Sirve hoy a la web y después a la app.
 - `avisos-centrales`, `avisos-sin-duplicados`, `avisos-al-lugar-exacto`
-- `avisos-inteligentes` con sus categorías y `leads-que-valen`
+- `avisos-inteligentes` con sus categorías (`leads-que-valen` se quitó con la búsqueda de clientes el 2026-12-18)
 - `llamadas-estables`: medir por qué termina cada llamada y cuántos turnos dispara el ruido, como línea base del audio nativo
 
 Estado al 2026-12-11 (implementado, probado con tests y desplegado; falta validarlo en el iPhone):
@@ -85,7 +85,7 @@ Cada ID está en `proposals.json`; una propuesta puede estar en más de una cate
 | Compartida (web y app) | pasarela-telefono, avisos-centrales, avisos-sin-duplicados, avisos-al-lugar-exacto, recepcion-central, cola-telefono, seccion-iphone, llamadas-estables, instrucciones-agentes, siri, compartir-con-jarvis, avisos-inteligentes, buen-dia, cierre-del-dia, modo-auto, agenda-en-calendario, agentes-por-siri, ubicacion-puntual, voz-mas-rapida, face-id |
 | Solo web instalada | llamadas-estables (wake lock y micrófono de Safari) |
 | Solo app | app-instalable, firma-y-entrega, boton-accion, siri, llamada-en-segundo-plano, compartir-con-jarvis, escaner-documentos, camara-bloqueada, capturas-a-jarvis, avisos-con-botones, avisos-urgentes, airpods-anuncian, widgets-inicio, actividades-en-vivo, widgets-bloqueo, contexto-trabajo-personal, nfc-botones, airpods-conectar, agenda-en-calendario, recordatorios-apple, alarmas-reales, agentes-por-siri, spotlight, salud-en-resumen, contactos, apple-watch, carplay-voz, esp32-bluetooth, casa-homekit, audio-nativo, stt-en-el-telefono, voz-jarvis-en-siri, modelo-local |
-| Backend | pasarela-telefono, avisos-centrales, avisos-sin-duplicados, recepcion-central, eventos-iphone, cola-telefono, avisos-inteligentes, agenda-en-calendario, leads-que-valen, voz-mas-rapida |
+| Backend | pasarela-telefono, avisos-centrales, avisos-sin-duplicados, recepcion-central, eventos-iphone, cola-telefono, avisos-inteligentes, agenda-en-calendario, voz-mas-rapida |
 | Atajos | eventos-iphone, boton-accion, siri, compartir-con-jarvis, capturas-a-jarvis, buen-dia, cierre-del-dia, contexto-trabajo-personal, modo-auto, llegar-a-casa, nfc-botones, airpods-conectar, recordatorios-apple, alarmas-reales, gimnasio, gastos-apple-pay, voz-jarvis-en-siri |
 | Sustituida | manifest-extras (lo reemplazan la app y los atajos) |
 | Reconsiderar o descartada | salud-en-resumen (datos sensibles: un dato por vez), palabra-activacion, app-store, alertas-criticas, webrtc, mcp-iphone-aparte |

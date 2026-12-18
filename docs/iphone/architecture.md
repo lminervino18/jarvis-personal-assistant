@@ -151,7 +151,7 @@ productor ─► evento { categoría, prioridad, agrupación, destino, texto }
 | --- | --- | --- |
 | urgente | siempre, también en horario de silencio | recordatorios, OK que bloquea trabajo, servidor caído que afecta el chat, código para vincular WhatsApp |
 | normal | al momento, salvo horario de silencio o app abierta | tarea terminada, video, edición, descarga, página o app lista |
-| resumen | nunca interrumpe: va al resumen y al badge | leads bajo el umbral, estudios de chats, mantenimiento, WhatsApp caído y recuperado solo |
+| resumen | nunca interrumpe: va al resumen y al badge | estudios de chats, mantenimiento, WhatsApp caído y recuperado solo |
 
 - **App abierta.** No se manda push si un cliente está conectado y visible. Hace falta que el cliente informe su visibilidad: es un cambio en contracts.
 - **Agrupación.** Una ventana de 2 minutos por fuente: «3 descargas listas». En iOS los `tag` no reemplazan avisos.

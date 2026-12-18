@@ -34,7 +34,7 @@ Cada propuesta dice qué hace en la web instalada, en la app y con Atajos. Las d
 | productividad | Alarmas y temporizadores de verdad (`alarmas-reales`) | Sí | base | M | parcial | sí | confirmada | app-instalable, cola-telefono |
 | productividad | Agentes y Construir desde Siri y la isla (`agentes-por-siri`) | Sí | base | S | parcial | sí | confirmada | siri, actividades-en-vivo |
 | productividad | Buscar en JARVIS desde Spotlight (`spotlight`) | Más adelante | base | M | no | sí | confirmada | app-instalable |
-| productividad | Leads freelance que valen la pena (`leads-que-valen`) | Sí | quick win | S | sí | sí | confirmada | avisos-inteligentes |
+| productividad | Leads freelance que valen la pena (`leads-que-valen`) | No | quick win | S | sí | sí | confirmada | avisos-inteligentes |
 | salud | Salud en el resumen (`salud-en-resumen`) | Probar primero | base | M | parcial | sí | confirmada | app-instalable, buen-dia |
 | salud | Gimnasio y entrenamientos (`gimnasio`) | Más adelante | base | S | sí | sí | confirmada | eventos-iphone |
 | salud | Gastos con Apple Pay (`gastos-apple-pay`) | Probar primero | base | S | sí | sí | con limitaciones | eventos-iphone |
@@ -335,11 +335,11 @@ Cosas que pasan solas según la hora, el lugar o lo que hacés. Todas se prenden
 
 Al apagar la alarma, JARVIS te cuenta cómo viene el día.
 
-- **Ejemplo:** «Buen día. Tenés dos reuniones, el agente terminó la página y entró un lead que vale la pena.»
+- **Ejemplo:** «Buen día. Tenés dos reuniones, el agente terminó la página y el video que pediste está listo.»
 - **Web instalada:** sí: Atajo con la automatización «Alarma», que corre sola.
 - **App:** sí: La automatización llama a la acción «Buen día» de la app: sin URL ni tokens a mano.
 - **Atajos:** necesario
-- **Hoy:** no: Hay un resumen de leads a las 10, nada más.
+- **Hoy:** no: No había resumen de la mañana; el de clientes de las 10 se quitó el 2026-12-18.
 - **Costo:** 0 **Permisos:** Ninguno.
 - **Límites:** Ninguna app se entera sola de que apagaste la alarma: el disparador es de Atajos y lo creás una vez (en iOS 27 viene dentro del atajo). Que hable con el teléfono bloqueado está por probarse.
 - **Recomendación:** Sí: es la automatización con más uso diario.
@@ -559,15 +559,14 @@ Aviso inmediato solo para los pedidos que pasan tus criterios; el resto va al re
 - **Web instalada:** sí: Lo decide el servidor.
 - **App:** sí: Igual.
 - **Atajos:** no
-- **Hoy:** parcial: lead-hunter manda un push por cada hallazgo y hay un resumen diario, sin umbral.
+- **Hoy:** no: La búsqueda de clientes y la sección Trabajo se quitaron el 2026-12-18.
 - **Costo:** 0 **Permisos:** Ninguno.
 - **Límites:** Ninguna.
-- **Recomendación:** Sí, dentro de los avisos con criterio.
+- **Recomendación:** No: la búsqueda de clientes se quitó el 2026-12-18.
 - **Clase y esfuerzo:** quick win, S. **Verificación:** confirmada.
 - **Depende de:** avisos-inteligentes
 - **Técnico:** Umbral configurable en el notificador para la categoría leads.
 - **Origen:** `leads-que-valen`. **Reclasificación:** backend
-- **Referencias:** `apps/server/src/clients/lead-hunter.ts`
 
 ## Salud y finanzas
 

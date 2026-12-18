@@ -64,8 +64,8 @@ En modo Automático hay dos órdenes, para que la conversación no gaste la cuot
 
 | Orden | Qué usa | Configuración del dueño |
 | --- | --- | --- |
-| Conversación (`primary` + `fallbackOrder`) | Chat, voz, `@jarvis` en WhatsApp y completaciones `fast` y `chat` (resúmenes, estudios de chats, lectura de pedidos) | Codex → Claude → Antigravity |
-| Creación (`creationOrder`) | Construir, apps, tareas delegadas y completaciones `completion` (páginas, editor de video, propuestas y respuestas a clientes) | Claude → Antigravity → Codex |
+| Conversación (`primary` + `fallbackOrder`) | Chat, voz, `@jarvis` en WhatsApp y completaciones `fast` y `chat` (resúmenes y estudios de chats) | Codex → Claude → Antigravity |
+| Creación (`creationOrder`) | Construir, apps, tareas delegadas y completaciones `completion` (páginas y editor de video) | Claude → Antigravity → Codex |
 
 Sin `creationOrder` guardado, Creación sigue el orden de Conversación. En un modo exclusivo (Solo X) todo usa ese motor.
 
@@ -176,7 +176,7 @@ Sin desplegar: volver a `main` y conservar la rama `feat/ai-provider-failover`. 
 
 ## Prioridad en Configuración (2026-12-10)
 
-Configuración ya no ofrece el orden de los tres motores ni «Solo X». Muestra dos tarjetas, **Charla** (chat, voz, WhatsApp y resúmenes) y **Construir** (Construir, apps, tareas, páginas y mails a clientes), y en cada una el dueño elige **un solo** motor como primera opción. El resto queda detrás, en el orden que ya tenían, como respaldo automático: si el elegido se queda sin cuota o sin sesión, el trabajo pasa solo al siguiente que pueda. La tarjeta dice quién lo toma ahora y por qué.
+Configuración ya no ofrece el orden de los tres motores ni «Solo X». Muestra dos tarjetas, **Charla** (chat, voz, WhatsApp y resúmenes) y **Construir** (Construir, apps, tareas y páginas), y en cada una el dueño elige **un solo** motor como primera opción. El resto queda detrás, en el orden que ya tenían, como respaldo automático: si el elegido se queda sin cuota o sin sesión, el trabajo pasa solo al siguiente que pueda. La tarjeta dice quién lo toma ahora y por qué.
 
 No cambió el servidor: elegir en Charla guarda `primary` y `fallbackOrder` con ese motor primero, y elegir en Construir guarda `creationOrder`, siempre con `mode: "automatic"`. Los motores salen de `MODEL_PROVIDERS`, así que uno nuevo aparece como una opción más. Para apagar un motor se usa su interruptor, más abajo. Código: `apps/web/src/ui/AIGroup.tsx` (`PriorityCard`, `prioritySettings`).
 

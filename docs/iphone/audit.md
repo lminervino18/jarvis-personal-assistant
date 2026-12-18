@@ -32,6 +32,8 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
   | app | 10 | otros cuatro | 1 cada uno |
   | abajo | 9 | | |
 
+  `lead` y `lead-digest` eran de la búsqueda de clientes, quitada el 2026-12-18.
+
 - **Suscripciones push:** 4, todas iPhone, creadas el 22-11, 24-11, 25-11 y 04-12. Las 4 tuvieron un envío correcto el 11-12 a las 11:50 y ninguna falla.
 - **Dispositivos emparejados** (`devices`): 0.
 
@@ -56,7 +58,7 @@ Vocabulario de estado: *implementada y verificada*, *implementada parcialmente*,
   - En `notificationclick` enfoca la ventana o abre `#aviso` con `data.url`.
 - **Problemas en iPhone, sin verificar.**
   - Según la base de compatibilidad de MDN, Safari iOS no soporta las opciones `data`, `tag`, `renotify` ni `badge` de `showNotification`, ni el evento `notificationclick`.
-  - Si es así, los destinos (`/trabajo`, tareas) se pierden y todo aviso abre el inicio, y los `tag` no reemplazan avisos anteriores.
+  - Si es así, los destinos (`/creaciones`, tareas) se pierden y todo aviso abre el inicio, y los `tag` no reemplazan avisos anteriores.
   - `navigate` sí está soportado desde iOS 18.5.
   - Declarative Web Push (iOS 18.4) resuelve el destino y el badge sin JavaScript.
 - **Mejoras.** `navigate` o Declarative Web Push y `setAppBadge`.
