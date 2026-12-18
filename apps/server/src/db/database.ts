@@ -48,6 +48,7 @@ import { sql as phoneActionsSql } from "./migrations/044-phone-actions.js";
 import { sql as workActivitiesSql } from "./migrations/045-work-activities.js";
 import { sql as pendingShareSql } from "./migrations/046-pending-share.js";
 import { sql as dropLeadsSql } from "./migrations/047-drop-leads.js";
+import { sql as shareRequestsSql } from "./migrations/049-share-requests.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -116,6 +117,7 @@ export const migrations: Migration[] = [
   { version: 45, name: "work-activities", sql: workActivitiesSql },
   { version: 46, name: "pending-share", sql: pendingShareSql },
   { version: 47, name: "drop-leads", sql: dropLeadsSql },
+  { version: 49, name: "share-requests", sql: shareRequestsSql },
 ];
 
 /**

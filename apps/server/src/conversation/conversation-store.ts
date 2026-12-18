@@ -117,6 +117,21 @@ export class ConversationStore {
       .get() as ConversationRow | undefined;
   }
 
+  /** The owner's open conversations, the latest active first; never a side channel. */
+  recentActive(limit: number): ConversationRow[] {
+    return this.db
+      .prepare("SELECT * FROM conversations WHERE status = 'active' AND channel IS NULL ORDER BY updated_at DESC LIMIT ?")
+      .all(limit) as ConversationRow[];
+  }
+
+  /** The owner's conversation with this id while it is open, else the latest active one, else a new one. */
+  ownerConversation(requestedId?: string): ConversationRow {
+    const requested = requestedId
+      ? (this.db.prepare("SELECT * FROM conversations WHERE id = ? AND status = 'active' AND channel IS NULL").get(requestedId) as ConversationRow | undefined)
+      : undefined;
+    return requested ?? this.latestActive() ?? this.create();
+  }
+
   /** A conversation of its own for a side channel (WhatsApp), so what happens there never shows up in the owner's chat. */
   forChannel(channel: string, now = new Date()): ConversationRow {
     const existing = this.db.prepare("SELECT * FROM conversations WHERE channel = ? ORDER BY created_at LIMIT 1").get(channel) as ConversationRow | undefined;

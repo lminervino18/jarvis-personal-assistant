@@ -106,7 +106,8 @@ import { SystemMessageFeed } from "./push/live-feed.js";
 import { AgendaStatusSource, PushStatusSource } from "./push/status.js";
 import { ApnsDeviceStore } from "./push/apns-devices.js";
 import { PhoneActions } from "./phone/phone-actions.js";
-import { registerPhoneRoutes, type ShareTurn } from "./phone/phone-routes.js";
+import { registerPhoneRoutes } from "./phone/phone-routes.js";
+import { ShareInbox } from "./phone/share-inbox.js";
 import { buildActivityContent, LiveActivityStore } from "./push/live-activities.js";
 import { workItems, workSources } from "./push/work-glance.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
@@ -619,15 +620,21 @@ followUpTurn.start = async (text) => {
     logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "follow-up turn failed");
   }
 };
-async function shareTurn(turn: ShareTurn): Promise<void> {
-  try {
-    const conversation = store.resolveOrCreate();
-    await untilIdle(conversation.id);
-    await orchestrator.startTurn({ conversationId: conversation.id, turnId: randomUUID(), ...turn, thirdParty: true, inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
-  } catch (error) {
-    logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "share turn failed");
-  }
-}
+const shares = new ShareInbox({
+  db,
+  transfers,
+  transfersDir,
+  attachments,
+  conversations: store,
+  ...(media ? { media } : {}),
+  startTurn: async (conversationId, turnId, turn) => {
+    await untilIdle(conversationId);
+    await orchestrator.startTurn({ conversationId, turnId, ...turn, thirdParty: true, inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+  },
+  show: (conversationId, items) => hub.emit(conversationId, { type: "history", conversationId, items, hasMore: false }),
+  note: (conversationId, note) => orchestrator.addNote(conversationId, note),
+  log: logger,
+});
 ownerMention.turn = async (request) => {
   const conversation = store.forChannel("whatsapp");
   const turnId = randomUUID();
@@ -710,13 +717,13 @@ const app = await buildApp({
     registerPhoneRoutes(instance, helpers, {
       devices,
       transfers,
-      transfersDir,
-      attachments,
-      share: (turn) => void shareTurn(turn),
+      shares,
       work: () => workItems(work, new Date()),
       ...(buildChat ? { glance: () => buildActivityContent(buildChat.state()), stopBuild: () => buildChat.stop() } : {}),
     });
     media?.resume();
+    shares.resume();
+    setInterval(() => shares.runOnce(), 5_000).unref();
     driveUploads?.start();
     setInterval(() => {
       transferRoutes.sweep().catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "transfer sweep failed"));
