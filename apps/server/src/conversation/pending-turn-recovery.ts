@@ -25,7 +25,7 @@ export class PendingTurnRecovery {
 
   /**
    * Run once at startup, before this process starts any turn. The owner's latest turn in a chat, cut by a
-   * restart less than 15 minutes ago, with no attachment and no action left half done, goes back to the
+   * restart less than 15 minutes ago, with no third-party context, attachment or action left half done, goes back to the
    * retry queue under its own id. Any other cut turn is closed; the owner is told when it was their last
    * message, so they can check a half-done action or send it again.
    */
@@ -34,7 +34,7 @@ export class PendingTurnRecovery {
     for (const turn of store.interruptedTurns(now)) {
       const uncertain = pending.hasUncertainEffect(turn.id);
       const fresh = now.getTime() - Date.parse(turn.startedAt) <= RESUME_WINDOW_MS;
-      if (turn.ownerText !== undefined && turn.latest && fresh && !uncertain && !turn.attachments && turn.channel !== "whatsapp") {
+      if (turn.ownerText !== undefined && turn.latest && fresh && !uncertain && !turn.tainted && !turn.attachments && turn.channel !== "whatsapp") {
         pending.enqueue({ id: turn.id, conversationId: turn.conversationId, text: turn.ownerText, inputMode: turn.inputMode, replyMode: turn.replyMode, attachments: [] }, 0, "interrupted by a restart", now);
         this.deps.log.warn({ turnId: turn.id }, "resuming a turn a restart cut");
         continue;
@@ -72,7 +72,8 @@ export class PendingTurnRecovery {
         const statusBefore = store.getTurn(request.id)?.status;
         if (orchestrator.activeTurn(request.conversationId) && statusBefore !== "completed") { pending.defer(request.id, 30_000, this.deps.now?.()); continue; }
         try {
-          if (statusBefore !== "completed") await orchestrator.startTurn({ conversationId: request.conversationId, turnId: request.id, text: request.text, inputMode: request.inputMode, replyMode: "text", inputEndedAt: performance.now(), attachments: request.attachments, retryPending: true, ...(request.delivery ? { delivery: request.delivery } : {}) });
+          if (statusBefore !== "completed") await orchestrator.startTurn({ conversationId: request.conversationId, turnId: request.id, text: request.text, inputMode: request.inputMode, replyMode: "text", inputEndedAt: performance.now(), attachments: request.attachments, retryPending: true,
+            thirdParty: request.thirdParty || store.wasTainted(request.id), phoneShareText: request.phoneShareText, ...(request.delivery ? { delivery: request.delivery } : {}) });
           const status = store.getTurn(request.id)?.status;
           if (status === "completed") {
             const answer = store.turnMessages(request.id).filter((item) => item.role === "assistant" && !item.interrupted).at(-1)?.text.trim();

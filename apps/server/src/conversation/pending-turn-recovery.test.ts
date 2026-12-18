@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ModelRuntime } from "@jarvis/contracts";
-import { openMigratedDatabase } from "../db/database.js";
+import { migrate, migrations, openDatabase, openMigratedDatabase } from "../db/database.js";
 import { allTools } from "../tools/index.js";
 import { ConversationStore } from "./conversation-store.js";
 import { ConversationHub } from "./hub.js";
@@ -11,6 +11,59 @@ import { TurnToolRegistry } from "./turn-tool-registry.js";
 
 const silent = { info: () => {}, warn: () => {}, error: () => {} };
 const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, contextTokens: 0 };
+
+it("verifies legacy retries even when a prior retry cleared the turn flag", () => {
+  const db = openDatabase(":memory:");
+  try {
+    migrate(db, migrations.filter(({ version }) => version < 46));
+    const store = new ConversationStore(db);
+    const conversationId = store.create().id;
+    const id = crypto.randomUUID();
+    store.startTurn({ id, conversationId, inputMode: "text", replyMode: "text" });
+    expect(store.wasTainted(id)).toBe(false);
+    db.prepare(`INSERT INTO pending_ai_turns
+      (id, conversation_id, text, input_mode, reply_mode, created_at, next_attempt_at, expires_at, status, attempts)
+      VALUES (?, ?, 'descarga https://example.test/video', 'text', 'text', '2026', '2026', '2030', 'queued', 1)`).run(id, conversationId);
+    migrate(db);
+    expect(new PendingTurnStore(db).claimDue(new Date("2027-01-01"))).toMatchObject({ id, thirdParty: true, attachments: [] });
+  } finally { db.close(); }
+});
+
+it("checks the same shared link against only the owner's note after a quota retry", async () => {
+  const db = openMigratedDatabase(":memory:");
+  try {
+    let time = Date.now();
+    const now = () => new Date(time);
+    const store = new ConversationStore(db);
+    const hub = new ConversationHub();
+    const pending = new PendingTurnStore(db);
+    const registry = new TurnToolRegistry();
+    const turnId = crypto.randomUUID();
+    const url = "https://youtu.be/aqz-KE-bpKQ";
+    const authenticatedText = "Te comparto esto.\ndescarga";
+    const prompts: string[] = [];
+    let calls = 0;
+    const runtime: ModelRuntime = {
+      name: "fixture",
+      async complete(input) { prompts.push(input.prompt); return "DENEGAR"; },
+      async *runTurn() {
+        if (++calls === 1) { yield { type: "error", code: "quota_exceeded", message: "quota" }; return; }
+        const security = registry.require(turnId).security;
+        if (security.tainted) await security.authorizeWrite?.("transfer_from_link", { resolved: { url } });
+        yield { type: "result", sessionId: "recovered", text: "listo", durationMs: 1, numTurns: 1, usage };
+      },
+    };
+    const orchestrator = new ConversationOrchestrator({ store, hub, runtime, toolRegistry: registry, pendingTurns: pending,
+      services: { db, timezone: "America/Argentina/Buenos_Aires", backupRetentionDays: 30, statusSources: [] },
+      tools: allTools, builtinTools: [], ownerName: "Lorenzo", sessionMaxTurns: 40, now, log: silent });
+    await orchestrator.startTurn({ conversationId: store.create().id, turnId, text: authenticatedText + "\n" + url,
+      authenticatedText, thirdParty: true, phoneShareText: url, inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
+    expect(db.prepare("SELECT attachments_json FROM pending_ai_turns WHERE id = ?").get(turnId)).toEqual({ attachments_json: "[]" });
+    time += 61_000;
+    await new PendingTurnRecovery({ pending, store, hub, orchestrator, sendWhatsApp: () => {}, log: silent, now }).runOnce();
+    expect(prompts.map((prompt) => JSON.parse(prompt))).toContainEqual(expect.objectContaining({ current: authenticatedText, phoneShareMatch: true }));
+  } finally { db.close(); }
+});
 
 it("recovers a WhatsApp request and enqueues exactly one outbound answer", async () => {
   const db = openMigratedDatabase(":memory:");
@@ -153,6 +206,25 @@ function restartedServer(answer = "En Tokio son las 3 de la mañana.") {
   const systemNotes = (conversationId: string) => (db.prepare("SELECT content FROM messages WHERE conversation_id = ? AND role = 'system'").pluck().all(conversationId) as string[]);
   return { db, clock, now, store, pending, prompts, recovery, cutTurn, systemNotes };
 }
+
+it("does not replay a shared note without the original link after a restart", async () => {
+  const { db, clock, now, store, pending, prompts, recovery, systemNotes } = restartedServer();
+  try {
+    const conversationId = store.create().id;
+    const id = crypto.randomUUID();
+    store.startTurn({ id, conversationId, inputMode: "text", replyMode: "text", thirdParty: true });
+    store.appendMessage({ conversationId, turnId: id, role: "user", content: "Te comparto esto.\ndescarga", ownerAuthenticated: true });
+    clock.time += 30_000;
+    recovery.resumeInterrupted(now());
+    expect(store.wasTainted(id)).toBe(true);
+    expect(store.getTurn(id)?.status).toBe("failed");
+    expect(pending.status(id)).toBeUndefined();
+    expect(systemNotes(conversationId)).toHaveLength(1);
+    clock.time += 11_000;
+    await recovery.runOnce();
+    expect(prompts).toEqual([]);
+  } finally { db.close(); }
+});
 
 it("answers again the owner's last message a restart cut, without writing it twice", async () => {
   const { db, clock, now, store, pending, prompts, recovery, cutTurn, systemNotes } = restartedServer();

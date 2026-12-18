@@ -8,6 +8,8 @@ export interface PendingTurn {
   inputMode: ReplyMode;
   replyMode: ReplyMode;
   attachments: string[];
+  thirdParty?: boolean;
+  phoneShareText?: string;
   delivery?: { kind: "whatsapp"; chatJid: string };
   attempts: number;
 }
@@ -17,13 +19,14 @@ const LEASE_MS = 10 * 60_000;
 
 interface Row {
   id: string; conversation_id: string; text: string; input_mode: ReplyMode; reply_mode: ReplyMode;
-  attachments_json: string; delivery_json: string | null; attempts: number;
+  attachments_json: string; phone_share_text: string | null; third_party: number; delivery_json: string | null; attempts: number;
 }
 
 const unpack = (row: Row): PendingTurn => ({
   id: row.id, conversationId: row.conversation_id, text: row.text,
   inputMode: row.input_mode, replyMode: row.reply_mode,
   attachments: JSON.parse(row.attachments_json) as string[],
+  ...(row.third_party ? { thirdParty: true, phoneShareText: row.phone_share_text ?? undefined } : {}),
   ...(row.delivery_json ? { delivery: JSON.parse(row.delivery_json) as PendingTurn["delivery"] } : {}),
   attempts: row.attempts,
 });
@@ -45,11 +48,11 @@ export class PendingTurnStore {
     const retry = new Date(now.getTime() + Math.max(10_000, retryAfterMs ?? 60_000)).toISOString();
     const expires = new Date(now.getTime() + TTL_MS).toISOString();
     this.db.prepare(`INSERT INTO pending_ai_turns
-      (id, conversation_id, text, input_mode, reply_mode, attachments_json, delivery_json, created_at, next_attempt_at, expires_at, status, last_error)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, conversation_id, text, input_mode, reply_mode, attachments_json, third_party, phone_share_text, delivery_json, created_at, next_attempt_at, expires_at, status, last_error)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET next_attempt_at=excluded.next_attempt_at, status=excluded.status, lease_until=NULL,
         attempts=pending_ai_turns.attempts+1, last_error=excluded.last_error`)
-      .run(input.id, input.conversationId, input.text, input.inputMode, input.replyMode, JSON.stringify(input.attachments), input.delivery ? JSON.stringify(input.delivery) : null, at, retry, expires, status, reason.slice(0, 100));
+      .run(input.id, input.conversationId, input.text, input.inputMode, input.replyMode, JSON.stringify(input.attachments), input.thirdParty ? 1 : 0, input.phoneShareText ?? null, input.delivery ? JSON.stringify(input.delivery) : null, at, retry, expires, status, reason.slice(0, 100));
     return status;
   }
 

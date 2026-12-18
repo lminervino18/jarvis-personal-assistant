@@ -68,6 +68,7 @@ export interface StartTurnInput {
   whatsappPageContext?: string[];
   /** The turn carries content from third parties (something shared from the phone), so its writes are verified from the start. */
   thirdParty?: boolean;
+  phoneShareText?: string;
   inputMode: ReplyMode;
   replyMode: ReplyMode;
   /** performance.now() when the owner's input ended (end of speech or text sent). */
@@ -527,7 +528,7 @@ export class ConversationOrchestrator {
 
     if (input.retryPending) {
       if (!store.restartPendingTurn(turnId)) throw new Error("pending turn is no longer recoverable");
-    } else store.startTurn({ id: turnId, conversationId, inputMode: input.inputMode, replyMode: input.replyMode, sttMs: input.sttMs });
+    } else store.startTurn({ id: turnId, conversationId, inputMode: input.inputMode, replyMode: input.replyMode, sttMs: input.sttMs, thirdParty: input.thirdParty });
     if (!input.retryPending && (input.text.trim() || attached.length > 0)) {
       const cards = attached.flatMap((attachment) => this.deps.services.attachments?.card(attachment) ?? []);
       const item = store.appendMessage({
@@ -547,6 +548,7 @@ export class ConversationOrchestrator {
     security.authorizeWrite = (tool, args) => authorizeOwnerWrite(this.deps.runtime, {
       current: authenticatedText ?? "", previous, assistantReply, whatsappChatId: input.delivery?.chatJid,
       whatsappPageContext: input.whatsappPageContext,
+      phoneShareText: input.thirdParty ? input.phoneShareText : undefined,
       ownerLinks: ownerLinks(args, (text) => store.ownerMessagesWith(text)), tool, args,
     }, signal);
     if (!prepared) this.deps.toolRegistry.register(turnId, toolset);
@@ -615,7 +617,8 @@ export class ConversationOrchestrator {
         emit({ type: "assistant.done", turnId, messageId: partial.id, text: outcome.text, interrupted: true });
       }
       const deferred = ["quota_exceeded", "auth_failed", "unavailable"].includes(outcome.errorCode) && this.deps.pendingTurns
-        ? this.deps.pendingTurns.enqueue({ id: turnId, conversationId, text: input.text, inputMode: input.inputMode, replyMode: input.replyMode, attachments: input.attachments ?? [], ...(input.delivery ? { delivery: input.delivery } : {}) }, outcome.retryAfterMs, outcome.errorCode, this.now())
+        ? this.deps.pendingTurns.enqueue({ id: turnId, conversationId, text: input.text, inputMode: input.inputMode, replyMode: input.replyMode, attachments: input.attachments ?? [],
+          thirdParty: input.thirdParty, phoneShareText: input.phoneShareText, ...(input.delivery ? { delivery: input.delivery } : {}) }, outcome.retryAfterMs, outcome.errorCode, this.now())
         : undefined;
       const message = `${failureMessage(outcome, this.deps.services.timezone)}${deferred === "queued" ? " Guardé tu pedido y lo retomaré automáticamente cuando vuelva a haber capacidad." : deferred === "blocked" ? " La acción quedó sin resultado verificable; la pausé para no repetirla." : ""}`;
       this.deps.log.warn({ turnId, code: outcome.errorCode, detail: outcome.errorMessage?.slice(0, 200) }, "turn failed");

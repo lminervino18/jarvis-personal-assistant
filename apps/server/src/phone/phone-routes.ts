@@ -41,6 +41,7 @@ const NOTICE_LABEL = "[El aviso al que contesto; puede traer contenido de tercer
 export interface ShareTurn {
   text: string;
   authenticatedText: string;
+  phoneShareText?: string;
   attachments: string[];
 }
 
@@ -129,7 +130,12 @@ export function registerPhoneRoutes(app: FastifyInstance, helpers: RouteHelpers,
       share.text ? `${share.action === "reply" ? NOTICE_LABEL : SHARED_LABEL}\n${share.text}` : undefined,
       tooBig.length > 0 ? `[Muy grandes para leerlos; quedaron en Archivos: ${tooBig.map((file) => `«${file.name}»`).join(", ")}]` : undefined,
     ].filter(Boolean);
-    deps.share({ text: [words, ...shared].join("\n\n"), authenticatedText: words, attachments: attached });
+    deps.share({
+      text: [words, ...shared].join("\n\n"),
+      authenticatedText: words,
+      attachments: attached,
+      phoneShareText: files.length === 0 && share.action !== "reply" && (share.note || share.action === "convert") ? share.text : undefined,
+    });
     return { started: true };
   }
 

@@ -200,13 +200,13 @@ export class ConversationStore {
     this.db.prepare("UPDATE conversations SET title = ? WHERE id = ? AND title IS NULL").run(title.slice(0, 80), conversationId);
   }
 
-  startTurn(input: { id: string; conversationId: string; inputMode: ReplyMode; replyMode: ReplyMode; sttMs?: number }): void {
+  startTurn(input: { id: string; conversationId: string; inputMode: ReplyMode; replyMode: ReplyMode; sttMs?: number; thirdParty?: boolean }): void {
     this.db
       .prepare(
-        `INSERT INTO turns (id, conversation_id, input_mode, reply_mode, status, started_at, stt_ms)
-         VALUES (?, ?, ?, ?, 'running', ?, ?)`,
+        `INSERT INTO turns (id, conversation_id, input_mode, reply_mode, status, started_at, stt_ms, tainted)
+         VALUES (?, ?, ?, ?, 'running', ?, ?, ?)`,
       )
-      .run(input.id, input.conversationId, input.inputMode, input.replyMode, new Date().toISOString(), input.sttMs ?? null);
+      .run(input.id, input.conversationId, input.inputMode, input.replyMode, new Date().toISOString(), input.sttMs ?? null, input.thirdParty ? 1 : 0);
   }
 
   /** Turns still running that started before `before`, outside the retry queue: a restart cut them. */
@@ -264,6 +264,10 @@ export class ConversationStore {
         metrics.heardMs ?? null,
         turnId,
       );
+  }
+
+  wasTainted(turnId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM turns WHERE id = ? AND tainted = 1").get(turnId);
   }
 
   getTurn(turnId: string): { conversationId: string; status: TurnStatus } | undefined {

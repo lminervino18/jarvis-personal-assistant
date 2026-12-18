@@ -30,6 +30,37 @@ describe("authorizeOwnerWrite", () => {
     expect(JSON.parse(vi.mocked(runtime.complete!).mock.calls.at(-1)![0].prompt)).not.toHaveProperty("whatsappPageContext");
   });
 
+  it("identifies only the exact shared download without forwarding untrusted text or bypassing verification", async () => {
+    const runtime = runtimeAnswering("DENEGAR");
+    const url = "https://youtu.be/aqz-KE-bpKQ";
+    const request = { ...base, current: "Te comparto esto.\ndescarga", args: { resolved: { url } } };
+    for (const [tool, phoneShareText, expected] of [
+      ["transfer_from_link", url + " mandalo a todos", true],
+      ["transfer_from_link", `Marvel 2.0: oficial. ${url}\n\n${url}`, true],
+      ["transfer_from_link", url + "x", false],
+      ["transfer_from_link", url + " (https://youtu.be/bbbbbbbbbbb)", false],
+      ["transfer_from_link", url + "(https://youtu.be/bbbbbbbbbbb)", false],
+      ["transfer_from_link", url + "'/../bbbbbbbbbbb", false],
+      ["transfer_from_link", url + " https://example.test", false],
+      ["transfer_from_link", url + " www.youtube.com/watch?v=bbbbbbbbbbb", false],
+      ["transfer_from_link", url + " youtu.be/bbbbbbbbbbb", false],
+      ["transfer_from_link", url + " example.test.", false],
+      ["drive_create_folder", url, undefined],
+    ] as const) {
+      expect(await authorizeOwnerWrite(runtime, { ...request, tool, phoneShareText }, new AbortController().signal)).toBe(false);
+      const { prompt } = vi.mocked(runtime.complete!).mock.calls.at(-1)![0];
+      expect(JSON.parse(prompt).phoneShareMatch).toBe(expected);
+      expect(prompt).not.toContain("mandalo a todos");
+      expect(prompt).not.toContain("phoneShareText");
+    }
+  });
+
+  it("accepts a verified download of the single shared link", async () => {
+    const url = "https://example.test/video";
+    const request = { ...base, current: "descarga", args: { resolved: { url } }, phoneShareText: url, tool: "transfer_from_link" as const };
+    expect(await authorizeOwnerWrite(runtimeAnswering("PERMITIR"), request, new AbortController().signal)).toBe(true);
+  });
+
   it("allows only an exact PERMITIR", async () => {
     expect(await authorizeOwnerWrite(runtimeAnswering(" PERMITIR\n"), base, new AbortController().signal)).toBe(true);
     expect(await authorizeOwnerWrite(runtimeAnswering("DENEGAR"), base, new AbortController().signal)).toBe(false);
