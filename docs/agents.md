@@ -154,13 +154,14 @@ Inside the runner container:
 - The runner never publishes, deploys or sends anything itself.
 - Since 2026-11-25, by the owner's decision, the server publishes what the reviewer approved without waiting for a tap (`TaskService.autoPublish`, every 5 s):
   - build tasks go to production through the signed host publisher ([build-mode.md](build-mode.md));
-  - repository tasks go to the base branch on the owner's own repositories, or as a pull request elsewhere;
+  - repository tasks go as a pull request, or onto the base branch when the repository's own instructions ask for it and GitHub does not protect that branch (owner's decision, 2026-12-18: owning the repository decides nothing). The executor reports the destination and its reason in `report.destination`; without one it is a pull request. A pull request branch is never force-pushed: a later shipment adds a commit on top and merges what others pushed there, or stops with the reason;
   - new projects become a private repository and a Vercel site ([integrations/github-vercel.md](integrations/github-vercel.md)).
 
   No agent is involved, and the owner gets a chat message and a push when each publication ends.
-- When the executor needs an external action, it reports `approvalsNeeded`. The task then waits with an `approval` blocker that names the exact action, and the card shows Approve and Reject.
+- Since 2026-12-18 (owner's decision) projects do not stop to wait for approvals by default. The executor reports in `approvalsNeeded` only a decision the owner asked to review, with his words in `ownerAsked`. The runner stops the task with an `approval` blocker only when those words are really in his request or his feedback (`ownerAsked` in `tasks/task-runner.ts`, at least 12 characters); the blocker names the action and quotes him. Any other reported action is recorded as an `external_action` event and the task goes on to review. Publishing the result never needs one: it is automatic.
+- The other ways a task waits for the owner, each with its reason on the card and in Proyectos: a planner question it cannot work around (`question`), an executor that could not advance at all or a reviewer that cannot verify or finish without access or information (`question`), the review limit after the fix rounds (`review_limit`), and an error a retry will not fix (`error`).
 - The decision is recorded once (`task_approvals`), by a tap, never by the model. It reaches the executor as a system-written note.
-- In this version an approved action is still executed by the owner, from the instructions the agent leaves. A future connector will execute stored, approved actions deterministically.
+- An approved external action is still executed by the owner, from the instructions the agent leaves. Invoices (ARCA) are not tasks: they keep their own explicit OK in the chat.
 
 ## Owner interface
 
