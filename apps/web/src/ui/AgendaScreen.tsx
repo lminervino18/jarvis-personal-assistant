@@ -1,64 +1,174 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useDialogFocus } from "../hooks.js";
-import { addDays, fetchCalendar, formatTime, weekDays, weekLabel, weekStart, type CalendarEntry } from "../agenda/api.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus, useMediaQuery } from "../hooks.js";
+import { OWNER_TIME_ZONE } from "../format.js";
+import { fetchCalendar, type CalendarEntry } from "../agenda/api.js";
+import { addDays, dayOf, knownZone, periodLabel, rangeOf, shiftDay, startOfDay, visibleDays, type Day, type View } from "../agenda/dates.js";
+import { spansOn, toSpan, type Span } from "../agenda/layout.js";
+import { DayAgenda, EventDetail, MonthGrid, TimeGrid, WeekStrip, type CalendarProps } from "./AgendaViews.js";
 import { LoadProblem } from "./LoadProblem.js";
 
-const CALENDAR_REFRESH_MS = 60_000;
+const REFRESH_MS = 60_000;
+const SEVEN_COLUMNS_QUERY = "(min-width: 1180px)";
+const VIEW_KEY = "jarvis.agenda.view";
+
+const VIEWS: { id: View; label: string }[] = [
+  { id: "day", label: "Día" },
+  { id: "week", label: "Semana" },
+  { id: "month", label: "Mes" },
+];
+
+const STEPS: Record<View, [string, string]> = {
+  day: ["Día anterior", "Día siguiente"],
+  week: ["Semana anterior", "Semana siguiente"],
+  month: ["Mes anterior", "Mes siguiente"],
+};
+
+function storedView(): View {
+  try {
+    const stored = localStorage.getItem(VIEW_KEY);
+    return stored === "day" || stored === "month" ? stored : "week";
+  } catch {
+    return "week";
+  }
+}
+
+function rememberView(view: View): void {
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    return;
+  }
+}
+
+interface Loaded {
+  from: number;
+  to: number;
+  events: CalendarEntry[];
+}
+
+/**
+ * The events of the visible days, asked again every minute while the app is in view. Answers for a
+ * range that is no longer visible are dropped, and the owner's zone comes from the server.
+ */
+function useVisibleEvents(days: readonly Day[]) {
+  const [zone, setZone] = useState(OWNER_TIME_ZONE);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const { from, to } = useMemo(() => rangeOf(days, zone), [days, zone]);
+
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      void fetchCalendar(new Date(from), new Date(to)).then((page) => {
+        if (!live) return;
+        setNow(Date.now());
+        setFailed(!page);
+        if (!page) return;
+        const ownerZone = knownZone(page.timezone);
+        if (ownerZone !== zone) setZone(ownerZone);
+        else setLoaded({ from, to, events: page.events });
+      });
+    load();
+    const timer = setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [from, to, zone, attempt]);
+
+  const spans = useMemo(() => loaded?.events.map((event) => toSpan(event, zone)) ?? [], [loaded, zone]);
+  const known = useCallback((day: Day) => !!loaded && startOfDay(day, zone) >= loaded.from && startOfDay(addDays(day, 1), zone) <= loaded.to, [loaded, zone]);
+  return { zone, spans, known, now, loading: !loaded, failed, retry: () => setAttempt((count) => count + 1) };
+}
+
+function Chevron({ back }: { back?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width={18} height={18} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={back ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"} />
+    </svg>
+  );
+}
+
+/** The period's name; tapping it opens the system's date picker to jump to any day. */
+function PeriodPicker({ label, day, onPick }: { label: string; day: Day; onPick(day: Day): void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const open = () => {
+    try {
+      input.current?.showPicker();
+    } catch {
+      return;
+    }
+  };
+  return (
+    <label className="agenda-period">
+      <span>{label}</span>
+      <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+      <input ref={input} type="date" value={day} aria-label="Elegir una fecha" required onClick={open} onChange={(event) => event.target.value && onPick(event.target.value)} />
+    </label>
+  );
+}
 
 function CalendarView() {
-  const [start, setStart] = useState(() => weekStart(new Date()));
-  const [events, setEvents] = useState<CalendarEntry[] | "loading" | "failed">("loading");
-  const refresh = useCallback(() => void fetchCalendar(start, addDays(start, 7)).then((next) => setEvents(next ?? "failed")), [start]);
-  useEffect(() => {
-    setEvents("loading");
-    refresh();
-    const timer = setInterval(refresh, CALENDAR_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
+  const wide = useMediaQuery(SEVEN_COLUMNS_QUERY);
+  const [view, setView] = useState<View>(storedView);
+  const [selected, setSelected] = useState<Day>(() => dayOf(Date.now(), OWNER_TIME_ZONE));
+  const [detail, setDetail] = useState<Span | null>(null);
+  const days = useMemo(() => visibleDays(view, selected), [view, selected]);
+  const { zone, spans, known, now, loading, failed, retry } = useVisibleEvents(days);
+  const today = dayOf(now, zone);
 
-  const today = new Date().toDateString();
+  const choose = (next: View) => {
+    rememberView(next);
+    setView(next);
+  };
+  const openDay = (day: Day) => {
+    setSelected(day);
+    choose("day");
+  };
+  const props: CalendarProps = { zone, spans, today, now, known, onOpen: setDetail };
+  const [previous, next] = STEPS[view];
+
   return (
     <>
-      <div className="work-week">
-        <button type="button" className="work-chip" aria-label="Semana anterior" onClick={() => setStart(addDays(start, -7))}>
-          ‹
-        </button>
-        <strong>{weekLabel(start)}</strong>
-        <button type="button" className="work-chip" aria-label="Semana siguiente" onClick={() => setStart(addDays(start, 7))}>
-          ›
-        </button>
-        <button type="button" className="work-chip" onClick={() => setStart(weekStart(new Date()))}>
+      <div className="agenda-toolbar">
+        <div className="agenda-views" role="radiogroup" aria-label="Vista">
+          {VIEWS.map((option) => (
+            <button key={option.id} type="button" role="radio" aria-checked={view === option.id} className="agenda-view" onClick={() => choose(option.id)}>
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="agenda-today" disabled={selected === today} onClick={() => setSelected(today)}>
           Hoy
         </button>
+        <div className="agenda-nav">
+          <button type="button" className="agenda-step" aria-label={previous} onClick={() => setSelected(shiftDay(view, selected, -1))}>
+            <Chevron back />
+          </button>
+          <PeriodPicker label={periodLabel(view, selected, today)} day={selected} onPick={setSelected} />
+          <button type="button" className="agenda-step" aria-label={next} onClick={() => setSelected(shiftDay(view, selected, 1))}>
+            <Chevron />
+          </button>
+        </div>
       </div>
-      {events === "loading" && <p className="transfer-message">Cargando…</p>}
-      {events === "failed" && <LoadProblem text="No pude traer la agenda. Revisá la conexión." onRetry={() => void refresh()} />}
-      {Array.isArray(events) && (
-        <ol className="work-days">
-          {weekDays(start, events).map(({ date, events: day }) => (
-            <li key={date.toISOString()} className="work-day" data-today={date.toDateString() === today}>
-              <h3>{date.toLocaleDateString("es-AR", { weekday: "long", day: "numeric" })}</h3>
-              {day.length === 0 ? (
-                <p className="work-empty">Libre</p>
-              ) : (
-                <ul>
-                  {day.map((event) => (
-                    <li key={`${event.id}:${event.startUtc}`} className="work-event">
-                      <span className="work-event-time">{event.allDay ? "Todo el día" : formatTime(event.startUtc)}</span>
-                      <span className="work-event-title">{event.title}</span>
-                      {event.location?.startsWith("https://") && (
-                        <a href={event.location} target="_blank" rel="noreferrer noopener">
-                          Entrar
-                        </a>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
+      <div className="build-list agenda-body" aria-busy={loading}>
+        {failed && <LoadProblem text="No pude traer la agenda. Revisá la conexión." onRetry={retry} />}
+        {(!failed || days.every(known)) && (
+          <>
+            {view === "day" && known(selected) && spansOn(selected, spans).length === 0 && <p className="agenda-free">Día libre</p>}
+            {view === "day" && <TimeGrid days={days} {...props} />}
+            {view === "week" && wide && <TimeGrid days={days} onDay={openDay} {...props} />}
+            {view === "week" && !wide && <WeekStrip days={days} selected={selected} onSelect={setSelected} {...props} />}
+            {view === "month" && <MonthGrid days={days} selected={selected} wide={wide} onSelect={setSelected} onDay={openDay} {...props} />}
+            {view !== "day" && !wide && <DayAgenda day={selected} {...props} />}
+          </>
+        )}
+      </div>
+      {detail && <EventDetail span={detail} zone={zone} onClose={() => setDetail(null)} />}
     </>
   );
 }
@@ -68,7 +178,7 @@ interface Props {
   embedded?: boolean;
 }
 
-/** Agenda: the week of everything JARVIS scheduled; the owner asks JARVIS to add, move or cancel. */
+/** Agenda: day, week and month of everything JARVIS scheduled; the owner asks JARVIS to add, move or cancel. */
 export function AgendaScreen({ onClose, embedded }: Props) {
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
@@ -83,7 +193,7 @@ export function AgendaScreen({ onClose, embedded }: Props) {
   return (
     <section
       ref={dialog}
-      className={`build work${embedded ? " build-embedded" : ""}`}
+      className={`build agenda${embedded ? " build-embedded" : ""}`}
       {...(embedded ? {} : { role: "dialog", "aria-modal": true, tabIndex: -1 })}
       aria-labelledby="agenda-title"
     >
@@ -98,9 +208,7 @@ export function AgendaScreen({ onClose, embedded }: Props) {
           </button>
         )}
       </header>
-      <div className="build-list work-list">
-        <CalendarView />
-      </div>
+      <CalendarView />
     </section>
   );
 }
