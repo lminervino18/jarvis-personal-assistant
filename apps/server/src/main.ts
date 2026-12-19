@@ -748,7 +748,7 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
-    registerCalendarRoutes(instance, helpers, new CalendarStore(db));
+    registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);
     if (invoices) registerInvoiceRoutes(instance, helpers, invoices);
     registerContactRoutes(instance, helpers, new ContactStore(db));
     registerLinkPreviewRoutes(instance, helpers, new LinkPreviews());
