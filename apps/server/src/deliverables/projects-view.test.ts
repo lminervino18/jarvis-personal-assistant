@@ -63,14 +63,14 @@ describe("a narrated video as a project", () => {
     expect(project()).toMatchObject({ state: "pending", title: "Video para Instagram, más corto", activity: "Versión 2: en cola.", results: [{ label: "Ver la versión anterior", url: `/api/videos/${videoId}/v/1/watch` }] });
   });
 
-  it("marks the stage a failed video had reached, with its reason", () => {
+  it("marks the stage a failed video had reached and names it instead of the stored error", () => {
     const { videos, only } = media();
     const { videoId } = videos.create(BRIEF, "Lorenzo", at(0));
     videos.claimNext(at(1), LEASE);
     videos.stage(videoId, 1, "render", 0.6, at(2), LEASE);
     videos.fail(videoId, 1, "El render se colgó dos veces.", false, at(3));
     const project = only(`video:${videoId}`);
-    expect(project).toMatchObject({ state: "failed", activity: "El render se colgó dos veces.", results: [] });
+    expect(project).toMatchObject({ state: "failed", activity: "No se completó: falló en «Armar el video».", results: [] });
     expect(shape(project)).toEqual(["Preparar el guion:done", "Grabar la voz:done", "Armar el video:failed", "Revisar el video:next"]);
   });
 });
@@ -96,7 +96,7 @@ describe("an edit of the owner's footage as a project", () => {
     expect(project()).toMatchObject({ state: "completed", activity: "Listo: dura 0:31.", results: [{ label: "Ver video", url: "/api/attachments/22222222-2222-4222-8222-222222222222" }] });
   });
 
-  it("says when a delivered edit did not come out perfect, and where a failed one stopped", () => {
+  it("says when a delivered edit did not come out perfect, and where a failed one stopped without its raw error", () => {
     const { edits, only } = media();
     const delivered = edits.create({ title: "Gol", instructions: "x", sources }, at(0));
     edits.claimNext(at(1), LEASE);
@@ -108,6 +108,12 @@ describe("an edit of the owner's footage as a project", () => {
     edits.stage(failed.editId, 1, "prepare", 0.35, at(5), LEASE);
     edits.fail(failed.editId, 1, "No encontré caras para encuadrar.", false, at(6));
     expect(shape(only(`edit:${failed.editId}`))).toEqual(["Mirar el material:done", "Planear la edición:done", "Preparar las tomas:failed", "Editar el video:next", "Revisar el video:next"]);
+
+    const crashed = edits.create({ title: "Asado", instructions: "x", sources }, at(7));
+    edits.claimNext(at(8), LEASE);
+    edits.stage(crashed.editId, 1, "render", 0.5, at(9), LEASE);
+    edits.fail(crashed.editId, 1, "ENOSPC: no space left on device, write", false, at(10));
+    expect(only(`edit:${crashed.editId}`).activity).toBe("No se completó: falló en «Editar el video».");
   });
 });
 
@@ -131,7 +137,7 @@ describe("a page as a project", () => {
 
     const broken = pages.create({ slug: "rota-ab12c", title: "Rota", brief: "x" }, at(5));
     pages.fail(broken.id, "El modelo no respondió.", at(6));
-    expect(only(`page:${broken.id}`)).toMatchObject({ state: "failed", activity: "El modelo no respondió.", results: [] });
+    expect(only(`page:${broken.id}`)).toMatchObject({ state: "failed", activity: "No se completó: falló en «Escribir la página».", results: [] });
     expect(shape(only(`page:${broken.id}`))).toEqual(["Escribir la página:failed", "Publicarla:next"]);
   });
 });
@@ -171,7 +177,7 @@ describe("an app as a project", () => {
   it("waits for the plan with the time it goes on, and says why it failed", () => {
     expect(appProject(app("queued", { resumeAt: at(30).toISOString() }), card("queued", { activity: "Esperando que se renueve el plan" }))).toMatchObject({ state: "pending", activity: "Esperando que se renueve el plan", retryAt: at(30).toISOString() });
     const failed = appProject(app("failed"), card("failed", { error: "El build no pasó la revisión." }));
-    expect(failed).toMatchObject({ state: "failed", activity: "El build no pasó la revisión." });
+    expect(failed).toMatchObject({ state: "failed", activity: "No se completó: falló en «Construir y revisar la app»." });
     expect(shape(failed)[0]).toBe("Construir y revisar la app:failed");
   });
 });

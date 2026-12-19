@@ -7,7 +7,7 @@ import { taskProject } from "../tasks/task-project.js";
 import type { Task, TaskStore } from "../tasks/task-store.js";
 import { formatDuration } from "../videos/video-paths.js";
 import { VIDEO_STAGE_STARTS, type Video, type VideoVersion } from "../videos/video-store.js";
-import { sentence, stepsAt } from "./project-text.js";
+import { failedAt, sentence, stepsAt } from "./project-text.js";
 
 /** Where the deliverables come from; a server without one of them lists none of that kind. */
 export interface ProjectSources {
@@ -104,7 +104,7 @@ export function videoProject(video: Video, version: VideoVersion, previous: Vide
     pending: version.attempts > 0 ? "Se cortó mientras se armaba; lo vuelve a intentar." : "En cola.",
     running: VIDEO_WORK[stage],
     completed: version.durationMs !== undefined ? `Listo: dura ${formatDuration(version.durationMs)}.` : "Listo.",
-    failed: version.error ? sentence(version.error) : "No se pudo armar.",
+    failed: failedAt(VIDEO_STEPS[index]),
     cancelled: "Lo reemplazó una versión más nueva.",
   }[state as "pending" | "running" | "completed" | "failed" | "cancelled"];
   return {
@@ -143,7 +143,7 @@ export function editProject(edit: VideoEdit, version: EditVersion, previous: Edi
     pending: version.attempts > 0 ? "Se cortó mientras se editaba; lo vuelve a intentar." : "En cola.",
     running: EDIT_WORK[stage],
     completed: result?.warnings[0] ? sentence(result.warnings[0]) : result ? `Listo: dura ${formatDuration(result.durationMs)}.` : "Listo.",
-    failed: version.error ? sentence(version.error) : "No se pudo editar.",
+    failed: failedAt(EDIT_STEPS[index]),
     cancelled: "Lo reemplazó una versión más nueva.",
   }[state as "pending" | "running" | "completed" | "failed" | "cancelled"];
   return {
@@ -178,9 +178,7 @@ export function pageProject(page: Page & { responses: number }, url: string): Pr
         ? "Está aplicando los cambios que pediste; sigue online la versión anterior."
         : "Está escribiendo la página."
       : state === "failed"
-        ? page.error
-          ? sentence(page.error)
-          : "No se pudo escribir."
+        ? failedAt(PAGE_STEPS[0])
         : page.error
           ? "El último cambio no salió; sigue online la versión anterior."
           : page.responses > 0
@@ -225,7 +223,7 @@ export function appProject(app: App, card: AppCardData): Project {
         : publishing
           ? "Está publicándola."
           : app.status === "failed"
-            ? card.error ? sentence(card.error) : "No se pudo construir."
+            ? failedAt(APP_STEPS[0])
             : card.pendingChanges
               ? "Está online; los cambios que pediste van después."
               : card.summary

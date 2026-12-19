@@ -9,6 +9,11 @@ export function sentence(text: string): string {
   return first.length > MAX_SENTENCE ? `${first.slice(0, MAX_SENTENCE - 1).trimEnd()}…` : first;
 }
 
+/** The line of a deliverable that stopped with an error: the step it failed at, never the stored error, which can be a raw system message. */
+export function failedAt(step: string | undefined): string {
+  return step ? `No se completó: falló en «${step}».` : "No se completó.";
+}
+
 /** The steps of a project that is on step `index` (the number of steps once all are done). */
 export function stepsAt(labels: readonly string[], index: number, state: ProjectState): ProjectStep[] {
   const here = state === "failed" ? "failed" : state === "cancelled" || state === "paused" ? "stopped" : "current";
