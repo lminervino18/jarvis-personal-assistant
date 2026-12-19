@@ -25,10 +25,11 @@ type Prompt = string | AsyncIterable<SDKUserMessage>;
 
 /**
  * A fake `query`: it reads the turn's first message before running the script, then keeps reading
- * what the session folds into the turn, into `received`.
+ * what the session folds into the turn, into `received`. Like the SDK, an interrupt makes it throw.
  */
 function fakeQuery(scripts: (Script | AsyncGenerator<SDKMessage>)[], prompts: string[], received: string[][], interrupted: { value: boolean }) {
   return ((input: { prompt: Prompt }) => {
+    interrupted.value = false;
     const index = received.length;
     const inbox: string[] = [];
     received.push(inbox);
@@ -46,7 +47,11 @@ function fakeQuery(scripts: (Script | AsyncGenerator<SDKMessage>)[], prompts: st
         void (async () => { while (await read()); })();
       }
       prompts[index] = inbox[0] ?? "";
-      yield* (typeof script === "function" ? script(() => interrupted.value) : script) as AsyncGenerator<SDKMessage>;
+      for await (const message of (typeof script === "function" ? script(() => interrupted.value) : script) as AsyncGenerator<SDKMessage>) {
+        if (interrupted.value) break;
+        yield message;
+      }
+      if (interrupted.value) throw new Error("Claude Code process aborted by user");
     }
     return Object.assign(run(), { interrupt: async () => void (interrupted.value = true) }) as unknown as Query;
   }) as never;
@@ -503,6 +508,39 @@ describe("Construir as a conversation", () => {
     await running;
     expect(env.visible().at(-1)).toBe("assistant: Listo, frené.");
     expect(env.store.state()).toMatchObject({ status: "idle", stopRequested: false });
+  });
+
+  it("stops a running Claude turn that the SDK ends by throwing, without a retry, a failover or a notice", async () => {
+    const calls: AgentRunRequest[] = [];
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      calls.push(request);
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-1", output: { answer: "Sigo yo." } };
+    } };
+    const automatic: ProviderSettings = { mode: "automatic", primary: "claude", claudeEnabled: true, codexEnabled: true };
+    const env = setup([
+      async function* (interrupted) {
+        yield init();
+        yield say({ type: "tool_use", id: "b1", name: "Bash", input: { command: "pnpm check" } });
+        while (!interrupted()) await new Promise((resolve) => setTimeout(resolve, 2));
+      },
+    ], undefined, { backends: { codex: backend }, providerSettings: () => automatic });
+    env.store.update({ work: true }, env.at());
+    env.service.request("Hacé algo largo");
+    const running = env.session.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    env.service.stop();
+    void env.session.tick();
+    await running;
+
+    expect(calls).toEqual([]);
+    expect(env.visible().at(-1)).toBe("assistant: Listo, frené.");
+    expect(env.visible().some((line) => line.includes("se cortó"))).toBe(false);
+    expect(env.store.state()).toMatchObject({ status: "idle", stopRequested: false });
+    expect(env.store.state().resumeAt).toBeUndefined();
+    expect(env.store.pending()).toEqual([]);
+    expect(env.chats.notices(0)).toEqual([]);
+    await env.session.tick();
+    expect(env.prompts).toHaveLength(1);
   });
 
   it("picks up after a restart that cut a turn, and shows the runner as off when it stops beating", async () => {

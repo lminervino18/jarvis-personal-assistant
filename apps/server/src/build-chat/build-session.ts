@@ -104,6 +104,7 @@ const FRESH_SESSION = "[Aviso del sistema] Esta sesión es nueva: arriba está l
 const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
 const laterMove = (upstream: string) => `Mientras tanto se publicó otra versión de ${upstream}. Tu trabajo sin publicar sigue sobre la base anterior: cuando publiques, se reubica solo sobre la versión nueva.`;
+const STOPPED_TOOL = "Frenado.";
 const HUNG_ERROR = "El turno dejó de responder y lo corté.";
 const HUNG_NOTICE = "El turno se colgó: dejó de dar señales y lo corté para no trabar la sesión. Conservé tu pedido y el código tal como quedaron; tocá «Reintentar» y lo retomo revisando primero qué quedó hecho.";
 const UNCERTAIN_ERROR = "Se cortó en un punto que no puedo repetir sin revisar.";
@@ -134,6 +135,13 @@ const FAILED_SHIP = "Tu turno terminó con un intento de publicar que no salió:
 const UNAVAILABLE_NOTICE = "Los motores de IA no están disponibles. Conservé tu pedido y voy a retomarlo automáticamente.";
 const LOGIN_NOTICE = "Claude no tiene una sesión válida acá en Construir (su acceso venció o no está). Conservé tu pedido y lo retomo solo en cuanto vuelva a estar conectado.";
 const WAIT_NOTICES = new Set([UNAVAILABLE_NOTICE, LOGIN_NOTICE]);
+/** What a session waits for, as the activity its status line shows next to when it goes on. */
+const WAITING_FOR = {
+  plan: "Se terminó el uso del plan",
+  engines: "Los motores de IA no están disponibles",
+  login: "Claude perdió su sesión",
+  retry: "Se cortó la sesión",
+} as const;
 
 /** The input of a running Claude turn: it stays open while the turn runs, so what the owner writes meanwhile folds into it. */
 class LiveInput implements AsyncIterable<SDKUserMessage> {
@@ -269,7 +277,7 @@ export class BuildSession {
     this.releasePublication(state);
     if (state.resumeAt) {
       if (Date.parse(state.resumeAt) > this.now().getTime()) return undefined;
-      store.update({ resumeAt: null, status: "idle" }, this.now());
+      store.update({ resumeAt: null, status: "idle", activity: null }, this.now());
       if (state.status === "waiting" && store.messages(1)[0]?.text.startsWith("Se terminó el uso del plan")) {
         store.post("system", "Se renovó el uso del plan: seguí con lo que estabas haciendo.", this.now());
       }
@@ -424,7 +432,9 @@ export class BuildSession {
       base = prepared.base;
       if (prepared.note) note = `[Aviso del sistema] ${prepared.note}\n\n`;
     } catch (error) {
-      if (!turn.abandoned) this.crashed(error, pendingIds());
+      if (turn.abandoned) return;
+      if (store.state().stopRequested) await this.finishTurn(pendingIds());
+      else this.crashed(error, pendingIds());
       return;
     }
     const prompt = () => `${note}${asked()}`;
@@ -444,6 +454,7 @@ export class BuildSession {
         } catch (error) {
           if (turn.abandoned) return;
           if (turn.hungAt !== undefined) { this.failHung(); return; }
+          if (store.state().stopRequested) { await this.finishTurn(pendingIds()); return; }
           if (claudeProviderInterruption(error)) {
             const quota = isClaudeQuotaError(error);
             const login = error instanceof ClaudeLoginError;
@@ -469,7 +480,7 @@ export class BuildSession {
           return;
         }
         if (turn.abandoned) return;
-        if (limitedUntil && turn.hungAt === undefined) {
+        if (limitedUntil && turn.hungAt === undefined && !store.state().stopRequested) {
           claudeLimitedUntil = limitedUntil;
           this.record("claude", { code: "usage_limit", retryAfterMs: limitedUntil - this.now().getTime() });
           if (this.restAccount(account, "quota", limitedUntil - this.now().getTime())) {
@@ -493,9 +504,10 @@ export class BuildSession {
       const outcome = await this.tryExternalBackend(id, backend, base, currentPrompt);
       if (turn.abandoned) return;
       if (turn.hungAt !== undefined) { this.failHung(); return; }
+      if (!outcome.done && store.state().stopRequested) { await this.finishTurn(pendingIds()); return; }
       this.record(id, outcome.done ? undefined : outcome.failure);
-      if (outcome.done || store.state().stopRequested) {
-        if (outcome.done) this.crashes = 0;
+      if (outcome.done) {
+        this.crashes = 0;
         await this.finishTurn(pendingIds());
         return;
       }
@@ -514,7 +526,7 @@ export class BuildSession {
     const recoverAt = this.providerPlan().retryAt;
     if (claudeLimitedUntil && plan.length === 1) {
       const at = new Date(Math.max(recoverAt ?? claudeLimitedUntil, this.now().getTime() + 60_000));
-      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false, turnStartedAt: null }, this.now());
+      store.update({ status: "waiting", activity: WAITING_FOR.plan, resumeAt: at.toISOString(), stopRequested: false, turnStartedAt: null }, this.now());
       store.post("system", "Al retomar tras el límite, inspeccioná el código, las publicaciones y las operaciones ya realizadas antes de continuar. No repitas efectos persistentes.", this.now());
       store.post("assistant", `Se terminó el uso del plan de Claude. Sigo solo a las ${this.clock(at)}.`, this.now());
       return;
@@ -532,7 +544,7 @@ export class BuildSession {
     const state = store.state();
     const stopped = state.stopRequested;
     store.markHandled(ids);
-    this.closeTools(stopped ? "Frenado." : "Terminó sin resultado.");
+    this.closeTools(stopped ? STOPPED_TOOL : "Terminó sin resultado.");
     if (state.work && !stopped) await this.summarizeChanges().catch(() => undefined);
     store.update({ status: this.asked && !stopped ? "asking" : "idle", activity: null, stopRequested: false, turnStartedAt: null }, this.now());
     if (stopped) store.post("assistant", "Listo, frené.", this.now());
@@ -634,7 +646,7 @@ export class BuildSession {
     const { store } = this.deps;
     store.requeue(ids);
     const at = new Date(this.now().getTime() + Math.max(60_000, retryAfterMs));
-    store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), stopRequested: false, turnStartedAt: null }, this.now());
+    store.update({ status: "waiting", activity: notice === LOGIN_NOTICE ? WAITING_FOR.login : WAITING_FOR.engines, resumeAt: at.toISOString(), stopRequested: false, turnStartedAt: null }, this.now());
     const last = store.messages(1)[0]?.text ?? "";
     if (notice ? last === notice : WAIT_NOTICES.has(last)) return;
     store.post("assistant", notice ?? UNAVAILABLE_NOTICE, this.now());
@@ -783,14 +795,14 @@ export class BuildSession {
     this.crashes += 1;
     if (this.crashes > MAX_CRASHES) {
       const at = new Date(this.now().getTime() + USAGE_WAIT_MS);
-      store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), turnStartedAt: null }, this.now());
+      store.update({ status: "waiting", activity: WAITING_FOR.retry, resumeAt: at.toISOString(), turnStartedAt: null }, this.now());
       store.post("assistant", "Se me cortó la sesión varias veces seguidas. Conservé tu pedido y voy a reintentarlo más tarde sin que tengas que repetirlo.", this.now());
       store.notify("error", this.now());
       this.crashes = 0;
       return;
     }
     const at = new Date(this.now().getTime() + CRASH_RETRY_MS);
-    store.update({ status: "waiting", activity: null, resumeAt: at.toISOString(), turnStartedAt: null }, this.now());
+    store.update({ status: "waiting", activity: WAITING_FOR.retry, resumeAt: at.toISOString(), turnStartedAt: null }, this.now());
     for (const id of ids) store.post("system", `La sesión anterior se cortó antes de terminar (mensaje ${id}). Seguí con lo que estabas haciendo.`, this.now());
   }
 
@@ -863,7 +875,7 @@ export class BuildSession {
       if (!open) continue;
       this.tools.delete(block.tool_use_id);
       const failed = block.is_error === true;
-      const output = toolOutput(open.detail.name, block.content, failed);
+      const output = failed && this.deps.store.state().stopRequested ? STOPPED_TOOL : toolOutput(open.detail.name, block.content, failed);
       this.deps.store.editTool(open.row, { ...open.detail, status: failed ? "error" : "ok", ...(output ? { output } : {}) });
     }
   }
