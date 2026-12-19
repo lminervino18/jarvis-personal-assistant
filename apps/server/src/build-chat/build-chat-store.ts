@@ -21,6 +21,8 @@ export interface BuildMessage {
   files?: { dir: string; names: string[] };
   /** The answers the agent offers when it asks the owner something. */
   options?: string[];
+  /** The owner may pick several of the `options`. */
+  multiple?: boolean;
   tool?: BuildToolDetail;
   /** Grows on every write to any message or session, so readers can ask only for what changed. */
   rev: number;
@@ -33,11 +35,12 @@ interface MessageRow {
   created_at: string;
   files_json: string | null;
   options_json: string | null;
+  multiple: number;
   tool_json: string | null;
   rev: number;
 }
 
-const COLUMNS_READ = "id, role, text, created_at, files_json, options_json, tool_json, rev";
+const COLUMNS_READ = "id, role, text, created_at, files_json, options_json, multiple, tool_json, rev";
 const NEXT_REV = "(SELECT MAX(r) + 1 FROM (SELECT COALESCE(MAX(rev), 0) AS r FROM build_messages UNION ALL SELECT COALESCE(MAX(rev), 0) FROM build_sessions))";
 
 const toMessage = (row: MessageRow): BuildMessage => ({
@@ -48,6 +51,7 @@ const toMessage = (row: MessageRow): BuildMessage => ({
   rev: row.rev,
   ...(row.files_json ? { files: JSON.parse(row.files_json) as BuildMessage["files"] } : {}),
   ...(row.options_json ? { options: JSON.parse(row.options_json) as string[] } : {}),
+  ...(row.multiple === 1 ? { multiple: true } : {}),
   ...(row.tool_json ? { tool: JSON.parse(row.tool_json) as BuildToolDetail } : {}),
 });
 
@@ -89,6 +93,42 @@ export interface BuildSessionRepo {
   /** The branch the session starts from and publishes onto, directly or through a pull request. */
   base: string;
 }
+
+/**
+ * Another of the owner's repositories a session opened with its `repositorio` tool: the runner asks,
+ * the server (which holds the GitHub connection) brings its copy up to date, and the runner makes the
+ * session's worktree of it.
+ */
+export interface BuildOpenedRepo {
+  /** `owner/name` in lower case, as the session asked for it. */
+  key: string;
+  status: "requested" | "ready" | "failed";
+  /** Once the server prepared it: the repository as GitHub spells it, its project folder and its base branch; a later failed refresh keeps them. */
+  ready?: BuildSessionRepo & { project: string };
+  error?: string;
+  worktree?: string;
+  baseCommit?: string;
+}
+
+interface OpenedRepoRow {
+  repo: string;
+  status: BuildOpenedRepo["status"];
+  full_name: string | null;
+  project: string | null;
+  base: string | null;
+  error: string | null;
+  worktree: string | null;
+  base_commit: string | null;
+}
+
+const toOpenedRepo = (row: OpenedRepoRow): BuildOpenedRepo => ({
+  key: row.repo,
+  status: row.status,
+  ...(row.full_name && row.project && row.base ? { ready: { repo: row.full_name, base: row.base, project: row.project } } : {}),
+  ...(row.error ? { error: row.error } : {}),
+  ...(row.worktree ? { worktree: row.worktree } : {}),
+  ...(row.base_commit ? { baseCommit: row.base_commit } : {}),
+});
 
 interface SessionRow {
   id: string;
@@ -295,6 +335,23 @@ export class BuildChatStore {
     this.db.prepare("UPDATE build_sessions SET viewed_at = ? WHERE id = ?").run(at?.toISOString() ?? null, id);
   }
 
+  /** Repositories sessions asked to open that the server has not prepared yet, oldest first. */
+  requestedRepos(): { sessionId: string; key: string }[] {
+    const rows = this.db.prepare("SELECT session_id, repo FROM build_session_repos WHERE status = 'requested' ORDER BY requested_at").all() as { session_id: string; repo: string }[];
+    return rows.map((row) => ({ sessionId: row.session_id, key: row.repo }));
+  }
+
+  /** The server's answer to a session that asked to open a repository: its copy is ready, or why not. */
+  resolveRepo(sessionId: string, key: string, result: (BuildSessionRepo & { project: string }) | { error: string }, now: Date): void {
+    const at = now.toISOString();
+    const pending = "WHERE session_id = ? AND repo = ? AND status = 'requested'";
+    if ("error" in result) {
+      this.db.prepare(`UPDATE build_session_repos SET status = 'failed', error = ?, updated_at = ? ${pending}`).run(result.error, at, sessionId, key);
+      return;
+    }
+    this.db.prepare(`UPDATE build_session_repos SET status = 'ready', full_name = ?, project = ?, base = ?, error = NULL, updated_at = ? ${pending}`).run(result.repo, result.project, result.base, at, sessionId, key);
+  }
+
   notices(after: number, limit = 50): BuildNotice[] {
     const rows = this.db.prepare("SELECT id, session_id, kind, created_at FROM build_notices WHERE id > ? ORDER BY id LIMIT ?").all(after, limit) as { id: number; session_id: string; kind: BuildNoticeKind; created_at: string }[];
     return rows.map((row) => ({ id: row.id, sessionId: row.session_id, kind: row.kind, createdAt: row.created_at }));
@@ -311,10 +368,10 @@ export class BuildSessionStore {
     readonly id: string,
   ) {}
 
-  post(role: BuildRole, text: string, now: Date, extra: { files?: BuildMessage["files"]; options?: string[]; tool?: BuildToolDetail } = {}): number {
+  post(role: BuildRole, text: string, now: Date, extra: { files?: BuildMessage["files"]; options?: string[]; multiple?: boolean; tool?: BuildToolDetail } = {}): number {
     return Number(
       this.db
-        .prepare(`INSERT INTO build_messages (session_id, role, text, handled, created_at, files_json, options_json, tool_json, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_REV})`)
+        .prepare(`INSERT INTO build_messages (session_id, role, text, handled, created_at, files_json, options_json, multiple, tool_json, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_REV})`)
         .run(
           this.id,
           role,
@@ -323,9 +380,15 @@ export class BuildSessionStore {
           now.toISOString(),
           extra.files ? JSON.stringify(extra.files) : null,
           extra.options ? JSON.stringify(extra.options) : null,
+          extra.options && extra.multiple ? 1 : 0,
           extra.tool ? JSON.stringify(extra.tool) : null,
         ).lastInsertRowid,
     );
+  }
+
+  /** Whether the owner wrote anything after `id`: a question he answered, or one his own words replaced. */
+  answered(id: number): boolean {
+    return this.db.prepare("SELECT 1 FROM build_messages WHERE session_id = ? AND role = 'owner' AND id > ? LIMIT 1").get(this.id, id) !== undefined;
   }
 
   postNotice(text: string, now: Date): boolean {
@@ -399,6 +462,29 @@ export class BuildSessionStore {
   /** The running turn is alive. Never moves the revision. */
   beat(now: Date): void {
     this.db.prepare("UPDATE build_sessions SET heartbeat_at = ? WHERE id = ?").run(now.toISOString(), this.id);
+  }
+
+  /** The other repositories this session opened. */
+  openedRepos(): BuildOpenedRepo[] {
+    return (this.db.prepare("SELECT * FROM build_session_repos WHERE session_id = ? ORDER BY requested_at").all(this.id) as OpenedRepoRow[]).map(toOpenedRepo);
+  }
+
+  openedRepo(key: string): BuildOpenedRepo | undefined {
+    const row = this.db.prepare("SELECT * FROM build_session_repos WHERE session_id = ? AND repo = ?").get(this.id, key) as OpenedRepoRow | undefined;
+    return row ? toOpenedRepo(row) : undefined;
+  }
+
+  /** Asks the server to bring the session's copy of `key` up to date; what it had (its worktree and base) stays. */
+  requestRepo(key: string, now: Date): void {
+    const at = now.toISOString();
+    this.db
+      .prepare("INSERT INTO build_session_repos (session_id, repo, status, requested_at, updated_at) VALUES (?, ?, 'requested', ?, ?) ON CONFLICT (session_id, repo) DO UPDATE SET status = 'requested', error = NULL, requested_at = excluded.requested_at, updated_at = excluded.updated_at")
+      .run(this.id, key, at, at);
+  }
+
+  /** Where the session's worktree of `key` is and the commit its work started from; `null` clears them. */
+  placeRepo(key: string, place: { worktree: string | null; baseCommit: string | null }, now: Date): void {
+    this.db.prepare("UPDATE build_session_repos SET worktree = ?, base_commit = ?, updated_at = ? WHERE session_id = ? AND repo = ?").run(place.worktree, place.baseCommit, now.toISOString(), this.id, key);
   }
 
   /** Leaves a notification for the owner; the worker sends it unless the owner is looking at this session. */
