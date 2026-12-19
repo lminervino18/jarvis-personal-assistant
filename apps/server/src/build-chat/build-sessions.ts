@@ -11,7 +11,7 @@ const TICK_MS = 1_000;
 /** The branch a session's pull requests come from, one per session so each publication updates the same pull request. */
 export const sessionBranch = (id: string) => `jarvis/construir-${id.slice(0, 8).toLowerCase()}`;
 
-export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "repo" | "publishLock" | "copyLock" | "otherPublishing"> {
+export interface BuildSessionsDeps extends Omit<BuildSessionDeps, "store" | "workspace" | "mirror" | "projectDir" | "repo" | "lock" | "otherPublishing" | "openedPlace"> {
   chats: BuildChatStore;
   /** How many sessions may run a turn at once; the rest wait in line. */
   maxRunning?: number;
@@ -25,7 +25,10 @@ export function buildPaths(root: string) {
     session: (id: string) => join(root, "build", "sessions", id),
     /** The bare clone a session's worktree comes from: one for JARVIS, one per repository as `owner__name`. */
     mirror: (info: Pick<BuildSessionInfo, "project" | "repo">) => join(root, "build-git", `${info.repo ? info.repo.repo.replace("/", "__") : info.project}.git`),
+    /** The copies of other repositories a session opened with `repositorio`, one folder per repository. */
+    openedRoot: (id: string) => join(root, "build", "session-repos", id),
     archive: (id: string) => join(root, "build-archive", `${id}.patch`),
+    openedArchive: (id: string, repo: string) => join(root, "build-archive", `${id}--${repo.replace("/", "__")}.patch`),
     project: (project: string) => join(root, "projects", project),
   };
 }
@@ -93,9 +96,14 @@ export class BuildSessions {
       mirror: this.paths.mirror(info),
       projectDir: this.paths.project(info.project),
       ...(info.repo ? { repo: { ...info.repo, project: info.project, branch: sessionBranch(info.id) } } : {}),
-      publishLock: (run) => this.serialize(`publish:${info.project}`, run),
-      copyLock: (run) => this.serialize(`copy:${info.project}`, run),
-      otherPublishing: () => this.otherPublishing(info),
+      lock: (key, run) => this.serialize(key, run),
+      otherPublishing: (project) => this.otherPublishing(info.id, project),
+      openedPlace: (repo, project) => ({
+        workspace: join(this.paths.openedRoot(info.id), repo.replace("/", "__")),
+        mirror: this.paths.mirror({ project, repo: { repo, base: "" } }),
+        projectDir: this.paths.project(project),
+        branch: sessionBranch(info.id),
+      }),
     });
     this.sessions.set(info.id, session);
     return session;
@@ -119,8 +127,10 @@ export class BuildSessions {
     return next;
   }
 
-  private otherPublishing(self: BuildSessionInfo): string | undefined {
-    return this.deps.chats.active().find((info) => info.id !== self.id && info.project === self.project && info.shipTaskId !== undefined && info.reportedTaskId !== info.shipTaskId)?.name;
+  /** The name of another session whose publication to `project` has not ended. */
+  private otherPublishing(self: string, project: string): string | undefined {
+    const publishingTo = (info: BuildSessionInfo) => (info.shipTaskId && info.reportedTaskId !== info.shipTaskId ? (this.deps.tasks.get(info.shipTaskId)?.project ?? info.project) : undefined);
+    return this.deps.chats.active().find((info) => info.id !== self && publishingTo(info) === project)?.name;
   }
 
   /** Stops an ended session, keeps what it had not published as a patch, and removes its copy. */
@@ -131,10 +141,11 @@ export class BuildSessions {
       this.sessions.delete(info.id);
       await session?.stop();
       const workspace = info.worktree;
-      if (workspace && existsSync(join(workspace, ".git"))) await this.archive(info.id, workspace);
+      const base = this.deps.chats.session(info.id).state().baseCommit;
+      if (workspace && existsSync(join(workspace, ".git"))) await this.archive(workspace, base, this.paths.archive(info.id));
       if (workspace) rmSync(workspace, { recursive: true, force: true });
-      const mirror = this.paths.mirror(info);
-      if (existsSync(mirror)) await this.git(["worktree", "prune"], mirror).catch(() => "");
+      await this.prune(this.paths.mirror(info));
+      await this.endOpened(info.id);
       this.deps.chats.session(info.id).update({ worktree: null, status: "idle", activity: null, stopRequested: false }, this.now());
       this.deps.log.info({ session: info.id }, "build session archived");
     } catch (error) {
@@ -144,15 +155,30 @@ export class BuildSessions {
     }
   }
 
-  private async archive(id: string, workspace: string): Promise<void> {
-    const base = this.deps.chats.session(id).state().baseCommit;
+  /** The copies of other repositories an ended session opened: what they had not published is kept as a patch, and they are removed. */
+  private async endOpened(id: string): Promise<void> {
+    const store = this.deps.chats.session(id);
+    for (const opened of store.openedRepos()) {
+      if (!opened.worktree || !opened.ready) continue;
+      if (existsSync(join(opened.worktree, ".git"))) await this.archive(opened.worktree, opened.baseCommit, this.paths.openedArchive(id, opened.ready.repo));
+      rmSync(opened.worktree, { recursive: true, force: true });
+      await this.prune(this.paths.mirror({ project: opened.ready.project, repo: opened.ready }));
+      store.placeRepo(opened.key, { worktree: null, baseCommit: null }, this.now());
+    }
+    rmSync(this.paths.openedRoot(id), { recursive: true, force: true });
+  }
+
+  private async archive(workspace: string, base: string | undefined, target: string): Promise<void> {
     if (!base) return;
     await this.git(["add", "-A"], workspace);
     const patch = await this.git(["diff", "--cached", "--binary", base], workspace);
     if (!patch.trim()) return;
-    const target = this.paths.archive(id);
     mkdirSync(join(target, ".."), { recursive: true });
     writeFileSync(target, patch);
+  }
+
+  private async prune(mirror: string): Promise<void> {
+    if (existsSync(mirror)) await this.git(["worktree", "prune"], mirror).catch(() => "");
   }
 
   private git(args: string[], cwd: string): Promise<string> {

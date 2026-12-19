@@ -67,6 +67,8 @@ const legacyState = (state: BuildChatState): BuildChatState => {
  * session with its progress. The agents themselves run in the agent runner (`BuildSessions`).
  */
 export class BuildChatService {
+  private readonly preparing = new Set<string>();
+
   constructor(
     private readonly chats: BuildChatStore,
     private readonly tasks: TaskStore,
@@ -180,6 +182,32 @@ export class BuildChatService {
       return { sessionId: this.chats.create({ ...name, project: prepared.project, repo: prepared.repo }, this.now()) };
     } catch (error) {
       return { error: error instanceof ProjectError ? error.message : REPO_FAILED };
+    }
+  }
+
+  /**
+   * Brings up to date, with the owner's GitHub connection, the repositories sessions asked to open with
+   * their `repositorio` tool, and answers each session; the runner, which never sees the token, then
+   * makes the session's worktree from that copy.
+   */
+  async prepareRepos(): Promise<void> {
+    const requests = this.chats.requestedRepos().filter((request) => !this.preparing.has(`${request.sessionId}:${request.key}`));
+    await Promise.all(requests.map((request) => this.prepareRepo(request.sessionId, request.key)));
+  }
+
+  private async prepareRepo(sessionId: string, key: string): Promise<void> {
+    const id = `${sessionId}:${key}`;
+    this.preparing.add(id);
+    try {
+      const result = this.repoSource
+        ? await this.repoSource.prepare(key).then(
+            (prepared) => ({ ...prepared.repo, project: prepared.project }),
+            (error: unknown) => ({ error: error instanceof ProjectError ? error.message : REPO_FAILED }),
+          )
+        : { error: NOT_CONNECTED };
+      this.chats.resolveRepo(sessionId, key, result, this.now());
+    } finally {
+      this.preparing.delete(id);
     }
   }
 

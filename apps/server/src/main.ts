@@ -133,6 +133,7 @@ import type { TaskActionOutcome } from "./ws/client-connection.js";
 
 const PUBLICATION_SYNC_MS = 5_000;
 const OPS_RELAY_MS = 1_000;
+const BUILD_REPOS_MS = 1_000;
 const APP_SYNC_MS = 3_000;
 
 function cardOutcome(service: TaskService, outcome: TaskOutcome): TaskActionOutcome {
@@ -298,6 +299,10 @@ services.tasks = tasks;
 const buildRepos = repoProjects ? buildRepoSource(repoProjects) : undefined;
 const buildChat = workDb ? new BuildChatService(new BuildChatStore(workDb), new TaskStore(workDb), undefined, buildRepos) : undefined;
 const buildWatch = buildChat ? new BuildWatch(() => buildChat.version()) : undefined;
+if (buildChat) {
+  const prepareRepos = () => void buildChat.prepareRepos().catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "Construir repositories could not be prepared"));
+  setInterval(prepareRepos, BUILD_REPOS_MS).unref();
+}
 if (workDb && buildChat && config.tasks?.publish && config.env === "production") {
   const recover = iosRecovery(join(config.dataDir, "ios-recovery"), () => connections.accounts?.token("github"), (message) => {
     if (buildChat.busy()) return false;

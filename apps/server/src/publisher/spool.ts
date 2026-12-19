@@ -6,6 +6,9 @@ import { z } from "zod";
 /** The project whose tasks change JARVIS itself and can be published. */
 export const BUILD_PROJECT = "jarvis";
 
+/** JARVIS's own repository on GitHub: its changes only ever leave through the signed publisher. */
+export const JARVIS_REPO = "lminervino18/jarvis-personal-assistant";
+
 /** Tasks Construir creates only to publish a change; it reports on them in its own chat, never in the main one. */
 export const BUILD_CHAT_SOURCE = "build-chat";
 

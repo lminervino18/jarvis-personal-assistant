@@ -121,6 +121,7 @@ function world(scripts: Record<string, Script> = {}) {
     now: () => now,
     queryFn: capturingQuery({ README: answer, ...scripts }, turns),
     maxRunning: 2,
+    repoWait: { pollMs: 5, maxMs: 10_000 },
   });
   const session = (id: string) => (manager as unknown as { sessions: Map<string, BuildSession> }).sessions.get(id)!;
   const open = async (repo: string) => {
@@ -128,13 +129,32 @@ function world(scripts: Record<string, Script> = {}) {
     if (!created.sessionId) throw new Error(created.error);
     return created.sessionId;
   };
+  const jarvis = async () => {
+    const checkout = join(layout.projectsDir, "jarvis", "repo");
+    mkdirSync(checkout, { recursive: true });
+    git(checkout, "init", "--quiet");
+    writeFileSync(join(checkout, "README.md"), "# JARVIS\n");
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "init");
+    const created = await service.session({ action: "create" });
+    const id = created.sessionId!;
+    service.request("¿Qué hay en el README?", undefined, id);
+    await manager.tick();
+    return id;
+  };
+  const openRepo = async (id: string, repo: string) => {
+    const opening = (manager as unknown as { sessions: Map<string, BuildSession> }).sessions.get(id)!.openRepo(repo);
+    await vi.waitFor(() => expect(chats.session(id).openedRepos().some((opened) => opened.status === "requested")).toBe(true));
+    await service.prepareRepos();
+    return opening;
+  };
   const publish = async (id: string) => {
     const taskId = chats.session(id).state().shipTaskId!;
     taskService.autoPublish(now);
     await vi.waitFor(() => expect(tasks.publication(taskId)?.status).toMatch(/published|failed/));
     return tasks.publication(taskId)!;
   };
-  return { root, workRoot, origin, guarded, pulls, chats, tasks, service, spool, manager, turns, logs, session, open, publish, paths: buildPaths(workRoot), checkout: (project: string) => join(layout.projectsDir, project, "repo") };
+  return { root, workRoot, origin, guarded, pulls, chats, tasks, service, spool, manager, turns, logs, session, open, jarvis, openRepo, publish, paths: buildPaths(workRoot), checkout: (project: string) => join(layout.projectsDir, project, "repo") };
 }
 
 function filesUnder(dir: string): string[] {
@@ -423,6 +443,106 @@ describe("Construir sessions on the owner's repositories", () => {
     const answers = await Promise.all([env.session(app).ship({ commitTitle: "feat(app): add the a constant", summary: "a" }), env.session(web).ship({ commitTitle: "feat(web): add the w constant", summary: "w" })]);
     expect(answers).toEqual([expect.stringMatching(/^Listo:/), expect.stringMatching(/^Listo:/)]);
     expect(env.tasks.readyToPublish().map((task) => task.project).sort()).toEqual(["gh-owner-app", "gh-owner-web"]);
+  });
+});
+
+describe("Construir opening another repository from a JARVIS session", () => {
+  it("starts every new session on JARVIS and opens another repository in its own worktree, without the token", async () => {
+    const env = world();
+    env.origin("owner/app");
+    const id = await env.jarvis();
+    expect(env.chats.get(id)).toMatchObject({ project: "jarvis" });
+    expect(env.chats.get(id)?.repo).toBeUndefined();
+    const prompt = String((env.turns[0]!.options.systemPrompt as { append: string }).append);
+    expect(prompt).toContain("mcp__jarvis__repositorio");
+    expect(prompt).not.toContain("+ Nueva");
+
+    const answer = await env.openRepo(id, "https://github.com/owner/app");
+    const place = join(env.workRoot, "build", "session-repos", id, "owner__app");
+    expect(answer).toContain(`Listo: owner/app (rama main) está en ${place}`);
+    expect(env.chats.session(id).openedRepo("owner/app")).toMatchObject({ status: "ready", worktree: place, ready: { repo: "owner/app", base: "main", project: "gh-owner-app" } });
+    expect(readFileSync(join(place, "README.md"), "utf8")).toBe("# owner/app\n");
+    expect(git(place, "rev-parse", "--git-common-dir")).toBe(join(env.workRoot, "build-git", "owner__app.git"));
+    expect(git(env.chats.get(id)!.worktree!, "rev-parse", "--git-common-dir")).toBe(join(env.workRoot, "build-git", "jarvis.git"));
+    expect(await env.openRepo(id, "owner/app")).toContain("Listo: owner/app");
+
+    const header = Buffer.from(`${TOKEN}:x-oauth-basic`).toString("base64");
+    const leaks = (text: string) => text.includes(TOKEN) || text.includes(header);
+    expect(leaks(answer)).toBe(false);
+    expect(leaks(JSON.stringify(env.turns.map((turn) => turn.options.env)))).toBe(false);
+    expect(env.logs.some(leaks)).toBe(false);
+    expect(filesUnder(env.workRoot).filter((file) => leaks(readFileSync(file, "latin1")))).toEqual([]);
+  });
+
+  it("publishes the opened repository through the task shipper as a pull request, or onto its base when its instructions say so, and never through the JARVIS publisher", async () => {
+    const env = world();
+    const origin = env.origin("owner/app");
+    const id = await env.jarvis();
+    await env.openRepo(id, "owner/app");
+    const place = env.chats.session(id).openedRepo("owner/app")!.worktree!;
+    writeFileSync(join(place, "one.ts"), "export const one = 1;\n");
+
+    expect(await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno.", repositorio: "owner/app" })).toContain("Listo: lo mandé a publicar en owner/app");
+    const task = env.tasks.require(env.chats.session(id).state().shipTaskId!);
+    expect(task).toMatchObject({ status: "ready", project: "gh-owner-app", kind: "internal", target: { kind: "github", repo: "owner/app", base: "main", branch: sessionBranch(id) } });
+    expect(task.report?.destination).toEqual({ to: "pull_request", reason: expect.stringContaining("no dicen") });
+    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
+    expect(env.pulls).toEqual([{ repo: "owner/app", head: sessionBranch(id), base: "main" }]);
+    expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("init");
+    await env.manager.tick();
+    expect(env.turns.at(-1)?.prompt).toContain("el pull request contra main de owner/app está al día");
+    expect(env.chats.session(id).state().resetNeeded).toBe(false);
+
+    writeFileSync(join(place, "two.ts"), "export const two = 2;\n");
+    const reason = "CLAUDE.md: «los cambios van directo a main»";
+    await env.session(id).ship({ commitTitle: "feat: add two", summary: "Dos.", repositorio: "owner/app", destination: "base", reason });
+    expect(await env.publish(id)).toMatchObject({ kind: "main", status: "published" });
+    expect(git(origin, "log", "-1", "--format=%an|%s", "main")).toBe("owner|feat: add two");
+    expect(git(origin, "show", "main:two.ts")).toBe("export const two = 2;");
+    expect(env.spool.submit).not.toHaveBeenCalled();
+  });
+
+  it("opens a pull request on an opened repository whose base branch GitHub protects", async () => {
+    const env = world();
+    const origin = env.origin("owner/app");
+    env.guarded.add("owner/app");
+    const id = await env.jarvis();
+    await env.openRepo(id, "owner/app");
+    writeFileSync(join(env.chats.session(id).openedRepo("owner/app")!.worktree!, "a.ts"), "export const a = 1;\n");
+    await env.session(id).ship({ commitTitle: "feat: add a", summary: "a", repositorio: "owner/app", destination: "base", reason: "README: push a main" });
+    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published", message: expect.stringContaining("protegida") });
+    expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("init");
+  });
+
+  it("says why a repository cannot be opened, and never opens or ships JARVIS as another repository", async () => {
+    const env = world();
+    const id = await env.jarvis();
+    expect(await env.openRepo(id, "owner/nada")).toContain("No pude abrir owner/nada: No encontré owner/nada");
+    expect(await env.session(id).openRepo("no es un repo")).toContain("No reconozco ese repositorio");
+    expect(await env.session(id).openRepo("lminervino18/jarvis-personal-assistant")).toContain("Esta sesión ya es JARVIS");
+    expect(await env.session(id).ship({ commitTitle: "feat: add a", summary: "a", repositorio: "owner/otro" })).toContain("Primero abrí owner/otro con repositorio");
+
+    env.origin("owner/app");
+    const app = await env.open("owner/app");
+    env.service.request("¿Qué hay en el README?", undefined, app);
+    await env.manager.tick();
+    expect(await env.session(app).openRepo("lminervino18/jarvis-personal-assistant")).toContain("sus cambios salen solo desde una sesión de JARVIS");
+    expect(await env.session(app).ship({ commitTitle: "feat: add a", summary: "a", repositorio: "lminervino18/jarvis-personal-assistant" })).toContain("sus cambios salen solo desde una sesión de JARVIS");
+  });
+
+  it("keeps what an opened repository had not published when the session is deleted, and removes its copy", async () => {
+    const env = world();
+    env.origin("owner/app");
+    const id = await env.jarvis();
+    await env.openRepo(id, "owner/app");
+    const place = env.chats.session(id).openedRepo("owner/app")!.worktree!;
+    writeFileSync(join(place, "draft.ts"), "export const draft = 1;\n");
+
+    await env.service.session({ action: "end", sessionId: id });
+    await env.manager.tick();
+    expect(existsSync(place)).toBe(false);
+    expect(readFileSync(join(env.workRoot, "build-archive", `${id}--owner__app.patch`), "utf8")).toContain("draft.ts");
+    expect(env.chats.session(id).openedRepo("owner/app")?.worktree).toBeUndefined();
   });
 });
 

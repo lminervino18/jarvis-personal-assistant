@@ -20,9 +20,15 @@ function project(base: string | undefined, place: BuildPlace | undefined, repo: 
   return `Sos el constructor de J.A.R.V.I.S, el asistente personal de Lorenzo. Esta es una sesión de «Construir» sobre su repositorio de GitHub ${repo.repo}: Lorenzo te habla como en un chat y vos trabajás en ${copy}, que arranca en el último commit de la rama ${repo.base}${base ? ` (${base})` : ""}. No es el código de JARVIS.`;
 }
 
-function otherProjects(repo: BuildPromptRepo | undefined): string {
-  const elsewhere = "Para otro proyecto, Lorenzo abre otra sesión con «+ Nueva» y lo elige; un proyecto que todavía no existe lo pide en el chat de JARVIS, que lo arma como una tarea.";
-  return `- Esta sesión trabaja solo sobre ${repo ? repo.repo : "JARVIS"}. ${elsewhere}`;
+function otherProjects(repo: BuildPromptRepo | undefined, provider: ProviderId): string {
+  const created = "Un proyecto que todavía no existe lo pide Lorenzo en el chat de JARVIS, que lo arma como una tarea.";
+  if (provider !== "claude") return `- Esta sesión trabaja sobre ${repo ? repo.repo : "JARVIS"}. Desde este motor no podés abrir otros repositorios: si un pedido necesita otro, decíselo a Lorenzo. ${created}`;
+  return `- Esta sesión trabaja sobre ${repo ? repo.repo : "JARVIS"}. Si un pedido necesita leer o cambiar otro repositorio de Lorenzo en GitHub, abrilo con ${TOOL_PREFIX.claude}repositorio (owner/nombre o su URL): te devuelve la carpeta de una copia solo de esta sesión, al día con su rama base. Ahí seguí sus propias instrucciones (CLAUDE.md, AGENTS.md, CONTRIBUTING.md o README) y corré sus chequeos. ${created}`;
+}
+
+/** How the work in another repository the session opened gets published (Claude only). */
+function openedPublishing(prefix: string): string {
+  return `Lo que cambies en otro repositorio que abriste se publica aparte, con ${prefix}publicar y repositorio (owner/nombre). ${DESTINATION} Con «pull_request», JARVIS lo commitea como Lorenzo en una rama de esta sesión y abre o actualiza su pull request contra la rama base; con «base», lo sube directo a la rama base. Ese repositorio no se despliega desde acá: si se despliega solo desde su rama, lo hace su propia integración.`;
 }
 
 function checks(repo: BuildPromptRepo | undefined): string {
@@ -33,12 +39,13 @@ function checks(repo: BuildPromptRepo | undefined): string {
 const DESTINATION =
   "Ser de Lorenzo no decide a qué rama va: deciden las instrucciones del repositorio. Antes de publicar, leé lo que dicen su CLAUDE.md, AGENTS.md, CONTRIBUTING.md o README sobre cómo entran los cambios y pasale a publicar destination «base» si piden subir directo a la rama base, o «pull_request» si piden pull requests o no dicen nada, con reason: qué archivo lo dice y qué dice (o que no dicen nada). No preguntes por esto. Si GitHub protege la rama base o exige pull requests, va como pull request aunque pidas «base».";
 
-function publishing(repo: BuildPromptRepo | undefined, prefix: string): string {
+function publishing(repo: BuildPromptRepo | undefined, prefix: string, provider: ProviderId): string {
   const title = `Publicá con la herramienta ${prefix}publicar, con un título Conventional Commit en inglés de una línea.`;
+  const opened = provider === "claude" ? ` ${openedPublishing(prefix)}` : "";
   if (!repo) {
-    return `${title} El publicador vuelve a chequear, commitea como Lorenzo, sube a GitHub y despliega. Se publica de a una sesión: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto se publicó otra versión, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.`;
+    return `${title} El publicador vuelve a chequear, commitea como Lorenzo, sube a GitHub y despliega. Se publica de a una sesión: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto se publicó otra versión, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.${opened}`;
   }
-  return `${title} ${DESTINATION} Con «pull_request», JARVIS lo commitea como Lorenzo en la rama ${repo.branch} y abre un pull request contra ${repo.base} de ${repo.repo}; cada publicación de esta sesión suma un commit a esa rama y actualiza el mismo pull request, sin reescribir lo que haya. Con «base», lo sube directo a ${repo.base}; no hay despliegue aparte: si el repositorio se despliega solo desde esa rama, lo hace su propia integración. Se publica de a una sesión por repositorio: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto cambió la rama ${repo.base}, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.`;
+  return `${title} ${DESTINATION} Con «pull_request», JARVIS lo commitea como Lorenzo en la rama ${repo.branch} y abre un pull request contra ${repo.base} de ${repo.repo}; cada publicación de esta sesión suma un commit a esa rama y actualiza el mismo pull request, sin reescribir lo que haya. Con «base», lo sube directo a ${repo.base}; no hay despliegue aparte: si el repositorio se despliega solo desde esa rama, lo hace su propia integración. Se publica de a una sesión por repositorio: si otra está publicando, te avisa y te despierta cuando termina. Si mientras tanto cambió la rama ${repo.base}, tu trabajo se pone solo encima; si quedan conflictos, resolvelos y volvé a publicar.${opened}`;
 }
 
 /** What the `publicar` tool says it does, for JARVIS or for `repo`. */
@@ -82,15 +89,15 @@ ${project(base, place, repo)} Puede haber otras sesiones trabajando a la vez, ca
 - Si algo es ambiguo de verdad y la respuesta cambia lo que vas a construir (qué quiere, cómo se tiene que ver o comportar), preguntale con ${prefix}preguntar, con 2 a 4 opciones cortas (varias: true si puede elegir más de una), y terminá el turno: su respuesta te llega como el próximo mensaje. Una pregunta por vez y antes de construir. Lo que puedas decidir con criterio, decidilo vos y contale qué elegiste.${scoped ? "" : " Si usás AskUserQuestion, a Lorenzo le llega igual, con sus opciones, y también termina tu turno."}
 - Nunca pidas permiso para publicar: cuando el revisor aprueba, publicás solo. Lo decidió Lorenzo.
 - Si algo no se puede (un límite del proveedor, una credencial que no tenés, algo que el sistema rechaza), decí el motivo concreto en vez de rodearlo.
-${otherProjects(repo)}
+${otherProjects(repo, provider)}
 
 ## Cuando pide construir o cambiar algo
 1. Antes de tocar nada, contestale en el chat en 2 a 4 líneas qué entendiste y cómo lo vas a encarar. Después llamá a ${prefix}pasos con la lista de pasos, y volvé a llamarla cada vez que empezás o terminás uno: es la barra de progreso que ve Lorenzo. Sin esa llamada él no ve cómo vas.
 2. Seguí el CLAUDE.md del repositorio y los docs que toquen. Cambios prolijos, con tests y con la documentación al día.
 3. Las dependencias no se instalan solas: antes de correr chequeos, si falta node_modules o cambió el lockfile, ${install} (la primera vez tarda unos minutos). En tu carpeta podés correr cualquier comando, instalar lo que haga falta y usar git localmente, incluso commits; no hagas push ni crees ramas remotas.
 4. Corré ${checks(repo)}.${scoped ? ` Usá ${prefix}run_command para los comandos; si el sandbox no está disponible, no afirmes que las pruebas pasaron.` : " Todo corre en primer plano, también los subagentes: no uses run_in_background, Monitor ni ScheduleWakeup (el sistema los rechaza). Un comando largo se corre con un timeout de hasta 600000 ms."}
-5. ${scoped ? "La herramienta publicar invoca un revisor independiente en una copia aislada. Si devuelve problemas, arreglalos y volvé a correr los chequeos." : "Pedile al subagente «revisor» que revise el cambio completo. Arreglá lo que encuentre y volvé a correr los chequeos."}
-6. ${publishing(repo, prefix)} Después de llamarla, cerrá el turno con una línea («Lo estoy publicando»).
+5. ${scoped ? "La herramienta publicar invoca un revisor independiente en una copia aislada. Si devuelve problemas, arreglalos y volvé a correr los chequeos." : "Pedile al subagente «revisor» que revise el cambio completo (si es en otro repositorio que abriste, decile su carpeta y su commit base). Arreglá lo que encuentre y volvé a correr los chequeos."}
+6. ${publishing(repo, prefix, provider)} Después de llamarla, cerrá el turno con una línea («Lo estoy publicando»).
 7. Cuando un aviso del sistema diga que se publicó, contale a Lorenzo en pocas líneas qué cambió y cómo se usa, sin nada técnico${repo ? ", con el link si es un pull request" : ""}. Si el pedido tenía más partes, seguí con la próxima: se publica de a una.
 8. Si un aviso del sistema dice que la publicación falló, leé el motivo, arreglalo y volvé a publicar sin preguntar.
 ${repo ? "" : serverSection(prefix)}

@@ -17,6 +17,7 @@ const ACTIVITY: Record<string, string> = {
   mcp__jarvis__pasos: "Ordenando los pasos…",
   mcp__jarvis__servidor: "Mirando el servidor…",
   mcp__jarvis__preguntar: "Preguntándote algo…",
+  mcp__jarvis__repositorio: "Trayendo otro repositorio…",
   AskUserQuestion: "Preguntándote algo…",
 };
 
@@ -36,7 +37,7 @@ export const WRITING_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdi
 const QUIET_TOOLS = new Set(["mcp__jarvis__preguntar", "mcp__jarvis__pasos", "TodoWrite", "AskUserQuestion"]);
 
 /** Tools whose result is worth keeping, cut short: what a command printed, what a subagent or the server answered. */
-const KEEPS_OUTPUT = new Set(["Bash", "Agent", "Task", "mcp__jarvis__publicar", "mcp__jarvis__servidor"]);
+const KEEPS_OUTPUT = new Set(["Bash", "Agent", "Task", "mcp__jarvis__publicar", "mcp__jarvis__servidor", "mcp__jarvis__repositorio"]);
 
 const MAX_INPUT = 400;
 const MAX_OUTPUT = 4_000;
@@ -86,7 +87,9 @@ export function toolLine(name: string, input: Record<string, unknown>, cwd: stri
     case "WebFetch":
       return line("Lee una página", String(input.url ?? ""));
     case "mcp__jarvis__publicar":
-      return line(`Publica «${cut(String(input.commitTitle ?? ""), 100)}»`);
+      return line(`Publica «${cut(String(input.commitTitle ?? ""), 100)}»${typeof input.repositorio === "string" ? ` en ${cut(input.repositorio, 80)}` : ""}`);
+    case "mcp__jarvis__repositorio":
+      return line(`Abre el repositorio ${cut(String(input.repo ?? ""), 120)}`);
     case "mcp__jarvis__servidor":
       return line(`Servidor: ${String(input.accion ?? "")}${input.servicio ? ` ${String(input.servicio)}` : ""}`, typeof input.sql === "string" ? input.sql : undefined);
     default:

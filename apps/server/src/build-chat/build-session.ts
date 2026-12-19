@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import { createSdkMcpServer, query, tool, type CanUseTool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
-import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
+import { parseRepo } from "../projects/repo-projects.js";
+import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, JARVIS_REPO, MAX_PATCH_BYTES } from "../publisher/spool.js";
 import type { ExecutionReport } from "../tasks/schemas.js";
 import type { Publication, TaskStore } from "../tasks/task-store.js";
 import { providerFailoverErrors, type AgentBackend, type AgentDynamicTool, type AgentErrorCode, type AgentRunResult } from "../tasks/agent-backend.js";
@@ -17,7 +18,7 @@ import { PROVIDER_LABELS } from "../runtime/model-profiles.js";
 import { enabledProviders, prefixSessionId, sessionOwner, stripSessionPrefix, type ProviderId, type ProviderSettings } from "../runtime/provider-router.js";
 import type { AgentProviderHealth } from "../tasks/provider-health.js";
 import type { WorkLayout } from "../tasks/workspace.js";
-import type { BuildMessage, BuildSessionStore, BuildState, BuildStatus, BuildTodo, BuildToolDetail } from "./build-chat-store.js";
+import type { BuildMessage, BuildOpenedRepo, BuildSessionStore, BuildState, BuildStatus, BuildTodo, BuildToolDetail } from "./build-chat-store.js";
 import { buildPrompt, publishDescription, reviewerPrompt, type BuildPromptRepo } from "./build-prompt.js";
 import { allowEverything, describeTool, toolLine, toolOutput, WRITING_TOOLS } from "./build-tools.js";
 
@@ -73,12 +74,20 @@ export interface BuildSessionDeps {
   providerSettings?: () => ProviderSettings;
   /** The runner's provider circuits, shared with tasks and Apps. */
   health?: AgentProviderHealth;
-  /** Runs a publication while no other session of the project is preparing one. */
-  publishLock?: <T>(run: () => Promise<T>) => Promise<T>;
-  /** Makes the session's copy while no other session of the project makes one: they share its bare clone. */
-  copyLock?: <T>(run: () => Promise<T>) => Promise<T>;
-  /** The name of another session of the project whose publication has not ended. */
-  otherPublishing?: () => string | undefined;
+  /**
+   * Runs one job of a kind at a time per project, across sessions: `publish:<project>` prepares a
+   * publication, `copy:<project>` makes a copy from the project's bare clone, which copies share.
+   */
+  lock?: <T>(key: string, run: () => Promise<T>) => Promise<T>;
+  /** The name of another session whose publication to `project` has not ended. */
+  otherPublishing?: (project: string) => string | undefined;
+  /**
+   * Where this session keeps its copy of another of the owner's repositories (`owner/name` as GitHub
+   * spells it): its worktree, the repository's bare clone, its project folder and the session's branch.
+   */
+  openedPlace?: (repo: string, project: string) => { workspace: string; mirror: string; projectDir: string; branch: string };
+  /** How long `repositorio` waits for the server to bring a repository up to date, and how often it looks. */
+  repoWait?: { maxMs?: number; pollMs?: number };
   /** How long a turn may go without a sign of life or in total before it counts as hung, and how long an interrupted hung turn gets to end. */
   limits?: { silentMs?: number; maxMs?: number; abandonMs?: number };
 }
@@ -90,8 +99,10 @@ const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.
 const BuildStepsInput = z.object({ steps: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "completed"]) })).min(1).max(30) });
 const ServerInput = z.object({ accion: z.enum(OPS_ACTIONS), servicio: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), desde: z.string().regex(/^\d{1,4}[smhd]$/).optional(), lineas: z.number().int().min(1).max(2000).optional(), base: z.enum(["jarvis", "trabajo"]).optional(), sql: z.string().min(1).max(4000).optional(), buscar: z.string().max(200).optional(), limite: z.number().int().min(1).max(500).optional() });
 const Destination = z.enum(["base", "pull_request"]);
+const OtherRepo = z.string().min(3).max(200);
 const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000), destination: Destination.optional(), reason: z.string().max(400).optional() });
-type ShipInput = z.infer<typeof PublishInput>;
+/** What `publicar` takes; `repositorio` (Claude only) publishes another repository the session opened. */
+type ShipInput = z.infer<typeof PublishInput> & { repositorio?: string };
 const NO_INSTRUCTIONS = "Las instrucciones del repositorio no dicen cómo entran los cambios.";
 const AskInput = z.object({
   pregunta: z.string().min(1).max(600).describe("La pregunta, corta y en palabras para Lorenzo"),
@@ -116,6 +127,12 @@ const AskUserQuestionInput = z.object({
 });
 const ASKED_BUILTIN = `En Construir, AskUserQuestion no espera la respuesta dentro de este turno: ${ASKED}`;
 const BAD_QUESTION = "La pregunta no llegó a Lorenzo porque no tiene el formato esperado: usá mcp__jarvis__preguntar con la pregunta y de 2 a 4 opciones.";
+const RepoInput = z.object({ repo: OtherRepo.describe("El repositorio: owner/nombre o su URL de GitHub") });
+const REPO_DESCRIPTION =
+  "Abre otro repositorio de Lorenzo en GitHub para leerlo o trabajar en él desde esta sesión: trae lo último de su rama base y te deja una copia solo de esta sesión. Devuelve la carpeta. Volvé a llamarla para traer lo último. Lo que cambies ahí se publica con publicar y repositorio.";
+const JARVIS_ELSEWHERE = "JARVIS no se abre desde una sesión de otro repositorio: sus cambios salen solo desde una sesión de JARVIS, con su publicador.";
+const REPO_WAIT_MS = 5 * 60_000;
+const REPO_POLL_MS = 1_000;
 const FRESH_SESSION = "[Aviso del sistema] Esta sesión es nueva: arriba está lo último de la conversación, incluido lo que trabajó otro motor. Si había un trabajo a medias, revisá los cambios que ya hay en el código antes de seguir.";
 const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
@@ -207,6 +224,27 @@ interface Turn {
   streaming: boolean;
   hungAt?: number;
   abandoned: boolean;
+}
+
+/** A copy of a project the session works in: its worktree, the bare clone worktrees share, and the checkout whose HEAD it follows. */
+interface Copy {
+  workspace: string;
+  mirror: string;
+  source: string;
+}
+
+/** Where a publication comes from and where it lands: the session's own project, or another repository it opened. */
+interface ShipTarget {
+  copy: Copy;
+  /** The commit the copy's work started from. */
+  base(): string | undefined;
+  project: string;
+  /** A GitHub repository with its base branch and the branch of the session's pull request; nothing for JARVIS. */
+  repo?: BuildPromptRepo;
+  /** Where the work lands, in words for the agent. */
+  upstream: string;
+  /** Remembers that the copy moved onto `base`. */
+  moved(base: string): void;
 }
 
 /** A tool call on the activity line, waiting for its result. */
@@ -569,7 +607,7 @@ export class BuildSession {
 
   /** One line with the files the work changed in this copy, expandable to the list. */
   private async summarizeChanges(): Promise<void> {
-    const stubs = new Set(await this.sandboxStubs());
+    const stubs = new Set(await this.sandboxStubs(this.deps.workspace));
     const files = (await this.git(["status", "--porcelain"], this.deps.workspace))
       .split("\n")
       .filter(Boolean)
@@ -585,8 +623,7 @@ export class BuildSession {
    * clone it hides them through `.git/info/exclude`; in a worktree git never reads that file, so they
    * would show up as changes. They are never part of one.
    */
-  private async sandboxStubs(): Promise<string[]> {
-    const { workspace } = this.deps;
+  private async sandboxStubs(workspace: string): Promise<string[]> {
     const untracked = (await this.git(["ls-files", "--others", "--exclude-standard"], workspace)).split("\n").filter(Boolean);
     return untracked.filter((file) => SANDBOX_STUBS.has(file) && statSync(join(workspace, file), { throwIfNoEntry: false })?.size === 0);
   }
@@ -962,9 +999,12 @@ export class BuildSession {
       destination: Destination.describe("«base» si las instrucciones del repositorio piden subir directo a la rama base; «pull_request» si piden pull requests o no dicen nada"),
       reason: z.string().min(1).max(400).describe("Qué archivo del repositorio lo dice y qué dice, o que no dice nada"),
     };
+    const elsewhere = { repositorio: OtherRepo.optional().describe("Otro repositorio que abriste con repositorio (owner/nombre), para publicar su copia en vez de esta sesión") };
+    const opened = "Con repositorio publica la copia de otro repositorio que abriste, con destination y reason según sus instrucciones.";
     const publish = this.deps.repo
-      ? tool("publicar", publishDescription(this.deps.repo), { ...shape, ...where }, async (input) => text(await this.ship(input)))
-      : tool("publicar", publishDescription(), shape, async (input) => text(await this.ship(input)));
+      ? tool("publicar", `${publishDescription(this.deps.repo)} ${opened}`, { ...shape, ...where, ...elsewhere }, async (input) => text(await this.ship(input)))
+      : tool("publicar", `${publishDescription()} ${opened}`, { ...shape, ...elsewhere, destination: where.destination.optional(), reason: where.reason.optional() }, async (input) => text(await this.ship(input)));
+    const repository = tool("repositorio", REPO_DESCRIPTION, RepoInput.shape, async (input) => text(await this.openRepo(input.repo)), { alwaysLoad: true });
     const steps = tool(
       "pasos",
       "La barra de progreso que ve Lorenzo en Construir: la lista completa de pasos del pedido, cada uno pendiente, en curso o hecho. Llamala al empezar a construir algo y cada vez que termines o empieces un paso, siempre con la lista entera. No la uses para contestar una pregunta.",
@@ -1007,7 +1047,7 @@ export class BuildSession {
       systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place(), this.deps.repo) },
       settingSources: ["project"],
       settings: { disableClaudeAiConnectors: true },
-      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, server] : [publish, steps, ask], alwaysLoad: true }) },
+      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, repository, server] : [publish, steps, ask, repository], alwaysLoad: true }) },
       agents: {
         revisor: {
           description: "Revisor independiente: revisa el cambio completo antes de publicar y devuelve los problemas o «aprobado».",
@@ -1102,43 +1142,98 @@ export class BuildSession {
   };
 
   /**
-   * The `publicar` tool: one session of the project at a time turns its change into a reviewed-and-ready
-   * task the server publishes. On a repository, `destination` is where its own instructions say changes
-   * land; without it the change goes as a pull request.
+   * The `repositorio` tool: another of the owner's GitHub repositories, for this session. The server
+   * brings its copy up to date with the owner's connection (the token never reaches the runner), then
+   * the session gets its own worktree of it, moved onto the latest base unless it holds unpublished work.
    */
-  ship(input: ShipInput): Promise<string> {
-    const run = () => this.shipNow(input);
-    return this.deps.publishLock ? this.deps.publishLock(run) : run();
+  async openRepo(input: string): Promise<string> {
+    const name = parseRepo(input);
+    if (!name) return "No reconozco ese repositorio: pasá owner/nombre o su URL de GitHub.";
+    const key = name.toLowerCase();
+    const own = this.deps.repo;
+    if (key === JARVIS_REPO.toLowerCase()) return own ? JARVIS_ELSEWHERE : `Esta sesión ya es JARVIS: trabajá en ${this.deps.workspace} y publicá con publicar, sin repositorio.`;
+    if (own && own.repo.toLowerCase() === key) return `Esta sesión ya trabaja sobre ${own.repo}, en ${this.deps.workspace}.`;
+    if (!this.deps.openedPlace) return "Desde esta sesión no puedo abrir otros repositorios.";
+    this.deps.store.requestRepo(key, this.now());
+    const opened = await this.awaitRepo(key);
+    if (opened?.status !== "ready" || !opened.ready) return `No pude abrir ${name}: ${opened?.error ?? "el servidor no lo preparó a tiempo; probá de nuevo en un rato."}`;
+    const target = this.openedTarget(opened);
+    if (typeof target === "string") return target;
+    const run = () => this.prepareOpened(target);
+    const note = await (this.deps.lock ? this.deps.lock(`copy:${target.project}`, run) : run());
+    const { repo, base } = opened.ready;
+    return `Listo: ${repo} (rama ${base}) está en ${target.copy.workspace}, una copia solo de esta sesión.${note ? ` ${note}` : ""} Antes de cambiarlo leé sus instrucciones (CLAUDE.md, AGENTS.md, CONTRIBUTING.md o README) y corré sus propios chequeos. Lo que cambies ahí se publica con publicar y repositorio «${repo}».`;
   }
 
-  private async shipNow(input: ShipInput): Promise<string> {
-    const { store, tasks, layout, workspace } = this.deps;
+  /** The server's answer to a repository this session asked for, or nothing if it did not come in time or the owner stopped the turn. */
+  private async awaitRepo(key: string): Promise<BuildOpenedRepo | undefined> {
+    const { maxMs = REPO_WAIT_MS, pollMs = REPO_POLL_MS } = this.deps.repoWait ?? {};
+    const deadline = Date.now() + maxMs;
+    for (;;) {
+      const opened = this.deps.store.openedRepo(key);
+      if (opened && opened.status !== "requested") return opened;
+      if (Date.now() >= deadline || this.deps.store.state().stopRequested) return undefined;
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+    }
+  }
+
+  /** The session's copy of an opened repository: made on first use, then moved onto the latest base unless it holds unpublished work. */
+  private async prepareOpened(target: ShipTarget): Promise<string | undefined> {
+    const { copy } = target;
+    if (!existsSync(join(copy.workspace, ".git"))) {
+      target.moved(await this.makeWorktree(copy));
+      return undefined;
+    }
+    const base = target.base() ?? (await this.git(["rev-parse", "HEAD"], copy.workspace)).trim();
+    if ((await this.head(copy)) === base) return undefined;
+    if (await this.hasWork(copy, base)) return `Tu copia tiene trabajo sin publicar sobre una versión anterior de ${target.upstream}: al publicar se pone sola encima de la nueva.`;
+    await this.follow(target, base);
+    return undefined;
+  }
+
+  /**
+   * The `publicar` tool: one session of a project at a time turns its change into a reviewed-and-ready
+   * task the server publishes. `repositorio` publishes the copy of another repository the session
+   * opened. On a repository, `destination` is where its own instructions say changes land; without it
+   * the change goes as a pull request.
+   */
+  ship(input: ShipInput): Promise<string> {
+    const target = this.shipTarget(input.repositorio);
+    if (typeof target === "string") return Promise.resolve(target);
+    const run = () => this.shipNow(input, target);
+    return this.deps.lock ? this.deps.lock(`publish:${target.project}`, run) : run();
+  }
+
+  private async shipNow(input: ShipInput, target: ShipTarget): Promise<string> {
+    const { store, tasks, layout } = this.deps;
     const state = store.state();
     if (publishing(state)) return "Ya hay una publicación en curso: esperá el aviso de cómo terminó.";
     if (!isCommitTitle(input.commitTitle.trim())) return "El título tiene que ser un Conventional Commit de una línea en inglés, por ejemplo «feat(transfers): download several files as a zip».";
-    if (!state.baseCommit) return "No sé contra qué commit comparar el cambio.";
-    const other = this.deps.otherPublishing?.();
+    const base = target.base();
+    if (!base) return "No sé contra qué commit comparar el cambio.";
+    const other = this.deps.otherPublishing?.(target.project);
     if (other) {
       store.update({ publishWaiting: true }, this.now());
       return `La sesión «${other}» está publicando ahora y se publica de a una. Terminá el turno con una línea: cuando esa publicación termine te aviso para que publiques.`;
     }
+    const { workspace } = target.copy;
     const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).split("\n").filter(Boolean);
     if (unresolved.length) return `Hay conflictos sin resolver en ${unresolved.join(", ")}: resolvelos, marcalos con git add, corré los chequeos y volvé a publicar.`;
-    const moved = (await this.deployedHead()) === state.baseCommit ? undefined : await this.followProduction(state.baseCommit);
-    if (moved?.conflicts.length) return `Mientras trabajabas se publicó otra versión de ${this.upstream()}. Puse tu trabajo encima y quedaron conflictos en ${moved.conflicts.join(", ")}: resolvelos (quedaron marcados), marcalos con git add, corré los chequeos y volvé a publicar.`;
-    const base = moved?.base ?? state.baseCommit;
-    const stubs = await this.sandboxStubs();
+    const moved = (await this.head(target.copy)) === base ? undefined : await this.follow(target, base);
+    if (moved?.conflicts.length) return `Mientras trabajabas se publicó otra versión de ${target.upstream}. Puse tu trabajo encima y quedaron conflictos en ${moved.conflicts.join(", ")}: resolvelos (quedaron marcados), marcalos con git add, corré los chequeos y volvé a publicar.`;
+    const from = moved?.base ?? base;
+    const stubs = await this.sandboxStubs(workspace);
     await this.git(["add", "-A"], workspace);
     if (stubs.length) await this.git(["rm", "--cached", "--quiet", "--", ...stubs], workspace);
-    const patch = await this.git(["diff", "--cached", "--binary", base], workspace);
+    const patch = await this.git(["diff", "--cached", "--binary", from], workspace);
     if (!patch.trim()) return "No hay cambios para publicar.";
     if (Buffer.byteLength(patch) > MAX_PATCH_BYTES) return "El cambio pesa más de 2 MB: partilo en publicaciones más chicas.";
-    const files = (await this.git(["diff", "--cached", "--name-only", base], workspace)).split("\n").filter(Boolean);
-    const stat = await this.git(["diff", "--cached", "--stat", base], workspace);
+    const files = (await this.git(["diff", "--cached", "--name-only", from], workspace)).split("\n").filter(Boolean);
+    const stat = await this.git(["diff", "--cached", "--stat", from], workspace);
     const now = this.now();
-    const repo = this.deps.repo;
-    const target = repo ? { target: { kind: "github" as const, repo: repo.repo, base: repo.base, branch: repo.branch } } : {};
-    const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: repo?.project ?? BUILD_PROJECT, source: BUILD_CHAT_SOURCE, kind: "internal", budgetUsd: 0, ...target }, now);
+    const repo = target.repo;
+    const github = repo ? { target: { kind: "github" as const, repo: repo.repo, base: repo.base, branch: repo.branch } } : {};
+    const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: target.project, source: BUILD_CHAT_SOURCE, kind: "internal", budgetUsd: 0, ...github }, now);
     const folder = layout.paths(task.id).runner;
     mkdirSync(folder, { recursive: true });
     const diffPath = join(folder, "publish.patch");
@@ -1148,7 +1243,56 @@ export class BuildSession {
     tasks.update(task.id, { status: "ready", iteration: 1, report, evidence: { iteration: 1, changedFiles: files.slice(0, 200), diffStat: stat.slice(-2000), diffPath }, finishedAt: now.toISOString() }, now, ["queued"]);
     this.markWork();
     store.update({ shipTaskId: task.id, publishWaiting: false }, now);
-    return `Listo: lo mandé ${repo ? `a publicar en ${repo.repo}` : "al publicador"}.${moved ? ` Antes puse tu trabajo encima de la versión nueva de ${this.upstream()}, sin conflictos.` : ""} Cuando termine te llega un aviso del sistema con el resultado.`;
+    return `Listo: lo mandé ${repo ? `a publicar en ${repo.repo}` : "al publicador"}.${moved ? ` Antes puse tu trabajo encima de la versión nueva de ${target.upstream}, sin conflictos.` : ""} Cuando termine te llega un aviso del sistema con el resultado.`;
+  }
+
+  /** Where a publication goes: this session's own project, or another repository it opened. */
+  private shipTarget(name: string | undefined): ShipTarget | string {
+    if (!name) return this.ownTarget();
+    const parsed = parseRepo(name);
+    if (!parsed) return "No reconozco ese repositorio: pasá owner/nombre, como lo abriste con repositorio.";
+    const key = parsed.toLowerCase();
+    if (key === this.deps.repo?.repo.toLowerCase()) return this.ownTarget();
+    if (key === JARVIS_REPO.toLowerCase()) return this.deps.repo ? JARVIS_ELSEWHERE : this.ownTarget();
+    const opened = this.deps.store.openedRepo(key);
+    if (!opened?.ready || !opened.worktree) return `Primero abrí ${parsed} con repositorio: esta sesión no tiene una copia suya.`;
+    return this.openedTarget(opened);
+  }
+
+  private ownTarget(): ShipTarget {
+    const { store, workspace, mirror, projectDir, repo } = this.deps;
+    return {
+      copy: { workspace, mirror, source: join(projectDir, "repo") },
+      base: () => store.state().baseCommit,
+      project: this.ownProject(),
+      ...(repo ? { repo } : {}),
+      upstream: this.upstream(),
+      moved: (commit) => store.update({ baseCommit: commit, resetNeeded: false, worktree: workspace }, this.now()),
+    };
+  }
+
+  private openedTarget(opened: BuildOpenedRepo): ShipTarget | string {
+    const ready = opened.ready;
+    if (!ready || !this.deps.openedPlace) return "Desde esta sesión no puedo abrir otros repositorios.";
+    const place = this.deps.openedPlace(ready.repo, ready.project);
+    const { store } = this.deps;
+    return {
+      copy: { workspace: place.workspace, mirror: place.mirror, source: join(place.projectDir, "repo") },
+      base: () => store.openedRepo(opened.key)?.baseCommit,
+      project: ready.project,
+      repo: { repo: ready.repo, base: ready.base, branch: place.branch },
+      upstream: `la rama ${ready.base} de ${ready.repo}`,
+      moved: (commit) => store.placeRepo(opened.key, { worktree: place.workspace, baseCommit: commit }, this.now()),
+    };
+  }
+
+  private ownProject(): string {
+    return this.deps.repo?.project ?? BUILD_PROJECT;
+  }
+
+  /** Every project this session may publish to: its own and the repositories it opened. */
+  private projects(): string[] {
+    return [this.ownProject(), ...this.deps.store.openedRepos().flatMap((opened) => (opened.ready ? [opened.ready.project] : []))];
   }
 
   /** Tells the agent how its last publication ended, so it explains it to the owner or fixes it. */
@@ -1160,7 +1304,8 @@ export class BuildSession {
     if (!publication || (publication.status !== "published" && publication.status !== "failed")) return;
     const now = this.now();
     if (publication.status === "published") {
-      store.update({ reportedTaskId: state.shipTaskId, resetNeeded: true, failedShips: 0 }, now);
+      const own = (tasks.get(state.shipTaskId)?.project ?? this.ownProject()) === this.ownProject();
+      store.update({ reportedTaskId: state.shipTaskId, ...(own ? { resetNeeded: true } : {}), failedShips: 0 }, now);
       store.post("system", `La publicación «${publication.commitTitle}» terminó bien: ${this.landed(publication, state.shipTaskId)}`, now);
       store.notify("published", now);
       return;
@@ -1180,35 +1325,36 @@ export class BuildSession {
   /** Where a publication that ended well landed, in words for the agent. */
   private landed(publication: Publication, taskId: string): string {
     const commit = publication.commitSha ? ` (commit ${publication.commitSha.slice(0, 7)})` : "";
-    const repo = this.deps.repo;
+    const task = this.deps.tasks.get(taskId);
+    const github = task?.target?.kind === "github" ? task.target : undefined;
     const said = publication.message ? ` ${publication.message}` : "";
-    if (repo && publication.kind === "pr") return `el pull request contra ${repo.base} de ${repo.repo} está al día${publication.url ? ` (${publication.url})` : ""}.${said}`;
-    if (repo) return `ya está en la rama ${repo.base} de ${repo.repo}${commit}.${said}`;
-    const native = this.deps.tasks.get(taskId)?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
+    if (github && publication.kind === "pr") return `el pull request contra ${github.base} de ${github.repo} está al día${publication.url ? ` (${publication.url})` : ""}.${said}`;
+    if (github) return `ya está en la rama ${github.base} de ${github.repo}${commit}.${said}`;
+    const native = task?.evidence?.changedFiles.some((file) => file.startsWith("apps/ios/"));
     if (!native) return `ya está en producción${commit}.`;
     return `el servidor ya está en producción${commit}. La versión de iPhone todavía tiene que pasar las pruebas de GitHub, la firma y el procesamiento de Apple. No se confirmó su llegada a TestFlight y el cambio todavía no está instalado.`;
   }
 
-  /** A publication that waited for another session's goes on once that one ended. */
+  /** A publication that waited for another session's goes on once no other session publishes to a project of this one. */
   private releasePublication(state: BuildState): void {
-    if (!state.publishWaiting || this.deps.otherPublishing?.()) return;
+    if (!state.publishWaiting || this.projects().some((project) => this.deps.otherPublishing?.(project))) return;
     this.deps.store.update({ publishWaiting: false }, this.now());
-    this.deps.store.post("system", `Terminó la publicación de la otra sesión: ya podés publicar. Al publicar, tu trabajo se pone solo encima de la versión nueva de ${this.upstream()}.`, this.now());
+    this.deps.store.post("system", "Terminó la publicación de la otra sesión: ya podés publicar. Al publicar, tu trabajo se pone solo encima de la versión nueva.", this.now());
   }
 
-  private source(): string {
-    return join(this.deps.projectDir, "repo");
+  private mainCopy(): Copy {
+    return { workspace: this.deps.workspace, mirror: this.deps.mirror, source: join(this.deps.projectDir, "repo") };
   }
 
-  private async deployedHead(): Promise<string> {
-    return (await this.git(["rev-parse", "HEAD"], this.source())).trim();
+  /** The latest commit a copy follows: the deployed one for JARVIS, the base branch's for a repository. */
+  private async head(copy: Copy): Promise<string> {
+    return (await this.git(["rev-parse", "HEAD"], copy.source)).trim();
   }
 
   /** Unpublished work: changes in the files, or local commits on top of the base. */
-  private async hasWork(base: string): Promise<boolean> {
-    const { workspace } = this.deps;
-    if ((await this.git(["status", "--porcelain"], workspace)).trim()) return true;
-    return (await this.git(["rev-parse", "HEAD"], workspace)).trim() !== base;
+  private async hasWork(copy: Copy, base: string): Promise<boolean> {
+    if ((await this.git(["status", "--porcelain"], copy.workspace)).trim()) return true;
+    return (await this.git(["rev-parse", "HEAD"], copy.workspace)).trim() !== base;
   }
 
   /**
@@ -1218,7 +1364,10 @@ export class BuildSession {
    */
   private async prepareWorktree(): Promise<{ base: string; note?: string }> {
     const { store, workspace } = this.deps;
-    if (!existsSync(join(workspace, ".git"))) return { base: await (this.deps.copyLock ? this.deps.copyLock(() => this.createWorktree()) : this.createWorktree()) };
+    if (!existsSync(join(workspace, ".git"))) {
+      const create = () => this.createWorktree();
+      return { base: await (this.deps.lock ? this.deps.lock(`copy:${this.ownProject()}`, create) : create()) };
+    }
     const state = store.state();
     const unresolved = (await this.git(["diff", "--name-only", "--diff-filter=U"], workspace)).trim();
     if (unresolved) {
@@ -1231,41 +1380,47 @@ export class BuildSession {
       return { base };
     }
     if (!state.resetNeeded) {
-      if ((await this.deployedHead()) === state.baseCommit) return { base: state.baseCommit };
-      if (await this.hasWork(state.baseCommit)) return { base: state.baseCommit, note: laterMove(this.upstream()) };
+      if ((await this.head(this.mainCopy())) === state.baseCommit) return { base: state.baseCommit };
+      if (await this.hasWork(this.mainCopy(), state.baseCommit)) return { base: state.baseCommit, note: laterMove(this.upstream()) };
     }
-    const moved = await this.followProduction(state.baseCommit);
+    const moved = await this.follow(this.ownTarget(), state.baseCommit);
     if (!moved.conflicts.length) return { base: moved.base };
     return { base: moved.base, note: `Se publicó una versión nueva de ${this.upstream()} y puse tu trabajo encima: quedaron conflictos en ${moved.conflicts.join(", ")}. Resolvelos (quedaron marcados), marcalos con git add, corré los chequeos y volvé a publicar.` };
   }
 
-  /** A new worktree of the deployed commit, from the project's bare clone. Dependencies are installed by the agent when it needs them. */
+  /** The session's own worktree of the deployed commit. Dependencies are installed by the agent when it needs them. */
   private async createWorktree(): Promise<string> {
-    const { store, workspace, mirror } = this.deps;
+    const { store, workspace } = this.deps;
     store.update({ activity: "Preparando su copia del proyecto…" }, this.now());
-    if (!existsSync(mirror)) {
-      mkdirSync(dirname(mirror), { recursive: true });
-      await this.git(["clone", "--quiet", "--bare", "--no-hardlinks", this.source(), mirror], dirname(mirror));
-    }
-    await this.git(["fetch", "--quiet", this.source(), "HEAD"], mirror);
-    rmSync(workspace, { recursive: true, force: true });
-    mkdirSync(dirname(workspace), { recursive: true });
-    await this.git(["worktree", "prune"], mirror);
-    await this.git(["worktree", "add", "--quiet", "--detach", workspace, "FETCH_HEAD"], mirror);
-    const base = (await this.git(["rev-parse", "HEAD"], workspace)).trim();
+    const base = await this.makeWorktree(this.mainCopy());
     store.update({ baseCommit: base, resetNeeded: false, worktree: workspace, activity: null }, this.now());
     return base;
   }
 
-  /** Moves the copy onto the deployed commit, carrying its unpublished work as one change. */
-  private async followProduction(base: string): Promise<{ base: string; conflicts: string[] }> {
-    const { store, workspace } = this.deps;
-    await this.git(["fetch", "--quiet", this.source(), "HEAD"], workspace);
-    const target = (await this.git(["rev-parse", "FETCH_HEAD"], workspace)).trim();
-    const conflicts = (await this.hasWork(base)) ? await this.carry(base, target) : [];
-    if (conflicts.length === 0 && (await this.git(["rev-parse", "HEAD"], workspace)).trim() !== target) await this.git(["checkout", "--quiet", "--detach", target], workspace);
-    store.update({ baseCommit: target, resetNeeded: false, worktree: workspace }, this.now());
-    return { base: target, conflicts };
+  /** A new worktree of what `copy` follows, from the project's bare clone; answers its commit. */
+  private async makeWorktree(copy: Copy): Promise<string> {
+    const { workspace, mirror, source } = copy;
+    if (!existsSync(mirror)) {
+      mkdirSync(dirname(mirror), { recursive: true });
+      await this.git(["clone", "--quiet", "--bare", "--no-hardlinks", source, mirror], dirname(mirror));
+    }
+    await this.git(["fetch", "--quiet", source, "HEAD"], mirror);
+    rmSync(workspace, { recursive: true, force: true });
+    mkdirSync(dirname(workspace), { recursive: true });
+    await this.git(["worktree", "prune"], mirror);
+    await this.git(["worktree", "add", "--quiet", "--detach", workspace, "FETCH_HEAD"], mirror);
+    return (await this.git(["rev-parse", "HEAD"], workspace)).trim();
+  }
+
+  /** Moves a copy onto the latest of what it follows, carrying its unpublished work as one change. */
+  private async follow(target: ShipTarget, base: string): Promise<{ base: string; conflicts: string[] }> {
+    const { workspace, source } = target.copy;
+    await this.git(["fetch", "--quiet", source, "HEAD"], workspace);
+    const latest = (await this.git(["rev-parse", "FETCH_HEAD"], workspace)).trim();
+    const conflicts = (await this.hasWork(target.copy, base)) ? await this.carry(workspace, base, latest) : [];
+    if (conflicts.length === 0 && (await this.git(["rev-parse", "HEAD"], workspace)).trim() !== latest) await this.git(["checkout", "--quiet", "--detach", latest], workspace);
+    target.moved(latest);
+    return { base: latest, conflicts };
   }
 
   /**
@@ -1273,8 +1428,7 @@ export class BuildSession {
    * Conflicts stay marked in the files and in the index; nothing goes through the stash, which every
    * worktree of the project shares.
    */
-  private async carry(base: string, target: string): Promise<string[]> {
-    const { workspace } = this.deps;
+  private async carry(workspace: string, base: string, target: string): Promise<string[]> {
     await this.git(["reset", "--quiet", "--soft", base], workspace);
     await this.git(["add", "-A"], workspace);
     await this.git(["commit", "--quiet", "--no-verify", "--allow-empty", "-m", "construir: trabajo sin publicar"], workspace);
