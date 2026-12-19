@@ -5,6 +5,8 @@ const TOOL_STATUS: Record<BuildToolEvent["status"], string> = { running: "en cur
 /** One line for a run of the agent's actions: how many, how many files it edited, how many failed. */
 export function activitySummary(items: BuildChatMessage[]): string {
   const actions = items.filter((item) => item.tool?.name !== "cambios").length;
+  const changes = items.find((item) => item.tool?.name === "cambios");
+  if (actions === 0 && changes) return changes.text;
   const files = new Set(items.flatMap((item) => (item.tool?.name === "cambios" ? [] : (item.tool?.files ?? []))));
   const failed = items.filter((item) => item.tool?.status === "error").length;
   const parts = [`${actions} ${actions === 1 ? "acción" : "acciones"}`];

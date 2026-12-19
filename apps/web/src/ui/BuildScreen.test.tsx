@@ -146,6 +146,7 @@ describe("BuildScreen with sessions", () => {
       { id: 4, role: "assistant", text: "Arreglo el test.", at },
     ];
     expect(activitySummary(messages.slice(1, 3))).toBe("2 acciones · 1 archivo editado · 1 con error");
+    expect(activitySummary([tool(5, "2 archivos cambiados en esta sesión", { name: "cambios", status: "ok", files: ["a.ts", "b.ts"] })])).toBe("2 archivos cambiados en esta sesión");
     expect(groupThread(messages).map((entry) => entry.kind)).toEqual(["message", "activity", "message"]);
     const html = renderWith(withSessions(messages, { status: "idle", steps: [] }));
     expect(html).toContain("2 acciones · 1 archivo editado · 1 con error");
