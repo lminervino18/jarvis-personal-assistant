@@ -32,7 +32,7 @@ export function accountState(account: ClaudeAccountView): { text: string; exhaus
   const plan = account.plan ? (PLAN[account.plan] ?? account.plan) : undefined;
   const rest = resting(account);
   const status = !account.enabled
-    ? "Apagada"
+    ? "Desactivada"
     : rest?.reason === "quota"
       ? `Sin cuota · vuelve ${resetLabel(rest.until)}`
       : rest?.reason === "login"
@@ -95,11 +95,15 @@ function ClaudeMark({ on }: { on: boolean }) {
 
 type Linking = { step: "email"; email: string } | { step: "code"; url: string; code: string };
 
-/** Configuración's Claude accounts: tap one to put it first, switch each on or off, and link or unlink one. */
+/**
+ * Configuración's Claude accounts. Every account is the same card with the same three actions in the
+ * same places: prioritize it, switch it off or on, and unlink it (asked for again in place).
+ */
 export function ClaudeAccounts({ data, onChange }: { data: ClaudeAccountsData; onChange(next: ClaudeAccountsData): void }) {
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState<Linking | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const accounts = data.accounts;
   const chosen = accounts.find((account) => account.enabled)?.id;
   const enabledCount = accounts.filter((account) => account.enabled).length;
@@ -108,14 +112,26 @@ export function ClaudeAccounts({ data, onChange }: { data: ClaudeAccountsData; o
     if (busy) return;
     setBusy(true);
     setMessage(null);
+    setRemoving(null);
     const result = await work();
     if (result.ok) done?.(result.body);
     else setMessage((result.error && LINK_ERROR[result.error]) ?? failure);
     setBusy(false);
   };
 
-  const order = (next: { id: string; enabled: boolean }[]) =>
-    void run(() => call<ClaudeAccountsData>("/api/ai/claude/accounts", { ...json({ accounts: next }), method: "PUT" }), "No pude guardar el cambio.", onChange);
+  const order = (next: { id: string; enabled: boolean }[], saved: string) =>
+    void run(() => call<ClaudeAccountsData>("/api/ai/claude/accounts", { ...json({ accounts: next }), method: "PUT" }), "No pude guardar el cambio.", (body) => {
+      onChange(body);
+      setMessage(saved);
+    });
+
+  const prioritize = (account: ClaudeAccountView) => order(orderWithFirst(accounts, account.id), `Listo: JARVIS usa primero ${accountName(account)}.`);
+
+  const toggle = (account: ClaudeAccountView) =>
+    order(
+      accounts.map(({ id, enabled }) => ({ id, enabled: id === account.id ? !account.enabled : enabled })),
+      `${accountName(account)} quedó ${account.enabled ? "desactivada" : "activada"}.`,
+    );
 
   const start = (email: string) =>
     void run(() => call<{ url: string }>("/api/ai/claude/accounts/link", json(email.trim() ? { email: email.trim() } : {})), "No pude iniciar el login de Claude.", ({ url }) => setLinking({ step: "code", url, code: "" }));
@@ -135,8 +151,15 @@ export function ClaudeAccounts({ data, onChange }: { data: ClaudeAccountsData; o
   };
 
   const unlink = (account: ClaudeAccountView) => {
-    if (!confirm(`¿Desvincular ${accountName(account)} de JARVIS?`)) return;
-    void run(() => call<ClaudeAccountsData>(`/api/ai/claude/accounts/${account.id}`, { method: "DELETE" }), "No pude desvincular la cuenta.", onChange);
+    if (removing !== account.id) {
+      setRemoving(account.id);
+      setMessage(`Tocá «Confirmar» para quitar ${accountName(account)} de JARVIS.`);
+      return;
+    }
+    void run(() => call<ClaudeAccountsData>(`/api/ai/claude/accounts/${account.id}`, { method: "DELETE" }), "No pude quitar la cuenta.", (body) => {
+      onChange(body);
+      setMessage(`${accountName(account)} ya no está vinculada.`);
+    });
   };
 
   const note = accountsNote(accounts);
@@ -144,52 +167,55 @@ export function ClaudeAccounts({ data, onChange }: { data: ClaudeAccountsData; o
   return (
     <div className="ai-accounts">
       <span className="ai-limit-label">Cuentas</span>
-      <div className="ai-account-list" role="radiogroup" aria-label="Cuenta de Claude que usa JARVIS">
+      <ul className="ai-account-list" aria-label="Cuentas de Claude">
         {accounts.map((account) => {
           const state = accountState(account);
+          const name = accountName(account);
           const isChosen = account.id === chosen;
+          const original = account.id === ORIGINAL_ACCOUNT;
+          const confirming = removing === account.id;
           return (
-            <div key={account.id} className="ai-account-item">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isChosen}
-                className="ai-tile ai-tile-row"
-                data-provider="claude"
-                data-chosen={isChosen}
-                data-exhausted={state.exhausted}
-                disabled={busy}
-                onClick={() => !isChosen && order(orderWithFirst(accounts, account.id))}
-              >
+            <li key={account.id} className="ai-account-card" data-chosen={isChosen} data-enabled={account.enabled} data-exhausted={state.exhausted}>
+              <div className="ai-account-head">
                 <ClaudeMark on={account.enabled && !state.exhausted} />
                 <span className="ai-account-text">
-                  <span className="ai-tile-name">{accountName(account)}</span>
+                  <span className="ai-tile-name" title={name}>
+                    {name}
+                  </span>
                   <small className="ai-tile-state">{state.text}</small>
                 </span>
-                <span className="ai-tile-check" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="12" height="12">
-                    <path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z" />
-                  </svg>
-                </span>
-              </button>
-              <input
-                type="checkbox"
-                role="switch"
-                className="switch"
-                aria-label={`Prender ${accountName(account)}`}
-                checked={account.enabled}
-                disabled={busy || (account.enabled && enabledCount <= 1)}
-                onChange={(event) => order(accounts.map(({ id, enabled }) => ({ id, enabled: id === account.id ? event.target.checked : enabled })))}
-              />
-              {account.id !== ORIGINAL_ACCOUNT && (
-                <button type="button" className="ai-subtle-action ai-subtle-danger" disabled={busy} aria-label={`Desvincular ${accountName(account)}`} onClick={() => unlink(account)}>
-                  Quitar
+              </div>
+              <div className="ai-account-actions">
+                <button type="button" className="ai-account-action" aria-pressed={isChosen} aria-label={isChosen ? `${name}: priorizada` : `Priorizar ${name}`} disabled={busy || isChosen} onClick={() => prioritize(account)}>
+                  {isChosen ? "Priorizada" : "Priorizar"}
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  className="ai-account-action"
+                  aria-label={`${account.enabled ? "Desactivar" : "Activar"} ${name}`}
+                  title={account.enabled && enabledCount <= 1 ? "Es la única cuenta activa" : undefined}
+                  disabled={busy || (account.enabled && enabledCount <= 1)}
+                  onClick={() => toggle(account)}
+                >
+                  {account.enabled ? "Desactivar" : "Activar"}
+                </button>
+                <button
+                  type="button"
+                  className="ai-account-action"
+                  data-tone="danger"
+                  data-confirm={confirming}
+                  aria-label={confirming ? `Confirmar: quitar ${name}` : `Quitar ${name}`}
+                  title={original ? "La cuenta original no se quita desde acá" : undefined}
+                  disabled={busy || original}
+                  onClick={() => unlink(account)}
+                >
+                  {confirming ? "Confirmar" : "Quitar"}
+                </button>
+              </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
       {note && <p className="ai-priority-foot">{note}</p>}
 
       {!linking && (

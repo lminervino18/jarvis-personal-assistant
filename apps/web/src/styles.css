@@ -5407,28 +5407,109 @@ button.activity-head:focus-visible {
 .ai-account-list {
   display: grid;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.ai-account-item {
-  display: flex;
-  align-items: center;
+.ai-account-card {
+  --tone: #e89275;
+  display: grid;
   gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.04);
+  transition: border-color 0.16s ease, background 0.16s ease;
 }
 
-.ai-tile.ai-tile-row {
-  flex: 1;
-  min-width: 0;
+.ai-account-card[data-chosen="true"] {
+  border-color: color-mix(in srgb, var(--tone) 70%, transparent);
+  background: color-mix(in srgb, var(--tone) 10%, rgba(255, 255, 255, 0.04));
+}
+
+.ai-account-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 36px 10px 12px;
-  border-radius: var(--radius-md);
-  text-align: left;
+  min-width: 0;
 }
 
-.ai-tile-row .ai-logo {
+.ai-account-head .ai-logo {
   flex: none;
   border-radius: 11px;
+}
+
+.ai-account-card[data-enabled="false"] .ai-account-head {
+  opacity: 0.6;
+}
+
+.ai-account-card[data-chosen="true"] .ai-tile-state {
+  color: var(--tone);
+  font-weight: 600;
+}
+
+.ai-account-card[data-exhausted="true"] .ai-tile-state {
+  color: var(--orange);
+}
+
+.ai-account-actions {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-account-action {
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--label);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.ai-account-action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ai-account-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ai-account-action[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--tone) 60%, transparent);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone);
+  opacity: 1;
+}
+
+.ai-account-action[data-tone="danger"] {
+  color: var(--red);
+}
+
+.ai-account-action[data-confirm="true"] {
+  border-color: var(--red);
+  background: var(--red);
+  color: #fff;
+}
+
+@container (max-width: 280px) {
+  .ai-account-action {
+    padding: 6px 2px;
+    font-size: 12px;
+  }
 }
 
 .ai-account-text {
@@ -5442,12 +5523,6 @@ button.activity-head:focus-visible {
   font-size: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.ai-tile-row .ai-tile-check {
-  top: 50%;
-  right: 10px;
-  margin-top: -10px;
 }
 
 .ai-link-form {

@@ -7,16 +7,30 @@ const original: ClaudeAccountView = { id: "original", enabled: true, email: "own
 const team: ClaudeAccountView = { id: "aaaaaaaaaaaa", enabled: true, email: "team@example.test", plan: "team", org: "Example Org", inUse: true };
 
 describe("Claude accounts", () => {
-  it("shows every account as a tile with its plan, a switch, and Quitar only for linked ones", () => {
-    const html = renderToStaticMarkup(<ClaudeAccounts data={{ accounts: [team, original] }} onChange={() => {}} />);
+  it("gives every account the same card with the same three actions, whatever its state", () => {
+    const off = { ...original, id: "bbbbbbbbbbbb", email: "una.cuenta.con.un.nombre.muy.largo@example.test", enabled: false };
+    const html = renderToStaticMarkup(<ClaudeAccounts data={{ accounts: [team, original, off] }} onChange={() => {}} />);
     expect(html).toContain("team@example.test");
     expect(html).toContain("Team · En uso");
     expect(html).toContain("Pro · Disponible");
-    expect(html.match(/role="switch"/g)).toHaveLength(2);
-    expect(html.match(/>Quitar</g)).toHaveLength(1);
-    expect(html).toContain('data-chosen="true"');
+    expect(html).toContain("Pro · Desactivada");
+    const cards = html.match(/<li class="ai-account-card"[^]*?<\/li>/g) ?? [];
+    expect(cards).toHaveLength(3);
+    for (const card of cards) expect(card.match(/class="ai-account-action"/g)).toHaveLength(3);
+    expect(cards[0]).toMatch(/aria-pressed="true"[^>]*disabled=""[^>]*>Priorizada</);
+    expect(cards[0]).toContain(">Desactivar<");
+    expect(cards[1]).toMatch(/aria-pressed="false"[^>]*>Priorizar</);
+    expect(cards[1]).toMatch(/title="La cuenta original no se quita desde acá" disabled=""[^>]*>Quitar</);
+    expect(cards[2]).toContain(">Activar<");
+    expect(cards[2]).toMatch(/aria-label="Quitar una.cuenta[^"]*"[^>]*>Quitar</);
+    expect(html).not.toContain('role="switch"');
     expect(html).toContain("Agregar cuenta");
     expect(html).toContain("Si se queda sin cuota, pasa sola a owner@example.test.");
+  });
+
+  it("never lets the only active account be switched off", () => {
+    const html = renderToStaticMarkup(<ClaudeAccounts data={{ accounts: [team, { ...original, enabled: false }] }} onChange={() => {}} />);
+    expect(html).toMatch(/title="Es la única cuenta activa" disabled=""[^>]*>Desactivar</);
   });
 
   it("says when the chosen account rests and another one works in its place", () => {
@@ -35,7 +49,7 @@ describe("Claude accounts", () => {
 
   it("names the original account even before its email is known", () => {
     expect(accountName({ id: "original", enabled: true, inUse: true })).toBe("Cuenta original");
-    expect(accountState({ id: "original", enabled: false, inUse: false }).text).toBe("Apagada");
+    expect(accountState({ id: "original", enabled: false, inUse: false }).text).toBe("Desactivada");
     expect(accountsNote([{ id: "original", enabled: true, inUse: true }])).toBeUndefined();
   });
 });
