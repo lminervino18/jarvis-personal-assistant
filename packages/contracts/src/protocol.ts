@@ -199,21 +199,25 @@ export const BuildSessionId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
  */
 export const BuildListMessage = z.object({ type: z.literal("build.list"), sessions: z.boolean().optional(), sessionId: BuildSessionId.optional() });
 
-/** What the owner writes to a Construir session; without `sessionId` it goes to the latest one. */
+/**
+ * What the owner writes to a Construir session; without `sessionId` it goes to the latest one.
+ * `answerTo` is the question it answers: an answer to a question the owner already answered is dropped.
+ */
 export const BuildRequestMessage = z.object({
   type: z.literal("build.request"),
   text: z.string().trim().min(1).max(MAX_TEXT_CHARS),
   attachmentIds: z.array(z.uuid()).max(10).optional(),
   sessionId: BuildSessionId.optional(),
+  answerTo: z.number().int().positive().optional(),
 });
 
 /** Interrupts the turn a session is running; without `sessionId`, every session that is working. */
 export const BuildStopMessage = z.object({ type: z.literal("build.stop"), sessionId: BuildSessionId.optional() });
 
 /**
- * Manages Construir sessions: `create` (optional `name`, and `repo` for one of the owner's GitHub
- * repositories instead of JARVIS), `rename` (`sessionId`, `name`), `end` (stops it and archives its
- * copy) and `retry` (after an error). Closing a tab never reaches the server.
+ * Manages Construir sessions: `create` (optional `name`; a new session works on JARVIS, and `repo`
+ * only stays for clients from before 2026-12-19), `rename` (`sessionId`, `name`), `end` (stops it and
+ * archives its copy) and `retry` (after an error). Closing a tab never reaches the server.
  */
 export const BuildSessionMessage = z.object({
   type: z.literal("build.session"),
@@ -251,6 +255,8 @@ export const BuildChatMessage = z.object({
   files: z.array(z.string().max(200)).max(10).optional(),
   /** Answers the agent offers when it asks something; the owner may also write their own. */
   options: z.array(z.string().max(120)).max(4).optional(),
+  /** The owner may pick several of the `options`. */
+  multiple: z.boolean().optional(),
   tool: BuildToolEvent.optional(),
 });
 export type BuildChatMessage = z.infer<typeof BuildChatMessage>;

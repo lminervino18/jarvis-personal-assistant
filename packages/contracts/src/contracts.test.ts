@@ -63,6 +63,10 @@ describe("protocol", () => {
     expect(ServerMessage.safeParse({ type: "build.repos", seq: 2, repos: [{ repo: "owner/app", private: true }] }).success).toBe(true);
     const tool = { id: 3, role: "tool", text: "pnpm check", at: "2026-12-18T10:00:00Z", tool: { name: "Bash", status: "error", output: "1 failed" } };
     expect(ServerMessage.safeParse({ type: "build.update", seq: 1, sessionId: "main", messages: [tool], state: { status: "thinking", steps: [] } }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.request", text: "Azul, Rojo", sessionId: "main", answerTo: 7 }).success).toBe(true);
+    expect(ClientMessage.safeParse({ type: "build.request", text: "Azul", answerTo: 0 }).success).toBe(false);
+    const question = { id: 7, role: "assistant", text: "¿Qué colores?", at: "2026-12-19T10:00:00Z", options: ["Azul", "Rojo"], multiple: true };
+    expect(ServerMessage.safeParse({ type: "build.update", seq: 2, sessionId: "main", messages: [question], state: { status: "asking", steps: [] } }).success).toBe(true);
   });
 
   it("does not let the server emit client-owned states", () => {
