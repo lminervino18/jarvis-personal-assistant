@@ -1,4 +1,4 @@
-import { ProjectAction, ProjectBlockerKind, ProjectState, ProjectStepKind, PublishChannel, toolNames } from "@jarvis/contracts";
+import { ProjectAction, ProjectKind, ProjectState, ProjectStepState, TaskBlockerKind, toolNames } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
 import { glyphPath } from "./glyphs.js";
 import {
@@ -8,10 +8,9 @@ import {
   integrations,
   presentTool,
   projectActionPresentations,
+  projectKinds,
   projectStates,
-  projectSteps,
-  publishChannels,
-  runErrorLabel,
+  projectStepWords,
   sanitizeToolName,
   toolPresentations,
 } from "./registry.js";
@@ -64,20 +63,17 @@ describe("tool presentation registry", () => {
     expect(failureLabel(gmail, undefined)).toBe("No se pudo completar con Gmail");
   });
 
-  it("presents every project state, step, action and blocker with its own words and a drawn glyph", () => {
+  it("presents every project state, kind, step, action and blocker with its own words and a drawn glyph", () => {
     const states = ProjectState.options.map((state) => projectStates[state]);
     expect(new Set(states.map((state) => state.label)).size).toBe(states.length);
     expect(new Set(states.map((state) => state.glyph)).size).toBe(states.length);
-    for (const presentation of [...states, ...ProjectAction.options.map((action) => projectActionPresentations[action])]) expect(glyphPath(presentation.glyph)).toMatch(/^M/);
-    for (const kind of ProjectStepKind.options) expect(glyphPath(projectSteps[kind].glyph)).toMatch(/^M/);
-    for (const kind of ProjectBlockerKind.options) expect(blockerLabels[kind]).toBeTruthy();
-    for (const channel of PublishChannel.options) expect(publishChannels[channel]).toBeTruthy();
+    for (const presentation of [...states, ...ProjectAction.options.map((action) => projectActionPresentations[action]), ...ProjectKind.options.map((kind) => projectKinds[kind])]) expect(glyphPath(presentation.glyph)).toMatch(/^M/);
+    for (const state of ProjectStepState.options) expect(projectStepWords[state]).toBeTruthy();
+    for (const kind of TaskBlockerKind.options) expect(blockerLabels[kind]).toBeTruthy();
   });
 
-  it("reads the runner's error codes and falls back for a code it does not know", () => {
-    expect(runErrorLabel("timeout")).toBe("Se pasó del tiempo");
-    expect(runErrorLabel("lease_expired")).toBe("Se cortó el proceso");
-    expect(runErrorLabel("something_new")).toBe("Error");
-    expect(runErrorLabel(undefined)).toBe("Error");
+  it("offers no approving or rejecting in Proyectos", () => {
+    expect(Object.keys(projectActionPresentations).sort()).toEqual(["cancel", "resume", "retry", "stop"]);
+    expect(Object.values(projectActionPresentations).map((action) => action.label)).not.toContain("Aprobar");
   });
 });

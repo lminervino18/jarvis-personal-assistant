@@ -150,6 +150,20 @@ export class TaskService {
     return this.done(task.id, `La tarea #${ref} vuelve a trabajar con tu pedido.`);
   }
 
+  /**
+   * The owner's answer, typed in Proyectos, to the question or the confirmation a task waits on. It
+   * reaches the agents as his feedback, so the task goes on with his own words.
+   */
+  answer(taskId: string, text: string, now: Date): TaskOutcome {
+    const task = this.store.get(taskId);
+    if (!task) return { ok: false, code: "not_found", message: "La tarea no existe." };
+    const blocker = task.status === "awaiting_owner" ? task.blocker : undefined;
+    if (blocker?.kind !== "question" && blocker?.kind !== "approval") return this.invalid("Esa tarea no espera una respuesta ahora.");
+    const words = blocker.kind === "approval" ? `Sobre «${blocker.message}», el dueño respondió: ${text}` : text;
+    const outcome = this.feedback(task.ref, words, now);
+    return outcome.ok ? { ...outcome, message: "Listo: sigue con tu respuesta." } : outcome;
+  }
+
   control(ref: number, action: "pause" | "resume" | "cancel" | "retry", addBudgetUsd: number | undefined, now: Date): TaskOutcome {
     const task = this.store.getByRef(ref);
     if (!task) return this.notFound(ref);

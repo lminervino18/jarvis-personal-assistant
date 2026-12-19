@@ -1,4 +1,4 @@
-import type { ProjectAction, ProjectApproval, ProjectBlockerKind, ProjectFinding, ProjectState, ProjectStepKind, PublishChannel, ToolName } from "@jarvis/contracts";
+import type { ProjectAction, ProjectKind, ProjectState, ProjectStepState, TaskBlockerKind, ToolName } from "@jarvis/contracts";
 
 export type ToolCategory = "web" | "mail" | "messaging" | "files" | "media" | "agenda" | "memory" | "tasks" | "system";
 
@@ -26,6 +26,8 @@ export type GlyphName =
   | "code"
   | "search"
   | "upload"
+  | "download"
+  | "open"
   | "grid";
 
 /** A local logo under `public/logos` (a PNG) or a drawn glyph. Nothing is fetched from third parties. */
@@ -252,32 +254,33 @@ export interface StatePresentation {
   tone: Tone;
 }
 
-/** A project or step state always shows as a word, a glyph and a color together, never as color alone. */
+/** A project state always shows as a word, a glyph and a color together, never as color alone. */
 export const projectStates: Record<ProjectState, StatePresentation> = {
-  pending: { label: "Pendiente", glyph: "clock", tone: "gray" },
-  running: { label: "En ejecución", glyph: "play", tone: "cyan" },
-  completed: { label: "Completado", glyph: "check", tone: "green" },
-  blocked: { label: "Bloqueado", glyph: "pause", tone: "orange" },
-  failed: { label: "Fallido", glyph: "warning", tone: "red" },
+  pending: { label: "En espera", glyph: "clock", tone: "gray" },
+  running: { label: "En curso", glyph: "play", tone: "cyan" },
+  waiting: { label: "Te necesita", glyph: "bell", tone: "orange" },
+  paused: { label: "Detenido", glyph: "pause", tone: "blue" },
+  completed: { label: "Terminado", glyph: "check", tone: "green" },
+  failed: { label: "Falló", glyph: "warning", tone: "red" },
   cancelled: { label: "Cancelado", glyph: "cross", tone: "gray" },
 };
 
-export interface StepPresentation {
-  label: string;
-  /** Who does this kind of step. */
-  agent: string;
-  glyph: GlyphName;
-  /** The headings of the step's criteria and of its list of changes, for the kinds that have them. */
-  findings?: string;
-  changes?: string;
-}
+/** What each kind of project is called and the glyph of its tile. */
+export const projectKinds: Record<ProjectKind, { label: string; glyph: GlyphName }> = {
+  video: { label: "Video", glyph: "video" },
+  edit: { label: "Video editado", glyph: "video" },
+  page: { label: "Página", glyph: "globe" },
+  app: { label: "App", glyph: "grid" },
+  task: { label: "Trabajo", glyph: "list" },
+};
 
-export const projectSteps: Record<ProjectStepKind, StepPresentation> = {
-  plan: { label: "Planificar", agent: "Agente planificador", glyph: "list", findings: "Criterios de aceptación", changes: "Entregables previstos" },
-  execute: { label: "Ejecutar", agent: "Agente ejecutor", glyph: "code", changes: "Cambios" },
-  review: { label: "Revisar", agent: "Revisor independiente", glyph: "search", findings: "Criterios revisados", changes: "Pedidos del revisor" },
-  publish: { label: "Publicar", agent: "Publicación automática", glyph: "upload" },
-  build: { label: "Construir", agent: "Constructor de apps", glyph: "grid" },
+/** How a step reads to a screen reader; on screen its mark says it. */
+export const projectStepWords: Record<ProjectStepState, string> = {
+  done: "hecho",
+  current: "en curso",
+  next: "falta",
+  failed: "falló acá",
+  stopped: "se detuvo acá",
 };
 
 /** The buttons a project offers; the server decides which ones apply. */
@@ -285,59 +288,15 @@ export const projectActionPresentations: Record<ProjectAction, StatePresentation
   stop: { label: "Detener", glyph: "pause", tone: "orange" },
   resume: { label: "Reanudar", glyph: "play", tone: "cyan" },
   retry: { label: "Reintentar", glyph: "retry", tone: "blue" },
-  approve: { label: "Aprobar", glyph: "check", tone: "green" },
-  reject: { label: "Rechazar", glyph: "cross", tone: "orange" },
   cancel: { label: "Cancelar", glyph: "cross", tone: "red" },
 };
 
-/** The reviewer's verdict on one criterion. */
-export const findingStates: Record<NonNullable<ProjectFinding["status"]>, StatePresentation> = {
-  pass: { label: "Pasa", glyph: "check", tone: "green" },
-  fail: { label: "No pasa", glyph: "cross", tone: "red" },
-  unverified: { label: "Sin verificar", glyph: "warning", tone: "orange" },
-};
-
-export const approvalStates: Record<ProjectApproval["status"], StatePresentation> = {
-  pending: { label: "Esperando tu decisión", glyph: "clock", tone: "orange" },
-  approved: { label: "Aprobada", glyph: "check", tone: "green" },
-  rejected: { label: "Rechazada", glyph: "cross", tone: "gray" },
-};
-
-export const publishChannels: Record<PublishChannel, string> = {
-  jarvis: "Publicador de JARVIS (producción)",
-  pr: "GitHub · pull request",
-  main: "GitHub · rama base",
-  new: "GitHub y Vercel · proyecto nuevo",
-  app: "Servidor de apps",
-};
-
-/** Why a task waits for the owner, the same in its chat card and in Proyectos. */
-export const blockerLabels: Record<ProjectBlockerKind, string> = {
+/** Why a task waits for the owner, on its chat card. */
+export const blockerLabels: Record<TaskBlockerKind, string> = {
   question: "Pregunta",
   approval: "Pide tu aprobación",
   review_limit: "No pasó la revisión",
   budget: "Sin presupuesto",
   usage_limit: "Límite de uso de Claude",
   error: "Error",
-  paused: "La detuviste",
 };
-
-const RUN_ERRORS: Record<string, string> = {
-  unavailable: "Claude no estaba disponible",
-  timeout: "Se pasó del tiempo",
-  internal: "Falló el ejecutor",
-  invalid_output: "El informe no respetó el formato",
-  usage_limit: "Se agotó el uso del plan",
-  max_turns: "Se quedó sin turnos",
-  auth: "Credenciales inválidas",
-  model_policy: "Usó un modelo no permitido",
-  resume_failed: "No pudo retomar la sesión",
-  lease_expired: "Se cortó el proceso",
-  cancelled: "Se detuvo",
-  budget: "Sin presupuesto",
-};
-
-/** The runner's error code in words; an unknown code gets a generic line. */
-export function runErrorLabel(code: string | undefined): string {
-  return (code ? RUN_ERRORS[code] : undefined) ?? "Error";
-}

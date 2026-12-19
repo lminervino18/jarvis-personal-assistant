@@ -65,6 +65,7 @@ import { PendingTurnStore } from "./conversation/pending-turn-store.js";
 import { PendingTurnRecovery } from "./conversation/pending-turn-recovery.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
+import { registerProjectRoutes } from "./deliverables/project-routes.js";
 import { bearerToken, registerDeviceRoutes } from "./devices/device-gateway.js";
 import { ContactStore } from "./agenda/contacts-store.js";
 import { registerContactRoutes } from "./agenda/contacts-routes.js";
@@ -119,7 +120,6 @@ import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
 import { registerTaskRoutes } from "./tasks/task-routes.js";
-import { registerProjectRoutes } from "./tasks/project-routes.js";
 import { TaskService, type TaskOutcome } from "./tasks/task-service.js";
 import { TaskStore } from "./tasks/task-store.js";
 import { WorkLayout } from "./tasks/workspace.js";
@@ -703,7 +703,11 @@ const app = await buildApp({
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
-    if (tasks && workDb) registerProjectRoutes(instance, helpers, { service: tasks, store: new TaskStore(workDb), ...(services.apps ? { apps: services.apps } : {}) });
+    const taskStore = workDb ? new TaskStore(workDb) : undefined;
+    registerProjectRoutes(instance, helpers, {
+      sources: { videos, edits, ...(pages ? { pages } : {}), ...(services.apps ? { apps: services.apps } : {}), ...(taskStore ? { tasks: taskStore } : {}) },
+      ...(tasks && taskStore ? { tasks: { service: tasks, store: taskStore } } : {}),
+    });
     registerAttachmentRoutes(instance, helpers, attachments, voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined);
     registerWelcomeRoutes(instance, helpers, { welcome, transfers, transfersDir });
     const transferRoutes = registerTransferRoutes(instance, helpers, {
