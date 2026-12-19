@@ -91,7 +91,7 @@ export function BuildTabs({ sessions, current, hidden, online, panelId, onSelect
   const overflow = useOverflow(strip, shown.length);
 
   useEffect(() => {
-    if (current) tabs.current.get(current)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (current) tabs.current.get(current)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
     setMenu(null);
   }, [current]);
 
@@ -119,9 +119,11 @@ export function BuildTabs({ sessions, current, hidden, online, panelId, onSelect
   const toggleMenu = (anchor: HTMLElement) => {
     if (menu) return setMenu(null);
     const box = row.current?.getBoundingClientRect();
+    const lane = strip.current?.getBoundingClientRect();
     const at = anchor.getBoundingClientRect();
+    const start = box && lane ? lane.left - box.left : MENU_EDGE;
     const width = box?.width ?? MENU_WIDTH;
-    const left = Math.max(MENU_EDGE, Math.min(at.right - (box?.left ?? 0) - MENU_WIDTH, width - MENU_WIDTH - MENU_EDGE));
+    const left = Math.max(start, Math.min(at.right - (box?.left ?? 0) - MENU_WIDTH, width - MENU_WIDTH - MENU_EDGE));
     setClosedOpen(false);
     setMenu({ left, confirm: false });
   };
