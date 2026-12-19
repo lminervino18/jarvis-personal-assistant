@@ -3173,6 +3173,8 @@ span.product-image {
   border-radius: 20px 20px 6px 20px;
   background: linear-gradient(180deg, #3d9bff, #0a7aff);
   color: #fff;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .build-reply {
