@@ -7,10 +7,10 @@ import { CalendarIcon, GearIcon, GlobeIcon, HammerIcon, ProjectsIcon, TransferIc
 export type Section = "jarvis" | "agenda" | "transfers" | "publications" | "projects" | "build" | "settings";
 
 const SECTIONS: { id: Exclude<Section, "jarvis">; label: string; icon: ReactNode }[] = [
-  { id: "agenda", label: "Agenda", icon: <CalendarIcon /> },
+  { id: "projects", label: "Proyectos", icon: <ProjectsIcon /> },
   { id: "transfers", label: "Archivos", icon: <TransferIcon /> },
   { id: "publications", label: "Creaciones", icon: <GlobeIcon /> },
-  { id: "projects", label: "Proyectos", icon: <ProjectsIcon /> },
+  { id: "agenda", label: "Agenda", icon: <CalendarIcon /> },
   { id: "build", label: "Construir", icon: <HammerIcon /> },
   { id: "settings", label: "Configuración", icon: <GearIcon /> },
 ];
@@ -33,7 +33,7 @@ export function SectionNav({ current, state, label, online, getLevels, onSelect 
           <Core state={state} label={label} getLevels={getLevels} />
         </span>
         <span className="title-text">
-          <strong>Jarvis</strong>
+          <strong>JARVIS</strong>
           <span className="brand-status" data-state={state} data-online={online}>
             {online ? label : "Sin conexión"}
           </span>
