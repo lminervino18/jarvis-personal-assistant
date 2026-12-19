@@ -1107,11 +1107,12 @@ export class BuildSession {
     return `Listo, la barra está al día.${this.live && !this.spoke ? UNANSWERED : ""}`;
   }
 
-  /** The `preguntar` tool: the question with the answers the owner can tap, one or several; the owner hears about it unless looking at the session. */
+  /** The `preguntar` tool: the question with the answers the owner can tap, one or several; the owner hears once per turn about its questions unless looking at the session. */
   ask(question: string, options: string[], multiple = false): string {
+    const first = !this.asked;
     this.asked = true;
     this.deps.store.post("assistant", question.trim(), this.now(), { options: options.map((option) => option.trim()), ...(multiple ? { multiple } : {}) });
-    this.deps.store.notify("question", this.now());
+    if (first) this.deps.store.notify("question", this.now());
     return ASKED;
   }
 
@@ -1130,8 +1131,8 @@ export class BuildSession {
       const options = item.options.map((option) => option.label.trim().slice(0, 120));
       this.deps.store.post("assistant", text, now, { options, ...(item.multiSelect ? { multiple: true } : {}) });
     }
+    if (!this.asked) this.deps.store.notify("question", now);
     this.asked = true;
-    this.deps.store.notify("question", now);
     return ASKED_BUILTIN;
   }
 

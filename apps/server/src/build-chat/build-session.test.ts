@@ -304,6 +304,7 @@ describe("Construir as a conversation", () => {
     expect(new BuildChatService(env.chats, env.tasks, env.at).view().messages.at(-1)).toMatchObject({ options: ["Agenda", "Chat", "Construir"], multiple: true });
     env.session.ask("¿De qué color?", ["Azul", "Rojo"]);
     expect(env.store.messages().at(-1)?.multiple).toBeUndefined();
+    expect(env.chats.notices(0).map((notice) => notice.kind)).toEqual(["question"]);
   });
 
   it("takes an answer once, however many times the owner taps it", () => {
