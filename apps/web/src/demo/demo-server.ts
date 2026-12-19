@@ -1,5 +1,6 @@
-import type { BuildChatMessage, BuildChatState, BuildProject, BuildSessionSummary, BuildToolEvent, Card, ClientMessage, HistoryItem, OutgoingServerMessage } from "@jarvis/contracts";
+import type { Card, ClientMessage, HistoryItem, OutgoingServerMessage } from "@jarvis/contracts";
 import { activityScenario, type ActivityScenario, type ScriptedChange } from "./activity-scenarios.js";
+import { DemoBuild } from "./demo-build.js";
 import type { Transport, TransportFactory, TransportHandlers } from "../protocol/client.js";
 
 const TIME_ZONE = "America/Argentina/Buenos_Aires";
@@ -99,41 +100,6 @@ const DEMO_TASK_CARDS: Card[] = [
   },
 ];
 
-function buildChat(now: Date): { sessionId: string; sessions: BuildSessionSummary[]; projects: BuildProject[]; messages: BuildChatMessage[]; state: BuildChatState } {
-  const at = now.toISOString();
-  const tool = (id: number, text: string, event: BuildToolEvent): BuildChatMessage => ({ id, role: "tool", text, at, tool: event });
-  return {
-    sessionId: "clima",
-    sessions: [
-      { id: "clima", name: "Tarjeta del clima", project: "jarvis", status: "working", activity: "Corriendo los chequeos…", work: true, createdAt: at, updatedAt: at },
-      { id: "dudas", name: "Preguntas", project: "jarvis", status: "idle", work: false, createdAt: at, updatedAt: at },
-      { id: "voz", name: "Llamadas", project: "jarvis", status: "asking", work: true, createdAt: at, updatedAt: at },
-      { id: "web", name: "Portada", project: "gh-demo-portfolio", projectName: "demo/portfolio", status: "idle", work: false, createdAt: at, updatedAt: at },
-    ],
-    projects: [{ id: "jarvis", name: "JARVIS" }],
-    messages: [
-      { id: 1, role: "owner", text: "Agregá un botón para repetir la última respuesta", at },
-      { id: 2, role: "assistant", text: "Listo: ahora cada respuesta tiene un botón para escucharla de nuevo. Ya está publicado.", at },
-      { id: 3, role: "owner", text: "Que las tarjetas del clima muestren la sensación térmica", at },
-      { id: 4, role: "assistant", text: "Entendí: sumo la sensación térmica a la tarjeta del clima. Leo cómo se arma, la agrego, corro los chequeos y lo hago revisar.", at },
-      tool(5, "Lee apps/web/src/cards/WeatherCard.tsx", { name: "Read", status: "ok" }),
-      tool(6, "Edita apps/web/src/cards/WeatherCard.tsx", { name: "Edit", status: "ok", files: ["apps/web/src/cards/WeatherCard.tsx"] }),
-      tool(7, "Corre los chequeos: Lint, tipos y tests", { name: "Bash", status: "running", input: "pnpm check" }),
-    ],
-    state: {
-      status: "working",
-      work: true,
-      activity: "Corriendo los chequeos…",
-      steps: [
-        { text: "Leer cómo se arma la tarjeta del clima", status: "completed" },
-        { text: "Corriendo los chequeos", status: "in_progress" },
-        { text: "Revisar con el revisor", status: "pending" },
-        { text: "Publicar", status: "pending" },
-      ],
-    },
-  };
-}
-
 const STRESS_TEXT = [
   "Esta es una respuesta larga para probar la lectura: tiene **negritas**, _itálicas_, una lista y código.",
   "",
@@ -223,11 +189,14 @@ export class DemoServer {
   private conversation = uuid(1000);
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly openCalls = new Map<string, { turnId: string; tool: string; version: number }>();
+  private readonly build: DemoBuild;
 
   constructor(
     private readonly handlers: TransportHandlers,
     private readonly options: DemoOptions,
-  ) {}
+  ) {
+    this.build = new DemoBuild(() => this.now(), (message) => this.emit(message), (step, action) => this.later(step, action));
+  }
 
   open(): void {
     this.handlers.open();
@@ -257,15 +226,16 @@ export class DemoServer {
         this.emit({ type: "state", state: "idle" });
         break;
       case "build.list":
-        this.emit({ type: "build.chat", ...buildChat(this.now()) });
-        break;
-      case "build.repos":
-        this.emit({ type: "build.repos", repos: [{ repo: "demo/portfolio", private: false }, { repo: "demo/tienda", private: true }] });
+        this.build.list(message.sessionId);
         break;
       case "build.request":
+        this.build.request(message);
+        break;
       case "build.stop":
+        this.build.stop(message.sessionId);
+        break;
       case "build.session":
-        this.emit({ type: "notice", level: "info", code: "build_updated", message: "Modo demo: el pedido no se envía a ningún agente." });
+        this.build.session(message);
         break;
       case "ping":
         this.emit({ type: "pong", t: message.t });
