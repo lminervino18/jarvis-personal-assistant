@@ -53,6 +53,7 @@ const toWire = (message: BuildMessage): BuildChatMessage => ({
   at: message.createdAt,
   ...(message.files ? { files: message.files.names } : {}),
   ...(message.options ? { options: message.options } : {}),
+  ...(message.multiple ? { multiple: true } : {}),
   ...(message.tool ? { tool: message.tool } : {}),
 });
 
@@ -111,12 +112,13 @@ export class BuildChatService {
   /**
    * Stores what the owner wrote in a session, the latest one on JARVIS when none is given; answers the
    * session it went to. The same text again while the agent has not read the first one (a double tap
-   * on an answer) is kept once.
+   * on an answer) is kept once, and an answer to a question the owner already answered is dropped.
    */
-  request(text: string, files?: BuildMessage["files"], sessionId?: string): string {
+  request(text: string, files?: BuildMessage["files"], sessionId?: string, answerTo?: number): string {
     const now = this.now();
     const target = this.target(sessionId, true) ?? this.chats.create({}, now);
     const store = this.chats.session(target);
+    if (answerTo !== undefined && store.answered(answerTo)) return target;
     if (store.state().status === "error") this.resume(store);
     const unread = store.pending().findLast((message) => message.role === "owner");
     if (!files && unread && !unread.files && unread.text === text) return target;

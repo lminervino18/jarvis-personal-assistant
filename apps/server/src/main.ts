@@ -798,10 +798,10 @@ const app = await buildApp({
           changes: (sessionId, legacy, rev) => buildChat.changes(sessionId, legacy, rev),
           revision: () => buildChat.revision(),
           watch: (listener) => buildWatch.subscribe(listener),
-          request: (text, attachmentIds, sessionId) => {
+          request: (text, attachmentIds, sessionId, answerTo) => {
             const files = attachmentIds?.length && config.tasks ? saveBuildFiles(attachments, config.tasks.workDir, attachmentIds) : undefined;
             const lost = attachmentIds?.length && !files ? "\n\n(El dueño intentó mandar archivos pero no llegaron al servidor del constructor: decile que los mande de nuevo.)" : "";
-            return buildChat.request(`${text}${lost}`, files, sessionId);
+            return buildChat.request(`${text}${lost}`, files, sessionId, answerTo);
           },
           stop: (sessionId) => buildChat.stop(sessionId),
           session: (action) => buildChat.session(action),

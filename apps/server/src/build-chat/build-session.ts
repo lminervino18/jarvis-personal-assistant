@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool, type CanUseTool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { OPS_ACTIONS, type OpsSpool } from "../ops/server-ops.js";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES } from "../publisher/spool.js";
@@ -96,10 +96,26 @@ const NO_INSTRUCTIONS = "Las instrucciones del repositorio no dicen cómo entran
 const AskInput = z.object({
   pregunta: z.string().min(1).max(600).describe("La pregunta, corta y en palabras para Lorenzo"),
   opciones: z.array(z.string().min(1).max(120)).min(2).max(4).describe("De 2 a 4 respuestas posibles, cada una de pocas palabras"),
+  varias: z.boolean().optional().describe("true si Lorenzo puede elegir varias opciones a la vez"),
 });
 const ASK_DESCRIPTION =
-  "Le pregunta algo a Lorenzo con 2 a 4 respuestas que él toca con un dedo (también puede escribir otra). Usala solo cuando algo es ambiguo de verdad y la respuesta cambia lo que vas a construir. Después de llamarla terminá el turno: su respuesta te llega como el próximo mensaje.";
+  "Le pregunta algo a Lorenzo con 2 a 4 respuestas que él toca con un dedo (también puede escribir otra); con varias: true puede elegir más de una. Usala solo cuando algo es ambiguo de verdad y la respuesta cambia lo que vas a construir. Después de llamarla terminá el turno: su respuesta te llega como el próximo mensaje.";
 const ASKED = "Lorenzo ya ve la pregunta con las opciones. Terminá el turno ya, sin repetirla ni agregar nada (si tenés que devolver una respuesta final, dejala vacía): lo que conteste te llega como el próximo mensaje.";
+const AskUserQuestionInput = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string().min(1),
+        header: z.string().optional(),
+        options: z.array(z.object({ label: z.string().min(1), description: z.string().optional() })).min(1).max(4),
+        multiSelect: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(4),
+});
+const ASKED_BUILTIN = `En Construir, AskUserQuestion no espera la respuesta dentro de este turno: ${ASKED}`;
+const BAD_QUESTION = "La pregunta no llegó a Lorenzo porque no tiene el formato esperado: usá mcp__jarvis__preguntar con la pregunta y de 2 a 4 opciones.";
 const FRESH_SESSION = "[Aviso del sistema] Esta sesión es nueva: arriba está lo último de la conversación, incluido lo que trabajó otro motor. Si había un trabajo a medias, revisá los cambios que ya hay en el código antes de seguir.";
 const UNANSWERED = " Todavía no le escribiste nada a Lorenzo en este turno: antes de seguir, contale en el chat qué entendiste y cómo lo vas a encarar, en pocas líneas y sin nada técnico.";
 const MUTABLE_SERVER_ACTIONS = new Set(["reiniciar", "limpiar-disco", "limpieza", "volver-atras"]);
@@ -720,7 +736,7 @@ export class BuildSession {
       invoke: async (raw) => {
         const parsed = AskInput.safeParse(raw);
         if (!parsed.success) return codexText("Pregunta inválida: hacen falta de 2 a 4 opciones cortas.", false);
-        return codexText(this.ask(parsed.data.pregunta, parsed.data.opciones));
+        return codexText(this.ask(parsed.data.pregunta, parsed.data.opciones, parsed.data.varias));
       },
     };
     const publish: AgentDynamicTool = {
@@ -977,7 +993,7 @@ export class BuildSession {
       async (input) => text(await this.serverOperation(input)),
       { alwaysLoad: true },
     );
-    const ask = tool("preguntar", ASK_DESCRIPTION, AskInput.shape, async (input) => text(this.ask(input.pregunta, input.opciones)), { alwaysLoad: true });
+    const ask = tool("preguntar", ASK_DESCRIPTION, AskInput.shape, async (input) => text(this.ask(input.pregunta, input.opciones, input.varias)), { alwaysLoad: true });
     return {
       cwd: this.deps.workspace,
       env: accountEnv(this.deps.env, this.deps.accounts?.configDir(this.account)),
@@ -986,7 +1002,7 @@ export class BuildSession {
       ...(resume ? { resume } : {}),
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
-      canUseTool: allowEverything,
+      canUseTool: this.permissions,
       sandbox: { enabled: false },
       systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place(), this.deps.repo) },
       settingSources: ["project"],
@@ -1051,13 +1067,39 @@ export class BuildSession {
     return `Listo, la barra está al día.${this.live && !this.spoke ? UNANSWERED : ""}`;
   }
 
-  /** The `preguntar` tool: the question with the answers the owner can tap; the owner hears about it unless looking at the session. */
-  ask(question: string, options: string[]): string {
+  /** The `preguntar` tool: the question with the answers the owner can tap, one or several; the owner hears about it unless looking at the session. */
+  ask(question: string, options: string[], multiple = false): string {
     this.asked = true;
-    this.deps.store.post("assistant", question.trim(), this.now(), { options: options.map((option) => option.trim()) });
+    this.deps.store.post("assistant", question.trim(), this.now(), { options: options.map((option) => option.trim()), ...(multiple ? { multiple } : {}) });
     this.deps.store.notify("question", this.now());
     return ASKED;
   }
+
+  /**
+   * Claude Code's own `AskUserQuestion`, which would otherwise wait for a dialog nobody sees: each of
+   * its questions reaches the owner like `preguntar` does, with the options' descriptions under it, and
+   * the call is refused with the note to end the turn, since the answer arrives as the next message.
+   */
+  askUserQuestion(input: Record<string, unknown>): string {
+    const parsed = AskUserQuestionInput.safeParse(input);
+    if (!parsed.success) return BAD_QUESTION;
+    const now = this.now();
+    for (const item of parsed.data.questions) {
+      const hints = item.options.filter((option) => option.description?.trim()).map((option) => `- **${option.label.trim()}**: ${option.description!.trim()}`);
+      const text = hints.length ? `${item.question.trim()}\n\n${hints.join("\n")}` : item.question.trim();
+      const options = item.options.map((option) => option.label.trim().slice(0, 120));
+      this.deps.store.post("assistant", text, now, { options, ...(item.multiSelect ? { multiple: true } : {}) });
+    }
+    this.asked = true;
+    this.deps.store.notify("question", now);
+    return ASKED_BUILTIN;
+  }
+
+  /** What a Claude turn may do: everything (`allowEverything`), with Claude Code's own questions shown in Construir. */
+  readonly permissions: CanUseTool = async (tool, input, options) => {
+    if (tool === "AskUserQuestion") return { behavior: "deny", message: this.askUserQuestion(input) };
+    return allowEverything(tool, input, options);
+  };
 
   /**
    * The `publicar` tool: one session of the project at a time turns its change into a reviewed-and-ready

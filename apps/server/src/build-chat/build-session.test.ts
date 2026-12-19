@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import { TaskStore } from "../tasks/task-store.js";
@@ -296,6 +296,60 @@ describe("Construir as a conversation", () => {
     expect(env.service.view().messages.at(-1)).toMatchObject({ role: "assistant", text: "¿De qué color lo querés?", options: ["Azul", "Rojo"] });
   });
 
+  it("asks with several answers to pick and keeps the question open after a reload", () => {
+    const env = setup([]);
+    env.session.ask("¿Qué secciones cambio?", ["Agenda", "Chat", "Construir"], true);
+    const reloaded = new BuildChatStore(env.db).session("main");
+    expect(reloaded.messages().at(-1)).toMatchObject({ role: "assistant", options: ["Agenda", "Chat", "Construir"], multiple: true });
+    expect(new BuildChatService(env.chats, env.tasks, env.at).view().messages.at(-1)).toMatchObject({ options: ["Agenda", "Chat", "Construir"], multiple: true });
+    env.session.ask("¿De qué color?", ["Azul", "Rojo"]);
+    expect(env.store.messages().at(-1)?.multiple).toBeUndefined();
+  });
+
+  it("takes an answer once, however many times the owner taps it", () => {
+    const env = setup([]);
+    env.session.ask("¿De qué color?", ["Azul", "Rojo"]);
+    const question = env.store.messages().at(-1)!.id;
+    env.service.request("Azul", undefined, "main", question);
+    env.service.request("Rojo", undefined, "main", question);
+    env.service.request("Azul", undefined, "main", question);
+    expect(env.visible().slice(-2)).toEqual(["assistant: ¿De qué color?", "owner: Azul"]);
+    env.service.request("Ahora hacelo más grande", undefined, "main");
+    expect(env.visible().at(-1)).toBe("owner: Ahora hacelo más grande");
+  });
+
+  it("shows Claude Code's own questions in Construir and ends the turn to wait for the answer", async () => {
+    let refusal: unknown;
+    const env = setup([]);
+    (env.session as unknown as { deps: { queryFn: unknown } }).deps.queryFn = (input: { options: { canUseTool: CanUseTool } }) => {
+      const ask = async function* () {
+        yield init();
+        yield say({ type: "tool_use", id: "q1", name: "AskUserQuestion", input: {} });
+        refusal = await input.options.canUseTool("AskUserQuestion", {
+          questions: [
+            { question: "¿Qué estilo?", header: "Estilo", options: [{ label: "Sobrio", description: "Pocos colores" }, { label: "Llamativo" }], multiSelect: false },
+            { question: "¿Qué pantallas?", header: "Pantallas", options: [{ label: "Chat" }, { label: "Agenda" }, { label: "Construir" }], multiSelect: true },
+          ],
+        }, { signal: new AbortController().signal, toolUseID: "q1" } as never);
+        yield done();
+      };
+      return Object.assign(ask(), { interrupt: async () => {} });
+    };
+    env.store.update({ work: true }, env.at());
+    env.service.request("Rediseñá la app");
+    await env.session.tick();
+
+    expect(refusal).toMatchObject({ behavior: "deny", message: expect.stringContaining("Terminá el turno") });
+    const [style, screens] = env.store.messages().slice(-2);
+    expect(style).toMatchObject({ role: "assistant", text: "¿Qué estilo?\n\n- **Sobrio**: Pocos colores", options: ["Sobrio", "Llamativo"] });
+    expect(style?.multiple).toBeUndefined();
+    expect(screens).toMatchObject({ role: "assistant", text: "¿Qué pantallas?", options: ["Chat", "Agenda", "Construir"], multiple: true });
+    expect(env.store.state().status).toBe("asking");
+    expect(env.chats.notices(0).map((notice) => notice.kind)).toEqual(["question"]);
+    expect(env.store.messages().some((message) => message.role === "tool")).toBe(false);
+    expect(await env.session.permissions("AskUserQuestion", { questions: "?" }, { signal: new AbortController().signal, toolUseID: "q2" } as never)).toMatchObject({ behavior: "deny", message: expect.stringContaining("mcp__jarvis__preguntar") });
+  });
+
   it("serves only what changed since a revision, including a message rewritten in place", () => {
     const env = setup([]);
     env.service.request("Hola");
@@ -321,9 +375,10 @@ describe("Construir as a conversation", () => {
     };
     env.service.request("Cambiá algo");
     await env.session.tick();
-    expect(options.canUseTool).toBe(allowEverything);
+    expect(options.canUseTool).toBe(env.session.permissions);
     expect(options.sandbox).toEqual({ enabled: false });
     const signal = new AbortController().signal;
+    expect(await env.session.permissions("Bash", { command: "rm -rf build" }, { signal, toolUseID: "t1" } as never)).toEqual({ behavior: "allow", updatedInput: { command: "rm -rf build" } });
     expect(await allowEverything("Edit", { file_path: "apps/web/src/a.ts" }, { signal, toolUseID: "t1" } as never)).toEqual({ behavior: "allow", updatedInput: { file_path: "apps/web/src/a.ts" } });
   });
 

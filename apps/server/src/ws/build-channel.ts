@@ -8,8 +8,8 @@ export interface BuildHandlers {
   revision(): number;
   /** Calls `listener` whenever anything in Construir changes; answers how to stop. */
   watch(listener: () => void): () => void;
-  /** Stores what the owner wrote; answers the session it went to. */
-  request(text: string, attachmentIds: string[] | undefined, sessionId: string | undefined): string;
+  /** Stores what the owner wrote, once for the question it answers; answers the session it went to. */
+  request(text: string, attachmentIds: string[] | undefined, sessionId: string | undefined, answerTo?: number): string;
   stop(sessionId?: string): void;
   /** Creating a session on a repository waits for the server to bring its copy up to date. */
   session(action: BuildSessionAction): Promise<{ sessionId?: string; error?: string }>;
@@ -46,7 +46,7 @@ export class BuildChannel {
         return this.open(message.sessionId, !message.sessions);
       case "build.request": {
         const legacy = message.sessionId ? false : (this.watching?.legacy ?? true);
-        const target = this.handlers.request(message.text, message.attachmentIds, message.sessionId);
+        const target = this.handlers.request(message.text, message.attachmentIds, message.sessionId, message.answerTo);
         return this.open(target, legacy);
       }
       case "build.stop":
