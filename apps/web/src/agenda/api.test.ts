@@ -4,7 +4,7 @@ import { fetchCalendar, weekDays, weekLabel, weekStart, type CalendarEntry } fro
 afterEach(() => vi.unstubAllGlobals());
 
 const local = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute);
-const event = (title: string, start: Date, end: Date | null = null): CalendarEntry => ({ id: title, title, startUtc: start.toISOString(), endUtc: end?.toISOString() ?? null, allDay: false, location: null });
+const event = (title: string, start: Date, end: Date | null = null): CalendarEntry => ({ id: title, title, startUtc: start.toISOString(), endUtc: end?.toISOString() ?? null, allDay: false, location: null, timezone: "America/Argentina/Buenos_Aires", notes: null, rrule: null });
 
 describe("agenda week", () => {
   it("loads the week from the agenda route and says when it could not", async () => {

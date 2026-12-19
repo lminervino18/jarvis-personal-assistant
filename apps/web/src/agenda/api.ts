@@ -5,6 +5,10 @@ export interface CalendarEntry {
   endUtc: string | null;
   allDay: boolean;
   location: string | null;
+  /** The zone the event was set in; all-day dates are read in it. */
+  timezone: string;
+  notes: string | null;
+  rrule: string | null;
 }
 
 /** The agenda between two instants; null when the server could not be reached. */
