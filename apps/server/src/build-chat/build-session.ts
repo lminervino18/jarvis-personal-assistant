@@ -1084,7 +1084,7 @@ export class BuildSession {
     const now = this.now();
     const repo = this.deps.repo;
     const target = repo ? { target: { kind: "github" as const, repo: repo.repo, base: repo.base, branch: repo.branch } } : {};
-    const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: repo?.project ?? BUILD_PROJECT, source: BUILD_CHAT_SOURCE, budgetUsd: 0, ...target }, now);
+    const task = tasks.create({ title: input.commitTitle.trim(), request: input.summary, project: repo?.project ?? BUILD_PROJECT, source: BUILD_CHAT_SOURCE, kind: "internal", budgetUsd: 0, ...target }, now);
     const folder = layout.paths(task.id).runner;
     mkdirSync(folder, { recursive: true });
     const diffPath = join(folder, "publish.patch");

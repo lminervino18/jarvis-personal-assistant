@@ -425,7 +425,7 @@ describe("Construir as a conversation", () => {
 
     const taskId = env.store.state().shipTaskId!;
     const task = env.tasks.require(taskId);
-    expect(task).toMatchObject({ status: "ready", project: "jarvis", source: "build-chat", report: { commitTitle: "feat(web): add a repeat button" } });
+    expect(task).toMatchObject({ status: "ready", project: "jarvis", source: "build-chat", kind: "internal", report: { commitTitle: "feat(web): add a repeat button" } });
     expect(readFileSync(task.evidence!.diffPath, "utf8")).toBe("diff --git a/a b/a\n");
     expect(env.tasks.readyToPublish().map((ready) => ready.id)).toEqual([taskId]);
 

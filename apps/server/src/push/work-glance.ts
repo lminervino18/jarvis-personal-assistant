@@ -2,7 +2,6 @@ import type { EditCard, EditStatus, TaskPhase, TaskStatus, VideoCard, VideoStatu
 import { AppStore, type App, type AppStatus } from "../apps/app-store.js";
 import type { Db } from "../db/database.js";
 import { EditStore } from "../edits/edit-store.js";
-import { BUILD_CHAT_SOURCE, BUILD_PROJECT } from "../publisher/spool.js";
 import { TaskStore, type Task } from "../tasks/task-store.js";
 import { VideoStore } from "../videos/video-store.js";
 
@@ -100,7 +99,7 @@ const APP_STAGES: Partial<Record<AppStatus, [string, WorkActivityContent["state"
 /** The processes working now, and those that ended in the last minutes, newest first. */
 export function workItems(sources: WorkSources, now: Date): WorkItem[] {
   const items = [
-    ...(sources.tasks?.list("all", SCAN).filter((task) => task.project !== BUILD_PROJECT && task.source !== BUILD_CHAT_SOURCE).map(taskItem) ?? []),
+    ...(sources.tasks?.list("all", SCAN).filter((task) => task.kind === "deliverable").map(taskItem) ?? []),
     ...(sources.videos?.list(SCAN).flatMap((video) => videoItem(sources.videos!.card(video.id), video.createdAt, video.updatedAt)) ?? []),
     ...(sources.edits?.list(SCAN).flatMap((edit) => editItem(sources.edits!.card(edit.id), edit.createdAt, edit.updatedAt)) ?? []),
     ...(sources.apps?.list(SCAN).flatMap(appItem) ?? []),

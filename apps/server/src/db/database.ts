@@ -63,6 +63,7 @@ import { sql as buildFilesSql } from "./work-migrations/009-build-files.js";
 import { sql as buildLiveSql } from "./work-migrations/010-build-live.js";
 import { sql as buildSessionsSql } from "./work-migrations/011-build-sessions.js";
 import { sql as buildReposSql } from "./work-migrations/012-build-repos.js";
+import { sql as taskKindSql } from "./work-migrations/013-task-kind.js";
 
 export type Db = Database.Database;
 
@@ -143,6 +144,7 @@ export const workMigrations: Migration[] = [
   { version: 10, name: "build-live", sql: buildLiveSql },
   { version: 11, name: "build-sessions", sql: buildSessionsSql },
   { version: 12, name: "build-repos", sql: buildReposSql },
+  { version: 13, name: "task-kind", sql: taskKindSql },
 ];
 
 /**

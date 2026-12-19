@@ -35,7 +35,7 @@ const log = {
 };
 const runner = new TaskRunner({ store, layout, backend, limits: defaultRunnerLimits, log, timezone: "America/Argentina/Buenos_Aires" });
 
-const created = service.create(CONTROLLED_TASK, new Date());
+const created = service.create({ ...CONTROLLED_TASK, kind: "internal" }, new Date());
 if (!created.ok) throw new Error(created.message);
 const startedAt = Date.now();
 await runner.runUntilIdle();

@@ -3,6 +3,12 @@ import type { PublicationStatus, TaskBlocker, TaskPhase, TaskStatus, TaskTarget 
 import type { Db } from "../db/database.js";
 import type { ExecutionReport, ReviewResult, TaskEvidence, TaskSpec } from "./schemas.js";
 
+/**
+ * A deliverable is something the owner asked JARVIS to produce and follows in Proyectos. Internal
+ * work (Construir's publications, changes to JARVIS itself, synthetic demos) never shows there.
+ */
+export type TaskKind = "deliverable" | "internal";
+
 interface TaskRow {
   id: string;
   ref: number;
@@ -11,6 +17,7 @@ interface TaskRow {
   project: string | null;
   source: string;
   external_ref: string | null;
+  kind: TaskKind;
   status: TaskStatus;
   phase: TaskPhase | null;
   paused: number;
@@ -43,6 +50,7 @@ export interface Task {
   project?: string;
   source: string;
   externalRef?: string;
+  kind: TaskKind;
   status: TaskStatus;
   phase: TaskPhase | null;
   paused: boolean;
@@ -185,6 +193,8 @@ export interface NewTask {
   project?: string;
   source?: string;
   externalRef?: string;
+  /** Decided by whoever creates the task; nothing guesses it later from titles. */
+  kind: TaskKind;
   budgetUsd: number;
   attachmentIds?: string[];
   target?: TaskTarget;
@@ -234,6 +244,7 @@ function toTask(row: TaskRow): Task {
     project: row.project ?? undefined,
     source: row.source,
     externalRef: row.external_ref ?? undefined,
+    kind: row.kind,
     status: row.status,
     phase: row.phase,
     paused: row.paused === 1,
@@ -307,10 +318,10 @@ export class TaskStore {
         const ref = (this.db.prepare("SELECT COALESCE(MAX(ref), 0) + 1 AS next FROM tasks").get() as { next: number }).next;
         this.db
           .prepare(
-            `INSERT INTO tasks (id, ref, title, request, project, source, external_ref, status, phase, budget_usd, created_at, updated_at, target_json)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', 'plan', ?, ?, ?, ?)`,
+            `INSERT INTO tasks (id, ref, title, request, project, source, external_ref, kind, status, phase, budget_usd, created_at, updated_at, target_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'plan', ?, ?, ?, ?)`,
           )
-          .run(id, ref, input.title, input.request, input.project ?? null, source, input.externalRef ?? null, input.budgetUsd, at, at, input.target ? JSON.stringify(input.target) : null);
+          .run(id, ref, input.title, input.request, input.project ?? null, source, input.externalRef ?? null, input.kind, input.budgetUsd, at, at, input.target ? JSON.stringify(input.target) : null);
         for (const attachmentId of input.attachmentIds ?? []) {
           this.db.prepare("UPDATE task_attachments SET task_id = ? WHERE id = ? AND task_id IS NULL").run(id, attachmentId);
         }
@@ -353,9 +364,9 @@ export class TaskStore {
     return rows.map(toTask);
   }
 
-  /** The latest tasks not archived and not from `excludedSource`, most recently updated first. */
-  listExcept(excludedSource: string, limit: number): Task[] {
-    const rows = this.db.prepare("SELECT * FROM tasks WHERE source != ? AND archived_at IS NULL ORDER BY updated_at DESC LIMIT ?").all(excludedSource, limit) as TaskRow[];
+  /** The latest deliverables not archived, most recently updated first. */
+  listDeliverables(limit: number): Task[] {
+    const rows = this.db.prepare("SELECT * FROM tasks WHERE kind = 'deliverable' AND archived_at IS NULL ORDER BY updated_at DESC LIMIT ?").all(limit) as TaskRow[];
     return rows.map(toTask);
   }
 

@@ -27,7 +27,7 @@ async function setup() {
   const app = Fastify();
   registerProjectRoutes(app, { requireOwner: (request) => request.headers["x-owner"] === "yes" }, { service, store });
   await app.ready();
-  const task = store.create({ title: "Informe de ventas", request: "un pedido sintético", budgetUsd: 5 }, NOW);
+  const task = store.create({ title: "Informe de ventas", request: "un pedido sintético", kind: "deliverable", budgetUsd: 5 }, NOW);
   const list = async () => (await app.inject({ method: "GET", url: "/api/projects", headers: owner })).json<ProjectsView>();
   const act = (id: string, action: string, payload?: object) => app.inject({ method: "POST", url: `/api/projects/tasks/${id}/${action}`, headers: owner, ...(payload ? { payload } : {}) });
   return { app, store, task, list, act };
@@ -42,8 +42,8 @@ describe("project routes", () => {
 
   it("lists delegated tasks but not Construir's own publications or archived tasks, and answers 304 while nothing changed", async () => {
     const { app, store, task, list } = await setup();
-    store.create({ title: "Publicación de Construir", request: "x", project: "jarvis", source: BUILD_CHAT_SOURCE, budgetUsd: 0 }, NOW);
-    const archived = store.create({ title: "Vieja", request: "x", budgetUsd: 5 }, NOW);
+    store.create({ title: "Publicación de Construir", request: "x", project: "jarvis", source: BUILD_CHAT_SOURCE, kind: "internal", budgetUsd: 0 }, NOW);
+    const archived = store.create({ title: "Vieja", request: "x", kind: "deliverable", budgetUsd: 5 }, NOW);
     store.archive(archived.id, NOW);
     const view = await list();
     expect(view).toMatchObject({ runnerOnline: false, projects: [{ title: "Informe de ventas", state: "pending" }] });
@@ -128,7 +128,7 @@ describe("project routes", () => {
     expect((await list()).projects[0]?.actions).toEqual([]);
     expect((await act(task.id, "cancel")).statusCode).toBe(409);
 
-    const failed = store.create({ title: "Otra", request: "x", budgetUsd: 5 }, NOW);
+    const failed = store.create({ title: "Otra", request: "x", kind: "deliverable", budgetUsd: 5 }, NOW);
     store.update(failed.id, { status: "failed", blocker: { kind: "error", message: "x" }, finishedAt: NOW.toISOString() }, NOW);
     expect((await act(failed.id, "cancel")).statusCode).toBe(409);
     expect(store.require(failed.id).status).toBe("failed");

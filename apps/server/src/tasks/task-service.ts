@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
-import type { Attachment, Publication, Task, TaskPatch, TaskStore } from "./task-store.js";
+import type { Attachment, Publication, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
 import { safeFileName } from "./workspace.js";
 
@@ -102,14 +102,16 @@ export class TaskService {
     return this.store.attachments(task.id);
   }
 
-  create(input: { title: string; request: string; project?: string; target?: TaskTarget; attachmentIds?: string[] }, now: Date): TaskOutcome {
+  /** A task the owner asked for is a deliverable unless it changes JARVIS itself or the caller says it is internal. */
+  create(input: { title: string; request: string; project?: string; target?: TaskTarget; attachmentIds?: string[]; kind?: TaskKind }, now: Date): TaskOutcome {
     if (input.project && !this.layout.hasProject(input.project)) {
       return { ok: false, code: "not_found", message: `No existe el proyecto "${input.project}". Usá task_projects para ver los disponibles.` };
     }
     const ids = input.attachmentIds ?? [];
     const unbound = this.store.unboundAttachments(ids);
     if (unbound.length !== ids.length) return { ok: false, code: "invalid_input", message: "Algún adjunto no existe o ya pertenece a otra tarea." };
-    const task = this.store.create({ ...input, budgetUsd: this.options.defaultBudgetUsd }, now);
+    const kind = input.kind ?? (input.project === BUILD_PROJECT ? "internal" : "deliverable");
+    const task = this.store.create({ ...input, kind, budgetUsd: this.options.defaultBudgetUsd }, now);
     const note = this.runnerAlive(now) ? "" : " El ejecutor de agentes no está activo: va a empezar cuando arranque.";
     return { ok: true, task, message: `Tarea #${task.ref} en cola.${note}` };
   }

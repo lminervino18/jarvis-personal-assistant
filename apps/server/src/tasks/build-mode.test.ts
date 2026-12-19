@@ -36,7 +36,7 @@ function setup(options: { project?: boolean; spool?: boolean } = {}) {
   const now = new Date("2026-11-22T12:00:00Z");
 
   const readyBuild = (text = "Agregá un saludo en el README", source = "build-chat") => {
-    const task = store.create({ title: text, request: text, project: BUILD_PROJECT, source, budgetUsd: 0 }, now);
+    const task = store.create({ title: text, request: text, project: BUILD_PROJECT, source, kind: "internal", budgetUsd: 0 }, now);
     const outcome = { task };
     const runnerDir = layout.paths(outcome.task.id).runner;
     mkdirSync(runnerDir, { recursive: true });
@@ -91,7 +91,7 @@ describe("build mode", () => {
     expect(service.publish(first.id, now).ok).toBe(true);
     expect(service.publish(second.id, now)).toMatchObject({ ok: false, message: expect.stringContaining("en curso") });
 
-    const other = store.create({ title: "otra", request: "otra", budgetUsd: 5 }, now);
+    const other = store.create({ title: "otra", request: "otra", kind: "deliverable", budgetUsd: 5 }, now);
     expect(service.publish(other.id, now)).toMatchObject({ ok: false, message: expect.stringContaining("JARVIS") });
   });
 

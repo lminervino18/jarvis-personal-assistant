@@ -1,7 +1,7 @@
 import type { Project, ProjectAction, ProjectAttempt, ProjectFile, ProjectLink, ProjectState, ProjectStep, ProjectStepKind, ProjectsView, PublishChannel, TaskPhase } from "@jarvis/contracts";
 import type { AppCardData } from "../apps/app-service.js";
 import type { App } from "../apps/app-store.js";
-import { BUILD_CHAT_SOURCE, BUILD_PROJECT } from "../publisher/spool.js";
+import { BUILD_PROJECT } from "../publisher/spool.js";
 import type { TaskSpec } from "./schemas.js";
 import { RESUMABLE_BLOCKERS } from "./task-service.js";
 import type { Publication, Task, TaskApproval, TaskEventRecord, TaskRunRecord, TaskStore } from "./task-store.js";
@@ -38,7 +38,7 @@ const text = (value: string) => value.slice(0, MAX_TEXT);
 
 /** The projects the owner follows in Proyectos: delegated tasks (not Construir's own publications) and apps not taken down. */
 export function projectsView(store: TaskStore, apps: AppSource | undefined, runnerOnline: boolean): ProjectsView {
-  const tasks = store.listExcept(BUILD_CHAT_SOURCE, TASK_LIMIT).map((task) =>
+  const tasks = store.listDeliverables(TASK_LIMIT).map((task) =>
     taskProject({ task, runs: store.runs(task.id), events: store.history(task.id, EVENT_SCAN), approvals: store.approvals(task.id), publications: store.publications(task.id) }),
   );
   const built = apps ? apps.list(APP_LIMIT).filter((app) => app.status !== "stopping" && app.status !== "stopped").map((app) => appProject(app, apps.card(app))) : [];

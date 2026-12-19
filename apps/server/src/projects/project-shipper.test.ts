@@ -51,6 +51,7 @@ function task(target: Task["target"]): Task {
     title: "Agregar la feature",
     request: "Agregá la feature",
     source: "manual",
+    kind: "deliverable",
     status: "ready",
     phase: null,
     paused: false,

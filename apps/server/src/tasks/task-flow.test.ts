@@ -419,8 +419,8 @@ describe("task tools and the untrusted-content policy", () => {
 
   it("returns the same task when an external source ingests the same reference twice", () => {
     const env = setup();
-    const first = env.store.create({ title: "Ticket 42", request: "pedido desde la app de la empresa", source: "company", externalRef: "42", budgetUsd: 5 }, env.clock.now);
-    const again = env.store.create({ title: "Ticket 42", request: "pedido desde la app de la empresa", source: "company", externalRef: "42", budgetUsd: 5 }, env.clock.now);
+    const first = env.store.create({ title: "Ticket 42", request: "pedido desde la app de la empresa", source: "company", externalRef: "42", kind: "deliverable", budgetUsd: 5 }, env.clock.now);
+    const again = env.store.create({ title: "Ticket 42", request: "pedido desde la app de la empresa", source: "company", externalRef: "42", kind: "deliverable", budgetUsd: 5 }, env.clock.now);
     expect(again.id).toBe(first.id);
     expect(env.service.list("all", 10)).toHaveLength(1);
   });

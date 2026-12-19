@@ -8,7 +8,7 @@ const NOW = new Date("2026-12-15T12:00:00Z");
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
 function task(overrides: Partial<Task>): Task {
-  return { id: "t1", title: "Arreglar el formulario", status: "running", phase: "execute", createdAt: minutesAgo(5), updatedAt: minutesAgo(1), ...overrides } as Task;
+  return { id: "t1", title: "Arreglar el formulario", kind: "deliverable", status: "running", phase: "execute", createdAt: minutesAgo(5), updatedAt: minutesAgo(1), ...overrides } as Task;
 }
 
 function app(overrides: Partial<App>): App {
@@ -46,8 +46,8 @@ describe("workItems", () => {
     expect(items.find((item) => item.kind === "app")?.content).toEqual({ stage: "Construyendo", state: "working", done: 1, total: 3, symbol: "square.grid.2x2", link: "/creaciones" });
   });
 
-  it("leaves out Construir's own tasks, which have their activity", () => {
-    expect(workItems(sources({ tasks: [task({ project: "jarvis" })] }), NOW)).toEqual([]);
+  it("leaves out internal tasks such as Construir's publications, which have their own activity", () => {
+    expect(workItems(sources({ tasks: [task({ kind: "internal" })] }), NOW)).toEqual([]);
   });
 
   it("keeps a finished process for a few minutes so its activity shows the end", () => {
