@@ -159,7 +159,7 @@ Inside the runner container:
 
   No agent is involved, and the owner gets a chat message and a push when each publication ends.
 - Since 2026-12-18 (owner's decision) projects do not stop to wait for approvals by default. The executor reports in `approvalsNeeded` only a decision the owner asked to review, with his words in `ownerAsked`. The runner stops the task with an `approval` blocker only when those words are really in his request or his feedback (`ownerAsked` in `tasks/task-runner.ts`, at least 12 characters); the blocker names the action and quotes him. Any other reported action is recorded as an `external_action` event and the task goes on to review. Publishing the result never needs one: it is automatic.
-- The other ways a task waits for the owner, each with its reason on the card and in Proyectos: a planner question it cannot work around (`question`), an executor that could not advance at all or a reviewer that cannot verify or finish without access or information (`question`), the review limit after the fix rounds (`review_limit`), and an error a retry will not fix (`error`).
+- The other ways a task waits for the owner, each with its reason on the card and in Proyectos (where a question or a confirmation is answered in words): a planner question it cannot work around (`question`), an executor that could not advance at all or a reviewer that cannot verify or finish without access or information (`question`), the review limit after the fix rounds (`review_limit`), and an error a retry will not fix (`error`).
 - The decision is recorded once (`task_approvals`), by a tap, never by the model. It reaches the executor as a system-written note.
 - An approved external action is still executed by the owner, from the instructions the agent leaves. Invoices (ARCA) are not tasks: they keep their own explicit OK in the chat.
 
@@ -173,28 +173,36 @@ Inside the runner container:
 
 ## Proyectos
 
-Implemented and tested with fixtures (2026-12-18).
+Implemented and tested with fixtures (2026-12-19).
 
-The «Proyectos» section (`/proyectos`, also where a task's Live Activity opens) follows the multi-step work JARVIS runs in the background: delegated tasks and apps that are not taken down. Construir's own sessions, and the tasks it creates to publish them, stay in Construir; archived tasks are left out.
+The «Proyectos» section (`/proyectos`, also where a task's Live Activity opens) shows what the owner asked JARVIS to make: narrated videos, edits of his footage, pages, apps that are not taken down, and delegated jobs that produce something for him. JARVIS's own maintenance, Construir sessions and their publications, the demo tasks and archived tasks stay out. AI videos, images and downloads are single results that land in Creaciones, so they are not projects either.
 
-`GET /api/projects` (owner only, `tasks/project-routes.ts`) builds every project from `work.db` alone (`tasks/project-view.ts`). Nothing is estimated and nothing depends on the clock:
+**What counts as a deliverable.** Every task has a `kind`, `deliverable` or `internal`, decided by whoever creates it (`NewTask.kind`, required) and never guessed later from its title:
 
-- Each recorded run is an attempt. Consecutive runs of one phase, until one succeeds, form one step (plan, execute, review); publications form the publish step.
-- The steps ahead are the runner's fixed pipeline from the phase it is in, so the list only grows when the work really takes another round: changes asked by the reviewer, an approval, a new plan.
-- Since 2026-12-18 every event the runner writes names its run (`data.run`), and the planner's outcome event keeps the plan it wrote. So each step says how it ended, and a replaced plan stays visible in its own step. Older events only appear in the history.
-- Step details come from the stored plan, the latest report and review (criteria with evidence, commands run, deliverables, changed files, the diff) and the runs' error codes. An app shows the builder's own step list and its publication.
+- `TaskService.create` makes a task internal when it works on JARVIS itself (`project: "jarvis"`), and a deliverable otherwise: the chat's `task_create`, a new site or a repository of the owner.
+- Construir's publications (`build-session.ts`) and `scripts/agent-demo.ts` create internal tasks.
+- Work migration 013 added the column and marked as internal only the rows with clear evidence: source `build-chat` or `build`, or project `jarvis` or `facturacion-demo`. Nothing was deleted.
 
-States are Pendiente, En ejecución, Completado, Bloqueado, Fallido and Cancelado, each with a word, a glyph and a tone from the shared registry (`apps/web/src/activity/registry.ts`).
+**What the server builds.** `GET /api/projects` (owner only, `deliverables/project-routes.ts`) builds every project from what each source stored (`deliverables/projects-view.ts`), with no model call and nothing estimated: no percentages, no invented steps. Each project has a name, one short sentence of what it is doing, its steps (done, current, next, failed or stopped), a state and its results:
 
-Actions go through `POST /api/projects/tasks/:id/:action`, which checks again what the task allows (`projectActions`):
+| Source | Steps | Results |
+| --- | --- | --- |
+| Narrated video (`videos`) | Preparar el guion, Grabar la voz, Armar el video, Revisar el video, from the pipeline's status; a failed one marks the stage its progress had reached (`VIDEO_STAGE_STARTS`) | Ver video, Descargar; while a new version is made, Ver la versión anterior |
+| Edit (`video_edits`) | Mirar el material, Planear la edición, Preparar las tomas, Editar el video, Revisar el video (`EDIT_STAGE_STARTS`) | Ver video (the light copy) |
+| Page (`pages`) | Escribir la página, Publicarla; a failed change keeps the page finished and says the previous version is still online | Abrir página |
+| App (`apps`, work.db) | Construir y revisar la app, Publicarla; the builder's checklist is only counted in the sentence | Abrir app and its role links |
+| Delivered task (`tasks`, kind deliverable) | Planear el trabajo, Hacer el trabajo, Revisar el resultado, and Publicar el resultado when it publishes (`tasks/task-project.ts`) | Ver resultado (its first deliverable), Abrir el sitio or Ver en GitHub once published |
+
+States are En espera, En curso, Te necesita, Detenido, Terminado, Falló and Cancelado, each with a word, a glyph and a tone from the shared registry (`apps/web/src/activity/registry.ts`). The screen groups them in «En curso» (what needs the owner first), «No se completaron» (failed or cancelled) and «Terminados»; a failed project never sits among the finished ones, and a finished one shows only its sentence and its results.
+
+**What the owner can do.** Only delegated tasks take actions, through `POST /api/projects/tasks/:id/:action`, which checks again what the task allows (`projectActions`) and refuses internal tasks:
 
 - **Detener** pauses a queued or running task; the run in progress is aborted by its heartbeat and keeps its session. **Reanudar** undoes it.
-- **Reintentar** is offered only for a failed task, or one blocked by an error, the review limit, the budget or the usage limit. It requeues the same phase and keeps the plan, the reports and the work done. A task that already has a publication is never published again by itself. A retry never skips a question or an approval.
-- **Aprobar** and **Rechazar** answer the approval a task waits on through `TaskService.decide`, the same path as a tap on the chat's task card. The screen sends the approval's id and the server refuses it unless the task still waits on that one, so a stale screen cannot approve a newer request.
-- **Cancelar** asks for a confirmation and cancels a task that is queued, running or waiting on the owner (`task_control` cancel). A finished task (ready, accepted, failed or cancelled) does not offer it.
-- A question is still answered in the chat: the project shows **Abrir el chat**.
+- **Reintentar** is offered for a failed task, or one waiting after an error, the review limit, the budget or the usage limit. It requeues the same phase and keeps the plan, the reports and the work done. A task that already has a publication is never published again by itself.
+- **Cancelar** asks for a confirmation and is offered only for a stopped task or one waiting on the owner.
+- There are no Aprobar or Rechazar buttons. A question the planner, the executor or the reviewer cannot work around, or a confirmation the owner himself asked for (see «Approvals and external effects»), shows as a question with a box to answer it. `POST /api/projects/tasks/:id/answer` passes his words to `TaskService.answer`, which queues them as his feedback (a confirmation's answer names what it was about), and the task goes on. The pending approval row stays as it was; the chat card can still answer it.
 
-The screen asks every 5 s while something is pending or running and every 30 s otherwise, only while the page is visible, and at once when it becomes visible again or the connection comes back. An unchanged list answers 304. It polls instead of receiving pushes because the runner writes `work.db` from another process, so the server would have to poll it anyway.
+The screen asks every 8 s only while something is queued or running and the page is visible, and otherwise only when it becomes visible again or the connection comes back. An unchanged list answers 304. It polls instead of receiving pushes because the runner writes `work.db` from another process, so the server would have to poll it anyway.
 
 ## Future company integration
 
@@ -301,6 +309,6 @@ A task's installed dependencies take most of its folder (about 1 GB for JARVIS i
 - How much of the plan a real task uses is unknown; only the controlled task was measured. `task_runs.plan_utilization` over the first real tasks answers it.
 - The plan reserve reads each window's usage from a field the CLI sends but does not document. If a release drops it, the reserve falls back to the documented warning levels, which the server sets.
 - Approved external actions are executed by the owner; there is no connector yet.
-- The chat card shows the latest state; the history and every step are in Proyectos. Approvals are answered from either; questions only from the chat.
+- The chat card shows the latest state and every action; Proyectos shows the steps and results in plain words and answers questions and confirmations in words, without approve or reject buttons.
 - Task workspaces are not backed up, only `work.db`. Export accepted deliverables you want to keep.
 - One runner process is assumed. Two runners would still not duplicate a run, but recovery on start would interrupt the other runner's active runs.
