@@ -12,7 +12,7 @@ import { dbToGain, duckingGains, fadeEdges, MIX_RATE, mixInto, rmsDb, speechLeve
 import { saveToTransfers } from "../transfers/transfer-output.js";
 import { editInTransfers } from "./edit-files.js";
 import { FORMATS, type EditPlan } from "./edit-plan.js";
-import type { EditResult, EditSource, EditStore, EditVersion, VideoEdit } from "./edit-store.js";
+import { EDIT_STAGE_STARTS, type EditResult, type EditSource, type EditStore, type EditVersion, type VideoEdit } from "./edit-store.js";
 import type { Asset, Material } from "./material.js";
 import { blackStretches, faststart, finalEncode, frameAt, indexFirst, levelFix, levelOk, logoCopy, loudness, normalizeFile, pcm, relevel, repairsFor, pictureProxy, previewCopy, stillProxy, voiceFilters, type Run } from "./media.js";
 import { planEdit, type PlannerDeps } from "./planner.js";
@@ -107,19 +107,19 @@ export class EditPipeline {
     const started = Date.now();
     try {
       const material = await this.material(edit, version, root, scratch);
-      if (!this.advance(version, "plan", 0.2)) return;
+      if (!this.advance(version, "plan", EDIT_STAGE_STARTS.plan)) return;
       const plan = version.plan ?? (await this.plan(edit, version, material, scratch));
       store.savePlan(edit.id, version.version, plan, this.now());
-      if (!this.advance(version, "prepare", 0.3)) return;
+      if (!this.advance(version, "prepare", EDIT_STAGE_STARTS.prepare)) return;
       await this.faces(plan, material);
       const resolved = resolvePlan(plan, material);
       writeFileSync(join(work, "timeline.json"), JSON.stringify(resolved.timeline));
       writeFileSync(join(work, "subtitles.srt"), resolved.srt);
       await this.pictures(version, resolved, material, plan, work);
       await this.mix(resolved, material, join(work, "mix.wav"), scratch);
-      if (!this.advance(version, "render", 0.47)) return;
+      if (!this.advance(version, "render", EDIT_STAGE_STARTS.render)) return;
       await this.render(version, resolved, work, scratch);
-      if (!this.advance(version, "verify", 0.86)) return;
+      if (!this.advance(version, "verify", EDIT_STAGE_STARTS.verify)) return;
       const final = join(work, "final.mp4");
       await finalEncode(this.deps.run, { picture: join(work, "render.mov"), mix: join(work, "mix.wav"), fps: plan.fps }, final);
       const checks = await this.settle(final, work, resolved, plan, material, edit, version);
@@ -283,7 +283,7 @@ export class EditPipeline {
       const out = join(work, part.file);
       if (part.still) await stillProxy(this.deps.run, { file: asset.file, look: part.look, width, height, fit: part.fit }, out);
       else await pictureProxy(this.deps.run, { file: asset.file, from: part.from, to: part.to, speed: part.speed, look: part.look, hdr: asset.hdr, width, height, fps: plan.fps, fit: part.fit }, out);
-      if (!this.advance(version, "prepare", 0.3 + (0.14 * (index + 1)) / resolved.pictures.length)) throw new Error("cancelled");
+      if (!this.advance(version, "prepare", EDIT_STAGE_STARTS.prepare + (0.14 * (index + 1)) / resolved.pictures.length)) throw new Error("cancelled");
     }
     const logo = resolved.timeline.brand.logo;
     const logoAsset = plan.brand.logo ? material.assets.find((asset) => asset.id === plan.brand.logo) : undefined;
@@ -338,7 +338,7 @@ export class EditPipeline {
         onProgress: (progress) => {
           if (progress - last < 0.03) return;
           last = progress;
-          this.advance(version, "render", 0.47 + progress * 0.38);
+          this.advance(version, "render", EDIT_STAGE_STARTS.render + progress * 0.38);
         },
         shouldStop: () => !this.deps.store.isWorking(version.editId, version.version),
       });

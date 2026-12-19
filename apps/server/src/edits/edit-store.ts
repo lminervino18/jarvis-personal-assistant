@@ -4,6 +4,8 @@ import type { Db } from "../db/database.js";
 import { EditPlan, FORMATS } from "./edit-plan.js";
 
 export const MAX_EDIT_ATTEMPTS = 2;
+/** Where each working stage starts in a version's progress, so a version that failed still says which stage it reached. */
+export const EDIT_STAGE_STARTS = { analyze: 0, plan: 0.2, prepare: 0.3, render: 0.47, verify: 0.86 } as const;
 const WORKING: readonly EditStatus[] = ["analyze", "plan", "prepare", "render", "verify"];
 
 /** A file of the material: where it comes from and what the owner called it. */

@@ -12,7 +12,7 @@ import type { Narrator } from "./narrator.js";
 import { formatDuration, versionDir } from "./video-paths.js";
 import { checkVideo, fastStart, lightVersion, thumbnail, type Exec } from "./video-qa.js";
 import { renderVideo, serveFolder } from "./video-render.js";
-import type { VideoFiles, VideoStore, VideoUsage, VideoVersion } from "./video-store.js";
+import { VIDEO_STAGE_STARTS, type VideoFiles, type VideoStore, type VideoUsage, type VideoVersion } from "./video-store.js";
 
 export const LEASE_MS = 10 * 60_000;
 const RENDER_TIMEOUT_MS = 20 * 60_000;
@@ -67,10 +67,10 @@ export class VideoPipeline {
       const timeline = this.timeline(version, dir, narrated.segments, introduce);
       this.deps.store.saveTimeline(videoId, version.version, timeline, this.now());
       writeFileSync(join(dir, "timeline.json"), JSON.stringify(timeline));
-      if (!this.advance(version, "render", 0.4)) return;
+      if (!this.advance(version, "render", VIDEO_STAGE_STARTS.render)) return;
       const raw = join(dir, "render.mp4");
       await this.render(version, dir, timeline, raw);
-      if (!this.advance(version, "verify", 0.88)) return;
+      if (!this.advance(version, "verify", VIDEO_STAGE_STARTS.verify)) return;
       const files = await this.finishFiles(version, dir, timeline, raw);
       const transcripts = await this.transcripts(narrated.segments, dir);
       const qa = await checkVideo({ exec: this.deps.exec, file: join(dir, "final.mp4"), timeline, ...(transcripts ? { transcripts } : {}) });
@@ -154,7 +154,7 @@ export class VideoPipeline {
         onProgress: (progress) => {
           if (progress - last < 0.05) return;
           last = progress;
-          this.advance(version, "render", 0.4 + progress * 0.45);
+          this.advance(version, "render", VIDEO_STAGE_STARTS.render + progress * 0.45);
         },
         shouldStop: () => !this.deps.store.isWorking(version.videoId, version.version),
       });

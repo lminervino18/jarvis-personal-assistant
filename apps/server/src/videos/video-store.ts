@@ -4,6 +4,8 @@ import type { VideoTimeline } from "@jarvis/video/timeline";
 import type { Db } from "../db/database.js";
 
 export const MAX_RENDER_ATTEMPTS = 2;
+/** Where each working stage starts in a version's progress, so a version that failed still says which stage it reached. */
+export const VIDEO_STAGE_STARTS = { voice: 0, render: 0.4, verify: 0.88 } as const;
 const WORKING: readonly VideoStatus[] = ["voice", "render", "verify"];
 const TERMINAL: readonly VideoStatus[] = ["ready", "failed", "cancelled"];
 
