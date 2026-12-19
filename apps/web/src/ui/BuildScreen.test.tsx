@@ -3,8 +3,9 @@ import type { BuildChatMessage, BuildChatState, BuildSessionSummary } from "@jar
 import { describe, expect, it } from "vitest";
 import type { BuildChat } from "../conversation/session.js";
 import { activitySummary, groupThread } from "./BuildActivity.js";
-import { BuildProjectPicker, matchRepos, typedRepo } from "./BuildProjectPicker.js";
+import { answerText, answersOnTap, openQuestions, togglePick } from "./BuildQuestion.js";
 import { BuildScreen, buildProgress, buildStatusLine } from "./BuildScreen.js";
+import { BuildTabs, sessionBusy } from "./BuildTabs.js";
 import { appendDictation } from "./dictation.js";
 
 const idle: BuildChatState = { status: "idle", steps: [] };
@@ -53,7 +54,8 @@ describe("BuildScreen as a conversation", () => {
     const owner = { id: 1, role: "owner" as const, text: "Cambiá el botón", at: "2026-12-07T09:59:00Z" };
     const asked = render({ chat: { sessions: [], projects: [], messages: [owner, question], state: idle } });
     expect(asked).toContain('class="tone-pill build-option"');
-    expect(asked).toContain(">Azul</button>");
+    expect(asked).toMatch(/aria-pressed="false"[^>]*>Azul<\/button>/);
+    expect(asked).not.toContain("Responder");
     expect(asked).toContain("O contestá con tus palabras");
 
     const answered = render({ chat: { sessions: [], projects: [], messages: [owner, question, { id: 3, role: "owner", text: "Azul", at: "2026-12-07T10:01:00Z" }], state: idle } });
@@ -77,6 +79,29 @@ describe("BuildScreen as a conversation", () => {
     expect(html).not.toContain("ver cambios");
   });
 
+  it("lets the owner pick several answers and send them once, and restores an open question from the messages alone", () => {
+    const owner = { id: 1, role: "owner" as const, text: "Rediseñá la app", at: "2026-12-07T09:59:00Z" };
+    const screens = { id: 2, role: "assistant" as const, text: "¿Qué pantallas?", at: "2026-12-07T10:00:00Z", options: ["Chat", "Agenda", "Construir"], multiple: true };
+    const style = { id: 3, role: "assistant" as const, text: "¿Qué estilo?\n\n- **Sobrio**: Pocos colores", at: "2026-12-07T10:00:00Z", options: ["Sobrio", "Llamativo"] };
+    const html = render({ chat: { sessions: [], projects: [], messages: [owner, screens], state: idle } });
+    expect(html).toContain("Podés elegir varias.");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Responder<\/button>/);
+
+    expect(openQuestions([owner, screens, style]).map((question) => question.id)).toEqual([2, 3]);
+    expect(openQuestions([owner, screens, { id: 4, role: "owner", text: "Chat", at: owner.at }])).toEqual([]);
+    expect(answersOnTap([screens])).toBe(false);
+    expect(answersOnTap([style])).toBe(true);
+    expect(answersOnTap([screens, style])).toBe(false);
+
+    let picks = togglePick({}, screens, "Construir");
+    picks = togglePick(picks, screens, "Chat");
+    picks = togglePick(picks, screens, "Construir");
+    picks = togglePick(picks, screens, "Agenda");
+    expect(answerText([screens], picks)).toBe("Chat, Agenda");
+    picks = togglePick(togglePick(picks, style, "Sobrio"), style, "Llamativo");
+    expect(answerText([screens, style], picks)).toBe("¿Qué pantallas? → Chat, Agenda\n¿Qué estilo? → Llamativo");
+  });
+
   it("shows the steps as a progress bar, what it is doing and a way to stop it", () => {
     const state: BuildChatState = {
       status: "working",
@@ -91,21 +116,25 @@ describe("BuildScreen as a conversation", () => {
     const html = render({ chat: { sessions: [], projects: [], messages: [], state } });
     expect(html).toContain('aria-valuenow="33"');
     expect(html).toContain("Corriendo los chequeos…");
+    expect(html).toContain("1 de 3");
     expect(html).toContain("Interrumpir");
   });
 
   it("shows no progress box once everything is done and nothing is happening", () => {
     const done: BuildChatState = { status: "idle", steps: [{ text: "Hacer el cambio", status: "completed" }] };
-    expect(render({ chat: { sessions: [], projects: [], messages: [], state: done } })).not.toContain("build-progress");
+    expect(render({ chat: { sessions: [], projects: [], messages: [], state: done } })).not.toContain("build-status");
   });
 
-  it("says when it publishes, waits for the plan or is not running", () => {
+  it("says when it publishes, what a wait is for only when the server says so, and when it is not running", () => {
     expect(buildStatusLine({ status: "idle", steps: [], publication: { status: "running", step: "deploy", title: "feat: x" } })).toBe("Publicando: desplegando…");
     const now = new Date(2026, 10, 28, 10, 0);
-    expect(buildStatusLine({ status: "waiting", steps: [], resumeAt: new Date(2026, 10, 28, 14, 0).toISOString() }, now)).toBe("Esperando que se renueve el plan: sigo solo a las 14:00.");
+    const resumeAt = new Date(2026, 10, 28, 14, 0).toISOString();
+    expect(buildStatusLine({ status: "waiting", steps: [], resumeAt, activity: "Se terminó el uso del plan" }, now)).toBe("Se terminó el uso del plan: sigo solo a las 14:00.");
+    expect(buildStatusLine({ status: "waiting", steps: [], resumeAt, activity: "Se cortó la sesión" }, now)).toBe("Se cortó la sesión: sigo solo a las 14:00.");
+    expect(buildStatusLine({ status: "waiting", steps: [], resumeAt }, now)).toBe("En pausa: sigo solo a las 14:00.");
     expect(buildStatusLine({ status: "offline", steps: [] })).toContain("no está corriendo");
     expect(buildStatusLine(idle)).toBeNull();
-    expect(render()).not.toContain("build-progress");
+    expect(render()).not.toContain("build-status");
   });
 });
 
@@ -124,17 +153,38 @@ describe("BuildScreen with sessions", () => {
       <BuildScreen chat={chat} online notice={null} dictation="idle" dictated={null} levels={() => ({ input: 0 })} onDictate={() => {}} onDictationStop={() => {}} onDictationCancel={() => {}} onRefresh={() => {}} onRequest={() => true} onStop={() => {}} onSession={() => {}} onClose={() => {}} />,
     );
 
-  it("shows each session as a tab with a status dot, and the one on screen with its actions", () => {
+  it("shows each session as a tab with a status dot, only the title above them, and «⋯» on the selected one", () => {
     const html = renderWith(withSessions([], { status: "working", steps: [], work: true }));
     expect(html).toContain('role="tablist"');
     expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*aria-controls="build-panel"/);
     expect(html).toContain('aria-label="Trabajando"');
     expect(html).toContain('aria-label="Con error"');
     expect(html).toContain('role="tabpanel"');
-    expect(html).toContain("Botones: renombrar");
-    expect(html).toContain("Cerrar pestaña");
-    expect(html).toContain("Terminar sesión");
-    expect(html).toContain("JARVIS · Trabajando");
+    expect(html.match(/build-tab-more/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Opciones de «Botones»" aria-haspopup="menu" aria-expanded="false"');
+    expect(html).not.toContain("Sesiones de Claude Code en el servidor");
+    expect(html).not.toContain("Terminar sesión");
+    expect(html).not.toContain("build-session-bar");
+    expect(html).toMatch(/<header class="build-header"><h2 id="build-title">Construir<\/h2>/);
+  });
+
+  it("opens every new session on JARVIS with «Nueva», without asking for a project, and keeps closed tabs under «Cerradas»", () => {
+    const tabs = (hidden: string[]) =>
+      renderToStaticMarkup(
+        <BuildTabs sessions={[session("a", "Botones", "working"), session("b", "Preguntas", "idle"), session("c", "Llamadas", "working")]} current="a" hidden={hidden} online panelId="p" onSelect={() => {}} onReopen={() => {}} onCreate={() => {}} onRename={() => {}} onHide={() => {}} onDelete={() => {}} />,
+      );
+    const all = tabs([]);
+    expect(all).toMatch(/<button type="button" class="tone-pill build-new"><span aria-hidden="true">\+<\/span> Nueva<\/button>/);
+    expect(all).not.toContain("build-picker");
+    expect(all).not.toContain("Cerradas");
+    const closed = tabs(["b", "c", "a"]);
+    expect(closed).toContain("Cerradas (2)");
+    expect(closed).toContain(">Botones<");
+    expect(closed).not.toContain(">Llamadas<");
+    expect(closed).not.toContain('id="build-closed-list"');
+    expect(sessionBusy(session("c", "Llamadas", "working"))).toBe(true);
+    expect(sessionBusy({ ...session("b", "Preguntas", "idle"), publishing: true })).toBe(true);
+    expect(sessionBusy(session("b", "Preguntas", "asking"))).toBe(false);
   });
 
   it("folds the agent's actions into a block that opens to each command, its files and output", () => {
@@ -168,15 +218,9 @@ describe("BuildScreen with sessions", () => {
   });
 });
 
-describe("BuildScreen on the owner's repositories", () => {
-  const at = "2026-12-18T10:00:00Z";
-  const repos = [
-    { repo: "owner/portfolio", private: false },
-    { repo: "owner/tienda-online", private: true },
-    { repo: "empresa/tienda-api", private: true },
-  ];
-
-  it("names the repository on its tab and in the session bar", () => {
+describe("BuildScreen on a session from before every session was on JARVIS", () => {
+  it("still names the repository on its tab", () => {
+    const at = "2026-12-18T10:00:00Z";
     const chat: BuildChat = {
       sessionId: "r",
       sessions: [
@@ -188,30 +232,10 @@ describe("BuildScreen on the owner's repositories", () => {
       state: { status: "thinking", steps: [] },
     };
     const html = renderToStaticMarkup(
-      <BuildScreen chat={chat} online notice={null} dictation="idle" dictated={null} levels={() => ({ input: 0 })} onDictate={() => {}} onDictationStop={() => {}} onDictationCancel={() => {}} onRefresh={() => {}} onRequest={() => true} onStop={() => {}} onSession={() => {}} onListRepos={() => {}} repos={null} onClose={() => {}} />,
+      <BuildScreen chat={chat} online notice={null} dictation="idle" dictated={null} levels={() => ({ input: 0 })} onDictate={() => {}} onDictationStop={() => {}} onDictationCancel={() => {}} onRefresh={() => {}} onRequest={() => true} onStop={() => {}} onSession={() => {}} onClose={() => {}} />,
     );
     expect(html).toContain('<span class="build-tab-project">portfolio</span>');
     expect(html.match(/build-tab-project/g)).toHaveLength(1);
-    expect(html).toContain("owner/portfolio · Pensando");
-    expect(html).toMatch(/aria-expanded="false" aria-controls="build-picker"/);
-  });
-
-  it("offers JARVIS first, then the repositories that match, and one the owner pastes", () => {
-    expect(matchRepos(repos, "tienda").map((item) => item.repo)).toEqual(["owner/tienda-online", "empresa/tienda-api"]);
-    expect(matchRepos(repos, "OWNER tienda").map((item) => item.repo)).toEqual(["owner/tienda-online"]);
-    expect(matchRepos(repos, "", 2)).toHaveLength(2);
-    expect(typedRepo("https://github.com/otro/app.git", repos)).toBe("otro/app");
-    expect(typedRepo("Owner/Portfolio", repos)).toBeUndefined();
-    expect(typedRepo("tienda", repos)).toBeUndefined();
-    expect(typedRepo("otro/..", repos)).toBeUndefined();
-
-    const html = renderToStaticMarkup(<BuildProjectPicker repos={{ repos }} onPick={() => {}} onClose={() => {}} />);
-    expect(html.indexOf("JARVIS")).toBeLessThan(html.indexOf("owner/portfolio"));
-    expect(html.match(/privado/g)).toHaveLength(2);
-    expect(renderToStaticMarkup(<BuildProjectPicker repos={null} onPick={() => {}} onClose={() => {}} />)).toContain("Cargando tus repositorios…");
-    const failed = renderToStaticMarkup(<BuildProjectPicker repos={{ repos: [], error: "GitHub no está conectado." }} onPick={() => {}} onClose={() => {}} />);
-    expect(failed).toContain("GitHub no está conectado.");
-    expect(failed).toContain("JARVIS");
   });
 });
 

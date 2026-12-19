@@ -826,18 +826,14 @@ describe("Session voice turns", () => {
     expect(socket().last("build.view")).toEqual({ type: "build.view", sessionId: null });
   });
 
-  it("asks for the repositories a new Construir session can open, and opens one on a repository", () => {
+  it("opens every new Construir session on JARVIS and sends an answer once, to the session that asked", () => {
     const { session, socket, connect } = setup();
     connect(true);
-    session.listBuildRepos();
-    expect(socket().last("build.repos")).toEqual({ type: "build.repos" });
-    expect(session.getSnapshot().buildRepos).toBeNull();
-    socket().server({ type: "build.repos", repos: [{ repo: "owner/app", private: true }] });
-    expect(session.getSnapshot().buildRepos).toEqual({ repos: [{ repo: "owner/app", private: true }] });
-    socket().server({ type: "build.repos", repos: [], error: "GitHub no está conectado." });
-    expect(session.getSnapshot().buildRepos).toEqual({ repos: [], error: "GitHub no está conectado." });
-    session.manageBuildSession("create", { repo: "owner/app" });
-    expect(socket().last("build.session")).toEqual({ type: "build.session", action: "create", repo: "owner/app" });
+    session.manageBuildSession("create");
+    expect(socket().last("build.session")).toEqual({ type: "build.session", action: "create" });
+    socket().server({ type: "build.chat", sessionId: "s1", sessions: [], projects: [], messages: [], state: { status: "idle", steps: [] } });
+    expect(session.requestBuild("Azul, Rojo", [], { sessionId: "s2", to: 7 })).toBe(true);
+    expect(socket().last("build.request")).toEqual({ type: "build.request", text: "Azul, Rojo", sessionId: "s2", answerTo: 7 });
   });
 
   it("applies Construir's pushed changes: a message written in place is replaced, a new one appended", () => {

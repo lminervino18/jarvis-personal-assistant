@@ -1,4 +1,4 @@
-import type { BuildChatMessage, BuildChatState, BuildProject, BuildRepo, BuildSessionSummary, ServerMessage } from "@jarvis/contracts";
+import type { BuildChatMessage, BuildChatState, BuildProject, BuildSessionSummary, ServerMessage } from "@jarvis/contracts";
 
 /** The Construir session on screen, with the list of sessions its tabs show. */
 export interface BuildChat {
@@ -7,12 +7,6 @@ export interface BuildChat {
   projects: BuildProject[];
   messages: BuildChatMessage[];
   state: BuildChatState;
-}
-
-/** The owner's GitHub repositories a new session can work on, or why there are none. */
-export interface BuildRepos {
-  repos: BuildRepo[];
-  error?: string;
 }
 
 type BuildChatMessageFromServer = Extract<ServerMessage, { type: "build.chat" }>;

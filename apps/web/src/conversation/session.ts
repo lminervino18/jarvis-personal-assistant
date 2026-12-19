@@ -23,7 +23,7 @@ import { speakable, type SystemVoice } from "../audio/system-voice.js";
 import { VoiceLoop, type DetectorFactory } from "../audio/voice-loop.js";
 import { ProtocolClient, defaultSocketUrl, type CloseInfo, type ConnectionStatus, type TransportFactory } from "../protocol/client.js";
 import { deriveState, isBusy } from "./assistant-state.js";
-import { newlyWorking, openBuildChat, updateBuildChat, type BuildChat, type BuildRepos } from "./build-sessions.js";
+import { newlyWorking, openBuildChat, updateBuildChat, type BuildChat } from "./build-sessions.js";
 import { integrationResultCard, type IntegrationResult } from "./integration-result.js";
 import { emptyThread, reduceThread, type ThreadEvent, type ThreadState } from "./thread.js";
 
@@ -65,11 +65,9 @@ export interface SessionSnapshot {
   needsLogin: boolean;
   /** The Construir conversation and the agent's progress; null until Construir is opened. */
   buildChat: BuildChat | null;
-  /** The repositories «Nueva» offers besides JARVIS; null until asked for, or while they arrive. */
-  buildRepos: BuildRepos | null;
 }
 
-export type { BuildChat, BuildRepos } from "./build-sessions.js";
+export type { BuildChat } from "./build-sessions.js";
 export { mergeBuildMessages } from "./build-sessions.js";
 
 export interface Levels {
@@ -255,7 +253,6 @@ export class Session {
   private notice: Notice | null = null;
   private callHint: string | null = null;
   private buildChat: BuildChat | null = null;
-  private buildRepos: BuildRepos | null = null;
   private readonly buildWorking = new Set<string>();
   private viewportReports = 0;
   private captureReports = 0;
@@ -852,27 +849,24 @@ export class Session {
     this.client.send({ type: "build.list", sessions: true, ...(sessionId ? { sessionId } : {}) });
   }
 
-  /** What the owner writes to the Construir session on screen. Returns false when it could not be sent. */
-  requestBuild(text: string, attachments: AttachmentCard[] = []): boolean {
+  /**
+   * What the owner writes to a Construir session, the one on screen unless `answer` names the session
+   * whose question it answers. Returns false when it could not be sent.
+   */
+  requestBuild(text: string, attachments: AttachmentCard[] = [], answer?: { sessionId: string; to: number }): boolean {
     const trimmed = text.trim() || (attachments.length > 0 ? "Mirá los archivos que te mando." : "");
     if (!trimmed) return false;
     if (trimmed.length > MAX_TEXT_CHARS) return this.refuse(tooLong(trimmed));
     const attachmentIds = attachments.map((item) => item.attachmentId);
-    const sessionId = this.buildChat?.sessionId;
-    if (!this.client.send({ type: "build.request", text: trimmed, ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(sessionId ? { sessionId } : {}) })) return this.refuse("No hay conexión: el pedido no se envió.");
+    const sessionId = answer?.sessionId ?? this.buildChat?.sessionId;
+    const message = { type: "build.request" as const, text: trimmed, ...(attachmentIds.length > 0 ? { attachmentIds } : {}), ...(sessionId ? { sessionId } : {}), ...(answer ? { answerTo: answer.to } : {}) };
+    if (!this.client.send(message)) return this.refuse("No hay conexión: el pedido no se envió.");
     return true;
   }
 
-  /** Creates, renames, ends or retries a Construir session; `repo` opens one on that GitHub repository instead of JARVIS. */
-  manageBuildSession(action: "create" | "rename" | "end" | "retry", input: { sessionId?: string; name?: string; project?: string; repo?: string } = {}): boolean {
+  /** Creates (always on JARVIS), renames, ends or retries a Construir session. */
+  manageBuildSession(action: "create" | "rename" | "end" | "retry", input: { sessionId?: string; name?: string } = {}): boolean {
     return this.client.send({ type: "build.session", action, ...input });
-  }
-
-  /** Asks for the owner's GitHub repositories a new Construir session can work on; they arrive as `build.repos`. */
-  listBuildRepos(): void {
-    this.buildRepos = null;
-    this.emit();
-    this.client.send({ type: "build.repos" });
   }
 
   /** Tells the server which session is on screen, so its notifications stay quiet; `null` once Construir is hidden. */
@@ -1162,9 +1156,6 @@ export class Session {
       case "build.update":
         this.buildChat = updateBuildChat(this.buildChat, message);
         this.announceBuildWork();
-        break;
-      case "build.repos":
-        this.buildRepos = { repos: message.repos, ...(message.error ? { error: message.error } : {}) };
         break;
       case "error":
         if (!message.turnId) this.setNotice("error", message.message);
@@ -1483,7 +1474,6 @@ export class Session {
       callHint: this.callHint,
       needsLogin: this.needsLogin,
       buildChat: this.buildChat,
-      buildRepos: this.buildRepos,
     };
   }
 

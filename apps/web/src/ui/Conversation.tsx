@@ -172,12 +172,10 @@ export function Conversation({ session, onLogout, demo }: Props) {
       onDictationStop={(send) => session.stopDictation(send)}
       onDictationCancel={() => session.cancelDictation()}
       onRefresh={refreshBuild}
-      onRequest={(text, attachments) => session.requestBuild(text, attachments)}
+      onRequest={(text, attachments, answer) => session.requestBuild(text, attachments, answer)}
       {...(demo ? {} : { onAttach: uploadChatAttachment, onPickTransfer: attachTransfer, onTransfer: uploadToTransfers })}
       onStop={() => session.stopBuild()}
       onSession={(action, input) => session.manageBuildSession(action, input)}
-      repos={snapshot.buildRepos}
-      onListRepos={() => session.listBuildRepos()}
       onView={viewBuild}
       onClose={closePanel}
     />
