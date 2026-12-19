@@ -256,6 +256,33 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(env.spool.submit).not.toHaveBeenCalled();
   });
 
+  it("leaves the empty files Claude Code's sandbox puts in its worktree out of the summary and of what it publishes", async () => {
+    let worktree = "";
+    const work: Script = async function* () {
+      yield init();
+      yield { type: "assistant", parent_tool_use_id: null, message: { content: [{ type: "tool_use", id: "t1", name: "Write", input: { file_path: "one.ts" } }] } } as unknown as SDKMessage;
+      for (const stub of [".env", ".npmrc", "yarn.lock", "package-lock.json", "bunfig.toml"]) writeFileSync(join(worktree, stub), "");
+      writeFileSync(join(worktree, "one.ts"), "export const one = 1;\n");
+      writeFileSync(join(worktree, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+      yield { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } } as unknown as SDKMessage;
+      yield say("Listo.");
+      yield done();
+    };
+    const env = world({ Agregá: work });
+    const origin = env.origin("owner/app");
+    const id = await env.open("owner/app");
+    worktree = env.paths.session(id);
+    env.service.request("Agregá one", undefined, id);
+    await env.manager.tick();
+
+    const summary = env.chats.session(id).timeline().find((message) => message.tool?.name === "cambios");
+    expect(summary?.text).toBe("2 archivos cambiados en esta sesión");
+    expect(summary?.tool?.files?.sort()).toEqual(["one.ts", "pnpm-lock.yaml"]);
+    await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno." });
+    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
+    expect(git(origin, "ls-tree", "--name-only", sessionBranch(id)).split("\n").sort()).toEqual(["README.md", "one.ts", "pnpm-lock.yaml"]);
+  });
+
   it("puts its work on top when the base branch moved, keeps conflicts marked and refuses to publish them", async () => {
     const env = world();
     const origin = env.origin("owner/app");

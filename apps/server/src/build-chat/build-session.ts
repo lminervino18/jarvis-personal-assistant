@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { createSdkMcpServer, query, tool, type Options, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -36,6 +36,7 @@ const SILENT_MS = 25 * 60_000;
 const MAX_TURN_MS = 4 * 60 * 60_000;
 const ABANDON_MS = 60_000;
 const IDENTITY = ["-c", "user.name=Construir", "-c", "user.email=construir@jarvis.invalid"];
+const SANDBOX_STUBS = new Set([".env", ".env.local", ".env.development", ".env.development.local", ".env.test", ".env.test.local", ".env.production", ".env.production.local", ".gitmodules", ".npmrc", ".yarnrc", ".yarnrc.yml", "bunfig.toml", "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"]);
 const ACTIVE = new Set<BuildStatus>(["thinking", "working"]);
 
 export interface BuildSessionDeps {
@@ -540,13 +541,26 @@ export class BuildSession {
 
   /** One line with the files the work changed in this copy, expandable to the list. */
   private async summarizeChanges(): Promise<void> {
+    const stubs = new Set(await this.sandboxStubs());
     const files = (await this.git(["status", "--porcelain"], this.deps.workspace))
       .split("\n")
       .filter(Boolean)
-      .map((line) => line.slice(3).trim());
+      .map((line) => line.slice(3).trim())
+      .filter((file) => !stubs.has(file));
     if (files.length === 0) return;
     const label = files.length === 1 ? "1 archivo cambiado en esta sesión" : `${files.length} archivos cambiados en esta sesión`;
     this.deps.store.post("tool", label, this.now(), { tool: { name: "cambios", status: "ok", files: files.slice(0, 60) } });
+  }
+
+  /**
+   * The empty files Claude Code's sandbox leaves at the root of the copy for the paths it guards. In a
+   * clone it hides them through `.git/info/exclude`; in a worktree git never reads that file, so they
+   * would show up as changes. They are never part of one.
+   */
+  private async sandboxStubs(): Promise<string[]> {
+    const { workspace } = this.deps;
+    const untracked = (await this.git(["ls-files", "--others", "--exclude-standard"], workspace)).split("\n").filter(Boolean);
+    return untracked.filter((file) => SANDBOX_STUBS.has(file) && statSync(join(workspace, file), { throwIfNoEntry: false })?.size === 0);
   }
 
   /** Tool calls that never got their result end with `reason`, so nothing on screen keeps spinning. */
@@ -1059,7 +1073,9 @@ export class BuildSession {
     const moved = (await this.deployedHead()) === state.baseCommit ? undefined : await this.followProduction(state.baseCommit);
     if (moved?.conflicts.length) return `Mientras trabajabas se publicó otra versión de ${this.upstream()}. Puse tu trabajo encima y quedaron conflictos en ${moved.conflicts.join(", ")}: resolvelos (quedaron marcados), marcalos con git add, corré los chequeos y volvé a publicar.`;
     const base = moved?.base ?? state.baseCommit;
+    const stubs = await this.sandboxStubs();
     await this.git(["add", "-A"], workspace);
+    if (stubs.length) await this.git(["rm", "--cached", "--quiet", "--", ...stubs], workspace);
     const patch = await this.git(["diff", "--cached", "--binary", base], workspace);
     if (!patch.trim()) return "No hay cambios para publicar.";
     if (Buffer.byteLength(patch) > MAX_PATCH_BYTES) return "El cambio pesa más de 2 MB: partilo en publicaciones más chicas.";
