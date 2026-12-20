@@ -6,8 +6,10 @@ import type { Exec } from "../publisher/publisher.js";
 /** Requests Construir leaves in the publish spool carry this prefix, so the publisher tells them from publications. */
 export const OPS_PREFIX = "ops-";
 const OUTPUT_LIMIT = 60_000;
+const WORKSPACE_CONTAINER = "workspace-server-1";
 
-export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "reiniciar", "limpiar-disco", "limpieza", "volver-atras"] as const;
+export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "workspace", "reiniciar", "limpiar-disco", "limpieza", "volver-atras"] as const;
+export const WORKSPACE_PARTS = ["encuestas", "respuestas", "marcas"] as const;
 
 export const OpsRequest = z.object({
   id: z.uuid(),
@@ -19,6 +21,10 @@ export const OpsRequest = z.object({
   sql: z.string().min(1).max(4000).optional(),
   search: z.string().max(200).optional(),
   limit: z.number().int().min(1).max(500).optional(),
+  /** For «workspace»: what to read, and for «respuestas» the round and the first answer of the page. */
+  part: z.enum(WORKSPACE_PARTS).optional(),
+  round: z.number().int().min(1).max(100_000).optional(),
+  from: z.number().int().min(0).max(1_000_000).optional(),
   /** For «limpieza»: only list what would go. */
   dryRun: z.boolean().optional(),
   /** For «limpieza»: build cache kept, in GB, and days publish spool files are kept. */
@@ -116,6 +122,8 @@ export class ServerOps {
         return this.query(request.base ?? "jarvis", request.sql, request.limit ?? 100);
       case "chat":
         return this.chat(request);
+      case "workspace":
+        return this.workspace(request);
       case "reiniciar":
         return this.restart(await this.service(request.service));
       case "limpiar-disco":
@@ -184,6 +192,14 @@ export class ServerOps {
     const search = request.search ? ` AND content LIKE '%${request.search.replace(/'/g, "''").replace(/[%_]/g, "")}%'` : "";
     const sql = `SELECT created_at, role, substr(content, 1, 1500) AS content FROM messages WHERE created_at >= '${from}' AND role IN ('user', 'assistant')${search} ORDER BY created_at DESC`;
     return this.query("jarvis", sql, request.limit ?? 60);
+  }
+
+  /** The workspace's surveys and branding work through its own read-only `cli lectura`; never its channels or credentials. */
+  private workspace(request: OpsRequest): Promise<string> {
+    const part = request.part ?? "encuestas";
+    if (part === "respuestas" && !request.round) throw new Error("Falta la ronda.");
+    const page = part === "respuestas" ? [String(request.round), String(request.from ?? 0)] : [];
+    return this.command("docker", ["exec", WORKSPACE_CONTAINER, "node", "dist/cli.js", "lectura", part, ...page]);
   }
 
   private async restart(service: string): Promise<string> {

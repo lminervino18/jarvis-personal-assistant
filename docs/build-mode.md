@@ -128,6 +128,7 @@ By the owner's decision (2026-12-01), Construir sees JARVIS in production and ca
 - `logs`: any compose service, the agent runner or the publisher. It takes a time range and a filter.
 - `consulta`: read-only SQL on `jarvis.db` or `work.db`.
 - `chat`: the owner's conversation with JARVIS.
+- `workspace`: the surveys and the branding work of the studio's workspace, read-only, through its own `cli lectura` (`encuestas`, `respuestas` 40 at a time, `marcas`). Never its channels, accounts, files, survey links or the hashes that tell answers apart (owner's decision, 2026-12-19).
 - `reiniciar`: restarts a service.
 - `limpiar-disco`: removes old images and the build cache over 5 GB.
 - `volver-atras`: rolls back to the previous version.

@@ -981,6 +981,19 @@ describe("Construir with Codex", () => {
     await expect(pending).resolves.toBe("La consulta se canceló.");
   });
 
+  it("asks the workspace by parts and keeps a first answer of zero", async () => {
+    const submitted: unknown[] = [];
+    let polls = 0;
+    const ops = {
+      available: () => true,
+      submit: (input: unknown) => (submitted.push(input), { id: "op-workspace" }),
+      result: () => (polls++ === 0 ? undefined : { ok: true, output: "[]" }),
+    } as unknown as OpsSpool;
+    const env = setup([], undefined, { ops, opsPollMs: 1 });
+    await expect(env.session.serverOperation({ accion: "workspace", parte: "respuestas", ronda: 2, inicio: 0 })).resolves.toBe("[]");
+    expect(submitted[0]).toMatchObject({ action: "workspace", part: "respuestas", round: 2, from: 0 });
+  });
+
   it("keeps an unresolved checkout intact instead of crashing on git reset", async () => {
     const calls: string[][] = [];
     let prompt = "";

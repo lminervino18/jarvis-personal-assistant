@@ -5,7 +5,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Exec } from "../publisher/publisher.js";
-import { BLOCKED_TABLES, OpsSpool, QUERY_SCRIPT, redact, relayOps, runPendingOps, ServerOps } from "./server-ops.js";
+import { BLOCKED_TABLES, OpsRequest, OpsSpool, QUERY_SCRIPT, redact, relayOps, runPendingOps, ServerOps } from "./server-ops.js";
 
 const dirs: string[] = [];
 const tempDir = () => {
@@ -46,6 +46,18 @@ describe("server operations", () => {
     const unknown = await ops.run({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a12", action: "reiniciar", service: "postgres", requestedAt: at.toISOString() });
     expect(unknown).toMatchObject({ ok: false });
     expect(unknown.output).toContain("server, video, whatsapp-bridge");
+  });
+
+  it("reads the workspace only through its read-only command, by parts", async () => {
+    const calls: string[][] = [];
+    const ops = new ServerOps({ jarvisDir: "/opt/jarvis" }, fakeExec({ "docker exec workspace-server-1 node dist/cli.js lectura": "[]" }, calls), () => at);
+    const read = (extra: object) => ops.run({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a20", action: "workspace", requestedAt: at.toISOString(), ...extra });
+    expect(await read({})).toMatchObject({ ok: true, output: "[]" });
+    expect(calls.at(-1)).toEqual(["docker", "exec", "workspace-server-1", "node", "dist/cli.js", "lectura", "encuestas"]);
+    await read({ part: "respuestas", round: 2, from: 40 });
+    expect(calls.at(-1)).toEqual(["docker", "exec", "workspace-server-1", "node", "dist/cli.js", "lectura", "respuestas", "2", "40"]);
+    expect(await read({ part: "respuestas" })).toMatchObject({ ok: false, output: "Falta la ronda." });
+    expect(OpsRequest.safeParse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a21", action: "workspace", part: "canales", requestedAt: at.toISOString() }).success).toBe(false);
   });
 
   it("queries read-only and never the tables with credentials", () => {
