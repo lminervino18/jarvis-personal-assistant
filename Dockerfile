@@ -61,6 +61,7 @@ ENV NODE_ENV=production \
     ANTIGRAVITY_BINARY=/usr/local/bin/agy \
     ASSISTANT_DIR=/app/assistant \
     WEB_DIST_DIR=/app/web \
+    EXTENSION_DIR=/app/extension \
     YTDLP_BIN=/opt/yt-dlp/yt-dlp_linux \
     HOME=/home/jarvis
 WORKDIR /app
@@ -70,6 +71,7 @@ COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/web/dist ./web
+COPY --from=build /src/apps/extension ./extension
 COPY assistant/CLAUDE.md assistant/loren.example.md ./assistant/
 COPY infra/scripts/verify-claude-sdk.mjs ./scripts/
 USER jarvis

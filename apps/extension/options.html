@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>JARVIS · Opciones</title><link rel="stylesheet" href="ui.css"></head>
+<body class="page">
+<h1>JARVIS · Opciones</h1>
+<fieldset><legend>Vos</legend>
+<label>Tu nombre en las transcripciones (Meet te llama «Tú»)<input id="self" type="text" placeholder="Lorenzo"></label>
+<label><input id="auto" type="checkbox"> Transcribir solo cada reunión de Meet</label>
+</fieldset>
+<fieldset><legend>JARVIS</legend>
+<p class="muted">Guarda las reuniones en JARVIS y activa el panel con Ctrl+J. La dirección y la clave están en la página /extension de tu JARVIS.</p>
+<label>Dirección<input id="jarvis-url" type="url" placeholder="https://..."></label>
+<label>Clave<input id="jarvis-token" type="password"></label>
+<div class="row"><button id="jarvis-test" type="button" class="quiet">Probar</button><span id="jarvis-result" class="muted"></span></div>
+</fieldset>
+<fieldset><legend>Lorenzo + Juan (el workspace)</legend>
+<p class="muted">Guarda las reuniones en el workspace. La clave se crea en «Reuniones» del workspace.</p>
+<label>Dirección<input id="workspace-url" type="url" placeholder="https://workspace.lminervino18.com"></label>
+<label>Clave<input id="workspace-token" type="password"></label>
+<div class="row"><button id="workspace-test" type="button" class="quiet">Probar</button><span id="workspace-result" class="muted"></span></div>
+</fieldset>
+<fieldset><legend>Micrófono</legend>
+<p class="muted">Para que la grabación lleve tu voz, Chrome tiene que dejar a la extensión usar el micrófono. Se pide una sola vez.</p>
+<div class="row"><button id="mic" type="button">Permitir micrófono</button><span id="mic-result" class="muted"></span></div>
+</fieldset>
+<div class="row"><button id="save" type="button">Guardar</button><span id="saved" class="ok"></span></div>
+<script type="module" src="options.js"></script>
+</body></html>

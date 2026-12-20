@@ -1,0 +1,200 @@
+import { randomUUID } from "node:crypto";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { zipSync } from "fflate";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { RouteHelpers } from "../app.js";
+import { bearerToken } from "../devices/device-gateway.js";
+import type { DeviceStore } from "../devices/device-store.js";
+import { AskInput, DriveInput, answerAboutPage, nextStep, type Complete } from "./browser-agent.js";
+import { MAX_PART_BYTES, MeetingInput, Segment, type MeetingStore } from "./meeting-store.js";
+import { installPage, installScript, meetingPage, meetingsPage } from "./extension-pages.js";
+
+export const EXTENSION_DEVICE_NAME = "Chrome (extensión)";
+const RATE = { max: 120, timeWindow: "1 minute" };
+const MODEL_TIMEOUT_MS = 90_000;
+const IdParams = z.object({ id: z.uuid() });
+const PartQuery = z.object({ part: z.coerce.number().int().min(0).max(999_999) });
+const SegmentsBody = z.object({ segments: z.array(Segment).min(1).max(500) });
+const CompleteBody = z.object({ parts: z.number().int().min(0).max(100_000) });
+
+export interface ExtensionRoutesDeps {
+  devices: DeviceStore;
+  meetings: MeetingStore;
+  ownerName: string;
+  publicOrigin: string;
+  extensionDir?: string;
+  complete?: Complete;
+  now?(): Date;
+  newId?(): string;
+}
+
+function filesUnder(dir: string): Record<string, Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  const walk = (folder: string) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (entry.name === "node_modules") continue;
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (!/\.test\.js$/.test(entry.name) && !(folder === dir && entry.name === "package.json")) files[relative(dir, path).split("\\").join("/")] = readFileSync(path);
+    }
+  };
+  walk(dir);
+  return files;
+}
+
+function sendVideo(request: FastifyRequest, reply: FastifyReply, path: string): FastifyReply {
+  let size: number;
+  try {
+    size = statSync(path).size;
+  } catch {
+    return reply.code(404).send({ error: "not_found" });
+  }
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "");
+  reply.header("Content-Type", "video/webm").header("Accept-Ranges", "bytes").header("Cache-Control", "private, no-store");
+  if (!range) return reply.header("Content-Length", size).send(createReadStream(path));
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (!(start <= end) || start >= size) return reply.code(416).header("Content-Range", `bytes */${size}`).send();
+  return reply
+    .code(206)
+    .header("Content-Range", `bytes ${start}-${end}/${size}`)
+    .header("Content-Length", end - start + 1)
+    .send(createReadStream(path, { start, end }));
+}
+
+export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelpers, deps: ExtensionRoutesDeps): void {
+  const now = () => deps.now?.() ?? new Date();
+  const newId = () => deps.newId?.() ?? randomUUID();
+  const browser = (request: FastifyRequest) => deps.devices.authorize(bearerToken(request), "browser", now());
+  const owner = (request: FastifyRequest, reply: FastifyReply): boolean => {
+    if (helpers.requireOwner(request)) return true;
+    void reply.code(401).send({ error: "unauthorized" });
+    return false;
+  };
+  const ownerPage = (request: FastifyRequest, reply: FastifyReply): boolean => {
+    if (helpers.requireOwner(request)) return true;
+    void reply.redirect("/");
+    return false;
+  };
+
+  app.addContentTypeParser(/^video\/webm/, { parseAs: "buffer", bodyLimit: MAX_PART_BYTES }, (_request, body, done) => done(null, body));
+
+  app.post("/api/extension/key", { config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!owner(request, reply)) return reply;
+    deps.devices.revokeNamed(EXTENSION_DEVICE_NAME, now());
+    const { token } = deps.devices.create(EXTENSION_DEVICE_NAME, now(), ["browser"]);
+    return reply.code(201).send({ token });
+  });
+
+  app.get("/api/extension/ping", { config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    return { kind: "jarvis", name: deps.ownerName, assistant: Boolean(deps.complete) };
+  });
+
+  app.post("/api/extension/meetings", { config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    const body = MeetingInput.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "bad_request" });
+    const { meeting, created } = deps.meetings.create(body.data, newId, now());
+    return reply.code(created ? 201 : 200).send({ id: meeting.id });
+  });
+
+  app.post("/api/extension/meetings/:id/segments", { bodyLimit: 1024 * 1024, config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const body = SegmentsBody.safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "bad_request" });
+    const count = deps.meetings.addSegments(params.data.id, body.data.segments);
+    return count === undefined ? reply.code(404).send({ error: "not_found" }) : { count };
+  });
+
+  app.put("/api/extension/meetings/:id/video", { bodyLimit: MAX_PART_BYTES, config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const query = PartQuery.safeParse(request.query);
+    if (!params.success || !query.success || !Buffer.isBuffer(request.body) || request.body.length === 0) return reply.code(400).send({ error: "bad_request" });
+    if (!deps.meetings.get(params.data.id)) return reply.code(404).send({ error: "not_found" });
+    return deps.meetings.putPart(params.data.id, query.data.part, request.body) === "no_video" ? reply.code(409).send({ error: "no_video" }) : { stored: true };
+  });
+
+  app.post("/api/extension/meetings/:id/complete", { config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const body = CompleteBody.safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "bad_request" });
+    const result = await deps.meetings.complete(params.data.id, body.data.parts, now());
+    if (!result) return reply.code(404).send({ error: "not_found" });
+    if ("missing" in result) return reply.code(409).send({ error: "missing_parts", missing: result.missing });
+    return { id: result.done.id, url: `${deps.publicOrigin}/extension/reuniones/${result.done.id}`, videoExpiresAt: result.done.videoExpiresAt };
+  });
+
+  app.post("/api/extension/ask", { bodyLimit: 8 * 1024 * 1024, config: { rateLimit: { max: 40, timeWindow: "1 minute" } } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!deps.complete) return reply.code(503).send({ error: "assistant_off" });
+    const body = AskInput.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "bad_request" });
+    try {
+      return { answer: await answerAboutPage(deps.complete, body.data, AbortSignal.timeout(MODEL_TIMEOUT_MS)) };
+    } catch {
+      return reply.code(502).send({ error: "model_failed" });
+    }
+  });
+
+  app.post("/api/extension/drive", { bodyLimit: 8 * 1024 * 1024, config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!deps.complete) return reply.code(503).send({ error: "assistant_off" });
+    const body = DriveInput.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "bad_request" });
+    try {
+      return await nextStep(deps.complete, body.data, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+    } catch {
+      return reply.code(502).send({ error: "model_failed" });
+    }
+  });
+
+  app.get("/extension", async (request, reply) => {
+    if (!ownerPage(request, reply)) return reply;
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(installPage(deps.publicOrigin, Boolean(deps.extensionDir)));
+  });
+
+  app.get("/extension/page.js", async (_request, reply) => reply.type("text/javascript; charset=utf-8").header("Cache-Control", "no-cache").send(installScript()));
+
+  app.get("/extension/download.zip", async (request, reply) => {
+    if (!ownerPage(request, reply)) return reply;
+    if (!deps.extensionDir || !existsSync(deps.extensionDir)) return reply.code(404).send({ error: "not_found" });
+    const archive = zipSync(filesUnder(deps.extensionDir));
+    return reply
+      .type("application/zip")
+      .header("Content-Disposition", 'attachment; filename="jarvis-extension.zip"')
+      .header("Cache-Control", "no-store")
+      .send(Buffer.from(archive));
+  });
+
+  app.get("/extension/reuniones", async (request, reply) => {
+    if (!ownerPage(request, reply)) return reply;
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(meetingsPage(deps.meetings.list()));
+  });
+
+  app.get("/extension/reuniones/:id", async (request, reply) => {
+    if (!ownerPage(request, reply)) return reply;
+    const params = IdParams.safeParse(request.params);
+    const meeting = params.success ? deps.meetings.get(params.data.id) : undefined;
+    if (!meeting) return reply.code(404).type("text/html; charset=utf-8").send(meetingsPage([]));
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(meetingPage(meeting, deps.meetings.segments(meeting.id), deps.meetings.videoPath(meeting.id) !== undefined));
+  });
+
+  app.get("/extension/reuniones/:id/video", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const path = params.success ? deps.meetings.videoPath(params.data.id) : undefined;
+    return path ? sendVideo(request, reply, path) : reply.code(404).send({ error: "not_found" });
+  });
+
+  app.delete("/api/extension/meetings/:id", { config: { rateLimit: RATE } }, async (request, reply) => {
+    if (!owner(request, reply)) return reply;
+    const params = IdParams.safeParse(request.params);
+    return params.success && deps.meetings.remove(params.data.id) ? { removed: true } : reply.code(404).send({ error: "not_found" });
+  });
+}

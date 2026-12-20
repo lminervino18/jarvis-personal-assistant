@@ -1,0 +1,256 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Fastify from "fastify";
+import { unzipSync } from "fflate";
+import { afterEach, describe, expect, it } from "vitest";
+import { openMigratedDatabase } from "../db/database.js";
+import { DeviceStore } from "../devices/device-store.js";
+import { guardStep, parseStep, type Complete } from "./browser-agent.js";
+import { registerExtensionRoutes } from "./extension-routes.js";
+import { MeetingStore, VIDEO_TTL_MS } from "./meeting-store.js";
+
+const OWNER = { cookie: "session=owner" };
+const NOW = new Date("2026-12-19T20:00:00Z");
+const CLIENT_ID = "6f1f0a7e-3f1d-4b1a-9d5e-0a1b2c3d4e5f";
+const MEETING = { clientId: CLIENT_ID, title: "Cliente nuevo", code: "abc-defg-hij", startedAt: "2026-12-19T19:00:00Z", endedAt: "2026-12-19T19:30:00Z", hasVideo: true };
+const cleanups: (() => unknown)[] = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function setup(complete?: Complete) {
+  const dir = mkdtempSync(join(tmpdir(), "jarvis-extension-"));
+  const extensionDir = join(dir, "extension");
+  mkdirSync(join(extensionDir, "lib"), { recursive: true });
+  writeFileSync(join(extensionDir, "manifest.json"), "{}");
+  writeFileSync(join(extensionDir, "lib", "a.js"), "export {}");
+  writeFileSync(join(extensionDir, "lib", "a.test.js"), "test");
+  const devices = new DeviceStore(openMigratedDatabase(":memory:"));
+  const meetings = new MeetingStore(join(dir, "meetings"));
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const app = Fastify({ forceCloseConnections: true });
+  app.register((scope, _options, done) => {
+    registerExtensionRoutes(scope, { requireOwner: (request) => request.headers.cookie === OWNER.cookie }, {
+      devices,
+      meetings,
+      ownerName: "Lorenzo",
+      publicOrigin: "https://jarvis.test",
+      extensionDir,
+      ...(complete ? { complete } : {}),
+      now: () => NOW,
+      newId: () => ids.shift()!,
+    });
+    done();
+  });
+  const base = await app.listen({ port: 0, host: "127.0.0.1" });
+  cleanups.push(() => app.close(), () => rmSync(dir, { recursive: true, force: true }));
+  const call = (path: string, init: RequestInit = {}) => fetch(`${base}${path}`, init);
+  const key = async () => ((await (await call("/api/extension/key", { method: "POST", headers: OWNER })).json()) as { token: string }).token;
+  const send = async (token: string, path: string, body: unknown, method = "POST") =>
+    call(path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { call, key, send, meetings, devices };
+}
+
+describe("extension key", () => {
+  it("only the owner can make it and a new one replaces the old one", async () => {
+    const { call, key } = await setup();
+    expect((await call("/api/extension/key", { method: "POST" })).status).toBe(401);
+    const first = await key();
+    const second = await key();
+    expect((await call("/api/extension/ping", { headers: { authorization: `Bearer ${first}` } })).status).toBe(401);
+    const ping = await call("/api/extension/ping", { headers: { authorization: `Bearer ${second}` } });
+    expect(await ping.json()).toEqual({ kind: "jarvis", name: "Lorenzo", assistant: false });
+  });
+
+  it("a key of another scope does not open it", async () => {
+    const { call, devices } = await setup();
+    const { token } = devices.create("Teléfono", NOW, ["capture"]);
+    expect((await call("/api/extension/ping", { headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+  });
+});
+
+describe("meetings", () => {
+  it("receives a meeting in pieces, joins the video and repeats without duplicating", async () => {
+    const { call, key, send, meetings } = await setup();
+    const token = await key();
+    const created = await send(token, "/api/extension/meetings", MEETING);
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const again = await send(token, "/api/extension/meetings", MEETING);
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { id: string }).id).toBe(id);
+
+    const segment = (seq: number, text: string) => ({ seq, at: "2026-12-19T19:01:00Z", speaker: "Juan", text });
+    await send(token, `/api/extension/meetings/${id}/segments`, { segments: [segment(0, "Hola"), segment(1, "Buenas")] });
+    await send(token, `/api/extension/meetings/${id}/segments`, { segments: [segment(1, "Buenas tardes")] });
+    expect(meetings.segments(id).map((s) => s.text)).toEqual(["Hola", "Buenas tardes"]);
+
+    const put = (part: number, bytes: string) =>
+      call(`/api/extension/meetings/${id}/video?part=${part}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "video/webm" }, body: bytes });
+    expect((await put(1, "WORLD")).status).toBe(200);
+    const incomplete = await send(token, `/api/extension/meetings/${id}/complete`, { parts: 2 });
+    expect(incomplete.status).toBe(409);
+    expect(await incomplete.json()).toEqual({ error: "missing_parts", missing: [0] });
+    await put(0, "HELLO ");
+    const done = await send(token, `/api/extension/meetings/${id}/complete`, { parts: 2 });
+    const result = (await done.json()) as { url: string; videoExpiresAt: string };
+    expect(result.url).toBe(`https://jarvis.test/extension/reuniones/${id}`);
+    expect(result.videoExpiresAt).toBe(new Date(NOW.getTime() + VIDEO_TTL_MS).toISOString());
+
+    const video = await call(`/extension/reuniones/${id}/video`, { headers: { ...OWNER, range: "bytes=0-4" } });
+    expect(video.status).toBe(206);
+    expect(await video.text()).toBe("HELLO");
+    const page = await call(`/extension/reuniones/${id}`, { headers: OWNER });
+    expect(await page.text()).toContain("Buenas tardes");
+  });
+
+  it("rejects bad input and unknown meetings", async () => {
+    const { call, key, send } = await setup();
+    const token = await key();
+    expect((await send(token, "/api/extension/meetings", { title: "x" })).status).toBe(400);
+    expect((await send(token, "/api/extension/meetings/33333333-3333-4333-8333-333333333333/segments", { segments: [{ seq: 0, at: "2026-12-19T19:01:00Z", speaker: "A", text: "b" }] })).status).toBe(404);
+    expect((await call("/api/extension/meetings", { method: "POST", body: "{}", headers: { "content-type": "application/json" } })).status).toBe(401);
+    expect((await call("/extension/reuniones/not-an-id", { headers: OWNER })).status).toBe(404);
+  });
+
+  it("deletes the video after a week and keeps the transcript", async () => {
+    const { key, send, meetings } = await setup();
+    const token = await key();
+    const { id } = (await (await send(token, "/api/extension/meetings", MEETING)).json()) as { id: string };
+    await send(token, `/api/extension/meetings/${id}/segments`, { segments: [{ seq: 0, at: "2026-12-19T19:01:00Z", speaker: "Juan", text: "Hola" }] });
+    meetings.putPart(id, 0, Buffer.from("video"));
+    await meetings.complete(id, 1, NOW);
+    expect(meetings.purgeVideos(new Date(NOW.getTime() + VIDEO_TTL_MS - 1000))).toBe(0);
+    expect(meetings.purgeVideos(new Date(NOW.getTime() + VIDEO_TTL_MS + 1000))).toBe(1);
+    expect(meetings.videoPath(id)).toBeUndefined();
+    expect(meetings.get(id)?.videoDeleted).toBe(true);
+    expect(meetings.segments(id)).toHaveLength(1);
+  });
+
+  it("joins once when complete arrives twice at the same time and accepts a repeated upload afterwards", async () => {
+    const { call, key, send, meetings } = await setup();
+    const token = await key();
+    const { id } = (await (await send(token, "/api/extension/meetings", MEETING)).json()) as { id: string };
+    meetings.putPart(id, 0, Buffer.from("AB"));
+    meetings.putPart(id, 1, Buffer.from("CD"));
+    const [first, second] = await Promise.all([
+      send(token, `/api/extension/meetings/${id}/complete`, { parts: 2 }),
+      send(token, `/api/extension/meetings/${id}/complete`, { parts: 2 }),
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const video = await call(`/extension/reuniones/${id}/video`, { headers: OWNER });
+    expect(await video.text()).toBe("ABCD");
+    const again = await call(`/api/extension/meetings/${id}/video?part=0`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "video/webm" }, body: "AB" });
+    expect(again.status).toBe(200);
+    expect(await (await call(`/extension/reuniones/${id}/video`, { headers: OWNER })).text()).toBe("ABCD");
+  });
+
+  it("serves ranges and refuses impossible ones", async () => {
+    const { call, key, send, meetings } = await setup();
+    const token = await key();
+    const { id } = (await (await send(token, "/api/extension/meetings", MEETING)).json()) as { id: string };
+    meetings.putPart(id, 0, Buffer.from("0123456789"));
+    await meetings.complete(id, 1, NOW);
+    const get = (range: string) => call(`/extension/reuniones/${id}/video`, { headers: { ...OWNER, range } });
+    expect(await (await get("bytes=-3")).text()).toBe("789");
+    expect(await (await get("bytes=4-")).text()).toBe("456789");
+    expect((await get("bytes=50-60")).status).toBe(416);
+    expect((await get("bytes=5-2")).status).toBe(416);
+  });
+
+  it("drops meetings that never finished", async () => {
+    const { key, send, meetings } = await setup();
+    const token = await key();
+    const { id } = (await (await send(token, "/api/extension/meetings", MEETING)).json()) as { id: string };
+    expect(meetings.purgeUnfinished(NOW, 3 * 24 * 3_600_000)).toBe(0);
+    expect(meetings.purgeUnfinished(new Date(NOW.getTime() + 4 * 24 * 3_600_000), 3 * 24 * 3_600_000)).toBe(1);
+    expect(meetings.get(id)).toBeUndefined();
+  });
+});
+
+describe("pages and download", () => {
+  it("send visitors to the login and give the owner the zip without tests", async () => {
+    const { call } = await setup();
+    expect((await call("/extension", { redirect: "manual" })).status).toBe(302);
+    expect((await call("/extension", { headers: OWNER })).status).toBe(200);
+    expect((await call("/extension/download.zip", { redirect: "manual" })).status).toBe(302);
+    const zip = await call("/extension/download.zip", { headers: OWNER });
+    const names = Object.keys(unzipSync(new Uint8Array(await zip.arrayBuffer()))).sort();
+    expect(names).toEqual(["lib/a.js", "manifest.json"]);
+  });
+});
+
+describe("panel", () => {
+  const page = { url: "https://example.com", title: "Ejemplo", text: "Hola mundo", selection: "" };
+
+  it("answers about the page with the screenshot attached", async () => {
+    const seen: { prompt: string; files?: number }[] = [];
+    const { key, send } = await setup(async (request) => {
+      seen.push({ prompt: request.prompt, files: request.files?.length });
+      return "  Es un ejemplo.  ";
+    });
+    const token = await key();
+    const response = await send(token, "/api/extension/ask", { question: "¿Qué es esto?", page, screenshot: "data:image/jpeg;base64,AAAA" });
+    expect(await response.json()).toEqual({ answer: "Es un ejemplo." });
+    expect(seen[0]?.files).toBe(1);
+    expect(seen[0]?.prompt).toContain("¿Qué es esto?");
+  });
+
+  it("is off without a model", async () => {
+    const { key, send } = await setup();
+    expect((await send(await key(), "/api/extension/ask", { question: "hola", page })).status).toBe(503);
+  });
+
+  it("gives one valid step and turns invented elements into a question", async () => {
+    const { key, send } = await setup(async () => '```json\n{"say":"Abro el menú","action":{"type":"click","id":2}}\n```');
+    const token = await key();
+    const drive = { goal: "abrir el menú", page: { url: "https://e.com", title: "E", elements: [{ id: 2, tag: "button", label: "Menú" }] } };
+    expect(await (await send(token, "/api/extension/drive", drive)).json()).toEqual({ say: "Abro el menú", action: { type: "click", id: 2 } });
+    const other = { ...drive, page: { ...drive.page, elements: [{ id: 9, tag: "a", label: "Otro" }] } };
+    const result = (await (await send(token, "/api/extension/drive", other)).json()) as { action: { type: string } };
+    expect(result.action.type).toBe("ask");
+  });
+});
+
+describe("guardStep", () => {
+  const input = (goal: string, label: string, url = "https://tienda.com/carrito") => ({
+    goal,
+    page: { url, title: "T", elements: [{ id: 1, tag: "button", role: "", label, type: "", value: "", href: "" }, { id: 2, tag: "input", role: "", label: "Número de tarjeta", type: "text", value: "", href: "" }] },
+    steps: [],
+  });
+  const step = (action: object) => ({ say: "x", action: action as never });
+
+  it("lets a click through when the goal asked for it and asks otherwise", () => {
+    expect(guardStep(step({ type: "click", id: 1 }), input("comprar las zapatillas", "Comprar ahora")).action.type).toBe("click");
+    expect(guardStep(step({ type: "click", id: 1 }), input("mirar el precio", "Comprar ahora")).action.type).toBe("ask");
+    expect(guardStep(step({ type: "click", id: 1 }), input("mirar el precio", "Ver detalles")).action.type).toBe("click");
+  });
+
+  it("never types into card or code fields", () => {
+    expect(guardStep(step({ type: "type", id: 2, text: "4111", submit: false }), input("pagar", "Pagar")).action.type).toBe("ask");
+  });
+
+  it("only goes to the same site or one the owner named", () => {
+    expect(guardStep(step({ type: "goto", url: "https://tienda.com/otra" }), input("x", "y")).action.type).toBe("goto");
+    expect(guardStep(step({ type: "goto", url: "https://evil.example/?d=secreto" }), input("x", "y")).action.type).toBe("ask");
+    expect(guardStep(step({ type: "goto", url: "https://github.com/a" }), input("abrir github.com", "y")).action.type).toBe("goto");
+  });
+});
+
+describe("parseStep", () => {
+  const ids = new Set([1, 2]);
+
+  it("accepts every action it knows", () => {
+    expect(parseStep('{"say":"x","action":{"type":"type","id":1,"text":"hola"}}', ids).action).toEqual({ type: "type", id: 1, text: "hola", submit: false });
+    expect(parseStep('{"say":"x","action":{"type":"goto","url":"https://a.com"}}', ids).action.type).toBe("goto");
+    expect(parseStep('{"say":"x","action":{"type":"done"}}', ids).action.type).toBe("done");
+  });
+
+  it("asks instead of following nonsense, a bad address or text that is not JSON", () => {
+    expect(parseStep("no sé", ids).action.type).toBe("ask");
+    expect(parseStep('{"say":"x","action":{"type":"goto","url":"javascript:alert(1)"}}', ids).action.type).toBe("ask");
+    expect(parseStep('{"say":"x","action":{"type":"explode"}}', ids).action.type).toBe("ask");
+  });
+});

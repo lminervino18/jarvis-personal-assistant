@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { describeAction, isHttpUrl, pageText } from "./actions.js";
+import { CaptionTracker, blocksFromLeaves, meetCode, mergeText, speakerName } from "./captions.js";
+import { UploadError, groupParts, normalizeAddress, uploadMeeting } from "./destinations.js";
+
+const NOW = new Date("2026-12-19T20:00:00Z");
+
+describe("meet", () => {
+  it("finds the code of a call and nothing else", () => {
+    expect(meetCode("/abc-defg-hij")).toBe("abc-defg-hij");
+    expect(meetCode("/abc-defg-hij/")).toBe("abc-defg-hij");
+    expect(meetCode("/landing")).toBeNull();
+    expect(meetCode("/")).toBeNull();
+  });
+
+  it("names the owner instead of «Tú» and «You»", () => {
+    expect(speakerName("Tú", "Lorenzo")).toBe("Lorenzo");
+    expect(speakerName(" You ", "Lorenzo")).toBe("Lorenzo");
+    expect(speakerName("Juan  Pérez", "Lorenzo")).toBe("Juan Pérez");
+    expect(speakerName("Tú", "")).toBe("Tú");
+  });
+});
+
+describe("caption blocks", () => {
+  it("reads speaker and words after each avatar and ignores the rest", () => {
+    const blocks = blocksFromLeaves([
+      { kind: "text", text: "Configuración" },
+      { kind: "avatar" },
+      { kind: "text", text: "Juan" },
+      { kind: "text", text: "Hola, cómo" },
+      { kind: "text", text: "andan" },
+      { kind: "avatar" },
+      { kind: "text", text: "Silvia" },
+    ]);
+    expect(blocks).toEqual([{ speaker: "Juan", text: "Hola, cómo andan" }]);
+  });
+});
+
+describe("mergeText", () => {
+  it("keeps the longer reading and follows a sentence whose start Meet cut", () => {
+    expect(mergeText("Hola", "Hola, cómo andan")).toBe("Hola, cómo andan");
+    expect(mergeText("Hola, cómo andan", "Hola")).toBe("Hola, cómo andan");
+    expect(mergeText("quiero contarles del proyecto nuevo", "contarles del proyecto nuevo que armamos")).toBe("quiero contarles del proyecto nuevo que armamos");
+    expect(mergeText("Hola, cómo andan", "Nos vemos mañana")).toBeNull();
+  });
+});
+
+describe("CaptionTracker", () => {
+  it("grows one segment while a person talks and starts another for new words", () => {
+    const tracker = new CaptionTracker("Lorenzo");
+    const first = tracker.ingest([{ speaker: "Tú", text: "Hola" }], NOW);
+    expect(first).toEqual([{ seq: 0, at: NOW.toISOString(), speaker: "Lorenzo", text: "Hola" }]);
+    expect(tracker.ingest([{ speaker: "Tú", text: "Hola" }], NOW)).toEqual([]);
+    const grown = tracker.ingest([{ speaker: "Tú", text: "Hola, cómo andan" }], NOW);
+    expect(grown).toMatchObject([{ seq: 0, text: "Hola, cómo andan" }]);
+    expect(tracker.ingest([], NOW)).toEqual([]);
+    const next = tracker.ingest([{ speaker: "Tú", text: "Arrancamos" }], NOW);
+    expect(next).toMatchObject([{ seq: 1, text: "Arrancamos" }]);
+  });
+
+  it("keeps people apart, in order", () => {
+    const tracker = new CaptionTracker();
+    const out = tracker.ingest(
+      [
+        { speaker: "Juan", text: "Buenas" },
+        { speaker: "Ana (Cliente)", text: "Hola a todos" },
+      ],
+      NOW,
+    );
+    expect(out.map((segment) => [segment.seq, segment.speaker])).toEqual([
+      [0, "Juan"],
+      [1, "Ana (Cliente)"],
+    ]);
+  });
+});
+
+describe("uploads", () => {
+  it("normalizes addresses", () => {
+    expect(normalizeAddress("https://jarvis.example.com/")).toBe("https://jarvis.example.com");
+    expect(normalizeAddress("http://localhost:8080/x")).toBe("http://localhost:8080");
+    expect(normalizeAddress("http://jarvis.example.com")).toBeNull();
+    expect(normalizeAddress("nada")).toBeNull();
+  });
+
+  it("groups pieces into parts", async () => {
+    async function* pieces() {
+      for (let index = 0; index < 5; index += 1) yield new Blob(["x".repeat(10)]);
+    }
+    const sizes = [];
+    for await (const part of groupParts(pieces(), 25)) sizes.push(part.size);
+    expect(sizes).toEqual([30, 20]);
+  });
+
+  const meeting = { clientId: "6f1f0a7e-3f1d-4b1a-9d5e-0a1b2c3d4e5f", title: "T", code: "abc-defg-hij", startedAt: "2026-12-19T19:00:00.000Z", endedAt: "2026-12-19T19:30:00.000Z", hasVideo: true };
+  const segments = Array.from({ length: 450 }, (_, seq) => ({ seq, at: NOW.toISOString(), speaker: "Juan", text: `frase ${seq}` }));
+
+  function server(overrides = {}) {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      const path = new URL(url).pathname + new URL(url).search;
+      calls.push({ path, method: init.method, auth: init.headers.authorization });
+      const reply = overrides[init.method + " " + path.split("?")[0].replace(/\/[0-9a-f-]{36}\//, "/:id/")];
+      if (reply) return reply();
+      if (path.endsWith("/complete")) return new Response(JSON.stringify({ id: "m1", url: "https://x/m1", videoExpiresAt: null }), { status: 200 });
+      if (path === "/api/extension/meetings") return new Response(JSON.stringify({ id: "11111111-1111-4111-8111-111111111111" }), { status: 201 });
+      return new Response("{}", { status: 200 });
+    };
+    return { calls, fetchImpl };
+  }
+
+  async function* video() {
+    yield new Blob(["a"]);
+    yield new Blob(["b"]);
+  }
+
+  it("sends the meeting, the sentences in batches, the video and the end, with the key", async () => {
+    const { calls, fetchImpl } = server();
+    const progress = [];
+    const result = await uploadMeeting({ fetchImpl, base: "https://s", token: "KEY", meeting, segments, pieces: video(), onProgress: (text) => progress.push(text) });
+    expect(result.url).toBe("https://x/m1");
+    expect(calls.map((call) => `${call.method} ${call.path.replace(/[0-9a-f-]{36}/, ":id")}`)).toEqual([
+      "POST /api/extension/meetings",
+      "POST /api/extension/meetings/:id/segments",
+      "POST /api/extension/meetings/:id/segments",
+      "PUT /api/extension/meetings/:id/video?part=0",
+      "POST /api/extension/meetings/:id/complete",
+    ]);
+    expect(calls.every((call) => call.auth === "Bearer KEY")).toBe(true);
+    expect(progress.at(-1)).toBe("Terminando");
+  });
+
+  it("skips the video when there is none", async () => {
+    const { calls, fetchImpl } = server();
+    await uploadMeeting({ fetchImpl, base: "https://s", token: "KEY", meeting: { ...meeting, hasVideo: false }, segments: segments.slice(0, 2), pieces: video() });
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
+  it("stops at once when the key is refused", async () => {
+    const { calls, fetchImpl } = server({ "POST /api/extension/meetings": () => new Response("{}", { status: 401 }) });
+    await expect(uploadMeeting({ fetchImpl, base: "https://s", token: "BAD", meeting, segments, pieces: video() })).rejects.toBeInstanceOf(UploadError);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("page helpers", () => {
+  it("describes steps and checks addresses", () => {
+    expect(describeAction({ type: "click", id: 3 })).toBe("clic en [3]");
+    expect(describeAction({ type: "type", id: 2, text: "hola", submit: true })).toBe("escribir «hola» en [2] y Enter");
+    expect(isHttpUrl("https://a.com")).toBe(true);
+    expect(isHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(pageText("a   b\n\n\n\nc")).toBe("a b\n\nc");
+  });
+});

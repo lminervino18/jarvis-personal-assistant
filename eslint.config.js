@@ -19,6 +19,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ["apps/extension/**/*.js"],
+    languageOptions: { sourceType: "module", globals: { ...globals.browser, chrome: "readonly" } },
+  },
+  {
     files: ["tools/**", "**/scripts/**"],
     rules: { "no-console": "off" },
   },

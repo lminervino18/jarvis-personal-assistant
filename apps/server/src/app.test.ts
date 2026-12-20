@@ -205,6 +205,20 @@ describe("server", () => {
     expect(context.status).toBe(401);
   });
 
+  it("lets the extension's bearer calls skip the origin check and nothing else", async () => {
+    const server = await startServer(tempDir(), new ScriptedRuntime());
+    cleanups.push(server.stop);
+    const post = (path: string, headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: "chrome-extension://abc", ...headers }, body: "{}" });
+
+    expect((await post("/api/extension/meetings", { authorization: "Bearer key" })).status).toBe(404);
+    expect((await post("/api/extension/key", {})).status).toBe(403);
+    expect((await post("/api/extension/key", { authorization: "Bearer key" })).status).toBe(403);
+    const removal = await fetch(`http://127.0.0.1:${server.port}/api/extension/meetings/11111111-1111-4111-8111-111111111111`, { method: "DELETE", headers: { origin: "chrome-extension://abc", authorization: "Bearer key" } });
+    expect(removal.status).toBe(403);
+    expect((await post("/api/auth/login", { authorization: "Bearer key" })).status).toBe(403);
+  });
+
   it("streams a turn, resumes the same session for follow-ups and survives a restart", async () => {
     const dataDir = tempDir();
     const runtime = new ScriptedRuntime((input) => ({ text: input.text.includes("mañana") ? "Mañana tenés dentista." : "Hoy nada." }));

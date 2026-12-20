@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>JARVIS · ¿Dónde guardo la reunión?</title><link rel="stylesheet" href="ui.css"></head>
+<body class="page">
+<h1>Terminó la reunión</h1>
+<p id="summary" class="muted"></p>
+<label>Título<input id="title" type="text"></label>
+<h2>¿Dónde la guardo?</h2>
+<div id="destinations"></div>
+<p id="none" class="bad" hidden>No hay ningún destino conectado. Cargá uno en las Opciones.</p>
+<div class="row"><button id="send" type="button">Guardar</button><button id="discard" type="button" class="danger">Descartar la reunión</button></div>
+<progress id="progress" hidden></progress>
+<p id="status" class="muted"></p>
+<div id="links"></div>
+<script type="module" src="finish.js"></script>
+</body></html>

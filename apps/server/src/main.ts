@@ -67,6 +67,8 @@ import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { registerProjectRoutes } from "./deliverables/project-routes.js";
 import { bearerToken, registerDeviceRoutes } from "./devices/device-gateway.js";
+import { MeetingStore } from "./extension/meeting-store.js";
+import { registerExtensionRoutes } from "./extension/extension-routes.js";
 import { ContactStore } from "./agenda/contacts-store.js";
 import { registerContactRoutes } from "./agenda/contacts-routes.js";
 import { registerCalendarRoutes } from "./agenda/calendar-routes.js";
@@ -758,6 +760,19 @@ const app = await buildApp({
     registerContactRoutes(instance, helpers, new ContactStore(db));
     registerLinkPreviewRoutes(instance, helpers, new LinkPreviews());
     registerEditRoutes(instance, helpers, edits, { store: transfers, dir: transfersDir });
+    const meetings = new MeetingStore(join(config.dataDir, "meetings"));
+    registerExtensionRoutes(instance, helpers, {
+      devices,
+      meetings,
+      ownerName: config.ownerDisplayName,
+      publicOrigin: config.publicOrigin,
+      ...(process.env.EXTENSION_DIR ? { extensionDir: process.env.EXTENSION_DIR } : {}),
+      ...(runtime.complete ? { complete: runtime.complete.bind(runtime) } : {}),
+    });
+    setInterval(() => {
+      meetings.purgeVideos(new Date());
+      meetings.purgeUnfinished(new Date(), 3 * 24 * 3_600_000);
+    }, 3_600_000).unref();
     registerDeviceRoutes(instance, helpers, {
       devices,
       connection: {

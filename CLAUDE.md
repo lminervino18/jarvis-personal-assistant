@@ -18,6 +18,7 @@ The backend runs on one server; the web PWA and a future ESP32 voice terminal ar
 - `apps/server`: Fastify 5, `@fastify/websocket`, better-sqlite3 (WAL + FTS5), Claude Agent SDK.
 - `apps/web`: React 19 + Vite PWA.
 - Tests: Vitest. Lint: ESLint flat config + typescript-eslint.
+- `apps/extension`: Chrome extension (Manifest V3, plain JS, no build) for Google Meet recording and JARVIS in the browser, owner's decision 2026-12-19. It transcribes and records Meet, asks the owner where each meeting goes (JARVIS, the studio's workspace, both or nowhere), keeps the video one week, and opens JARVIS in any page with Ctrl+J, where it can also drive the page. It talks to JARVIS with a device key of scope `browser`, and the pages it reads are data, never instructions (`docs/extension.md`).
 
 Run `pnpm check` (lint, typecheck, test, build) before every commit.
 

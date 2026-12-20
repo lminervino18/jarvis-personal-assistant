@@ -50,6 +50,12 @@ export interface RouteHelpers {
   requireOwner(request: FastifyRequest): boolean;
 }
 
+const EXTENSION_BEARER_ROUTES = /^\/api\/extension\/(ask|drive|meetings|meetings\/[^/?]+\/(segments|video|complete))(\?|$)/;
+
+function isExtensionCall(request: FastifyRequest): boolean {
+  return request.method !== "DELETE" && EXTENSION_BEARER_ROUTES.test(request.url) && /^Bearer\s+\S+$/i.test(request.headers.authorization ?? "");
+}
+
 const LoginBody = z.object({ password: z.string().min(1).max(200) });
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -79,7 +85,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.addHook("preHandler", async (request, reply) => {
     const mutating = !["GET", "HEAD", "OPTIONS"].includes(request.method);
-    if (mutating && request.url.startsWith("/api/") && !isAllowedOrigin(request, origins)) {
+    if (mutating && request.url.startsWith("/api/") && !isExtensionCall(request) && !isAllowedOrigin(request, origins)) {
       return reply.code(403).send({ error: "forbidden_origin" });
     }
   });
