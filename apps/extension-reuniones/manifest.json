@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Grabador de reuniones",
+  "version": "0.1.0",
+  "description": "Transcribe y graba tus reuniones de Google Meet y te deja elegir adónde guardarlas.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["tabCapture", "offscreen", "storage", "activeTab"],
+  "host_permissions": ["https://meet.google.com/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Grabador de reuniones", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "commands": {
+    "toggle-recording": {
+      "suggested_key": { "default": "Alt+Shift+R" },
+      "description": "Empezar o detener la grabación de la reunión"
+    }
+  },
+  "content_scripts": [{ "matches": ["https://meet.google.com/*"], "js": ["content/meet.js"], "run_at": "document_idle" }],
+  "web_accessible_resources": [{ "resources": ["lib/captions.js", "lib/settings.js"], "matches": ["https://meet.google.com/*"] }]
+}

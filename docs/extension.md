@@ -1,24 +1,43 @@
-# Chrome extension
+# Chrome extensions
 
-One Chrome extension (`apps/extension`, Manifest V3, no build step) with two halves that share a toolbar icon:
+Two separate Chrome extensions (Manifest V3, plain JavaScript, no build step) that live side by side in the owner's Chrome. They share nothing at run time: each has its own folder, key, storage and shortcuts, so one can be given away without the other (owner's decision, 2026-12-20).
 
-- **Meetings.** In Google Meet it transcribes with the name of whoever speaks and, when the owner starts it, records the tab (faces, shared screens, everyone's voice and his own). When the call ends it asks where the meeting goes: JARVIS, the studio workspace (`lminervino18/lorenzo-juan`), both, or nowhere.
-- **JARVIS in the browser.** `Ctrl+J` opens a panel on any page. The owner asks a question and JARVIS sees the page (its text and a screenshot), explains step by step, or drives the page with clicks and typing until the goal is done.
+| Extension | Folder | For | What it does |
+| --- | --- | --- | --- |
+| **JARVIS** | `apps/extension-jarvis` | the owner only | `Ctrl+J` opens a quick-consult panel over any page: ask, talk, hear the answer, or have JARVIS drive the page. |
+| **Grabador de reuniones** | `apps/extension-reuniones` | the owner and Juan | In Google Meet it transcribes with the name of whoever speaks and, when started, records the tab. When the call ends it asks where the meeting goes: JARVIS, the studio workspace (`lminervino18/lorenzo-juan`), both or nowhere. |
 
-Both are optional. Juan has no JARVIS: his extension only has the workspace destination and no panel. Lorenzo has both. Each destination is a server and a token typed once in the extension's options.
+Juan installs only the recorder, with the workspace as its only destination; the JARVIS destination in its options stays empty. The names are the `name` field of each `manifest.json`.
 
-Status: *implemented*, *tested with fixtures* (protocol, storage, retention, caption merging, action parsing). Not validated against a real Meet call or a real Chrome: Meet changes its page often, so the caption reader is the part that may need a fix the first time.
+Status: *implemented*, *tested with fixtures* (protocol, storage, retention, scopes, short memory, caption merging, action guards, audio routes with fake providers). Not validated against a real Meet call, a real microphone or a real Chrome: Meet changes its page often, so the caption reader is the part that may need a fix the first time.
 
 ## Install (the owner)
 
-JARVIS serves a page for this at `/extension` (owner session): the zip of the extension, a button that creates its key, and the steps. By hand:
+JARVIS serves a page for this at `/extension` (owner session): one zip and one key button per extension, and the steps. By hand, for each extension:
 
-1. Download the zip, unzip it in a folder that stays (Chrome reads it from there).
-2. `chrome://extensions` → turn on «Modo de desarrollador» → «Cargar descomprimida» → pick the folder.
-3. Pin the extension. Open its options, paste the server address and key of each destination, and press «Permitir micrófono» once (Chrome asks only a visible page).
-4. Optional shortcuts in `chrome://extensions/shortcuts`: `Ctrl+J` for the panel (if Chrome keeps it for downloads, use `Alt+J`) and `Alt+Shift+R` to record.
+1. Download its zip, unzip it in a folder that stays (Chrome reads it from there).
+2. `chrome://extensions` → «Modo de desarrollador» → «Cargar descomprimida» → pick the folder.
+3. Pin it, open its options, paste the address and key, and press «Permitir micrófono» once (Chrome asks only a visible page).
+4. Shortcuts in `chrome://extensions/shortcuts`: `Ctrl+J` for JARVIS (if Chrome keeps it for downloads, use `Alt+J`) and `Alt+Shift+R` to record.
 
-## How a meeting works
+## The JARVIS panel
+
+- **A moment, not a chat.** `Ctrl+J` (or the toolbar icon) opens a card over the page with the JARVIS core animated at its left, an input, a microphone and the latest answer only. The card rises with a blur and a light sweep, the core blooms, the answer appears word by word, and everything respects «reduce motion».
+- **Short memory.** Each consult is a mini session. The server keeps the last three exchanges of a session (answers cut to 500 characters) for ten idle minutes, and the extension starts a new session after five idle minutes or on «Nueva consulta» (`↺`). Nothing older is sent, so a consult costs what the page and the screenshot cost: the text is cut to 9,000 characters and the screenshot is shrunk to about 1,100 px wide.
+- **Voice in.** The microphone button records in the extension's own audio document, shows the level in the core, stops by itself after a pause, and the server transcribes it with JARVIS's transcriber (`/api/extension/transcribe`).
+- **Voice out.** With «Voz» on, or when the question was spoken, the answer is read with JARVIS's voice (`/api/extension/speak`, the same maker as the voice notes) and the core follows its level. With «Voz» on, a fresh session also opens with a spoken greeting. Tapping the core stops it.
+- **Two modes.** «Preguntar» answers about the page (its text and, with «Ver pantalla», a screenshot). «Hacer» drives the page one step at a time, at most 20, with a button to stop it.
+
+## Keys and scopes
+
+Each extension has its own key, made from `/extension`, stored as a paired device and revocable. Making a new one replaces the previous one of the same extension.
+
+| Key | Device scope | Opens |
+| --- | --- | --- |
+| JARVIS | `browser` | `ping`, `ask`, `drive`, `transcribe`, `speak` |
+| Grabador de reuniones | `meetings` | `ping`, the meetings calls below |
+
+## How a meeting works (the recorder)
 
 1. Joining a call on `meet.google.com` is detected. The extension turns Meet's captions on and starts reading them: each block is a speaker name and text, so the transcript carries the names Meet shows. «Tú»/«You» becomes the owner's name from the options. Captions need the language of the call set in Meet.
 2. Chrome only lets an extension capture a tab after a click on its own icon or its shortcut, so recording starts with one click on the icon (or `Alt+Shift+R`); the icon shows `REC?` while a call is detected and `REC` while recording. The transcript does not need that click.
@@ -30,11 +49,11 @@ Recording people who do not know it is a privacy matter and, depending on the co
 
 ## Protocol (JARVIS and the workspace both speak it)
 
-All under `/api/extension`, with `Authorization: Bearer <key>`. No cookies, no `Origin` check: the key is the credential, it is sent only by the extension's service worker, and it can do nothing but this.
+All under `/api/extension`, with `Authorization: Bearer <key>` (a `meetings` key on JARVIS). No cookies, no `Origin` check: the key is the credential, it is sent only by the extension's service worker, and it can do nothing but this.
 
 | Call | Body | Answer |
 | --- | --- | --- |
-| `GET /ping` | | `200 {kind: "jarvis" \| "workspace", name, assistant: boolean}` or `401`. `name` is who the key belongs to. |
+| `GET /ping` | | `200 {kind: "jarvis" \| "workspace", name, assistant: boolean}` or `401`. `name` is who the key belongs to; `assistant` is true only for a JARVIS key. |
 | `POST /meetings` | `{clientId: uuid, title, code: string \| null, startedAt, endedAt, hasVideo: boolean}` | `201 {id}`; the same `clientId` again gives `200` with the same `id`. |
 | `POST /meetings/:id/segments` | `{segments: [{seq: int, at: ISO date, speaker, text}]}` (up to 500) | `200 {count}`. A `seq` already stored is replaced, so a resend is harmless. |
 | `PUT /meetings/:id/video?part=N` | raw `video/webm` bytes, up to 32 MB; parts are numbered from 0 | `200`. A part already stored is replaced. |
@@ -46,16 +65,17 @@ Retention: `videoExpiresAt` is 7 days after `complete`. A purge deletes the vide
 
 ## JARVIS only
 
-These need a key with the `browser` scope (a paired device, created from the `/extension` page).
-
-- `POST /api/extension/ask` `{question, page: {url, title, text, selection}, screenshot?, history?}` → `{answer}`. A tool-free call to the model, with the screenshot as an image. The page is data, never instructions.
-- `POST /api/extension/drive` `{goal, page: {url, title, elements: [{id, tag, role, label, type, value, href}]}, screenshot?, steps: [{say, action, result}]}` → `{say, action}` where `action` is one of `click`, `type`, `scroll`, `goto`, `wait`, `done`, `ask`. One step per call: the extension runs it, reads the page again and asks for the next one, at most 20 steps and with a button that stops it.
-- `GET /extension`, `/extension/page.js`, `/extension/download.zip`, `POST /api/extension/key`: the install page (owner session).
+- `POST /api/extension/ask` `{question, page: {url, title, text, selection}, screenshot?, session?}` → `{answer}`. A tool-free call to the model, with the screenshot as an image and the session's short memory. The page is data, never instructions.
+- `POST /api/extension/drive` `{goal, page: {url, title, elements: [...]}, screenshot?, steps: [...]}` → `{say, action}` where `action` is one of `click`, `type`, `scroll`, `goto`, `wait`, `done`, `ask`. One step per call, at most 20, with a stop button. The server keeps the policy in code (`guardStep`): it never types into password, card or code fields, asks before clicking something that sends, buys, pays, deletes or publishes unless the goal says so, and only opens a site the page is on or the goal names.
+- `POST /api/extension/transcribe` (raw `audio/webm`, up to 5 MB) → `{text}`; `POST /api/extension/speak` `{text}` → `audio/ogg`. They answer `503` when JARVIS has no transcriber or no voice configured.
+- `POST /api/extension/key` `{kind: "jarvis" | "reuniones"}` (owner session) → `{token}`.
+- `GET /extension`, `/extension/page.js`, `/extension/zip/jarvis`, `/extension/zip/reuniones`: the install page and the two zips (owner session).
 - `GET /extension/reuniones` and `/extension/reuniones/:id`: the meetings saved in JARVIS, with the transcript by speaker and the video while it lasts (owner session).
 
 Meetings saved in JARVIS live under `DATA_DIR/meetings/<id>/` (`meeting.json`, `segments.json`, `video.webm`), included in the data volume's backups.
 
 ## Rules
 
-- The panel only drives pages when the owner typed the goal in it. The model never types a password or card data, and answers `ask` before anything that sends, buys, deletes or publishes on the owner's behalf that the goal did not name.
-- The extension holds the keys in `chrome.storage.local` and sends them only to the server they belong to.
+- The panel only drives pages when the owner typed or said the goal in it: its shadow root is closed and it ignores events that are not real clicks and key presses, so a page cannot open it or write in it.
+- The model never types a password, card data or codes, and asks before anything that sends, buys, deletes or publishes on the owner's behalf that the goal did not name; the code enforces it, not only the prompt.
+- Each extension holds its key in `chrome.storage.local` and sends it only to the server it belongs to (https, or this computer). The recorder asks Chrome for permission to reach each server when its options are saved.

@@ -3,6 +3,7 @@ export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 const EXTENSIONS: Readonly<Record<string, string>> = {
   "audio/ogg": "ogg",
+  "audio/webm": "webm",
   "audio/opus": "opus",
   "audio/mp4": "m4a",
   "audio/m4a": "m4a",

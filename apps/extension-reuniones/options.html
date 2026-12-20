@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>JARVIS · Opciones</title><link rel="stylesheet" href="ui.css"></head>
+<html lang="es"><head><meta charset="utf-8"><title>Grabador de reuniones · Opciones</title><link rel="stylesheet" href="ui.css"></head>
 <body class="page">
-<h1>JARVIS · Opciones</h1>
+<h1>Grabador de reuniones · Opciones</h1>
 <fieldset><legend>Vos</legend>
 <label>Tu nombre en las transcripciones (Meet te llama «Tú»)<input id="self" type="text" placeholder="Lorenzo"></label>
 <label><input id="auto" type="checkbox"> Transcribir solo cada reunión de Meet</label>
 </fieldset>
-<fieldset><legend>JARVIS</legend>
-<p class="muted">Guarda las reuniones en JARVIS y activa el panel con Ctrl+J. La dirección y la clave están en la página /extension de tu JARVIS.</p>
+<fieldset><legend>JARVIS (solo si tenés uno)</legend>
+<p class="muted">Para guardar las reuniones en tu JARVIS. Si no tenés, dejalo vacío. La dirección y la clave están en la página /extension de tu JARVIS.</p>
 <label>Dirección<input id="jarvis-url" type="url" placeholder="https://..."></label>
 <label>Clave<input id="jarvis-token" type="password"></label>
 <div class="row"><button id="jarvis-test" type="button" class="quiet">Probar</button><span id="jarvis-result" class="muted"></span></div>

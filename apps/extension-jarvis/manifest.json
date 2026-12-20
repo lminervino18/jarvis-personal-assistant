@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "JARVIS",
+  "version": "0.1.0",
+  "description": "JARVIS en tu Chrome: Ctrl+J abre un panel para consultar, hablarle y pedirle que haga cosas en la página.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["offscreen", "storage", "activeTab"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "JARVIS (Ctrl+J)" },
+  "options_page": "options.html",
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": { "default": "Ctrl+J", "mac": "Command+J" },
+      "description": "Abrir o cerrar JARVIS en la página"
+    }
+  },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content/panel.js"], "run_at": "document_idle" }],
+  "web_accessible_resources": [{ "resources": ["lib/actions.js", "lib/core.js"], "matches": ["<all_urls>"] }]
+}

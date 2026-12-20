@@ -39,6 +39,7 @@ for (const name of names) {
 
 $("save").addEventListener("click", async () => {
   const destinations = {};
+  const origins = [];
   for (const name of names) {
     const destination = read(name);
     if (!destination) continue;
@@ -49,6 +50,12 @@ $("save").addEventListener("click", async () => {
       return;
     }
     destinations[name] = { url, token: destination.token };
+    origins.push(`${url}/*`);
+  }
+  if (origins.length > 0 && !(await chrome.permissions.request({ origins }))) {
+    $("saved").className = "bad";
+    $("saved").textContent = "Sin permiso para hablar con esos servidores no puedo enviar reuniones.";
+    return;
   }
   $("saved").className = "ok";
   await saveSettings({ selfName: $("self").value.trim(), autoTranscribe: $("auto").checked, destinations });

@@ -1,10 +1,5 @@
-import { MAX_STEPS, describeAction, isHttpUrl } from "./lib/actions.js";
 import { deleteMeeting, getMeeting, getSegments, saveMeeting, saveSegments } from "./lib/store.js";
-import { normalizeAddress } from "./lib/destinations.js";
-import { loadSettings } from "./lib/settings.js";
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const agents = new Map();
 const finishing = new Set();
 
 async function readCalls() {
@@ -120,111 +115,8 @@ async function toggleRecording(tab) {
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (!tab?.id) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
-  if (command === "toggle-panel") await chrome.tabs.sendMessage(tab.id, { type: "toggle-panel" }).catch(() => undefined);
   if (command === "toggle-recording") await toggleRecording(tab).catch(() => undefined);
 });
-
-async function jarvis(path, body) {
-  const settings = await loadSettings();
-  const destination = settings.destinations.jarvis;
-  const base = destination?.url ? normalizeAddress(destination.url) : null;
-  if (!base || !destination?.token) throw new Error("Conectá JARVIS en las opciones de la extensión (con una dirección https).");
-  let response;
-  try {
-    response = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${destination.token}` }, body: JSON.stringify(body) });
-  } catch {
-    throw new Error("No pude hablar con JARVIS. ¿Tenés internet?");
-  }
-  if (response.status === 401) throw new Error("La clave de JARVIS ya no sirve. Creá otra en su página de la extensión.");
-  if (response.status === 503) throw new Error("El asistente de JARVIS está apagado.");
-  if (!response.ok) throw new Error("JARVIS no pudo contestar. Probá de nuevo.");
-  return response.json();
-}
-
-async function capture(tab) {
-  await chrome.tabs.sendMessage(tab.id, { type: "hide-panel" }).catch(() => undefined);
-  await sleep(120);
-  try {
-    return await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 55 });
-  } catch {
-    return undefined;
-  } finally {
-    await chrome.tabs.sendMessage(tab.id, { type: "show-panel" }).catch(() => undefined);
-  }
-}
-
-async function ask(tab, { question, history, withScreen }) {
-  const page = await chrome.tabs.sendMessage(tab.id, { type: "page-info" });
-  const screenshot = withScreen ? await capture(tab) : undefined;
-  const { answer } = await jarvis("/api/extension/ask", { question, page, history, ...(screenshot ? { screenshot } : {}) });
-  return answer;
-}
-
-function emit(tabId, event) {
-  return chrome.tabs.sendMessage(tabId, { type: "agent-event", event }).catch(() => undefined);
-}
-
-async function waitForTab(tabId) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === "complete") return;
-    await sleep(500);
-  }
-}
-
-async function snapshot(tabId) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    try {
-      return await chrome.tabs.sendMessage(tabId, { type: "snapshot" });
-    } catch {
-      await sleep(500);
-    }
-  }
-  throw new Error("No pude leer esta página.");
-}
-
-async function perform(tabId, action) {
-  if (action.type === "goto") {
-    if (!isHttpUrl(action.url)) return "dirección no válida";
-    await chrome.tabs.update(tabId, { url: action.url });
-    await sleep(800);
-    await waitForTab(tabId);
-    return "abierta";
-  }
-  if (action.type === "wait") {
-    await sleep(1500);
-    return "listo";
-  }
-  const result = await chrome.tabs.sendMessage(tabId, { type: "perform", action });
-  await sleep(900);
-  await waitForTab(tabId);
-  return result?.result ?? "hecho";
-}
-
-async function drive(tab, goal) {
-  if (agents.has(tab.id)) return emit(tab.id, { kind: "error", text: "Ya estoy haciendo algo en esta pestaña. Frenalo antes." });
-  const state = { stop: false };
-  agents.set(tab.id, state);
-  const steps = [];
-  try {
-    for (let index = 0; index < MAX_STEPS && !state.stop; index += 1) {
-      const page = await snapshot(tab.id);
-      const screenshot = await capture(tab);
-      const { say, action } = await jarvis("/api/extension/drive", { goal, page, steps, ...(screenshot ? { screenshot } : {}) });
-      if (state.stop) break;
-      if (action.type === "done") return emit(tab.id, { kind: "done", text: say });
-      if (action.type === "ask") return emit(tab.id, { kind: "ask", text: action.question, say, goal });
-      await emit(tab.id, { kind: "step", text: say || describeAction(action) });
-      const result = await perform(tab.id, action);
-      steps.push({ say, action: describeAction(action), result });
-    }
-    return emit(tab.id, { kind: state.stop ? "stopped" : "limit", text: state.stop ? "Frenado." : "Llegué al límite de pasos. Decime si sigo." });
-  } catch (error) {
-    return emit(tab.id, { kind: "error", text: error instanceof Error ? error.message : "Algo falló." });
-  } finally {
-    agents.delete(tab.id);
-  }
-}
 
 async function onMessage(message, sender) {
   const tabId = sender.tab?.id;
@@ -254,23 +146,6 @@ async function onMessage(message, sender) {
     case "finish-call":
       await finishCall(message.tabId);
       return { ok: true };
-    case "ask":
-      try {
-        return { answer: await ask(sender.tab, message) };
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : "Algo falló." };
-      }
-    case "agent-start":
-      void drive(sender.tab, message.goal);
-      return { ok: true };
-    case "agent-stop":
-      if (agents.has(tabId)) agents.get(tabId).stop = true;
-      return { ok: true };
-    case "jarvis-ready": {
-      const settings = await loadSettings();
-      const destination = settings.destinations.jarvis;
-      return { ready: Boolean(destination?.url && normalizeAddress(destination.url) && destination?.token) };
-    }
     default:
       return undefined;
   }

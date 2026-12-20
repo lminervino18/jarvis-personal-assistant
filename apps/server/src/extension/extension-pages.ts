@@ -30,29 +30,37 @@ function shell(title: string, body: string): string {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main><script src="/extension/page.js"></script></body></html>`;
 }
 
+function keyBlock(kind: string, origin: string): string {
+  return `<p><button data-key="${kind}" type="button">Crear la clave</button></p>
+<div id="box-${kind}" hidden>
+<p class="line">Dirección: <code>${escapeHtml(origin)}</code></p>
+<p class="line">Clave:</p>
+<textarea id="value-${kind}" rows="3" readonly></textarea>
+</div>`;
+}
+
 export function installPage(origin: string, hasFiles: boolean): string {
+  const download = (kind: string, label: string) =>
+    hasFiles ? `<a class="button" href="/extension/zip/${kind}">${label}</a>` : "La descarga no está disponible en este servidor.";
   return shell(
     "JARVIS en Chrome",
     `<h1>JARVIS en Chrome</h1>
-<p class="muted">Graba y transcribe tus reuniones de Meet, y te deja a JARVIS en cualquier página con Ctrl+J.</p>
-<h2>Instalarla</h2>
+<p class="muted">Son dos extensiones separadas que conviven en tu Chrome: <b>JARVIS</b> (para vos) y <b>Grabador de reuniones</b> (la que también le podés pasar a Juan).</p>
+<h2>Cómo se instala cada una</h2>
 <ol>
-<li>${hasFiles ? '<a class="button" href="/extension/download.zip">Descargar la extensión</a>' : "La descarga no está disponible en este servidor."} Descomprimila en una carpeta que vaya a quedar ahí (Chrome la lee desde esa carpeta).</li>
+<li>Descargá el zip y descomprimilo en una carpeta que vaya a quedar ahí (Chrome la lee desde esa carpeta). Una carpeta por extensión.</li>
 <li>En Chrome abrí <code>chrome://extensions</code>, prendé «Modo de desarrollador» (arriba a la derecha) y tocá «Cargar descomprimida». Elegí la carpeta.</li>
-<li>Fijá la extensión en la barra (el puzzle, y el alfiler). Abrí sus «Opciones».</li>
-<li>En Opciones pegá la dirección y la clave de JARVIS (más abajo), y tocá «Permitir micrófono» una vez.</li>
-<li>Atajos en <code>chrome://extensions/shortcuts</code>: Ctrl+J abre el panel (si Chrome lo guarda para Descargas, usá Alt+J) y Alt+Shift+R empieza a grabar.</li>
+<li>Fijá la extensión en la barra (el puzzle, y el alfiler) y abrí sus «Opciones» para pegar la dirección y la clave de abajo y tocar «Permitir micrófono» una vez.</li>
+<li>Atajos en <code>chrome://extensions/shortcuts</code>: Ctrl+J abre JARVIS (si Chrome lo guarda para Descargas, usá Alt+J) y Alt+Shift+R empieza a grabar la reunión.</li>
 </ol>
-<h2>La clave de JARVIS</h2>
-<p class="muted">Crear una clave nueva anula la anterior. Se muestra una sola vez.</p>
-<p><button id="make-key" type="button">Crear la clave</button></p>
-<div id="key-box" hidden>
-<p class="line">Dirección: <code id="key-origin">${escapeHtml(origin)}</code></p>
-<p class="line">Clave:</p>
-<textarea id="key-value" rows="3" readonly></textarea>
-</div>
-<h2>Juan</h2>
-<p class="muted">Juan instala la misma extensión, pero con la dirección y la clave del workspace (las crea en «Reuniones» del workspace). Él no ve el panel de JARVIS.</p>
+<h2>JARVIS</h2>
+<p class="muted">Ctrl+J abre un panel sobre cualquier página: le preguntás, le hablás, te contesta con su voz y puede hacer cosas en la página. Es solo para vos.</p>
+<p>${download("jarvis", "Descargar JARVIS")}</p>
+${keyBlock("jarvis", origin)}
+<h2>Grabador de reuniones</h2>
+<p class="muted">Transcribe y graba tus reuniones de Meet y, al terminar, te pregunta adónde guardarlas. Su clave de JARVIS es para guardar las reuniones acá. Juan usa esta misma extensión, sin la clave de JARVIS, solo con la del workspace: pasale el zip.</p>
+<p>${download("reuniones", "Descargar el Grabador de reuniones")}</p>
+${keyBlock("reuniones", origin)}
 <h2>Después</h2>
 <p><a href="/extension/reuniones">Ver las reuniones guardadas en JARVIS</a></p>`,
   );
@@ -60,17 +68,17 @@ export function installPage(origin: string, hasFiles: boolean): string {
 
 export function installScript(): string {
   return `const text = (id) => document.getElementById(id);
-const makeKey = text("make-key");
-if (makeKey) {
-  makeKey.addEventListener("click", async () => {
-    makeKey.disabled = true;
-    const response = await fetch("/api/extension/key", { method: "POST" });
-    makeKey.disabled = false;
+for (const button of document.querySelectorAll("[data-key]")) {
+  button.addEventListener("click", async () => {
+    const kind = button.dataset.key;
+    button.disabled = true;
+    const response = await fetch("/api/extension/key", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind }) });
+    button.disabled = false;
     if (!response.ok) { alert("No pude crear la clave. Entrá de nuevo a JARVIS."); return; }
     const { token } = await response.json();
-    text("key-value").value = token;
-    text("key-box").hidden = false;
-    text("key-value").select();
+    text("value-" + kind).value = token;
+    text("box-" + kind).hidden = false;
+    text("value-" + kind).select();
   });
 }
 for (const button of document.querySelectorAll("[data-delete]")) {

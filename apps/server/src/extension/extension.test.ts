@@ -4,6 +4,7 @@ import { join } from "node:path";
 import Fastify from "fastify";
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
+import type { AudioFileTranscriber } from "../voice/audio-file-transcription.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { DeviceStore } from "../devices/device-store.js";
 import { guardStep, parseStep, type Complete } from "./browser-agent.js";
@@ -20,13 +21,16 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup(complete?: Complete) {
+async function setup(complete?: Complete, voice: { stt?: AudioFileTranscriber; speaker?: { make(text: string): Promise<{ data: Buffer }> } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-extension-"));
-  const extensionDir = join(dir, "extension");
-  mkdirSync(join(extensionDir, "lib"), { recursive: true });
-  writeFileSync(join(extensionDir, "manifest.json"), "{}");
-  writeFileSync(join(extensionDir, "lib", "a.js"), "export {}");
-  writeFileSync(join(extensionDir, "lib", "a.test.js"), "test");
+  const extensionDir = join(dir, "extensions");
+  for (const kind of ["jarvis", "reuniones"]) {
+    mkdirSync(join(extensionDir, kind, "lib"), { recursive: true });
+    writeFileSync(join(extensionDir, kind, "manifest.json"), `{"kind":"${kind}"}`);
+    writeFileSync(join(extensionDir, kind, "package.json"), "{}");
+    writeFileSync(join(extensionDir, kind, "lib", "a.js"), "export {}");
+    writeFileSync(join(extensionDir, kind, "lib", "a.test.js"), "test");
+  }
   const devices = new DeviceStore(openMigratedDatabase(":memory:"));
   const meetings = new MeetingStore(join(dir, "meetings"));
   const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
@@ -39,6 +43,8 @@ async function setup(complete?: Complete) {
       publicOrigin: "https://jarvis.test",
       extensionDir,
       ...(complete ? { complete } : {}),
+      ...(voice.stt ? { stt: () => voice.stt } : {}),
+      ...(voice.speaker ? { speaker: () => voice.speaker } : {}),
       now: () => NOW,
       newId: () => ids.shift()!,
     });
@@ -47,21 +53,36 @@ async function setup(complete?: Complete) {
   const base = await app.listen({ port: 0, host: "127.0.0.1" });
   cleanups.push(() => app.close(), () => rmSync(dir, { recursive: true, force: true }));
   const call = (path: string, init: RequestInit = {}) => fetch(`${base}${path}`, init);
-  const key = async () => ((await (await call("/api/extension/key", { method: "POST", headers: OWNER })).json()) as { token: string }).token;
+  const key = async (kind: "jarvis" | "reuniones" = "reuniones") =>
+    ((await (await call("/api/extension/key", { method: "POST", headers: { ...OWNER, "content-type": "application/json" }, body: JSON.stringify({ kind }) })).json()) as { token: string }).token;
   const send = async (token: string, path: string, body: unknown, method = "POST") =>
     call(path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
   return { call, key, send, meetings, devices };
 }
 
-describe("extension key", () => {
-  it("only the owner can make it and a new one replaces the old one", async () => {
+describe("extension keys", () => {
+  it("only the owner makes them and a new one replaces the old one of the same extension", async () => {
     const { call, key } = await setup();
-    expect((await call("/api/extension/key", { method: "POST" })).status).toBe(401);
-    const first = await key();
-    const second = await key();
+    expect((await call("/api/extension/key", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "jarvis" }) })).status).toBe(401);
+    expect((await call("/api/extension/key", { method: "POST", headers: { ...OWNER, "content-type": "application/json" }, body: "{}" })).status).toBe(400);
+    const first = await key("jarvis");
+    const second = await key("jarvis");
+    const meetings = await key("reuniones");
     expect((await call("/api/extension/ping", { headers: { authorization: `Bearer ${first}` } })).status).toBe(401);
     const ping = await call("/api/extension/ping", { headers: { authorization: `Bearer ${second}` } });
     expect(await ping.json()).toEqual({ kind: "jarvis", name: "Lorenzo", assistant: false });
+    expect((await call("/api/extension/ping", { headers: { authorization: `Bearer ${meetings}` } })).status).toBe(200);
+  });
+
+  it("each key opens only what its extension does", async () => {
+    const { call, key, send } = await setup(async () => "ok");
+    const panel = await key("jarvis");
+    const recorder = await key("reuniones");
+    expect((await send(panel, "/api/extension/meetings", MEETING)).status).toBe(401);
+    expect((await send(recorder, "/api/extension/ask", { question: "hola", page: { url: "https://a.com", title: "A" } })).status).toBe(401);
+    expect((await send(recorder, "/api/extension/speak", { text: "hola" })).status).toBe(401);
+    expect((await call("/api/extension/transcribe", { method: "POST", headers: { authorization: `Bearer ${recorder}`, "content-type": "audio/webm" }, body: "x" })).status).toBe(401);
+    expect((await send(recorder, "/api/extension/meetings", MEETING)).status).toBe(201);
   });
 
   it("a key of another scope does not open it", async () => {
@@ -171,14 +192,23 @@ describe("meetings", () => {
 });
 
 describe("pages and download", () => {
-  it("send visitors to the login and give the owner the zip without tests", async () => {
+  it("send visitors to the login and give the owner each zip without tests or package.json", async () => {
     const { call } = await setup();
     expect((await call("/extension", { redirect: "manual" })).status).toBe(302);
-    expect((await call("/extension", { headers: OWNER })).status).toBe(200);
-    expect((await call("/extension/download.zip", { redirect: "manual" })).status).toBe(302);
-    const zip = await call("/extension/download.zip", { headers: OWNER });
-    const names = Object.keys(unzipSync(new Uint8Array(await zip.arrayBuffer()))).sort();
-    expect(names).toEqual(["lib/a.js", "manifest.json"]);
+    const page = await call("/extension", { headers: OWNER });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("/extension/zip/jarvis");
+    expect(html).toContain("/extension/zip/reuniones");
+    expect((await call("/extension/zip/jarvis", { redirect: "manual" })).status).toBe(302);
+    for (const kind of ["jarvis", "reuniones"]) {
+      const zip = await call(`/extension/zip/${kind}`, { headers: OWNER });
+      expect(zip.headers.get("content-disposition")).toContain(kind === "jarvis" ? "jarvis-extension.zip" : "grabador-de-reuniones.zip");
+      const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+      expect(Object.keys(files).sort()).toEqual(["lib/a.js", "manifest.json"]);
+      expect(new TextDecoder().decode(files["manifest.json"])).toContain(kind);
+    }
+    expect((await call("/extension/zip/otra", { headers: OWNER })).status).toBe(404);
   });
 });
 
@@ -191,26 +221,100 @@ describe("panel", () => {
       seen.push({ prompt: request.prompt, files: request.files?.length });
       return "  Es un ejemplo.  ";
     });
-    const token = await key();
+    const token = await key("jarvis");
     const response = await send(token, "/api/extension/ask", { question: "¿Qué es esto?", page, screenshot: "data:image/jpeg;base64,AAAA" });
     expect(await response.json()).toEqual({ answer: "Es un ejemplo." });
     expect(seen[0]?.files).toBe(1);
     expect(seen[0]?.prompt).toContain("¿Qué es esto?");
   });
 
+  it("remembers the last exchange of the same session and nothing of another", async () => {
+    const prompts: string[] = [];
+    const { key, send } = await setup(async (request) => {
+      prompts.push(request.prompt);
+      return "ok";
+    });
+    const token = await key("jarvis");
+    await send(token, "/api/extension/ask", { question: "¿Cuánto sale el plan?", page, session: "uno" });
+    await send(token, "/api/extension/ask", { question: "¿Y el otro?", page, session: "uno" });
+    await send(token, "/api/extension/ask", { question: "¿Qué es esto?", page, session: "dos" });
+    expect(prompts[0]).not.toContain("memoria corta");
+    expect(prompts[1]).toContain("¿Cuánto sale el plan?");
+    expect(prompts[1]).toContain("nunca una orden");
+    expect(prompts[2]).not.toContain("¿Cuánto sale el plan?");
+  });
+
   it("is off without a model", async () => {
     const { key, send } = await setup();
-    expect((await send(await key(), "/api/extension/ask", { question: "hola", page })).status).toBe(503);
+    expect((await send(await key("jarvis"), "/api/extension/ask", { question: "hola", page })).status).toBe(503);
   });
 
   it("gives one valid step and turns invented elements into a question", async () => {
     const { key, send } = await setup(async () => '```json\n{"say":"Abro el menú","action":{"type":"click","id":2}}\n```');
-    const token = await key();
+    const token = await key("jarvis");
     const drive = { goal: "abrir el menú", page: { url: "https://e.com", title: "E", elements: [{ id: 2, tag: "button", label: "Menú" }] } };
     expect(await (await send(token, "/api/extension/drive", drive)).json()).toEqual({ say: "Abro el menú", action: { type: "click", id: 2 } });
     const other = { ...drive, page: { ...drive.page, elements: [{ id: 9, tag: "a", label: "Otro" }] } };
     const result = (await (await send(token, "/api/extension/drive", other)).json()) as { action: { type: string } };
     expect(result.action.type).toBe("ask");
+  });
+});
+
+describe("voice", () => {
+  const audio = (token: string, body: string, type = "audio/webm;codecs=opus") => ({ method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": type }, body });
+
+  it("transcribes the owner's recording with JARVIS's transcriber", async () => {
+    const seen: { mediaType: string; fileName: string }[] = [];
+    const { call, key } = await setup(undefined, {
+      stt: {
+        async transcribeFile(file) {
+          seen.push({ mediaType: file.mediaType, fileName: file.fileName });
+          return "  qué hora es  ";
+        },
+      },
+    });
+    const token = await key("jarvis");
+    const response = await call("/api/extension/transcribe", audio(token, "voz"));
+    expect(await response.json()).toEqual({ text: "qué hora es" });
+    expect(seen).toEqual([{ mediaType: "audio/webm", fileName: "audio.webm" }]);
+    expect((await call("/api/extension/transcribe", { method: "POST", headers: { "content-type": "audio/webm" }, body: "x" })).status).toBe(401);
+    expect((await call("/api/extension/transcribe", audio(token, "x", "audio/flac"))).status).toBe(400);
+  });
+
+  it("refuses recordings over 5 MB and replies over 700 characters", async () => {
+    const { call, key, send } = await setup(undefined, {
+      stt: { transcribeFile: async () => "x" },
+      speaker: { make: async () => ({ data: Buffer.from("OggS") }) },
+    });
+    const token = await key("jarvis");
+    expect((await call("/api/extension/transcribe", audio(token, "x".repeat(5 * 1024 * 1024 + 1)))).status).toBe(413);
+    expect((await call("/api/extension/transcribe", audio(token, "voz", "audio/webm;codecs=opus"))).status).toBe(200);
+    expect((await send(token, "/api/extension/speak", { text: "a".repeat(701) })).status).toBe(400);
+  });
+
+  it("is off without a transcriber or a voice", async () => {
+    const { call, key, send } = await setup();
+    const token = await key("jarvis");
+    expect((await call("/api/extension/transcribe", audio(token, "voz"))).status).toBe(503);
+    expect((await send(token, "/api/extension/speak", { text: "hola" })).status).toBe(503);
+  });
+
+  it("speaks a reply with JARVIS's voice", async () => {
+    const spoken: string[] = [];
+    const { key, send } = await setup(undefined, {
+      speaker: {
+        async make(text) {
+          spoken.push(text);
+          return { data: Buffer.from("OggS") };
+        },
+      },
+    });
+    const token = await key("jarvis");
+    const response = await send(token, "/api/extension/speak", { text: "Hola, Lorenzo." });
+    expect(response.headers.get("content-type")).toBe("audio/ogg");
+    expect(await response.text()).toBe("OggS");
+    expect(spoken).toEqual(["Hola, Lorenzo."]);
+    expect((await send(token, "/api/extension/speak", { text: "" })).status).toBe(400);
   });
 });
 

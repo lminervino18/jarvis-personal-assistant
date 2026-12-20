@@ -1,5 +1,5 @@
 {
-  "name": "@jarvis/extension",
+  "name": "@jarvis/extension-jarvis",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -768,6 +768,8 @@ const app = await buildApp({
       publicOrigin: config.publicOrigin,
       ...(process.env.EXTENSION_DIR ? { extensionDir: process.env.EXTENSION_DIR } : {}),
       ...(runtime.complete ? { complete: runtime.complete.bind(runtime) } : {}),
+      stt: () => (voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined),
+      speaker: () => services.voiceNotes,
     });
     setInterval(() => {
       meetings.purgeVideos(new Date());

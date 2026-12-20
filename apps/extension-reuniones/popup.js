@@ -48,10 +48,5 @@ async function render() {
   html($("pending"), pending.length === 0 ? [] : [el("h2", "Reuniones sin enviar"), ...pending.map((meeting) => el("button", `Enviar «${meeting.title || meeting.code || "reunión"}»`, "quiet", () => chrome.tabs.create({ url: chrome.runtime.getURL(`finish.html?id=${meeting.clientId}`) })))]);
 }
 
-$("panel").addEventListener("click", async () => {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: "toggle-panel" }).catch(() => undefined);
-  window.close();
-});
 $("options").addEventListener("click", () => chrome.runtime.openOptionsPage());
 render();

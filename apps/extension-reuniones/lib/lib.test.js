@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { describeAction, isHttpUrl, pageText } from "./actions.js";
 import { CaptionTracker, blocksFromLeaves, meetCode, mergeText, speakerName } from "./captions.js";
 import { UploadError, groupParts, normalizeAddress, uploadMeeting } from "./destinations.js";
 
@@ -139,15 +138,5 @@ describe("uploads", () => {
     const { calls, fetchImpl } = server({ "POST /api/extension/meetings": () => new Response("{}", { status: 401 }) });
     await expect(uploadMeeting({ fetchImpl, base: "https://s", token: "BAD", meeting, segments, pieces: video() })).rejects.toBeInstanceOf(UploadError);
     expect(calls).toHaveLength(1);
-  });
-});
-
-describe("page helpers", () => {
-  it("describes steps and checks addresses", () => {
-    expect(describeAction({ type: "click", id: 3 })).toBe("clic en [3]");
-    expect(describeAction({ type: "type", id: 2, text: "hola", submit: true })).toBe("escribir «hola» en [2] y Enter");
-    expect(isHttpUrl("https://a.com")).toBe(true);
-    expect(isHttpUrl("javascript:alert(1)")).toBe(false);
-    expect(pageText("a   b\n\n\n\nc")).toBe("a b\n\nc");
   });
 });

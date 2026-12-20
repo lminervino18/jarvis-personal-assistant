@@ -6,17 +6,27 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { bearerToken } from "../devices/device-gateway.js";
-import type { DeviceStore } from "../devices/device-store.js";
+import type { DeviceScope, DeviceStore } from "../devices/device-store.js";
 import { AskInput, DriveInput, answerAboutPage, nextStep, type Complete } from "./browser-agent.js";
 import { MAX_PART_BYTES, MeetingInput, Segment, type MeetingStore } from "./meeting-store.js";
+import { QuickSessions } from "./quick-sessions.js";
+import { transcribeAudioFile, type AudioFileTranscriber } from "../voice/audio-file-transcription.js";
 import { installPage, installScript, meetingPage, meetingsPage } from "./extension-pages.js";
 
-export const EXTENSION_DEVICE_NAME = "Chrome (extensión)";
+export const EXTENSIONS = {
+  jarvis: { device: "Chrome (JARVIS)", scope: "browser", file: "jarvis-extension.zip" },
+  reuniones: { device: "Chrome (reuniones)", scope: "meetings", file: "grabador-de-reuniones.zip" },
+} as const;
+const LEGACY_DEVICE_NAME = "Chrome (extensión)";
+const KeyBody = z.object({ kind: z.enum(["jarvis", "reuniones"]) });
+const ZipParams = z.object({ kind: z.enum(["jarvis", "reuniones"]) });
 const RATE = { max: 120, timeWindow: "1 minute" };
 const MODEL_TIMEOUT_MS = 90_000;
 const IdParams = z.object({ id: z.uuid() });
 const PartQuery = z.object({ part: z.coerce.number().int().min(0).max(999_999) });
 const SegmentsBody = z.object({ segments: z.array(Segment).min(1).max(500) });
+const SpeakBody = z.object({ text: z.string().trim().min(1).max(700) });
+const MAX_VOICE_BYTES = 5 * 1024 * 1024;
 const CompleteBody = z.object({ parts: z.number().int().min(0).max(100_000) });
 
 export interface ExtensionRoutesDeps {
@@ -26,6 +36,9 @@ export interface ExtensionRoutesDeps {
   publicOrigin: string;
   extensionDir?: string;
   complete?: Complete;
+  stt?: () => AudioFileTranscriber | undefined;
+  speaker?: () => { make(text: string): Promise<{ data: Buffer }> } | undefined;
+  sessions?: QuickSessions;
   now?(): Date;
   newId?(): string;
 }
@@ -66,8 +79,11 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, path: string): 
 
 export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelpers, deps: ExtensionRoutesDeps): void {
   const now = () => deps.now?.() ?? new Date();
+  const sessions = deps.sessions ?? new QuickSessions();
   const newId = () => deps.newId?.() ?? randomUUID();
-  const browser = (request: FastifyRequest) => deps.devices.authorize(bearerToken(request), "browser", now());
+  const scoped = (request: FastifyRequest, scope: DeviceScope) => deps.devices.authorize(bearerToken(request), scope, now());
+  const browser = (request: FastifyRequest) => scoped(request, "browser");
+  const meetingKey = (request: FastifyRequest) => scoped(request, "meetings");
   const owner = (request: FastifyRequest, reply: FastifyReply): boolean => {
     if (helpers.requireOwner(request)) return true;
     void reply.code(401).send({ error: "unauthorized" });
@@ -79,22 +95,28 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     return false;
   };
 
+  app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: MAX_VOICE_BYTES }, (_request, body, done) => done(null, body));
   app.addContentTypeParser(/^video\/webm/, { parseAs: "buffer", bodyLimit: MAX_PART_BYTES }, (_request, body, done) => done(null, body));
 
   app.post("/api/extension/key", { config: { rateLimit: RATE } }, async (request, reply) => {
     if (!owner(request, reply)) return reply;
-    deps.devices.revokeNamed(EXTENSION_DEVICE_NAME, now());
-    const { token } = deps.devices.create(EXTENSION_DEVICE_NAME, now(), ["browser"]);
+    const body = KeyBody.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "bad_request" });
+    const extension = EXTENSIONS[body.data.kind];
+    deps.devices.revokeNamed(extension.device, now());
+    if (body.data.kind === "jarvis") deps.devices.revokeNamed(LEGACY_DEVICE_NAME, now());
+    const { token } = deps.devices.create(extension.device, now(), [extension.scope]);
     return reply.code(201).send({ token });
   });
 
   app.get("/api/extension/ping", { config: { rateLimit: RATE } }, async (request, reply) => {
-    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
-    return { kind: "jarvis", name: deps.ownerName, assistant: Boolean(deps.complete) };
+    const assistant = Boolean(browser(request));
+    if (!assistant && !meetingKey(request)) return reply.code(401).send({ error: "unauthorized" });
+    return { kind: "jarvis", name: deps.ownerName, assistant: assistant && Boolean(deps.complete) };
   });
 
   app.post("/api/extension/meetings", { config: { rateLimit: RATE } }, async (request, reply) => {
-    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!meetingKey(request)) return reply.code(401).send({ error: "unauthorized" });
     const body = MeetingInput.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "bad_request" });
     const { meeting, created } = deps.meetings.create(body.data, newId, now());
@@ -102,7 +124,7 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
   });
 
   app.post("/api/extension/meetings/:id/segments", { bodyLimit: 1024 * 1024, config: { rateLimit: RATE } }, async (request, reply) => {
-    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!meetingKey(request)) return reply.code(401).send({ error: "unauthorized" });
     const params = IdParams.safeParse(request.params);
     const body = SegmentsBody.safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "bad_request" });
@@ -111,7 +133,7 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
   });
 
   app.put("/api/extension/meetings/:id/video", { bodyLimit: MAX_PART_BYTES, config: { rateLimit: RATE } }, async (request, reply) => {
-    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!meetingKey(request)) return reply.code(401).send({ error: "unauthorized" });
     const params = IdParams.safeParse(request.params);
     const query = PartQuery.safeParse(request.query);
     if (!params.success || !query.success || !Buffer.isBuffer(request.body) || request.body.length === 0) return reply.code(400).send({ error: "bad_request" });
@@ -120,7 +142,7 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
   });
 
   app.post("/api/extension/meetings/:id/complete", { config: { rateLimit: RATE } }, async (request, reply) => {
-    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!meetingKey(request)) return reply.code(401).send({ error: "unauthorized" });
     const params = IdParams.safeParse(request.params);
     const body = CompleteBody.safeParse(request.body);
     if (!params.success || !body.success) return reply.code(400).send({ error: "bad_request" });
@@ -136,7 +158,9 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     const body = AskInput.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "bad_request" });
     try {
-      return { answer: await answerAboutPage(deps.complete, body.data, AbortSignal.timeout(MODEL_TIMEOUT_MS)) };
+      const answer = await answerAboutPage(deps.complete, body.data, sessions.recall(body.data.session), AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      if (body.data.session) sessions.remember(body.data.session, body.data.question, answer);
+      return { answer };
     } catch {
       return reply.code(502).send({ error: "model_failed" });
     }
@@ -154,6 +178,30 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     }
   });
 
+  app.post("/api/extension/transcribe", { bodyLimit: MAX_VOICE_BYTES, config: { rateLimit: { max: 40, timeWindow: "1 minute" } } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    const stt = deps.stt?.();
+    if (!stt) return reply.code(503).send({ error: "voice_off" });
+    if (!Buffer.isBuffer(request.body)) return reply.code(400).send({ error: "bad_request" });
+    const result = await transcribeAudioFile(stt, { data: request.body, mediaType: request.headers["content-type"] ?? "" }, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+    if (!result.ok) return reply.code(result.error === "unsupported_type" || result.error === "empty_file" ? 400 : 502).send({ error: result.error });
+    return { text: result.text.trim() };
+  });
+
+  app.post("/api/extension/speak", { config: { rateLimit: { max: 40, timeWindow: "1 minute" } } }, async (request, reply) => {
+    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
+    const speaker = deps.speaker?.();
+    if (!speaker) return reply.code(503).send({ error: "voice_off" });
+    const body = SpeakBody.safeParse(request.body);
+    if (!body.success) return reply.code(400).send({ error: "bad_request" });
+    try {
+      const note = await speaker.make(body.data.text);
+      return reply.type("audio/ogg").header("Cache-Control", "no-store").send(note.data);
+    } catch {
+      return reply.code(502).send({ error: "voice_failed" });
+    }
+  });
+
   app.get("/extension", async (request, reply) => {
     if (!ownerPage(request, reply)) return reply;
     return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(installPage(deps.publicOrigin, Boolean(deps.extensionDir)));
@@ -161,15 +209,16 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
 
   app.get("/extension/page.js", async (_request, reply) => reply.type("text/javascript; charset=utf-8").header("Cache-Control", "no-cache").send(installScript()));
 
-  app.get("/extension/download.zip", async (request, reply) => {
+  app.get("/extension/zip/:kind", async (request, reply) => {
     if (!ownerPage(request, reply)) return reply;
-    if (!deps.extensionDir || !existsSync(deps.extensionDir)) return reply.code(404).send({ error: "not_found" });
-    const archive = zipSync(filesUnder(deps.extensionDir));
+    const params = ZipParams.safeParse(request.params);
+    const folder = params.success && deps.extensionDir ? join(deps.extensionDir, params.data.kind) : undefined;
+    if (!params.success || !folder || !existsSync(folder)) return reply.code(404).send({ error: "not_found" });
     return reply
       .type("application/zip")
-      .header("Content-Disposition", 'attachment; filename="jarvis-extension.zip"')
+      .header("Content-Disposition", `attachment; filename="${EXTENSIONS[params.data.kind].file}"`)
       .header("Cache-Control", "no-store")
-      .send(Buffer.from(archive));
+      .send(Buffer.from(zipSync(filesUnder(folder))));
   });
 
   app.get("/extension/reuniones", async (request, reply) => {
