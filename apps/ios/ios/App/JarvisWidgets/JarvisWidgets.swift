@@ -8,6 +8,7 @@ struct JarvisWidgets: WidgetBundle {
         TalkControl()
         TalkWidget()
         AgentsWidget()
+        ProjectsWidget()
         IdeaWidget()
         BuildLiveActivity()
         WorkLiveActivity()

@@ -292,3 +292,181 @@ struct JarvisCore: View {
         .accessibilityHidden(true)
     }
 }
+
+/// What the server lists for the «Proyectos» widget (`/api/phone/projects`, `apps/server/src/push/phone-projects.ts`).
+struct ProjectsPanel: Decodable {
+    struct Item: Decodable, Identifiable {
+        let id: String
+        let kind: String
+        let title: String
+        let state: String
+        let activity: String
+        let done: Int?
+        let total: Int?
+
+        var color: Color {
+            switch state {
+            case "waiting": .orange
+            case "running": .cyan
+            case "failed": .red
+            case "completed": .green
+            default: .gray
+            }
+        }
+
+        var fraction: Double? {
+            guard let done, let total, total > 0 else { return nil }
+            return Double(done) / Double(total)
+        }
+    }
+
+    let items: [Item]
+    let active: Int
+    let needsYou: Int
+    let failed: Int
+    let runnerOnline: Bool
+
+    var tint: Color {
+        if needsYou > 0 { return .orange }
+        if failed > 0 { return .red }
+        return active > 0 ? .cyan : .green
+    }
+
+    var headline: String {
+        if needsYou > 0 { return needsYou == 1 ? "1 te necesita" : "\(needsYou) te necesitan" }
+        if active > 0 { return active == 1 ? "1 en curso" : "\(active) en curso" }
+        return failed > 0 ? "Algo falló" : "Todo al día"
+    }
+}
+
+struct ProjectsEntry: TimelineEntry {
+    let date: Date
+    let panel: ProjectsPanel?
+    let signedIn: Bool
+}
+
+struct ProjectsProvider: TimelineProvider {
+    private static let sample = ProjectsPanel(
+        items: [
+            .init(id: "1", kind: "video", title: "Video del torneo", state: "running", activity: "Grabando la voz", done: 1, total: 4),
+            .init(id: "2", kind: "task", title: "Informe de ventas", state: "waiting", activity: "Necesita tu respuesta", done: nil, total: nil),
+        ],
+        active: 2, needsYou: 1, failed: 0, runnerOnline: true
+    )
+
+    func placeholder(in context: Context) -> ProjectsEntry { ProjectsEntry(date: .now, panel: Self.sample, signedIn: true) }
+
+    func getSnapshot(in context: Context, completion: @escaping (ProjectsEntry) -> Void) {
+        if context.isPreview { return completion(placeholder(in: context)) }
+        Task { completion(await Self.fetch()) }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<ProjectsEntry>) -> Void) {
+        Task {
+            let entry = await Self.fetch()
+            let busy = (entry.panel?.active ?? 0) > 0
+            completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(busy ? 600 : 1800))))
+        }
+    }
+
+    static func fetch() async -> ProjectsEntry {
+        guard let credentials = GatewayCredentials.read() else { return ProjectsEntry(date: .now, panel: nil, signedIn: false) }
+        var request = URLRequest(url: credentials.origin.appendingPathComponent("api/phone/projects"))
+        request.setValue("Bearer \(credentials.token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        guard let answer = try? await URLSession.shared.data(for: request),
+              (answer.1 as? HTTPURLResponse)?.statusCode == 200,
+              let panel = try? JSONDecoder().decode(ProjectsPanel.self, from: answer.0)
+        else { return ProjectsEntry(date: .now, panel: nil, signedIn: true) }
+        return ProjectsEntry(date: .now, panel: panel, signedIn: true)
+    }
+}
+
+/// «Proyectos»: what JARVIS is making for the owner, with its progress and what waits for him. A tap opens Proyectos.
+struct ProjectsWidget: Widget {
+    static let link = URL(string: "jarvis:///proyectos")
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "com.lminervino18.jarvis.home.projects", provider: ProjectsProvider()) { entry in
+            ProjectsWidgetView(entry: entry).widgetURL(Self.link)
+        }
+        .configurationDisplayName("Proyectos")
+        .description("Lo que JARVIS está haciendo, cuánto le falta y qué te necesita.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+    }
+}
+
+struct ProjectsWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: ProjectsEntry
+
+    private var rows: Int {
+        switch family {
+        case .systemLarge: 4
+        case .systemMedium: 2
+        default: 1
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let panel = entry.panel {
+                content(panel)
+            } else {
+                message(entry.signedIn ? "No pude ver tus proyectos. Pruebo de nuevo en un rato." : "Abrí JARVIS una vez para ver tus proyectos acá.")
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .containerBackground(for: .widget) { WidgetBackdrop(tint: entry.panel?.tint ?? .cyan) }
+    }
+
+    @ViewBuilder
+    private func content(_ panel: ProjectsPanel) -> some View {
+        if family == .accessoryRectangular {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(panel.headline, systemImage: "square.stack.3d.up.fill").font(.headline).widgetAccentable()
+                Text(panel.items.first?.title ?? "Nada pendiente").font(.caption).lineLimit(1)
+                if let fraction = panel.items.first?.fraction { ProgressView(value: fraction) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("PROYECTOS").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(panel.tint)
+                    Spacer(minLength: 0)
+                    if !panel.runnerOnline && panel.active > 0 {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange)
+                    }
+                }
+                Text(panel.headline).font(.title3.weight(.bold))
+                ForEach(panel.items.prefix(rows)) { item in
+                    row(item)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func row(_ item: ProjectsPanel.Item) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Circle().fill(item.color).frame(width: 7, height: 7)
+                Text(item.title).font(.footnote.weight(.semibold)).lineLimit(1)
+            }
+            if let fraction = item.fraction {
+                ProgressView(value: fraction).tint(item.color)
+            } else if family != .systemSmall {
+                Text(item.activity).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+
+    private func message(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("PROYECTOS").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(.cyan)
+            Text(text).font(.footnote).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}

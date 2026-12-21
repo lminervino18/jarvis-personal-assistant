@@ -11,6 +11,7 @@ import { TransferStore } from "../transfers/transfer-store.js";
 import { PHONE_APP_NAME, registerPhoneRoutes } from "./phone-routes.js";
 import { ShareInbox, type ShareTurn } from "./share-inbox.js";
 import type { BuildActivityContent } from "../push/live-activities.js";
+import type { ProjectsView } from "@jarvis/contracts";
 import type { WorkItem } from "../push/work-glance.js";
 
 const OWNER = { cookie: "session=owner" };
@@ -21,7 +22,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup(build?: BuildActivityContent, stops: string[] = []) {
+async function setup(build?: BuildActivityContent, stops: string[] = [], projects?: ProjectsView) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-phone-"));
   const db = openMigratedDatabase(":memory:");
   const devices = new DeviceStore(db);
@@ -47,6 +48,7 @@ async function setup(build?: BuildActivityContent, stops: string[] = []) {
     transfers,
     shares,
     ...(build ? { glance: () => build, stopBuild: () => stops.push("stop") } : {}),
+    ...(projects ? { projects: () => projects } : {}),
     work: () => [WORK],
     now: () => NOW,
   });
@@ -91,6 +93,18 @@ describe("the widgets' glance", () => {
     const old = env.devices.create("App del iPhone", NOW, ["capture"]).token;
     expect((await env.call("/api/phone/glance", { headers: { authorization: `Bearer ${old}` } })).status).toBe(401);
     expect((await env.call("/api/phone/glance", { headers: OWNER })).status).toBe(401);
+  });
+
+  it("lists the projects for the widget, only to a token that carries the glance", async () => {
+    const running = { id: "task:a", kind: "task" as const, title: "Informe", state: "running" as const, activity: "Armando", steps: [{ label: "Planear", state: "done" as const }, { label: "Hacer", state: "current" as const }], results: [], actions: [], createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
+    const env = await setup(undefined, [], { runnerOnline: true, projects: [running] });
+    const token = await env.newToken();
+    const list = await env.call("/api/phone/projects", { headers: { authorization: `Bearer ${token}` } });
+    expect(await list.json()).toEqual({ items: [{ id: "task:a", kind: "task", title: "Informe", state: "running", activity: "Armando", done: 1, total: 2 }], active: 1, needsYou: 0, failed: 0, runnerOnline: true, at: NOW.toISOString() });
+    expect((await env.call("/api/phone/projects", { headers: { authorization: `Bearer ${env.devices.create("App del iPhone", NOW, ["capture"]).token}` } })).status).toBe(401);
+    expect((await env.call("/api/phone/projects", { headers: OWNER })).status).toBe(401);
+    const bare = await setup();
+    expect((await bare.call("/api/phone/projects", { headers: { authorization: `Bearer ${await bare.newToken()}` } })).status).toBe(404);
   });
 
   it("stops Construir from its Live Activity with the app's token and nothing else", async () => {

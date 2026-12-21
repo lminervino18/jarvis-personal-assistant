@@ -4,8 +4,10 @@ import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { bearerToken } from "../devices/device-gateway.js";
 import type { DeviceScope, DeviceStore } from "../devices/device-store.js";
+import type { ProjectsView } from "@jarvis/contracts";
 import type { BuildActivityContent } from "../push/live-activities.js";
 import { phonePanel } from "../push/phone-panel.js";
+import { phoneProjects } from "../push/phone-projects.js";
 import type { WorkItem } from "../push/work-glance.js";
 import type { TransferStore } from "../transfers/transfer-store.js";
 import { SHARE_ACTIONS, type ShareAction, type ShareInbox } from "./share-inbox.js";
@@ -39,6 +41,8 @@ export interface PhoneRoutesDeps {
   shares: ShareInbox;
   /** Construir as its Live Activity shows it, when this server runs Construir. */
   glance?(): BuildActivityContent;
+  /** What Proyectos lists, for the projects widget. */
+  projects?(): ProjectsView;
   /** Stops Construir, as its «Detener» does in the web. */
   stopBuild?(): void;
   /** The long processes working now or just ended, for their Live Activities. */
@@ -78,6 +82,12 @@ export function registerPhoneRoutes(app: FastifyInstance, helpers: RouteHelpers,
   app.get("/api/phone/work", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
     if (!deps.devices.authorize(bearerToken(request), "glance", now())) return reply.code(401).send({ error: "unauthorized" });
     return { items: deps.work?.() ?? [], at: now().toISOString() };
+  });
+
+  app.get("/api/phone/projects", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {
+    if (!deps.devices.authorize(bearerToken(request), "glance", now())) return reply.code(401).send({ error: "unauthorized" });
+    if (!deps.projects) return reply.code(404).send({ error: "no_projects" });
+    return { ...phoneProjects(deps.projects(), now()), at: now().toISOString() };
   });
 
   app.post("/api/phone/build/stop", { config: { rateLimit: PHONE_RATE_LIMIT } }, async (request, reply) => {

@@ -58,6 +58,7 @@ APNs ◄──── adaptador APNs ──────────────�
 | `POST /api/phone/events` | `{ type, label?, data? }` → reglas |
 | `GET /api/phone/queue` | Acciones pendientes para este dispositivo |
 | `POST /api/phone/queue/:id` | `{ status: completed \| failed, result?, error? }` |
+| `GET /api/phone/projects` | Los proyectos para el widget «Proyectos»: hasta cuatro, con conteos de en curso, que te necesitan y fallidos (token con alcance `glance`) |
 | `GET /api/phone/status` | Resumen para widgets y actividades: agentes, aprobaciones, próximo evento |
 | `POST /api/phone/push-token` | `{ kind: alert \| liveactivity \| pushtostart \| widgets, token, env }` de la app |
 | `POST /api/phone/respond` | Respuesta a un botón de aviso: `{ action, notification, text?, idempotencyKey }` |

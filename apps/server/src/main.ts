@@ -66,6 +66,7 @@ import { PendingTurnRecovery } from "./conversation/pending-turn-recovery.js";
 import { TurnToolRegistry } from "./conversation/turn-tool-registry.js";
 import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { registerProjectRoutes } from "./deliverables/project-routes.js";
+import { projectsView } from "./deliverables/projects-view.js";
 import { bearerToken, registerDeviceRoutes } from "./devices/device-gateway.js";
 import { MeetingStore } from "./extension/meeting-store.js";
 import { registerExtensionRoutes } from "./extension/extension-routes.js";
@@ -711,8 +712,9 @@ const app = await buildApp({
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
     const taskStore = workDb ? new TaskStore(workDb) : undefined;
+    const projectSources = { videos, edits, ...(pages ? { pages } : {}), ...(services.apps ? { apps: services.apps } : {}), ...(taskStore ? { tasks: taskStore } : {}) };
     registerProjectRoutes(instance, helpers, {
-      sources: { videos, edits, ...(pages ? { pages } : {}), ...(services.apps ? { apps: services.apps } : {}), ...(taskStore ? { tasks: taskStore } : {}) },
+      sources: projectSources,
       ...(tasks && taskStore ? { tasks: { service: tasks, store: taskStore } } : {}),
     });
     registerAttachmentRoutes(instance, helpers, attachments, voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined);
@@ -735,6 +737,7 @@ const app = await buildApp({
       transfers,
       shares,
       work: () => workItems(work, new Date()),
+      projects: () => projectsView(projectSources, tasks ? tasks.runnerAlive(new Date()) : true),
       ...(buildChat
         ? {
             glance: () => {
