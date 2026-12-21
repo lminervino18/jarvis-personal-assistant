@@ -91,7 +91,7 @@ describe("IosRelease", () => {
     const { request, calls } = fakeFetch(routes);
     const azure = withAzure ? new AzurePipelines(azureSettings(env)!, request) : undefined;
     const file = join(mkdtempSync(join(tmpdir(), "ios-")), "state.json");
-    return { ios: new IosRelease(file, azure, () => "gh-token", request), calls };
+    return { ios: new IosRelease(file, () => azure, () => "gh-token", request), calls };
   }
   const head = { "commits?sha=main&per_page=1": () => json([{ sha: SHA }]) };
   const noGithubRuns = { "workflows/ios.yml/runs": () => json({ workflow_runs: [] }) };

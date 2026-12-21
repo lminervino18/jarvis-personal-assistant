@@ -28,7 +28,8 @@ import { saveBuildFiles } from "./build-chat/build-files.js";
 import { buildRepoSource } from "./build-chat/build-repos.js";
 import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { testflightRelease } from "./build-chat/testflight-release.js";
-import { AzurePipelines, azureSettings } from "./build-chat/azure-pipelines.js";
+import { AzureLink } from "./build-chat/azure-link.js";
+import { registerAzureRoutes } from "./build-chat/azure-routes.js";
 import { IosRelease } from "./build-chat/ios-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildWatch } from "./build-chat/build-watch.js";
@@ -167,6 +168,7 @@ const assistantContext = () =>
   });
 
 const tokenCipher = TokenCipher.fromEnv(process.env);
+const azureLink = AzureLink.create(join(config.dataDir, "azure-devops.key"), tokenCipher, process.env);
 const gmail = createGmailIntegration({
   db,
   env: process.env,
@@ -333,8 +335,7 @@ if (workDb && buildChat && config.tasks?.publish && config.env === "production")
       .catch(() => logger.warn("TestFlight release check failed"));
   sendToTestflight();
   setInterval(sendToTestflight, 5 * 60_000).unref();
-  const azureConfig = azureSettings(process.env);
-  const iosRelease = new IosRelease(join(config.dataDir, "ios-release.json"), azureConfig ? new AzurePipelines(azureConfig) : undefined, () => connections.accounts?.token("github"));
+  const iosRelease = new IosRelease(join(config.dataDir, "ios-release.json"), azureLink.client, () => connections.accounts?.token("github"));
   services.iosRelease = iosRelease;
   const watchAzure = () =>
     void iosRelease
@@ -343,10 +344,8 @@ if (workDb && buildChat && config.tasks?.publish && config.env === "production")
       .then(() => iosRelease.pollPending(Date.now(), (message) => !buildChat.busy() && buildChat.postNotice(message)))
       .then(() => iosRelease.notifyReady((message) => !buildChat.busy() && buildChat.postNotice(message)))
       .catch(() => logger.warn("Azure Pipelines check failed"));
-  if (azureConfig) {
-    watchAzure();
-    setInterval(watchAzure, 5 * 60_000).unref();
-  }
+  watchAzure();
+  setInterval(watchAzure, 5 * 60_000).unref();
 }
 if (repoProjects) services.repoProjects = repoProjects;
 services.attachments = attachments;
@@ -729,6 +728,7 @@ const app = await buildApp({
   registerRoutes: async (instance, helpers) => {
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
+    registerAzureRoutes(instance, helpers, azureLink);
     const askPlan = claudeRuntime instanceof ClaudeAgentRuntime ? (account: string) => (signal: AbortSignal) => claudeRuntime.planUsage(signal, account) : undefined;
     registerUsageRoutes(instance, helpers, () => {
       const account = claudeAccounts.pick()?.id ?? ORIGINAL_ACCOUNT;

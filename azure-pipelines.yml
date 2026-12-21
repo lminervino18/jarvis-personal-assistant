@@ -51,6 +51,7 @@ stages:
               pnpm config set store-dir "$(PNPM_STORE)"
               pnpm install --frozen-lockfile --prefer-offline --filter @jarvis/ios --filter @jarvis/web
               node apps/ios/scripts/silero-weights.mjs
+              git checkout -- pnpm-lock.yaml
             displayName: Install only what the app needs
 
           - script: pnpm --filter @jarvis/ios exec cap sync ios

@@ -56,10 +56,14 @@ export interface IosGithubStatus {
 export class IosRelease {
   constructor(
     private readonly file: string,
-    private readonly azure: AzurePipelines | undefined,
+    private readonly source: () => AzurePipelines | undefined,
     private readonly token: () => string | undefined,
     private readonly request: typeof fetch = fetch,
   ) {}
+
+  private get azure(): AzurePipelines | undefined {
+    return this.source();
+  }
 
   private read(): State {
     try {

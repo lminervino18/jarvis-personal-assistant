@@ -4,6 +4,12 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const API = "api-version=7.1";
 const LOG_TAIL = 6000;
 
+export class AzureError extends Error {
+  constructor(readonly status: number) {
+    super(`Azure DevOps answered ${status}`);
+  }
+}
+
 export interface AzureSettings {
   organization: string;
   project: string;
@@ -23,6 +29,14 @@ export function azureSettings(env: Record<string, string | undefined>): AzureSet
   if (!Number.isInteger(buildPipeline) || buildPipeline < 1 || !Number.isInteger(signPipeline) || signPipeline < 1) return undefined;
   return { organization, project, pat, buildPipeline, signPipeline };
 }
+
+export const AzureSettingsInput = z.object({
+  organization: z.string().regex(NAME),
+  project: z.string().regex(NAME),
+  pat: z.string().trim().min(20).max(200).regex(/^\S+$/),
+  buildPipeline: z.number().int().positive(),
+  signPipeline: z.number().int().positive(),
+});
 
 const Build = z.object({
   id: z.number().int().positive(),
@@ -131,7 +145,7 @@ export class AzurePipelines {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) throw new Error(`Azure DevOps answered ${response.status}`);
+    if (!response.ok) throw new AzureError(response.status);
     return response;
   }
 

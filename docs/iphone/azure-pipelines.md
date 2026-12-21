@@ -67,6 +67,8 @@ Apple exige un número mayor que el último de la misma versión. Azure toma `m�
 - La Mac solo firma. El resto de la firma (número, subida, consultas a Apple) corre en Linux.
 - **Ojo con la velocidad:** el agente `macOS-26` de Azure es Intel de 3 núcleos y 14 GB; el de GitHub es más rápido. Hay que medir la primera corrida real antes de decidir cuál usar por defecto.
 
+Desde Configuración › App se conecta Azure sin tocar el servidor: se pegan organización, proyecto, los dos números de pipeline y el token, que queda cifrado y no se vuelve a mostrar (`/api/ios/azure`). Las variables del servidor, si están, tienen prioridad.
+
 ## Lo que tenés que hacer vos (no lo puedo hacer yo)
 
 1. **Organización y proyecto.** Entrá a https://dev.azure.com con una cuenta Microsoft, creá una organización y un proyecto **privado** (por ejemplo `jarvis-ios`). No hace falta vincular una suscripción de Azure para empezar, pero no compres nada.
@@ -92,9 +94,10 @@ Apple exige un número mayor que el último de la misma versión. Azure toma `m�
 
 | Medida | Valor |
 | --- | --- |
-| Espera de agente | pendiente (sin corrida real) |
-| Preparación (checkout + instalación) | pendiente |
-| Compilación (archivado) | pendiente |
+| Primera corrida real de compilación (2026-12-21, commit 54fc84d3) | 3 min 8 s en total, 2 min 59 s el trabajo `Archive the app`; terminó bien y publicó `ios-archive` |
+| Espera de agente | pendiente de desglosar |
+| Preparación (checkout + instalación) | pendiente de desglosar |
+| Compilación (archivado) | pendiente de desglosar |
 | Firma | pendiente |
 | Subida | pendiente |
 | Minutos del mes | pendiente |

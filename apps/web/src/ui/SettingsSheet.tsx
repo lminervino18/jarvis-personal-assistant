@@ -8,6 +8,7 @@ import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { AppStatusGroup } from "./AppStatusGroup.js";
 import { SpendGroup } from "./SpendGroup.js";
+import { AzureGroup } from "./AzureGroup.js";
 import { ChromeExtensionGroup } from "./ChromeExtensionGroup.js";
 import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
@@ -167,6 +168,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       {!demo && (
         <SettingsSection id="app" title="App" caption="Dónde va tu último cambio del iPhone" glyph="phone" tone="green">
           <AppStatusGroup />
+          <AzureGroup />
         </SettingsSection>
       )}
 
