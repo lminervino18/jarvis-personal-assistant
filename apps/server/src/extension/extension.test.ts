@@ -30,6 +30,7 @@ async function setup(complete?: Complete, voice: { stt?: AudioFileTranscriber; s
     writeFileSync(join(extensionDir, kind, "package.json"), "{}");
     writeFileSync(join(extensionDir, kind, "lib", "a.js"), "export {}");
     writeFileSync(join(extensionDir, kind, "lib", "a.test.js"), "test");
+    writeFileSync(join(extensionDir, kind, ".env"), "SECRET=1");
   }
   const devices = new DeviceStore(openMigratedDatabase(":memory:"));
   const meetings = new MeetingStore(join(dir, "meetings"));
@@ -209,6 +210,23 @@ describe("pages and download", () => {
       expect(new TextDecoder().decode(files["manifest.json"])).toContain(kind);
     }
     expect((await call("/extension/zip/otra", { headers: OWNER })).status).toBe(404);
+  });
+
+  it("publish a guide for Juan with the recorder's zip open to anyone, and keep the owner's guide and the JARVIS zip private", async () => {
+    const { call } = await setup();
+    const juan = await call("/extension/guia/grabador");
+    expect(juan.status).toBe(200);
+    const html = await juan.text();
+    expect(html).toContain("/extension/zip/reuniones");
+    expect(html).toContain("workspace.lminervino18.com");
+    expect(html).not.toContain("/extension/zip/jarvis");
+    expect((await call("/extension/zip/reuniones")).status).toBe(200);
+    expect((await call("/extension/zip/jarvis", { redirect: "manual" })).status).toBe(302);
+    expect((await call("/extension/guia", { redirect: "manual" })).status).toBe(302);
+    expect((await call("/extension/zip/otra", { redirect: "manual" })).status).toBe(302);
+    const owner = await (await call("/extension/guia", { headers: OWNER })).text();
+    expect(owner).toContain("/extension/zip/jarvis");
+    expect(owner).toContain("/extension/zip/reuniones");
   });
 });
 

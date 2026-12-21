@@ -23,6 +23,12 @@ ol li{margin:8px 0}
 .who{font-weight:600}
 .tag{font-size:12px;margin-left:6px;opacity:.7}
 video{width:100%;border-radius:12px;background:#000}
+.steps{counter-reset:step;list-style:none;padding:0}
+.steps>li{counter-increment:step;position:relative;background:#0c1420;border:1px solid #1b2a3f;border-radius:14px;padding:14px 16px 14px 56px;margin:12px 0}
+.steps>li::before{content:counter(step);position:absolute;left:14px;top:14px;width:28px;height:28px;border-radius:50%;background:#12324a;border:1px solid #2b6a94;color:#7fd8ff;font-weight:700;display:flex;align-items:center;justify-content:center}
+.steps b{color:#fff}
+.hero{background:linear-gradient(135deg,#0c1d30,#0a1220);border:1px solid #1b2a3f;border-radius:16px;padding:18px 20px;margin:14px 0}
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
 .warn{border-left:3px solid #e0a43a;padding-left:12px;color:#e8c98a}
 `;
 
@@ -46,6 +52,7 @@ export function installPage(origin: string, hasFiles: boolean): string {
     "JARVIS en Chrome",
     `<h1>JARVIS en Chrome</h1>
 <p class="muted">Son dos extensiones separadas que conviven en tu Chrome: <b>JARVIS</b> (para vos) y <b>Grabador de reuniones</b> (la que también le podés pasar a Juan).</p>
+<p><a class="button" href="/extension/guia">Abrir la guía paso a paso</a> <a class="button" href="/extension/guia/grabador">Guía para Juan</a></p>
 <h2>Cómo se instala cada una</h2>
 <ol>
 <li>Descargá el zip y descomprimilo en una carpeta que vaya a quedar ahí (Chrome la lee desde esa carpeta). Una carpeta por extensión.</li>
@@ -63,6 +70,71 @@ ${keyBlock("jarvis", origin)}
 ${keyBlock("reuniones", origin)}
 <h2>Después</h2>
 <p><a href="/extension/reuniones">Ver las reuniones guardadas en JARVIS</a></p>`,
+  );
+}
+
+function guideSteps(extension: string, folder: string, settings: string, shortcut: string): string {
+  return `<ol class="steps">
+<li><b>Descomprimí el zip de ${extension}</b> en una carpeta fija, por ejemplo <code>${folder}</code> dentro de Documentos. Chrome la lee desde ahí, así que no la borres ni la muevas después.</li>
+<li><b>Abrí <code>chrome://extensions</code></b> en Chrome (pegalo en la barra de direcciones) y prendé <b>Modo de desarrollador</b>, arriba a la derecha.</li>
+<li><b>Tocá «Cargar descomprimida»</b> y elegí la carpeta del paso 1. ${extension} aparece en la lista.</li>
+<li><b>Fijala en la barra:</b> el ícono del puzzle, y el alfiler al lado de ${extension}.</li>
+<li><b>Abrí sus Opciones</b> (clic derecho en el ícono, «Opciones») y completá: ${settings}</li>
+<li><b>Tocá «Permitir micrófono»</b> una sola vez y aceptá el aviso de Chrome. Después tocá <b>Guardar</b>.</li>
+<li>${shortcut}</li>
+</ol>`;
+}
+
+export function guideHtml(kind: "owner" | "recorder", hasFiles: boolean): string {
+  const zip = (target: string, label: string) =>
+    hasFiles ? `<a class="button" href="/extension/zip/${target}" download>${label}</a>` : `<span class="muted">La descarga no está disponible en este servidor.</span>`;
+  const recorderUse = `<h2>Cómo se usa</h2>
+<ol class="steps">
+<li><b>Entrá a la reunión en Meet.</b> La extensión detecta la llamada y te avisa; si no empieza sola, tocá el ícono o usá <code>Alt+Shift+R</code>.</li>
+<li><b>Chrome te pide compartir la pestaña</b> la primera vez en cada reunión: aceptá. Así se graba el video con las caras y las pantallas compartidas, y se transcribe quién habla.</li>
+<li><b>Al terminar</b> se abre una pantalla: poné el título y elegí adónde va la reunión. Tocá <b>Guardar</b> y listo; el video queda una semana y la transcripción queda siempre.</li>
+</ol>
+<p class="warn">Avisá a quienes participan que la reunión se graba, sobre todo si es un cliente.</p>`;
+  if (kind === "recorder") {
+    return shell(
+      "Instalar el Grabador de reuniones",
+      `<h1>Grabador de reuniones</h1>
+<p class="muted">Graba y transcribe tus reuniones de Google Meet y las manda al workspace de Lorenzo + Juan.</p>
+<div class="hero"><p style="margin:0 0 10px">Descargá la extensión y seguí los pasos:</p>${zip("reuniones", "Descargar el zip")}</div>
+<h2>Instalación (5 minutos)</h2>
+${guideSteps(
+  "el Grabador",
+  "Grabador",
+  "<b>Tu nombre</b> (cómo salís en las transcripciones), y en «Lorenzo + Juan (el workspace)» la <b>Dirección</b> <code>https://workspace.lminervino18.com</code> y tu <b>Clave</b>, que sacás en el workspace, sección «Reuniones», botón «Conectar el Grabador de reuniones de Chrome». Dejá vacío el cuadro de JARVIS. Tocá «Probar» para confirmar.",
+  "<b>Listo.</b> Para grabar, mirá más abajo.",
+)}
+${recorderUse}`,
+    );
+  }
+  return shell(
+    "Guía de instalación",
+    `<h1>Guía de instalación</h1>
+<p class="muted">Dos extensiones que conviven en tu Chrome. Cada una con su zip, su carpeta y su clave.</p>
+<div class="tabs"><a class="button" href="#jarvis">JARVIS</a><a class="button" href="#grabador">Grabador de reuniones</a><a class="button" href="/extension/guia/grabador">Guía para Juan</a></div>
+<h2 id="jarvis">1 · JARVIS (solo para vos)</h2>
+<div class="hero"><p style="margin:0 0 10px">Primero descargá el zip y creá su clave en <a href="/extension">la página de la extensión</a>:</p>${zip("jarvis", "Descargar JARVIS")}</div>
+${guideSteps(
+  "JARVIS",
+  "JARVIS",
+  "tu <b>nombre</b>, la <b>Dirección</b> de JARVIS y la <b>Clave</b> de JARVIS (las creás en la página de la extensión). Tocá «Probar».",
+  "<b>Usalo:</b> <code>Ctrl+J</code> abre el panel sobre cualquier página (en Mac <code>Command+J</code>; si choca con otra cosa, cambialo en <code>chrome://extensions/shortcuts</code>). Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
+)}
+<h2 id="grabador">2 · Grabador de reuniones</h2>
+<div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>
+${guideSteps(
+  "el Grabador",
+  "Grabador",
+  "tu <b>nombre</b>; en «JARVIS» la <b>Dirección</b> y la <b>Clave</b>, que es la de reuniones (otra clave distinta de la de JARVIS, que también creás en la página de la extensión); y en «Lorenzo + Juan» la dirección del workspace y su clave. Tocá «Probar» en cada una.",
+  "<b>Listo.</b> Para grabar, mirá más abajo.",
+)}
+${recorderUse}
+<h2>Si algo no anda</h2>
+<ul><li>«No se puede cargar»: elegiste la carpeta de arriba; tiene que ser la que contiene <code>manifest.json</code>.</li><li>Después de actualizar una extensión: en <code>chrome://extensions</code> tocá el botón de recargar de esa extensión.</li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`,
   );
 }
 

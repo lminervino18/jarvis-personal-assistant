@@ -69,7 +69,7 @@ Retention: `videoExpiresAt` is 7 days after `complete`. A purge deletes the vide
 - `POST /api/extension/drive` `{goal, page: {url, title, elements: [...]}, screenshot?, steps: [...]}` → `{say, action}` where `action` is one of `click`, `type`, `scroll`, `goto`, `wait`, `done`, `ask`. One step per call, at most 20, with a stop button. The server keeps the policy in code (`guardStep`): it never types into password, card or code fields, asks before clicking something that sends, buys, pays, deletes or publishes unless the goal says so, and only opens a site the page is on or the goal names.
 - `POST /api/extension/transcribe` (raw `audio/webm`, up to 5 MB) → `{text}`; `POST /api/extension/speak` `{text}` → `audio/ogg`. They answer `503` when JARVIS has no transcriber or no voice configured.
 - `POST /api/extension/key` `{kind: "jarvis" | "reuniones"}` (owner session) → `{token}`.
-- `GET /extension`, `/extension/page.js`, `/extension/zip/jarvis`, `/extension/zip/reuniones`: the install page and the two zips (owner session).
+- `GET /extension`, `/extension/guia`, `/extension/zip/jarvis` (owner session): the install page, the step-by-step guide and the JARVIS zip. `GET /extension/guia/grabador` and `/extension/zip/reuniones` are open on purpose, so Juan installs the recorder from a link; the zip is code only and useless without a key. `/extension/page.js` serves the key buttons.
 - `GET /extension/reuniones` and `/extension/reuniones/:id`: the meetings saved in JARVIS, with the transcript by speaker and the video while it lasts (owner session).
 
 Meetings saved in JARVIS live under `DATA_DIR/meetings/<id>/` (`meeting.json`, `segments.json`, `video.webm`), included in the data volume's backups.

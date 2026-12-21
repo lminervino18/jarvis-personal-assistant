@@ -11,7 +11,7 @@ import { AskInput, DriveInput, answerAboutPage, nextStep, type Complete } from "
 import { MAX_PART_BYTES, MeetingInput, Segment, type MeetingStore } from "./meeting-store.js";
 import { QuickSessions } from "./quick-sessions.js";
 import { transcribeAudioFile, type AudioFileTranscriber } from "../voice/audio-file-transcription.js";
-import { installPage, installScript, meetingPage, meetingsPage } from "./extension-pages.js";
+import { guideHtml, installPage, installScript, meetingPage, meetingsPage } from "./extension-pages.js";
 
 export const EXTENSIONS = {
   jarvis: { device: "Chrome (JARVIS)", scope: "browser", file: "jarvis-extension.zip" },
@@ -47,7 +47,7 @@ function filesUnder(dir: string): Record<string, Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const walk = (folder: string) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      if (entry.name === "node_modules") continue;
+      if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
       const path = join(folder, entry.name);
       if (entry.isDirectory()) walk(path);
       else if (!/\.test\.js$/.test(entry.name) && !(folder === dir && entry.name === "package.json")) files[relative(dir, path).split("\\").join("/")] = readFileSync(path);
@@ -209,16 +209,33 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
 
   app.get("/extension/page.js", async (_request, reply) => reply.type("text/javascript; charset=utf-8").header("Cache-Control", "no-cache").send(installScript()));
 
-  app.get("/extension/zip/:kind", async (request, reply) => {
+  app.get("/extension/guia", async (request, reply) => {
     if (!ownerPage(request, reply)) return reply;
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(guideHtml("owner", Boolean(deps.extensionDir)));
+  });
+
+  app.get("/extension/guia/grabador", { config: { rateLimit: RATE } }, async (_request, reply) =>
+    reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(guideHtml("recorder", Boolean(deps.extensionDir))),
+  );
+
+  const zips = new Map<string, Buffer>();
+  const zipOf = (kind: string, folder: string): Buffer => {
+    const cached = zips.get(kind);
+    if (cached) return cached;
+    const built = Buffer.from(zipSync(filesUnder(folder)));
+    zips.set(kind, built);
+    return built;
+  };
+  app.get("/extension/zip/:kind", { config: { rateLimit: RATE } }, async (request, reply) => {
     const params = ZipParams.safeParse(request.params);
+    if (!(params.success && params.data.kind === "reuniones") && !ownerPage(request, reply)) return reply;
     const folder = params.success && deps.extensionDir ? join(deps.extensionDir, params.data.kind) : undefined;
     if (!params.success || !folder || !existsSync(folder)) return reply.code(404).send({ error: "not_found" });
     return reply
       .type("application/zip")
       .header("Content-Disposition", `attachment; filename="${EXTENSIONS[params.data.kind].file}"`)
       .header("Cache-Control", "no-store")
-      .send(Buffer.from(zipSync(filesUnder(folder))));
+      .send(zipOf(params.data.kind, folder));
   });
 
   app.get("/extension/reuniones", async (request, reply) => {
