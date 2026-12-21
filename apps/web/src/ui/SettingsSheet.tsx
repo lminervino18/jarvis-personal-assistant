@@ -177,7 +177,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       )}
 
       {!demo && (
-        <SettingsSection id="chrome" title="Extensión de Chrome" caption="JARVIS y el Grabador de reuniones: guías y descargas" glyph="browser" tone="cyan">
+        <SettingsSection id="chrome" title="Extensión de Chrome" caption="Guías, claves y el link para compartir el Grabador" glyph="browser" tone="cyan">
           <ChromeExtensionGroup />
         </SettingsSection>
       )}

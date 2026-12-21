@@ -31,8 +31,11 @@ ol li{margin:8px 0}
 .steps>li{counter-increment:step;position:relative;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.035));border:1px solid var(--edge);border-radius:18px;padding:16px 18px 16px 64px;margin:12px 0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .steps>li::before{content:counter(step);position:absolute;left:16px;top:14px;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--jarvis),var(--accent));color:#04121a;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(70,227,255,.35)}
 .steps b{color:#fff}
+.tab{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--edge);background:rgba(255,255,255,.05);color:var(--label);text-decoration:none;font-weight:600}
+.tab[aria-current]{background:linear-gradient(180deg,rgba(70,227,255,.24),rgba(10,132,255,.18));border-color:rgba(70,227,255,.4);color:#eafcff}
+.tab-quiet{color:var(--secondary)}
 .hero{background:linear-gradient(135deg,rgba(70,227,255,.12),rgba(10,132,255,.06));border:1px solid rgba(70,227,255,.22);border-radius:22px;padding:20px 22px;margin:16px 0}
-.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 22px}
 .warn{border-left:3px solid #ff9f0a;padding:2px 0 2px 14px;color:#ffd08a}
 `;
 
@@ -50,32 +53,10 @@ function keyBlock(kind: string, origin: string): string {
 </div>`;
 }
 
-export function installPage(origin: string, hasFiles: boolean): string {
-  const download = (kind: string, label: string) =>
-    hasFiles ? `<a class="button" href="/extension/zip/${kind}">${label}</a>` : "La descarga no está disponible en este servidor.";
-  return shell(
-    "JARVIS en Chrome",
-    `<h1>JARVIS en Chrome</h1>
-<p class="muted">Son dos extensiones separadas que conviven en tu Chrome: <b>JARVIS</b> (para vos) y <b>Grabador de reuniones</b> (la que también le podés pasar a Juan).</p>
-<p><a class="button" href="/extension/guia">Abrir la guía paso a paso</a> <a class="button" href="/extension/guia/grabador">Guía para Juan</a></p>
-<h2>Cómo se instala cada una</h2>
-<ol>
-<li>Descargá el zip y descomprimilo en una carpeta que vaya a quedar ahí (Chrome la lee desde esa carpeta). Una carpeta por extensión.</li>
-<li>En Chrome abrí <code>chrome://extensions</code>, prendé «Modo de desarrollador» (arriba a la derecha) y tocá «Cargar descomprimida». Elegí la carpeta.</li>
-<li>Fijá la extensión en la barra (el puzzle, y el alfiler) y abrí sus «Opciones» para pegar la dirección y la clave de abajo y tocar «Permitir micrófono» una vez.</li>
-<li>Atajos en <code>chrome://extensions/shortcuts</code>: Alt+J abre JARVIS (Ctrl+J no se puede: Chrome lo usa para las descargas; el atajo se cambia ahí o en las Opciones de JARVIS) y Alt+Shift+R empieza a grabar la reunión.</li>
-</ol>
-<h2>JARVIS</h2>
-<p class="muted">Alt+J abre un panel sobre cualquier página: le preguntás, le hablás, te contesta con su voz y puede hacer cosas en la página. Es solo para vos.</p>
-<p>${download("jarvis", "Descargar JARVIS")}</p>
-${keyBlock("jarvis", origin)}
-<h2>Grabador de reuniones</h2>
-<p class="muted">Transcribe y graba tus reuniones de Meet y, al terminar, te pregunta adónde guardarlas. Su clave de JARVIS es para guardar las reuniones acá. Juan usa esta misma extensión, sin la clave de JARVIS, solo con la del workspace: pasale el zip.</p>
-<p>${download("reuniones", "Descargar el Grabador de reuniones")}</p>
-${keyBlock("reuniones", origin)}
-<h2>Después</h2>
-<p><a href="/extension/reuniones">Ver las reuniones guardadas en JARVIS</a></p>`,
-  );
+const NO_FILES = '<span class="muted">La descarga no está disponible en este servidor.</span>';
+
+function zipButton(hasFiles: boolean, kind: string, label: string): string {
+  return hasFiles ? `<a class="button" href="/extension/zip/${kind}" download>${label}</a>` : NO_FILES;
 }
 
 function guideSteps(extension: string, folder: string, settings: string, shortcut: string): string {
@@ -90,57 +71,94 @@ function guideSteps(extension: string, folder: string, settings: string, shortcu
 </ol>`;
 }
 
-/** The step-by-step guide of an extension, for the owner or for the recorder alone (what Juan gets). */
-export function guideHtml(kind: "owner" | "recorder", hasFiles: boolean): string {
-  const zip = (target: string, label: string) =>
-    hasFiles ? `<a class="button" href="/extension/zip/${target}" download>${label}</a>` : `<span class="muted">La descarga no está disponible en este servidor.</span>`;
-  const recorderUse = `<h2>Cómo se usa</h2>
+const RECORDER_USE = `<h2>Cómo se usa</h2>
 <ol class="steps">
 <li><b>Entrá a la reunión en Meet.</b> La extensión detecta la llamada y te avisa; si no empieza sola, tocá el ícono o usá <code>Alt+Shift+R</code>.</li>
 <li><b>Chrome te pide compartir la pestaña</b> la primera vez en cada reunión: aceptá. Así se graba el video con las caras y las pantallas compartidas, y se transcribe quién habla.</li>
 <li><b>Al terminar</b> se abre una pantalla: poné el título y elegí adónde va la reunión. Tocá <b>Guardar</b> y listo; el video queda una semana y la transcripción queda siempre.</li>
 </ol>
 <p class="warn">Avisá a quienes participan que la reunión se graba, sobre todo si es un cliente.</p>`;
-  if (kind === "recorder") {
-    return shell(
-      "Instalar el Grabador de reuniones",
-      `<h1>Grabador de reuniones</h1>
-<p class="muted">Graba y transcribe tus reuniones de Google Meet y las manda al workspace de Lorenzo + Juan.</p>
-<div class="hero"><p style="margin:0 0 10px">Descargá la extensión y seguí los pasos:</p>${zip("reuniones", "Descargar el zip")}</div>
+
+const TROUBLESHOOTING = `<h2>Si algo no anda</h2>
+<ul><li>«No se puede cargar»: elegiste la carpeta equivocada; tiene que ser la que contiene <code>manifest.json</code>.</li><li>Después de actualizar una extensión: en <code>chrome://extensions</code> tocá el botón de recargar de esa extensión.</li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`;
+
+export const INSTALL_TABS = [
+  { id: "jarvis", label: "Guía de JARVIS" },
+  { id: "grabador", label: "Guía del Grabador" },
+  { id: "claves", label: "Claves" },
+] as const;
+
+export type InstallTab = (typeof INSTALL_TABS)[number]["id"];
+
+function jarvisTab(hasFiles: boolean): string {
+  return `<p class="muted">Un panel de JARVIS sobre cualquier pestaña. Es solo para vos.</p>
+<div class="hero"><p style="margin:0 0 10px">Descargá el zip. Después creá su clave en la pestaña <a href="?tab=claves">Claves</a>.</p>${zipButton(hasFiles, "jarvis", "Descargar JARVIS")}</div>
+${guideSteps(
+  "JARVIS",
+  "JARVIS",
+  "tu <b>nombre</b>, la <b>Dirección</b> de JARVIS y la <b>Clave</b> de JARVIS (la creás en la pestaña Claves). Tocá «Probar».",
+  "<b>Usalo:</b> <code>Alt+J</code> abre el panel sobre cualquier pestaña (Ctrl+J no se puede: Chrome lo usa para las descargas; cambialo cuando quieras en <code>chrome://extensions/shortcuts</code> o en las Opciones de JARVIS). En páginas internas de Chrome, como la de extensiones, Chrome no deja que se abra. Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
+)}
+${TROUBLESHOOTING}`;
+}
+
+function recorderTab(hasFiles: boolean): string {
+  return `<p class="muted">Graba y transcribe tus reuniones de Meet y, al terminar, te pregunta adónde guardarlas. Para pasársela a otra persona, usá el link para externos de más abajo.</p>
+<div class="hero"><p style="margin:0 0 10px">Descargá el zip. Para guardar en JARVIS necesitás la clave de reuniones (pestaña <a href="?tab=claves">Claves</a>).</p>${zipButton(hasFiles, "reuniones", "Descargar el Grabador")}</div>
+${guideSteps(
+  "el Grabador",
+  "Grabador",
+  "tu <b>nombre</b>; en «JARVIS» la <b>Dirección</b> y la <b>Clave</b>, que es la de reuniones (otra distinta de la de JARVIS); y, si querés mandarlas al workspace, la dirección del workspace y su clave. Tocá «Probar» en cada una.",
+  "<b>Listo.</b> Para grabar, mirá más abajo.",
+)}
+${RECORDER_USE}
+${TROUBLESHOOTING}`;
+}
+
+function keysTab(origin: string): string {
+  return `<p class="muted">Cada extensión tiene su propia clave. Se muestra una sola vez: copiala y pegala en las Opciones de la extensión. Si creás otra, la anterior deja de servir.</p>
+<h2>Clave de JARVIS</h2>
+<p class="muted">Para la extensión JARVIS (el panel Alt+J).</p>
+${keyBlock("jarvis", origin)}
+<h2>Clave del Grabador de reuniones</h2>
+<p class="muted">Para que el Grabador guarde las reuniones en JARVIS. No sirve para hablar con JARVIS.</p>
+${keyBlock("reuniones", origin)}
+<h2>Clave del workspace</h2>
+<p class="muted">Para mandar reuniones al workspace se crea allá: en el workspace, sección «Reuniones», «Conectar el Grabador de reuniones de Chrome».</p>
+<p><a class="button" href="https://workspace.lminervino18.com/reuniones" target="_blank" rel="noreferrer">Abrir el workspace</a></p>`;
+}
+
+/** The owner's page for both extensions: the two guides and the keys, as tabs. */
+export function installPage(origin: string, hasFiles: boolean, tab: InstallTab): string {
+  const nav = INSTALL_TABS.map((item) => `<a class="tab" href="?tab=${item.id}"${item.id === tab ? ' aria-current="page"' : ""}>${item.label}</a>`).join("");
+  const body = tab === "jarvis" ? jarvisTab(hasFiles) : tab === "grabador" ? recorderTab(hasFiles) : keysTab(origin);
+  return shell(
+    "Extensiones de Chrome",
+    `<h1>Extensiones de Chrome</h1>
+<nav class="tabs" aria-label="Secciones">${nav}<a class="tab tab-quiet" href="/extension/reuniones">Reuniones guardadas</a></nav>
+${body}
+<p class="muted" style="margin-top:34px">Link para otras personas: <code>${escapeHtml(origin)}/extension/guia/grabador</code> <button type="button" data-copy="${escapeHtml(origin)}/extension/guia/grabador">Copiar</button></p>`,
+  );
+}
+
+/** The guide of the recorder for anyone Lorenzo gives it to: no JARVIS, no keys of his, only how to install it and connect it. */
+export function externalGuidePage(hasFiles: boolean): string {
+  return shell(
+    "Instalar el Grabador de reuniones",
+    `<h1>Grabador de reuniones</h1>
+<p class="muted">Una extensión de Chrome que graba y transcribe tus reuniones de Google Meet, con quién habló cada uno, y las guarda donde te indiquen.</p>
+<div class="hero"><p style="margin:0 0 10px">Descargá la extensión y seguí los pasos:</p>${zipButton(hasFiles, "reuniones", "Descargar el zip")}</div>
 <h2>Instalación (5 minutos)</h2>
 ${guideSteps(
   "el Grabador",
   "Grabador",
-  "<b>Tu nombre</b> (cómo salís en las transcripciones), y en «Lorenzo + Juan (el workspace)» la <b>Dirección</b> <code>https://workspace.lminervino18.com</code> y tu <b>Clave</b>, que sacás en el workspace, sección «Reuniones», botón «Conectar el Grabador de reuniones de Chrome». Dejá vacío el cuadro de JARVIS. Tocá «Probar» para confirmar.",
+  "<b>Tu nombre</b> (cómo salís en las transcripciones) y, en el destino que te pasaron, la <b>Dirección</b> y la <b>Clave</b>. Tocá «Probar» para confirmar que conecta.",
   "<b>Listo.</b> Para grabar, mirá más abajo.",
 )}
-${recorderUse}`,
-    );
-  }
-  return shell(
-    "Guía de instalación",
-    `<h1>Guía de instalación</h1>
-<p class="muted">Dos extensiones que conviven en tu Chrome. Cada una con su zip, su carpeta y su clave.</p>
-<div class="tabs"><a class="button" href="#jarvis">JARVIS</a><a class="button" href="#grabador">Grabador de reuniones</a><a class="button" href="/extension/guia/grabador">Guía para Juan</a></div>
-<h2 id="jarvis">1 · JARVIS (solo para vos)</h2>
-<div class="hero"><p style="margin:0 0 10px">Primero descargá el zip y creá su clave en <a href="/extension">la página de la extensión</a>:</p>${zip("jarvis", "Descargar JARVIS")}</div>
-${guideSteps(
-  "JARVIS",
-  "JARVIS",
-  "tu <b>nombre</b>, la <b>Dirección</b> de JARVIS y la <b>Clave</b> de JARVIS (las creás en la página de la extensión). Tocá «Probar».",
-  "<b>Usalo:</b> <code>Alt+J</code> abre el panel sobre cualquier pestaña (Ctrl+J no se puede: Chrome lo usa para las descargas; cambialo cuando quieras en <code>chrome://extensions/shortcuts</code> o en las Opciones de JARVIS). En páginas internas de Chrome, como la de extensiones, Chrome no deja que se abra. Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
-)}
-<h2 id="grabador">2 · Grabador de reuniones</h2>
-<div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>
-${guideSteps(
-  "el Grabador",
-  "Grabador",
-  "tu <b>nombre</b>; en «JARVIS» la <b>Dirección</b> y la <b>Clave</b>, que es la de reuniones (otra clave distinta de la de JARVIS, que también creás en la página de la extensión); y en «Lorenzo + Juan» la dirección del workspace y su clave. Tocá «Probar» en cada una.",
-  "<b>Listo.</b> Para grabar, mirá más abajo.",
-)}
-${recorderUse}
-<h2>Si algo no anda</h2>
-<ul><li>«No se puede cargar»: elegiste la carpeta de arriba; tiene que ser la que contiene <code>manifest.json</code>.</li><li>Después de actualizar una extensión: en <code>chrome://extensions</code> tocá el botón de recargar de esa extensión.</li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`,
+<h2>La clave</h2>
+<p>La dirección y la clave te las da quien te pasó este link. Si son de un workspace de equipo, la clave se crea ahí mismo, en la sección «Reuniones», con el botón «Conectar el Grabador de reuniones de Chrome». Es personal: no la compartas.</p>
+${RECORDER_USE}
+${TROUBLESHOOTING}`,
   );
 }
 
@@ -157,6 +175,13 @@ for (const button of document.querySelectorAll("[data-key]")) {
     text("value-" + kind).value = token;
     text("box-" + kind).hidden = false;
     text("value-" + kind).select();
+  });
+}
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const done = await navigator.clipboard.writeText(button.dataset.copy).then(() => true, () => false);
+    button.textContent = done ? "Copiado" : "No pude copiar";
+    setTimeout(() => { button.textContent = "Copiar"; }, 2500);
   });
 }
 for (const button of document.querySelectorAll("[data-delete]")) {

@@ -22,10 +22,12 @@ describe("Configuración", () => {
     expect(html).not.toContain("<span>Extensión de Chrome</span>");
   });
 
-  it("links the guides and the downloads of the two Chrome extensions", () => {
+  it("opens the guide of the Chrome extensions and offers the link for other people with two rows only", () => {
     const html = renderToStaticMarkup(<Settings {...props} />);
-    for (const href of ["/extension/guia", "/extension/zip/jarvis", "/extension/zip/reuniones", "/extension/reuniones"]) expect(html).toContain(`href="${href}"`);
-    expect(html).toContain("Guía para Juan");
+    expect(html).toContain('href="/extension"');
+    expect(html).toContain("Link para otras personas");
+    expect(html).not.toContain("/extension/zip/");
+    expect(html).not.toContain("Juan");
   });
 
   it("starts with every section closed and out of reach until its header opens it", () => {

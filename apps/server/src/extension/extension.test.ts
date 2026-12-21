@@ -198,9 +198,7 @@ describe("pages and download", () => {
     expect((await call("/extension", { redirect: "manual" })).status).toBe(302);
     const page = await call("/extension", { headers: OWNER });
     expect(page.status).toBe(200);
-    const html = await page.text();
-    expect(html).toContain("/extension/zip/jarvis");
-    expect(html).toContain("/extension/zip/reuniones");
+    expect(await page.text()).toContain("/extension/zip/jarvis");
     expect((await call("/extension/zip/jarvis", { redirect: "manual" })).status).toBe(302);
     for (const kind of ["jarvis", "reuniones"]) {
       const zip = await call(`/extension/zip/${kind}`, { headers: OWNER });
@@ -221,25 +219,42 @@ describe("pages and download", () => {
     expect(info.version).toBe("0.2.0");
     expect(info.zip).toMatch(/\/extension\/zip\/reuniones$/);
     expect(info.guide).toMatch(/\/extension\/guia\/grabador$/);
-    expect(((await (await call("/extension/version/jarvis")).json()) as { guide: string }).guide).toMatch(/\/extension\/guia$/);
+    expect(((await (await call("/extension/version/jarvis")).json()) as { guide: string }).guide).toMatch(/\/extension\?tab=jarvis$/);
     expect((await call("/extension/version/otra")).status).toBe(404);
   });
 
-  it("publish a guide for Juan with the recorder's zip open to anyone, and keep the owner's guide and the JARVIS zip private", async () => {
+  it("give the owner one page with a tab for each guide and one for the keys, and keep the keys off the others", async () => {
     const { call } = await setup();
-    const juan = await call("/extension/guia/grabador");
-    expect(juan.status).toBe(200);
-    const html = await juan.text();
+    const tab = async (name?: string) => (await call(name ? `/extension?tab=${name}` : "/extension", { headers: OWNER })).text();
+    const jarvis = await tab("jarvis");
+    expect(jarvis).toContain("/extension/zip/jarvis");
+    expect(jarvis).toContain('aria-current="page">Guía de JARVIS');
+    expect(jarvis).not.toContain("data-key=");
+    expect(await tab()).toContain('aria-current="page">Guía de JARVIS');
+    const recorder = await tab("grabador");
+    expect(recorder).toContain("/extension/zip/reuniones");
+    expect(recorder).not.toContain("/extension/zip/jarvis");
+    const keys = await tab("claves");
+    expect(keys).toContain('data-key="jarvis"');
+    expect(keys).toContain('data-key="reuniones"');
+    expect(keys).toContain("/extension/guia/grabador");
+    expect(await tab("cualquiera")).toContain('aria-current="page">Guía de JARVIS');
+    expect((await call("/extension/guia", { headers: OWNER, redirect: "manual" })).headers.get("location")).toBe("/extension?tab=jarvis");
+    expect((await call("/extension/guia", { redirect: "manual" })).headers.get("location")).toBe("/");
+  });
+
+  it("publish a guide for anyone with the recorder's zip open to everybody, and keep the JARVIS zip private", async () => {
+    const { call } = await setup();
+    const guide = await call("/extension/guia/grabador");
+    expect(guide.status).toBe(200);
+    const html = await guide.text();
     expect(html).toContain("/extension/zip/reuniones");
-    expect(html).toContain("workspace.lminervino18.com");
     expect(html).not.toContain("/extension/zip/jarvis");
+    expect(html).not.toContain("Juan");
+    expect(html).not.toContain("data-key=");
     expect((await call("/extension/zip/reuniones")).status).toBe(200);
     expect((await call("/extension/zip/jarvis", { redirect: "manual" })).status).toBe(302);
-    expect((await call("/extension/guia", { redirect: "manual" })).status).toBe(302);
     expect((await call("/extension/zip/otra", { redirect: "manual" })).status).toBe(302);
-    const owner = await (await call("/extension/guia", { headers: OWNER })).text();
-    expect(owner).toContain("/extension/zip/jarvis");
-    expect(owner).toContain("/extension/zip/reuniones");
   });
 });
 

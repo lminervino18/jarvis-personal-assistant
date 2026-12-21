@@ -11,7 +11,7 @@ import { AskInput, DriveInput, answerAboutPage, nextStep, type Complete } from "
 import { MAX_PART_BYTES, MeetingInput, Segment, type MeetingStore } from "./meeting-store.js";
 import { QuickSessions } from "./quick-sessions.js";
 import { transcribeAudioFile, type AudioFileTranscriber } from "../voice/audio-file-transcription.js";
-import { guideHtml, installPage, installScript, meetingPage, meetingsPage } from "./extension-pages.js";
+import { externalGuidePage, INSTALL_TABS, installPage, installScript, meetingPage, meetingsPage, type InstallTab } from "./extension-pages.js";
 
 export const EXTENSIONS = {
   jarvis: { device: "Chrome (JARVIS)", scope: "browser", file: "jarvis-extension.zip" },
@@ -204,18 +204,20 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
 
   app.get("/extension", async (request, reply) => {
     if (!ownerPage(request, reply)) return reply;
-    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(installPage(deps.publicOrigin, Boolean(deps.extensionDir)));
+    const asked = (request.query as { tab?: string }).tab;
+    const tab: InstallTab = INSTALL_TABS.find((item) => item.id === asked)?.id ?? "jarvis";
+    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(installPage(deps.publicOrigin, Boolean(deps.extensionDir), tab));
   });
 
   app.get("/extension/page.js", async (_request, reply) => reply.type("text/javascript; charset=utf-8").header("Cache-Control", "no-cache").send(installScript()));
 
   app.get("/extension/guia", async (request, reply) => {
     if (!ownerPage(request, reply)) return reply;
-    return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store").send(guideHtml("owner", Boolean(deps.extensionDir)));
+    return reply.redirect("/extension?tab=jarvis");
   });
 
   app.get("/extension/guia/grabador", { config: { rateLimit: RATE } }, async (_request, reply) =>
-    reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(guideHtml("recorder", Boolean(deps.extensionDir))),
+    reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(externalGuidePage(Boolean(deps.extensionDir))),
   );
 
   app.get("/extension/version/:kind", { config: { rateLimit: RATE } }, async (request, reply) => {
@@ -223,7 +225,7 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     const manifest = params.success && deps.extensionDir ? join(deps.extensionDir, params.data.kind, "manifest.json") : undefined;
     if (!params.success || !manifest || !existsSync(manifest)) return reply.code(404).send({ error: "not_found" });
     const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
-    const guide = params.data.kind === "reuniones" ? "/extension/guia/grabador" : "/extension/guia";
+    const guide = params.data.kind === "reuniones" ? "/extension/guia/grabador" : "/extension?tab=jarvis";
     return reply
       .header("Access-Control-Allow-Origin", "*")
       .header("Cache-Control", "no-cache")
