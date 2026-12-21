@@ -6,7 +6,8 @@ import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { TokenCipher } from "../crypto/token-cipher.js";
 import { registerSpendRoutes, readElevenLabsPlan, type ElevenLabsPlan } from "./spend-routes.js";
-import { VultrKeyStore, readVultr, type VultrReading } from "./vultr.js";
+import { SpendSecret, readVultr, type VultrReading } from "./vultr.js";
+import { parseCredentials, readCloudflare, r2StorageUsd, type CloudflareReading } from "./cloudflare.js";
 import { cutproCredits, githubPlan, vercelPlan, type WatchedReaders } from "./watched.js";
 import { SpendStore, groqCostUsd, monthKey } from "./spend-store.js";
 
@@ -14,22 +15,25 @@ const TZ = "America/Argentina/Buenos_Aires";
 
 const KEY = "k".repeat(32);
 
-function setup(options: { watchers?: WatchedReaders; owner?: boolean; plan?: () => Promise<ElevenLabsPlan | undefined>; vultr?: (key: string) => Promise<VultrReading> } = {}) {
+function setup(options: { cloudflare?: (credentials: { accountId: string; token: string }) => Promise<CloudflareReading>; watchers?: WatchedReaders; owner?: boolean; plan?: () => Promise<ElevenLabsPlan | undefined>; vultr?: (key: string) => Promise<VultrReading> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "spend-"));
   let date = new Date("2026-12-21T15:00:00Z");
   const store = new SpendStore(join(dir, "spend.json"), TZ, () => date);
-  const vultrKey = new VultrKeyStore(join(dir, "vultr.key"), new TokenCipher(randomBytes(32)));
+  const cloudflareKey = new SpendSecret(join(dir, "cloudflare.key"), new TokenCipher(randomBytes(32)), "spend:cloudflare");
+  const vultrKey = new SpendSecret(join(dir, "vultr.key"), new TokenCipher(randomBytes(32)));
   const app = Fastify();
   registerSpendRoutes(app, { requireOwner: () => options.owner ?? true } as never, {
     store,
     timezone: TZ,
     now: () => date,
     vultrKey,
+    cloudflareKey,
+    ...(options.cloudflare ? { cloudflare: options.cloudflare } : {}),
     ...(options.watchers ? { watchers: options.watchers } : {}),
     ...(options.plan ? { elevenLabsPlan: options.plan } : {}),
     ...(options.vultr ? { vultr: options.vultr } : {}),
   });
-  return { app, store, vultrKey, dir, setDate: (next: string) => (date = new Date(next)) };
+  return { app, store, vultrKey, cloudflareKey, dir, setDate: (next: string) => (date = new Date(next)) };
 }
 
 describe("spending", () => {
@@ -164,6 +168,59 @@ describe("spending", () => {
     expect(seen[0]).toContain("Bearer t1");
     expect(seen[2]).toContain("k3");
     expect(await githubPlan("t", (async () => new Response("no", { status: 401 })) as unknown as typeof fetch)).toBeUndefined();
+  });
+
+  it("links Cloudflare with an account id and a token, never giving the token back", async () => {
+    const ACCOUNT = "a".repeat(32);
+    const { app, cloudflareKey, dir } = setup({ cloudflare: async () => ({ usage: { bytes: 1024 ** 3, objects: 30, estimatedUsd: 0 } }) });
+    expect((await app.inject({ method: "POST", url: "/api/spend/cloudflare/key", payload: { accountId: "corto", token: KEY } })).statusCode).toBe(400);
+    const linked = await app.inject({ method: "POST", url: "/api/spend/cloudflare/key", payload: { accountId: ACCOUNT, token: KEY } });
+    expect(linked.statusCode).toBe(200);
+    expect(linked.body).not.toContain(KEY);
+    expect(readFileSync(join(dir, "cloudflare.key"), "utf8")).not.toContain(KEY);
+    expect(JSON.parse(cloudflareKey.get() ?? "{}")).toEqual({ accountId: ACCOUNT, token: KEY });
+    expect(linked.json().items.find((item: { service: string }) => item.service === "backups").link).toEqual({ provider: "cloudflare", linked: true });
+    const gone = await app.inject({ method: "POST", url: "/api/spend/cloudflare/disconnect" });
+    expect(gone.json().items.find((item: { service: string }) => item.service === "backups").link.linked).toBe(false);
+    const rejected = setup({ cloudflare: async () => ({ trouble: "key" }) });
+    expect((await rejected.app.inject({ method: "POST", url: "/api/spend/cloudflare/key", payload: { accountId: ACCOUNT, token: KEY } })).statusCode).toBe(400);
+    expect(rejected.cloudflareKey.get()).toBeUndefined();
+  });
+
+  it("estimates R2 storage cost: free up to 10 GB, then USD 0.015 per GB", () => {
+    expect(r2StorageUsd(5 * 1024 ** 3)).toBe(0);
+    expect(r2StorageUsd(110 * 1024 ** 3)).toBe(1.5);
+  });
+
+  it("charges the backups card only when the storage goes past the free part", async () => {
+    const big = setup({ watchers: { backups: async () => ({ detail: ["12,0 GB guardados de 10 GB gratis"], estimatedUsd: 0.03 }) } });
+    const item = (await big.app.inject({ method: "GET", url: "/api/spend" })).json().items.find((entry: { service: string }) => entry.service === "backups");
+    expect(item).toMatchObject({ amountUsd: 0.03, status: "later", source: "provider" });
+    const small = setup({ watchers: { backups: async () => ({ detail: [], estimatedUsd: 0 }) } });
+    expect((await small.app.inject({ method: "GET", url: "/api/spend" })).json().items.find((entry: { service: string }) => entry.service === "backups")).toMatchObject({ amountUsd: 0, status: "free" });
+  });
+
+  it("reads the backups bucket and its size from Cloudflare with the token in the header only", async () => {
+    const seen: string[] = [];
+    const request = (async (url: string, init: RequestInit) => {
+      seen.push(`${url} ${JSON.stringify(init.headers)}`);
+      if (url.includes("/r2/buckets")) return new Response(JSON.stringify({ result: { buckets: [{ name: "jarvis-backups" }] } }), { status: 200 });
+      return new Response(JSON.stringify({ data: { viewer: { accounts: [{ r2StorageAdaptiveGroups: [{ max: { payloadSize: 2 * 1024 ** 3, metadataSize: 0, objectCount: 120 } }] }] } } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const reading = await readCloudflare({ accountId: "a".repeat(32), token: KEY }, request);
+    expect(reading).toEqual({ usage: { bytes: 2 * 1024 ** 3, objects: 120, estimatedUsd: 0 } });
+    expect(seen.every((line) => line.includes(`Bearer ${KEY}`))).toBe(true);
+    expect(await readCloudflare({ accountId: "a".repeat(32), token: KEY }, (async () => new Response("no", { status: 403 })) as unknown as typeof fetch)).toEqual({ trouble: "key" });
+    const noAnalytics = (async (url: string) => (url.includes("/r2/buckets") ? new Response(JSON.stringify({ result: { buckets: [{ name: "jarvis-backups" }] } }), { status: 200 }) : new Response("no", { status: 403 }))) as unknown as typeof fetch;
+    expect(await readCloudflare({ accountId: "a".repeat(32), token: KEY }, noAnalytics)).toEqual({ usage: { unreadable: "permission" } });
+    const buckets = (bucket: string[], graphql: Response) => (async (url: string) => (url.includes("/r2/buckets") ? new Response(JSON.stringify({ result: { buckets: bucket.map((name) => ({ name })) } }), { status: 200 }) : graphql)) as unknown as typeof fetch;
+    const credentials = { accountId: "a".repeat(32), token: KEY };
+    expect(await readCloudflare(credentials, buckets(["otro"], new Response("{}")))).toEqual({ trouble: "bucket" });
+    expect(await readCloudflare(credentials, buckets(["jarvis-backups"], new Response("x", { status: 500 })))).toEqual({ usage: { unreadable: "failed" } });
+    expect(await readCloudflare(credentials, buckets(["jarvis-backups"], new Response(JSON.stringify({ data: null, errors: [{ message: "not authorized for that account" }] }))))).toEqual({ usage: { unreadable: "permission" } });
+    expect(await readCloudflare(credentials, buckets(["jarvis-backups"], new Response(JSON.stringify({ data: { viewer: { accounts: [{ r2StorageAdaptiveGroups: [] }] } } }))))).toEqual({ usage: { unreadable: "empty" } });
+    expect(parseCredentials("{roto")).toBeUndefined();
+    expect(parseCredentials(undefined)).toBeUndefined();
   });
 
   it("keeps Groq as charged later and lets a typed server amount and a manual mark work without a key", async () => {

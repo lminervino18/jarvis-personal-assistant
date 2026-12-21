@@ -10,8 +10,9 @@ import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
 import { SPEND_FILE, SpendStore } from "./spend/spend-store.js";
-import { VultrKeyStore } from "./spend/vultr.js";
+import { SpendSecret } from "./spend/vultr.js";
 import { cutproCredits, githubPlan, vercelPlan } from "./spend/watched.js";
+import { parseCredentials, readCloudflare } from "./spend/cloudflare.js";
 import { readElevenLabsPlan, registerSpendRoutes } from "./spend/spend-routes.js";
 import { AppStatusSource, registerAppStatusRoutes } from "./app-status/app-status.js";
 import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
@@ -726,7 +727,21 @@ const app = await buildApp({
     });
     const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
     const cutproKey = process.env.CUTPRO_API_KEY;
+    const cloudflareKey = tokenCipher ? new SpendSecret(join(config.dataDir, "spend-cloudflare.key"), tokenCipher, "spend:cloudflare") : undefined;
     const watchers = {
+      backups: async () => {
+        const credentials = parseCredentials(cloudflareKey?.get());
+        if (!credentials) return undefined;
+        const reading = await readCloudflare(credentials);
+        if ("trouble" in reading) return { detail: [], warning: reading.trouble === "key" ? "Cloudflare rechazó el token. Conectalo de nuevo." : reading.trouble === "bucket" ? "No encuentro el bucket jarvis-backups en esa cuenta de Cloudflare." : "No pude consultar Cloudflare ahora." };
+        const { bytes, objects, estimatedUsd, unreadable } = reading.usage;
+        if (bytes === undefined) {
+          const why = { permission: "al token le falta el permiso Account Analytics: Read", failed: "Cloudflare no me respondió bien", empty: "el bucket todavía no tiene datos de uso" }[unreadable ?? "failed"];
+          return { detail: ["Bucket jarvis-backups conectado"], warning: `No pude leer el tamaño: ${why}.` };
+        }
+        const gb = bytes / 1024 ** 3;
+        return { detail: [`${gb < 0.1 ? "menos de 0,1" : gb.toFixed(1).replace(".", ",")} GB guardados de 10 GB gratis`, ...(objects !== undefined ? [`${objects.toLocaleString("es-AR")} archivos`] : [])], ...(estimatedUsd !== undefined ? { estimatedUsd } : {}) };
+      },
       github: async () => {
         const token = connections.accounts?.token("github");
         return token ? githubPlan(token) : undefined;
@@ -741,7 +756,8 @@ const app = await buildApp({
       store: spendStore,
       timezone: config.timezone,
       watchers,
-      ...(tokenCipher ? { vultrKey: new VultrKeyStore(join(config.dataDir, "spend-vultr.key"), tokenCipher) } : {}),
+      ...(cloudflareKey ? { cloudflareKey } : {}),
+      ...(tokenCipher ? { vultrKey: new SpendSecret(join(config.dataDir, "spend-vultr.key"), tokenCipher) } : {}),
       ...(elevenLabsKey ? { elevenLabsPlan: () => readElevenLabsPlan(elevenLabsKey) } : {}),
       ...(process.env.STT_MODEL ? { groqModel: process.env.STT_MODEL } : {}),
     });

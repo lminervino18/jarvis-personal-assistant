@@ -47,17 +47,18 @@ export async function readVultr(key: string, request: typeof fetch = fetch): Pro
   return { bill };
 }
 
-/** The Vultr key, encrypted at rest in a file only the server reads. */
-export class VultrKeyStore {
+/** A key the owner pasted for a provider, encrypted at rest in a file only the server reads. */
+export class SpendSecret {
   constructor(
     private readonly path: string,
     private readonly cipher: TokenCipher,
+    private readonly context = CONTEXT,
   ) {}
 
   get(): string | undefined {
     if (!existsSync(this.path)) return undefined;
     try {
-      return this.cipher.decrypt(readFileSync(this.path, "utf8"), CONTEXT);
+      return this.cipher.decrypt(readFileSync(this.path, "utf8"), this.context);
     } catch {
       return undefined;
     }
@@ -65,7 +66,7 @@ export class VultrKeyStore {
 
   set(key: string): void {
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, this.cipher.encrypt(key, CONTEXT), { mode: 0o600 });
+    writeFileSync(tmp, this.cipher.encrypt(key, this.context), { mode: 0o600 });
     chmodSync(tmp, 0o600);
     renameSync(tmp, this.path);
   }

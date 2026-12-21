@@ -57,6 +57,16 @@ describe("SpendGroup", () => {
     expect(html).toContain('href="https://github.com/settings/billing"');
   });
 
+  it("offers to connect Cloudflare from the backups card and shows what R2 holds", () => {
+    const backups = { service: "backups", name: "Copias de seguridad", watched: true, what: "Una copia cifrada por día en Cloudflare R2", amountUsd: 0, status: "free" as const, source: "provider" as const, detail: ["1,2 GB guardados de 10 GB gratis", "30 archivos"], link: { provider: "cloudflare" as const, linked: false } };
+    const html = renderToStaticMarkup(<SpendGroup initialData={{ ...data, items: [...data.items, backups] }} />);
+    expect(html).toContain("Conectar Cloudflare para ver el uso");
+    expect(html).toContain("1,2 GB guardados de 10 GB gratis");
+    const linked = renderToStaticMarkup(<SpendGroup initialData={{ ...data, items: [...data.items, { ...backups, link: { provider: "cloudflare" as const, linked: true } }] }} />);
+    expect(linked).toContain("Desconectar Cloudflare");
+    expect(linked).not.toContain("Conectar Cloudflare para ver el uso");
+  });
+
   it("says when everything is paid", () => {
     const paid = { ...data, missingUsd: 0, paidUsd: 24.12 };
     expect(renderToStaticMarkup(<SpendGroup initialData={paid} />)).toContain("Todo pagado este mes");

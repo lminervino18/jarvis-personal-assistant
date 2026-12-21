@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { ALL_SERVICES, groqCostUsd, monthKey, type AnyService, type SpendStore } from "./spend-store.js";
 import { WATCHED_INFO, type WatchedReaders, type WatchedReading } from "./watched.js";
-import { readVultr, type VultrBill, type VultrKeyStore, type VultrReading } from "./vultr.js";
+import { readVultr, type VultrBill, type SpendSecret, type VultrReading } from "./vultr.js";
+import { readCloudflare, validAccountId, type CloudflareReading } from "./cloudflare.js";
 
 const PLAN_CACHE_MS = 5 * 60_000;
 
@@ -71,7 +72,7 @@ export interface SpendItem {
   /** Something is wrong on the provider's side, such as a payment it could not collect. */
   warning?: string;
   /** The provider can be linked with a key the owner pastes. */
-  link?: { provider: "vultr"; linked: boolean };
+  link?: { provider: "vultr" | "cloudflare"; linked: boolean };
 }
 
 export interface SpendView {
@@ -89,7 +90,9 @@ export interface SpendDeps {
   timezone: string;
   now?: () => Date;
   elevenLabsPlan?: () => Promise<ElevenLabsPlan | undefined>;
-  vultrKey?: VultrKeyStore;
+  vultrKey?: SpendSecret;
+  cloudflareKey?: SpendSecret;
+  cloudflare?: (credentials: { accountId: string; token: string }) => Promise<CloudflareReading>;
   vultr?: (key: string) => Promise<VultrReading>;
   groqModel?: string;
   watchers?: WatchedReaders;
@@ -176,18 +179,22 @@ function watchedItems(deps: SpendDeps, key: string, readings: Readings): SpendIt
     const costs = typed !== undefined && typed > 0;
     const surprise = reading?.costing === true && typed === undefined;
     const paidAt = paid[info.id];
+    const amountUsd = typed ?? reading?.estimatedUsd ?? 0;
+    const charges = amountUsd > 0 && typed === undefined && reading?.estimatedUsd !== undefined;
+    const link = info.id === "backups" && deps.cloudflareKey ? { provider: "cloudflare" as const, linked: Boolean(deps.cloudflareKey.get()) } : undefined;
     return {
       service: info.id,
       name: info.name,
       watched: true,
       what: info.what,
       ...(info.payUrl ? { payUrl: info.payUrl } : {}),
-      amountUsd: typed ?? 0,
-      status: costs || surprise ? (paidAt ? "paid" : "unpaid") : "free",
+      amountUsd,
+      status: charges ? "later" : costs || surprise ? (paidAt ? "paid" : "unpaid") : "free",
       ...(paidAt ? { paidAt } : {}),
-      source: "manual",
+      source: typed === undefined && reading?.estimatedUsd !== undefined ? "provider" : "manual",
       detail: reading?.detail ?? [],
-      ...(surprise ? { warning: `Tu plan de ${info.name} es de pago. Cargá cuánto pagás para sumarlo.` } : {}),
+      ...(reading?.warning ? { warning: reading.warning } : surprise ? { warning: `Tu plan de ${info.name} es de pago. Cargá cuánto pagás para sumarlo.` } : {}),
+      ...(link ? { link } : {}),
     };
   });
 }
@@ -209,6 +216,7 @@ function build(deps: SpendDeps, readings: Readings): SpendView {
 const Paid = z.object({ paid: z.boolean() });
 const Amount = z.object({ amountUsd: z.number().nonnegative().max(100_000).nullable() });
 const Service = z.object({ service: z.enum(ALL_SERVICES) });
+const CloudflareBody = z.object({ accountId: z.string().trim().length(32), token: z.string().trim().min(20).max(300).regex(/^\S+$/) });
 const VultrBody = z.object({ key: z.string().trim().min(20).max(200).regex(/^\S+$/) });
 
 /** Configuración's «Gastos»: only the server, ElevenLabs and Groq count, read from each provider where it allows it. */
@@ -248,6 +256,26 @@ export function registerSpendRoutes(app: FastifyInstance, helpers: RouteHelpers,
     if ("trouble" in reading) return reply.code(reading.trouble === "key" ? 400 : 502).send({ error: reading.trouble === "key" ? "invalid_key" : "unavailable" });
     deps.vultrKey.set(body.data.key);
     vultr = { at: now(), value: reading };
+    return view();
+  });
+
+  app.post("/api/spend/cloudflare/key", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    if (!deps.cloudflareKey) return reply.code(503).send({ error: "not_configured" });
+    const body = CloudflareBody.safeParse(request.body);
+    if (!body.success || !validAccountId(body.data.accountId)) return reply.code(400).send({ error: "invalid" });
+    const credentials = { accountId: body.data.accountId.toLowerCase(), token: body.data.token };
+    const reading = await (deps.cloudflare ?? readCloudflare)(credentials);
+    if ("trouble" in reading) return reply.code(reading.trouble === "unavailable" ? 502 : 400).send({ error: reading.trouble === "key" ? "invalid_key" : reading.trouble === "bucket" ? "no_bucket" : "unavailable" });
+    deps.cloudflareKey.set(JSON.stringify(credentials));
+    watched = undefined;
+    return view();
+  });
+
+  app.post("/api/spend/cloudflare/disconnect", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    deps.cloudflareKey?.clear();
+    watched = undefined;
     return view();
   });
 

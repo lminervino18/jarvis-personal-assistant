@@ -6,6 +6,9 @@ export interface WatchedReading {
   detail: string[];
   /** The plan is a paid one, although the owner has typed no amount for it. */
   costing?: boolean;
+  /** What the provider's own numbers say this costs a month, when they allow working it out. */
+  estimatedUsd?: number;
+  warning?: string;
 }
 
 export interface WatchedInfo {
@@ -22,7 +25,7 @@ export const WATCHED_INFO: readonly WatchedInfo[] = [
   { id: "cutpro", name: "cut.pro", what: "Videos con inteligencia artificial", payUrl: "https://cut.pro/es/pricing" },
   { id: "openai", name: "OpenAI", what: "Imágenes cuando se acaba tu cupo de ChatGPT", payUrl: "https://platform.openai.com/settings/organization/billing/overview" },
   { id: "cloudflare", name: "Cloudflare", what: "El túnel gratis para bajar videos de YouTube", payUrl: "https://dash.cloudflare.com/" },
-  { id: "backups", name: "Copias de seguridad", what: "Una copia cifrada por día fuera del servidor" },
+  { id: "backups", name: "Copias de seguridad", what: "Una copia cifrada por día en Cloudflare R2", payUrl: "https://dash.cloudflare.com/?to=/:account/billing" },
   { id: "database", name: "Base de datos", what: "Va dentro del servidor, sin costo aparte" },
   { id: "apple", name: "Apple Developer", what: "La cuenta que firma la app del iPhone", payUrl: "https://developer.apple.com/account" },
   { id: "domain", name: "Dominio", what: "La dirección de JARVIS en internet" },

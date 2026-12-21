@@ -16,7 +16,7 @@ interface SpendItem {
   source: "provider" | "manual";
   detail: string[];
   warning?: string;
-  link?: { provider: "vultr"; linked: boolean };
+  link?: { provider: "vultr" | "cloudflare"; linked: boolean };
 }
 
 /** `GET /api/spend`: the month's three paid services, what is paid and what is still missing. */
@@ -109,6 +109,66 @@ function ConnectVultr({ onChange }: { onChange(next: SpendData | undefined): voi
       </div>
       {state === "invalid" && <p className="spend-warning" role="alert">Vultr no aceptó esa clave. Revisá que esté completa y que permita cualquier IP.</p>}
       {state === "failed" && <p className="spend-warning" role="alert">No pude hablar con Vultr. Probá de nuevo en un rato.</p>}
+    </form>
+  );
+}
+
+function ConnectCloudflare({ onChange }: { onChange(next: SpendData | undefined): void }) {
+  const [open, setOpen] = useState(false);
+  const [accountId, setAccountId] = useState("");
+  const [token, setToken] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "invalid" | "no_bucket" | "failed">("idle");
+  const connect = async () => {
+    setState("busy");
+    const response = await fetch("/api/spend/cloudflare/key", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accountId: accountId.trim(), token: token.trim() }),
+    }).catch(() => undefined);
+    if (response?.ok) {
+      setToken("");
+      onChange((await response.json().catch(() => undefined)) as SpendData | undefined);
+      return setState("idle");
+    }
+    const error = ((await response?.json().catch(() => undefined)) as { error?: string } | undefined)?.error;
+    setState(error === "no_bucket" ? "no_bucket" : response?.status === 400 ? "invalid" : "failed");
+  };
+  if (!open) {
+    return (
+      <button type="button" className="tone-pill" data-tone="blue" onClick={() => setOpen(true)}>
+        Conectar Cloudflare para ver el uso
+      </button>
+    );
+  }
+  return (
+    <form
+      className="spend-connect"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void connect();
+      }}
+    >
+      <ol>
+        <li>
+          En Cloudflare abrí <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">Mi perfil › API Tokens</a> y tocá «Create Token» › «Create Custom Token».
+        </li>
+        <li>Dale solo lectura: «Account › Account Analytics › Read» y «Account › Workers R2 Storage › Read», limitado a tu cuenta.</li>
+        <li>Pegá acá el ID de tu cuenta (está en la dirección del panel) y el token. Quedan guardados cifrados.</li>
+      </ol>
+      <input type="text" autoComplete="off" aria-label="ID de la cuenta de Cloudflare" placeholder="ID de la cuenta (32 letras y números)" value={accountId} onChange={(event) => setAccountId(event.target.value)} />
+      <input type="password" autoComplete="off" aria-label="Token de la API de Cloudflare" placeholder="Pegá el token" value={token} onChange={(event) => setToken(event.target.value)} />
+      <div className="spend-actions">
+        <button type="submit" className="tone-pill" data-tone="green" disabled={state === "busy" || accountId.trim().length !== 32 || token.trim().length < 20}>
+          {state === "busy" ? "Conectando…" : "Conectar"}
+        </button>
+        <button type="button" className="tone-pill" data-tone="gray" onClick={() => setOpen(false)}>
+          Cancelar
+        </button>
+      </div>
+      {state === "invalid" && <p className="spend-warning" role="alert">Cloudflare no aceptó esos datos. Revisá el ID de la cuenta y que el token tenga los permisos de lectura.</p>}
+      {state === "no_bucket" && <p className="spend-warning" role="alert">El token sirve, pero no encuentro el bucket «jarvis-backups» en esa cuenta. Revisá que sea la cuenta correcta.</p>}
+      {state === "failed" && <p className="spend-warning" role="alert">No pude hablar con Cloudflare. Probá de nuevo en un rato.</p>}
     </form>
   );
 }
@@ -219,8 +279,8 @@ function Card({ item, onChange }: { item: SpendItem; onChange(next: SpendData | 
           </button>
         )}
       </div>
-      {item.link && !item.link.linked && <ConnectVultr onChange={apply} />}
-      {item.link?.linked && (
+      {item.link?.provider === "vultr" && !item.link.linked && <ConnectVultr onChange={apply} />}
+      {item.link?.provider === "vultr" && item.link.linked && (
         <button type="button" className="spend-unlink" onClick={() => void fetch("/api/spend/vultr/disconnect", { method: "POST", credentials: "same-origin" }).then((response) => (response.ok ? response.json().then((next) => apply(next as SpendData)) : undefined))}>
           Desconectar Vultr
         </button>
@@ -307,6 +367,12 @@ function WatchRow({ item, onChange }: { item: SpendItem; onChange(next: SpendDat
             {item.status === "paid" ? "Deshacer" : "Ya pagué"}
           </button>
         </div>
+      )}
+      {item.link?.provider === "cloudflare" && !item.link.linked && <ConnectCloudflare onChange={apply} />}
+      {item.link?.provider === "cloudflare" && item.link.linked && (
+        <button type="button" className="spend-unlink" onClick={() => void fetch("/api/spend/cloudflare/disconnect", { method: "POST", credentials: "same-origin" }).then((response) => (response.ok ? response.json().then((next) => apply(next as SpendData)) : undefined))}>
+          Desconectar Cloudflare
+        </button>
       )}
       {failed && (
         <p className="spend-warning" role="alert">
