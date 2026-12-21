@@ -145,9 +145,10 @@ Free tiers were not researched for production use: the box holds private data an
 
 ## Gastos en Configuración
 
-Since 2026-12-21 (owner's decision) the only paid services are the server, ElevenLabs and Groq; everything else (Vercel, GitHub, cut.pro, WARP, OpenAI images, Apple) is left out of the count. Configuración › Gastos (`GET /api/spend`, `apps/server/src/spend`) shows, for the month in the owner's time zone:
+Since 2026-12-21 (owner's decision) the only paid services are the server (Vultr), ElevenLabs and Groq; everything else is left out. Configuración › Gastos (`GET /api/spend`, `apps/server/src/spend`) reads each one from the provider where it allows, for the month in the owner's time zone, and nothing has to be typed when it can be read:
 
-- **Groq**: measured. The server and the video worker add the seconds of audio it sends to Groq (with its 10 s minimum per request) and prices them per hour. Audio files transcribed as plain files (voice notes) are not counted because their length is unknown. A typed ElevenLabs amount wins over the invoice it reads.
-- **ElevenLabs**: read from its subscription endpoint with the server's own key (plan, characters used, next invoice and its status); the amount is the next invoice unless the owner typed one. A subscription in `past_due` shows a warning.
-- **Server**: the owner types the monthly amount once.
-- Each service is a card with what it is for, its amount, a «Pagar en …» button to the provider's own billing page (Vultr hosts the server) and «Ya pagué» / «Deshacer»; every month starts as «Falta pagar». The file `spend.json` in the data directory keeps amounts, marks and the Groq counter. Status: *tested with fixtures*; the ElevenLabs reading is *pending validation with the real service*.
+- **ElevenLabs**: its subscription endpoint with the server's own key: plan, characters, next invoice (the amount) and renewal date. `active` counts as paid; `past_due` and similar show a warning and «Falta pagar». If the key cannot read it, the card says so and the amount can be typed.
+- **Server (Vultr)**: the owner pastes a Vultr API key once (Configuración › Gastos › Conectar Vultr; it must allow any IP). It is kept encrypted (`spend-vultr.key`, AES-GCM through the token cipher) and only read to call `GET /v2/account` (last payment) and the plans of the account's instances (monthly cost). A last payment this month means paid. Without the key the amount and the paid mark are typed. *Written against Vultr's API documentation; pending validation with a real key.*
+- **Groq**: no billing API exists, so the server and the video worker count the audio they send (10 s minimum per request, priced per hour) in `spend.json.groq.log`. The card says it charges by itself at the end of the month. Audio files transcribed as plain files (voice notes) are not counted because their length is unknown.
+- Every card has a «Pagar en …» button to the provider's own billing page. «Ya pagué» and «Deshacer» exist only as a fallback for what cannot be read. `spend.json` keeps typed amounts and marks.
+Status: *tested with fixtures*.

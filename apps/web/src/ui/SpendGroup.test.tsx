@@ -5,40 +5,47 @@ import { SERVICES, SpendGroup, monthName, usd, type SpendData } from "./SpendGro
 const data: SpendData = {
   month: "2026-12",
   items: [
-    { service: "server", name: "Servidor", amountUsd: 24, measured: false, paidAt: "2026-12-05T12:00:00.000Z", detail: [] },
-    { service: "elevenlabs", name: "Voz (ElevenLabs)", measured: false, detail: ["Plan starter"], warning: "Revisá el pago." },
-    { service: "groq", name: "Transcripción (Groq)", amountUsd: 0.12, measured: true, detail: ["120 min de audio este mes"] },
+    { service: "server", name: "Servidor", amountUsd: 24, status: "paid", paidAt: "2026-12-05T12:00:00.000Z", source: "provider", detail: ["Último pago el 5/12"], link: { provider: "vultr", linked: true } },
+    { service: "elevenlabs", name: "Voz (ElevenLabs)", status: "unpaid", source: "manual", detail: [], warning: "Revisá el pago." },
+    { service: "groq", name: "Transcripción (Groq)", amountUsd: 0.12, status: "later", source: "provider", detail: ["120 min de audio este mes", "Se cobra solo a fin de mes"] },
   ],
   totalUsd: 24.12,
   paidUsd: 24,
-  missingUsd: 0.12,
+  missingUsd: 0,
   withoutAmount: ["elevenlabs"],
 };
 
 describe("SpendGroup", () => {
-  it("shows the month, the total and how much is left", () => {
+  it("shows the month, the total, what is paid and what charges later", () => {
     const html = renderToStaticMarkup(<SpendGroup initialData={data} />);
     expect(html).toContain("Diciembre 2026");
     expect(html).toContain("USD 24,12");
-    expect(html).toContain("Ya pagaste USD 24,00 · falta USD 0,12");
+    expect(html).toContain("Todo pagado este mes");
+    expect(html).toContain("USD 0,12 se cobran a fin de mes");
+    expect(html).toContain("Se cobra a fin de mes");
   });
 
-  it("gives every unpaid service a button to pay it and a plain «Ya pagué»", () => {
-    const html = renderToStaticMarkup(<SpendGroup initialData={data} />);
-    expect(html).toContain('href="https://elevenlabs.io/app/subscription"');
-    expect(html).toContain('href="https://console.groq.com/settings/billing"');
-    expect(html).not.toContain("https://my.vultr.com/billing/");
-    expect(html).toContain("Pagar en ElevenLabs");
+  it("gives an unpaid service a button to pay and a way to link the server by itself", () => {
+    const html = renderToStaticMarkup(<SpendGroup initialData={{ ...data, missingUsd: 6, items: [{ ...data.items[0]!, status: "unpaid", source: "manual", link: { provider: "vultr", linked: false } }, ...data.items.slice(1)] }} />);
+    expect(html).toContain('href="https://my.vultr.com/billing/"');
+    expect(html).toContain("Pagar en Vultr");
     expect(html).toContain("Ya pagué");
-    expect(html).toContain("Deshacer");
-    expect(html).toContain("Poné cuánto pagás por mes");
+    expect(html).toContain("Conectar Vultr para verlo solo");
     expect(html).toContain("Revisá el pago.");
     expect(html).toContain("Donde vive JARVIS");
   });
 
+  it("does not ask to mark as paid what the provider already says is paid", () => {
+    const settled = { ...data, items: [data.items[0]!, { ...data.items[1]!, status: "paid" as const, source: "provider" as const, warning: undefined }, data.items[2]!] };
+    const html = renderToStaticMarkup(<SpendGroup initialData={settled} />);
+    expect(html).not.toContain("Ya pagué");
+    expect(html).not.toContain("Pagar en Vultr");
+    expect(html).toContain("Desconectar Vultr");
+  });
+
   it("says when everything is paid", () => {
-    const paid = { ...data, missingUsd: 0, paidUsd: 24.12, items: data.items.map((item) => ({ ...item, paidAt: "2026-12-05T12:00:00.000Z" })) };
-    expect(renderToStaticMarkup(<SpendGroup initialData={paid} />)).toContain("Todo pagado este mes.");
+    const paid = { ...data, missingUsd: 0, paidUsd: 24.12 };
+    expect(renderToStaticMarkup(<SpendGroup initialData={paid} />)).toContain("Todo pagado este mes");
   });
 
   it("only sends the owner to the providers' own pages", () => {

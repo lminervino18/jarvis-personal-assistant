@@ -4,6 +4,8 @@ import { AppStatusGroup, ago, plainTitle, summarize, type AppStatusData, type Ru
 
 const now = new Date("2026-12-21T12:00:00Z");
 const run = (over: Partial<RunView> = {}): RunView => ({
+  id: 1,
+  attempt: 1,
   number: 57,
   sha: "0123456",
   title: "feat(ios): add the widget",
@@ -53,7 +55,7 @@ describe("summarize", () => {
   });
 
   it("says what failed in plain words", () => {
-    expect(summarize(data({ iphone: { runs: [run({ state: "failed" })] } }), now)).toMatchObject({ stage: "failed", title: "Algo falló", tone: "red" });
+    expect(summarize(data({ iphone: { runs: [run({ state: "failed" })] } }), now)).toMatchObject({ stage: "failed", title: "Las pruebas no pasaron", tone: "red", retry: true });
     const unsigned = summarize(data({ githubConnected: true, iphone: { runs: [run({ state: "passed" })] }, testflight: { runs: [run({ state: "failed", startedAt: "2026-12-21T11:50:00Z" })] } }), now);
     expect(unsigned.title).toBe("No se pudo firmar");
   });
@@ -75,12 +77,31 @@ describe("AppStatusGroup", () => {
     expect(html).toContain("Conectá GitHub");
   });
 
-  it("lists earlier versions and hides the steps once all is done", () => {
-    const html = renderToStaticMarkup(<AppStatusGroup initialStatus={data({ iphone: { runs: [run({ state: "passed" }), run({ number: 56, state: "failed", title: "fix(ios): the button" })] } })} />);
-    expect(html).toContain("Todo al día");
-    expect(html).not.toContain("project-steps");
-    expect(html).toContain("Versiones anteriores");
-    expect(html).toContain("The button");
+  it("says when there was no Mac and that it retries by itself, or that it is already retrying", () => {
+    const noMac = summarize(data({ iphone: { runs: [run({ state: "failed", noMac: true, attempt: 2 })] } }), now);
+    expect(noMac).toMatchObject({ title: "No había una Mac libre", tone: "orange", retry: true });
+    expect(noMac.detail).toContain("Se reintenta solo");
+    const again = summarize(data({ iphone: { runs: [run({ state: "searching", attempt: 2 })] } }), now);
+    expect(again.detail).toContain("Es el intento 2");
+    expect(again.retry).toBeUndefined();
+    expect(summarize(data({ iphone: { runs: [run({ state: "testing", attempt: 3 })] } }), now).title).toBe("Reintentando las pruebas");
+  });
+
+  it("does not promise a retry for tests someone cancelled", () => {
+    const cancelled = summarize(data({ iphone: { runs: [run({ state: "cancelled" })] } }), now);
+    expect(cancelled.title).toBe("Se cortaron las pruebas");
+    expect(cancelled.detail).not.toContain("Se reintenta solo");
+  });
+
+  it("offers Reintentar only when it failed, and no list of old versions or steps once all is done", () => {
+    const failed = renderToStaticMarkup(<AppStatusGroup initialStatus={data({ iphone: { runs: [run({ state: "failed" })] } })} />);
+    expect(failed).toContain("Reintentar ahora");
+    const done = renderToStaticMarkup(<AppStatusGroup initialStatus={data({ iphone: { runs: [run({ state: "passed" }), run({ number: 56, state: "failed" })] } })} />);
+    expect(done).toContain("Todo al día");
+    expect(done).not.toContain("Reintentar");
+    expect(done).not.toContain("project-steps");
+    expect(done).not.toContain("Versiones anteriores");
+    expect(done).not.toContain("Ver en GitHub");
   });
 
   it("formats time and titles", () => {

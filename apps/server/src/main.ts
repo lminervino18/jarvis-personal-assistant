@@ -9,7 +9,8 @@ import { loadConfig } from "./config.js";
 import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
-import { SPEND_FILE, SpendStore, monthKey } from "./spend/spend-store.js";
+import { SPEND_FILE, SpendStore } from "./spend/spend-store.js";
+import { VultrKeyStore } from "./spend/vultr.js";
 import { readElevenLabsPlan, registerSpendRoutes } from "./spend/spend-routes.js";
 import { AppStatusSource, registerAppStatusRoutes } from "./app-status/app-status.js";
 import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
@@ -727,7 +728,8 @@ const app = await buildApp({
     const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
     registerSpendRoutes(instance, helpers, {
       store: spendStore,
-      monthKey: () => monthKey(new Date(), config.timezone),
+      timezone: config.timezone,
+      ...(tokenCipher ? { vultrKey: new VultrKeyStore(join(config.dataDir, "spend-vultr.key"), tokenCipher) } : {}),
       ...(elevenLabsKey ? { elevenLabsPlan: () => readElevenLabsPlan(elevenLabsKey) } : {}),
       ...(process.env.STT_MODEL ? { groqModel: process.env.STT_MODEL } : {}),
     });

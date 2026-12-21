@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
-import { SERVICES, groqCostUsd, type SpendService, type SpendStore } from "./spend-store.js";
+import { SERVICES, groqCostUsd, monthKey, type SpendService, type SpendStore } from "./spend-store.js";
+import { readVultr, type VultrBill, type VultrKeyStore, type VultrReading } from "./vultr.js";
 
 const PLAN_CACHE_MS = 5 * 60_000;
 
@@ -49,17 +50,23 @@ export async function readElevenLabsPlan(apiKey: string, request: typeof fetch =
   }
 }
 
+/** paid: settled this month; unpaid: still to pay; later: it charges by itself at the end of the month. */
+export type SpendStatus = "paid" | "unpaid" | "later";
+
 export interface SpendItem {
   service: SpendService;
   name: string;
   /** What the month costs, when known. */
   amountUsd?: number;
-  /** Whether the amount is measured (Groq's audio) or typed by the owner. */
-  measured: boolean;
+  status: SpendStatus;
   paidAt?: string;
+  /** Whether the amount and the payment come from the provider itself or were typed by the owner. */
+  source: "provider" | "manual";
   detail: string[];
   /** Something is wrong on the provider's side, such as a payment it could not collect. */
   warning?: string;
+  /** The provider can be linked with a key the owner pastes. */
+  link?: { provider: "vultr"; linked: boolean };
 }
 
 export interface SpendView {
@@ -74,45 +81,96 @@ export interface SpendView {
 
 export interface SpendDeps {
   store: SpendStore;
-  monthKey: () => string;
+  timezone: string;
+  now?: () => Date;
   elevenLabsPlan?: () => Promise<ElevenLabsPlan | undefined>;
+  vultrKey?: VultrKeyStore;
+  vultr?: (key: string) => Promise<VultrReading>;
   groqModel?: string;
 }
 
 const NAMES: Record<SpendService, string> = { server: "Servidor", elevenlabs: "Voz (ElevenLabs)", groq: "Transcripción (Groq)" };
 const PAST_DUE = new Set(["past_due", "unpaid", "incomplete", "canceled"]);
+const round = (value: number) => Math.round(value * 100) / 100;
 
 function minutes(seconds: number): string {
   return `${Math.round(seconds / 60)} min`;
 }
 
-async function build(deps: SpendDeps, plan: ElevenLabsPlan | undefined): Promise<SpendView> {
-  const key = deps.monthKey();
+function dayMonth(iso: string, timezone: string): string {
+  return new Date(iso).toLocaleDateString("es-AR", { day: "numeric", month: "numeric", timeZone: timezone });
+}
+
+interface Readings {
+  plan: ElevenLabsPlan | undefined;
+  vultr: VultrReading | undefined;
+}
+
+function serverItem(deps: SpendDeps, key: string, readings: Readings): SpendItem {
+  const manualPaid = deps.store.month(key).paid.server;
+  const typed = deps.store.amount("server");
+  const link = deps.vultrKey ? { provider: "vultr" as const, linked: Boolean(deps.vultrKey.get()) } : undefined;
+  const reading = readings.vultr;
+  if (reading && "bill" in reading) {
+    const bill: VultrBill = reading.bill;
+    const amountUsd = typed ?? bill.monthlyUsd;
+    const paidAt = bill.lastPaymentAt && monthKey(new Date(bill.lastPaymentAt), deps.timezone) === key ? bill.lastPaymentAt : manualPaid;
+    return { service: "server", name: NAMES.server, ...(amountUsd !== undefined ? { amountUsd } : {}), status: paidAt ? "paid" : "unpaid", ...(paidAt ? { paidAt } : {}), source: typed === undefined && bill.monthlyUsd !== undefined ? "provider" : "manual", detail: [...(typed === undefined && bill.monthlyUsd !== undefined ? ["Suma de los planes de tus servidores"] : []), ...(bill.lastPaymentAt ? [`Último pago el ${dayMonth(bill.lastPaymentAt, deps.timezone)}`] : [])], ...(link ? { link } : {}) };
+  }
+  const warning = reading ? (reading.trouble === "key" ? "Vultr rechazó la clave. Revisá que tenga permitido el acceso desde cualquier IP, o conectala de nuevo." : "No pude consultar Vultr ahora.") : undefined;
+  return { service: "server", name: NAMES.server, ...(typed !== undefined ? { amountUsd: typed } : {}), status: manualPaid ? "paid" : "unpaid", ...(manualPaid ? { paidAt: manualPaid } : {}), source: "manual", detail: [], ...(warning ? { warning } : {}), ...(link ? { link } : {}) };
+}
+
+function voiceItem(deps: SpendDeps, key: string, plan: ElevenLabsPlan | undefined): SpendItem {
+  const manualPaid = deps.store.month(key).paid.elevenlabs;
+  const typed = deps.store.amount("elevenlabs");
+  if (!plan) {
+    return { service: "elevenlabs", name: NAMES.elevenlabs, ...(typed !== undefined ? { amountUsd: typed } : {}), status: manualPaid ? "paid" : "unpaid", ...(manualPaid ? { paidAt: manualPaid } : {}), source: "manual", detail: [], warning: "No pude leer tu plan de ElevenLabs. Cargá el monto a mano." };
+  }
+  const detail = [
+    plan.tier ? `Plan ${plan.tier}` : "",
+    plan.charactersUsed !== undefined && plan.characterLimit ? `${plan.charactersUsed.toLocaleString("es-AR")} de ${plan.characterLimit.toLocaleString("es-AR")} caracteres usados` : "",
+    plan.nextPaymentAt ? `Se renueva el ${dayMonth(plan.nextPaymentAt, deps.timezone)}` : plan.resetsAt ? `Se renueva el ${dayMonth(plan.resetsAt, deps.timezone)}` : "",
+  ].filter(Boolean);
+  const free = plan.tier === "free";
+  const behind = plan.status !== undefined && PAST_DUE.has(plan.status);
+  const amountUsd = typed ?? (free ? 0 : plan.nextInvoiceUsd);
+  const settled = !behind && (plan.status === "active" || free || Boolean(manualPaid));
+  return {
+    service: "elevenlabs",
+    name: NAMES.elevenlabs,
+    ...(amountUsd !== undefined ? { amountUsd } : {}),
+    status: settled ? "paid" : "unpaid",
+    ...(manualPaid ? { paidAt: manualPaid } : {}),
+    source: typed === undefined && (plan.nextInvoiceUsd !== undefined || free) ? "provider" : "manual",
+    detail,
+    ...(behind ? { warning: `ElevenLabs no pudo cobrar la suscripción (${plan.status}). Revisá el pago.` } : {}),
+  };
+}
+
+function groqItem(deps: SpendDeps, key: string): SpendItem {
   const month = deps.store.month(key);
-  const groqUsd = groqCostUsd(month.groqSeconds, deps.groqModel);
-  const items: SpendItem[] = SERVICES.map((service): SpendItem => {
-    const paidAt = month.paid[service];
-    const base = { service, name: NAMES[service], ...(paidAt ? { paidAt } : {}) };
-    if (service === "groq") {
-      return { ...base, measured: true, amountUsd: Math.round(groqUsd * 100) / 100, detail: [`${minutes(month.groqSeconds)} de audio este mes`] };
-    }
-    const typed = deps.store.amount(service);
-    if (service === "server") return { ...base, measured: false, ...(typed !== undefined ? { amountUsd: typed } : {}), detail: [] };
-    const amountUsd = typed ?? plan?.nextInvoiceUsd;
-    const detail = [
-      plan?.tier ? `Plan ${plan.tier}` : "",
-      plan?.charactersUsed !== undefined && plan.characterLimit ? `${plan.charactersUsed.toLocaleString("es-AR")} de ${plan.characterLimit.toLocaleString("es-AR")} caracteres usados` : "",
-    ].filter(Boolean);
-    const warning = plan?.status && PAST_DUE.has(plan.status) ? `ElevenLabs dice que la suscripción está «${plan.status}»: revisá el pago.` : undefined;
-    return { ...base, measured: false, ...(amountUsd !== undefined ? { amountUsd } : {}), detail, ...(warning ? { warning } : {}) };
-  });
-  const sum = (list: SpendItem[]) => Math.round(list.reduce((total, item) => total + (item.amountUsd ?? 0), 0) * 100) / 100;
+  return {
+    service: "groq",
+    name: NAMES.groq,
+    amountUsd: round(groqCostUsd(month.groqSeconds, deps.groqModel)),
+    status: month.paid.groq ? "paid" : "later",
+    ...(month.paid.groq ? { paidAt: month.paid.groq } : {}),
+    source: "provider",
+    detail: [`${minutes(month.groqSeconds)} de audio este mes`, "Se cobra solo a fin de mes"],
+  };
+}
+
+function build(deps: SpendDeps, readings: Readings): SpendView {
+  const key = monthKey((deps.now ?? (() => new Date()))(), deps.timezone);
+  const items = [serverItem(deps, key, readings), voiceItem(deps, key, readings.plan), groqItem(deps, key)];
+  const sum = (list: SpendItem[]) => round(list.reduce((total, item) => total + (item.amountUsd ?? 0), 0));
   return {
     month: key,
     items,
     totalUsd: sum(items),
-    paidUsd: sum(items.filter((item) => item.paidAt)),
-    missingUsd: sum(items.filter((item) => !item.paidAt)),
+    paidUsd: sum(items.filter((item) => item.status === "paid")),
+    missingUsd: sum(items.filter((item) => item.status === "unpaid")),
     withoutAmount: items.filter((item) => item.amountUsd === undefined).map((item) => item.service),
   };
 }
@@ -120,19 +178,44 @@ async function build(deps: SpendDeps, plan: ElevenLabsPlan | undefined): Promise
 const Paid = z.object({ paid: z.boolean() });
 const Amount = z.object({ amountUsd: z.number().nonnegative().max(100_000).nullable() });
 const Service = z.object({ service: z.enum(SERVICES) });
+const VultrBody = z.object({ key: z.string().trim().min(20).max(200).regex(/^\S+$/) });
 
-/** Configuración's «Gastos»: only the server, ElevenLabs and Groq count, with the month paid or still to pay. */
+/** Configuración's «Gastos»: only the server, ElevenLabs and Groq count, read from each provider where it allows it. */
 export function registerSpendRoutes(app: FastifyInstance, helpers: RouteHelpers, deps: SpendDeps, now: () => number = Date.now): void {
-  let cached: { at: number; plan: ElevenLabsPlan | undefined } | undefined;
-  const plan = async () => {
-    if (!deps.elevenLabsPlan) return undefined;
-    if (!cached || now() - cached.at > PLAN_CACHE_MS) cached = { at: now(), plan: await deps.elevenLabsPlan() };
-    return cached.plan;
+  const readVultrBill = deps.vultr ?? readVultr;
+  let plan: { at: number; value: ElevenLabsPlan | undefined } | undefined;
+  let vultr: { at: number; value: VultrReading | undefined } | undefined;
+  const readings = async (): Promise<Readings> => {
+    if (deps.elevenLabsPlan && (!plan || now() - plan.at > PLAN_CACHE_MS)) plan = { at: now(), value: await deps.elevenLabsPlan() };
+    const key = deps.vultrKey?.get();
+    if (!key) vultr = undefined;
+    else if (!vultr || now() - vultr.at > PLAN_CACHE_MS) vultr = { at: now(), value: await readVultrBill(key) };
+    return { plan: plan?.value, vultr: vultr?.value };
   };
+  const view = async () => build(deps, await readings());
 
   app.get("/api/spend", async (request, reply) => {
     if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
-    return build(deps, await plan());
+    return view();
+  });
+
+  app.post("/api/spend/vultr/key", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    const body = VultrBody.safeParse(request.body);
+    if (!deps.vultrKey) return reply.code(503).send({ error: "not_configured" });
+    if (!body.success) return reply.code(400).send({ error: "invalid" });
+    const reading = await readVultrBill(body.data.key);
+    if ("trouble" in reading) return reply.code(reading.trouble === "key" ? 400 : 502).send({ error: reading.trouble === "key" ? "invalid_key" : "unavailable" });
+    deps.vultrKey.set(body.data.key);
+    vultr = { at: now(), value: reading };
+    return view();
+  });
+
+  app.post("/api/spend/vultr/disconnect", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    deps.vultrKey?.clear();
+    vultr = undefined;
+    return view();
   });
 
   app.post("/api/spend/:service/paid", async (request, reply) => {
@@ -141,7 +224,7 @@ export function registerSpendRoutes(app: FastifyInstance, helpers: RouteHelpers,
     const body = Paid.safeParse(request.body);
     if (!service.success || !body.success) return reply.code(400).send({ error: "invalid" });
     deps.store.setPaid(service.data.service, body.data.paid);
-    return build(deps, await plan());
+    return view();
   });
 
   app.post("/api/spend/:service/amount", async (request, reply) => {
@@ -150,6 +233,6 @@ export function registerSpendRoutes(app: FastifyInstance, helpers: RouteHelpers,
     const body = Amount.safeParse(request.body);
     if (!service.success || !body.success || service.data.service === "groq") return reply.code(400).send({ error: "invalid" });
     deps.store.setAmount(service.data.service, body.data.amountUsd);
-    return build(deps, await plan());
+    return view();
   });
 }

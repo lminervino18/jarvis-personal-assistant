@@ -6,6 +6,9 @@ import { RowIcon, type RowTone } from "./SettingsParts.js";
 type StepState = "searching" | "testing" | "passed" | "failed" | "cancelled" | "waiting";
 
 export interface RunView {
+  id: number;
+  attempt: number;
+  noMac?: boolean;
   number: number;
   sha: string;
   title: string;
@@ -42,6 +45,8 @@ export interface AppSummary {
   steps: { label: string; state: "done" | "current" | "failed" | "todo" }[];
   link?: string;
   run?: RunView;
+  /** The owner can run the failed tests again. */
+  retry?: boolean;
 }
 
 const REFRESH_MS = 45_000;
@@ -92,11 +97,17 @@ export function summarize(status: AppStatusData, now = new Date()): AppSummary {
   const base = { run, link: run.url };
   if (run.state === "searching" || run.state === "waiting") {
     const since = run.jobs.find((job) => job.since)?.since ?? run.startedAt;
-    return { ...base, stage: "searching", title: "Esperando una Mac", detail: `GitHub busca una Mac libre para probar tu cambio. Espera ${ago(since, now)}.`, tone: "orange", steps: way(0, false, signing) };
+    const again = run.attempt > 1 ? `Es el intento ${run.attempt}. ` : "";
+    return { ...base, stage: "searching", title: "Esperando una Mac", detail: `${again}GitHub busca una Mac libre para probar tu cambio. Espera ${ago(since, now)}.`, tone: "orange", steps: way(0, false, signing) };
   }
-  if (run.state === "testing") return { ...base, stage: "testing", title: "Probando tu cambio", detail: `Una Mac está probando ${version} ahora mismo.`, tone: "cyan", steps: way(1, false, signing) };
-  if (run.state === "failed") return { ...base, stage: "failed", title: "Algo falló", detail: `${name} no pasó las pruebas (${ago(run.updatedAt, now)}).`, tone: "red", steps: way(1, true, signing) };
-  if (run.state === "cancelled") return { ...base, stage: "failed", title: "Se canceló", detail: `Las pruebas de ${version} se cortaron (${ago(run.updatedAt, now)}). Se reintentan solas.`, tone: "orange", steps: way(1, true, signing) };
+  if (run.state === "testing") return { ...base, stage: "testing", title: run.attempt > 1 ? "Reintentando las pruebas" : "Probando tu cambio", detail: `Una Mac está probando ${version} ahora mismo${run.attempt > 1 ? ` (intento ${run.attempt})` : ""}.`, tone: "cyan", steps: way(1, false, signing) };
+  if (run.state === "cancelled" && !run.noMac) {
+    return { ...base, stage: "failed", title: "Se cortaron las pruebas", detail: `Las pruebas de ${version} se cancelaron (${ago(run.updatedAt, now)}).`, tone: "orange", steps: way(1, true, signing), retry: true };
+  }
+  if (run.noMac) {
+    return { ...base, stage: "failed", title: "No había una Mac libre", detail: `GitHub no consiguió una Mac para probar ${version} (intento ${run.attempt}, ${ago(run.updatedAt, now)}). Se reintenta solo en unos minutos.`, tone: "orange", steps: way(0, true, signing), retry: true };
+  }
+  if (run.state === "failed") return { ...base, stage: "failed", title: "Las pruebas no pasaron", detail: `${name} falló ${ago(run.updatedAt, now)}.`, tone: "red", steps: way(1, true, signing), retry: true };
   const sign = status.testflight?.trouble ? undefined : status.testflight?.runs[0];
   if (signing && sign && sign.startedAt >= run.startedAt) {
     if (sign.state === "searching" || sign.state === "testing" || sign.state === "waiting") return { ...base, stage: "signing", title: "Firmando para TestFlight", detail: `${name} pasó las pruebas y se está firmando.`, tone: "cyan", steps: way(2, false, signing), link: sign.url };
@@ -107,9 +118,6 @@ export function summarize(status: AppStatusData, now = new Date()): AppSummary {
   if (waitingSign) return { ...base, stage: "signing", title: "Preparando la firma", detail: `${name} pasó las pruebas. En unos minutos empieza la firma para TestFlight.`, tone: "cyan", steps: way(2, false, signing) };
   return { ...base, stage: "done", title: "Todo al día", detail: `${name} pasó las pruebas (${ago(run.updatedAt, now)}).`, tone: "green", steps: way(lastStep + 1, false, signing) };
 }
-
-const WORDS: Record<StepState, string> = { searching: "Esperando Mac", testing: "Probando", passed: "Listo", failed: "Falló", cancelled: "Cancelado", waiting: "En cola" };
-const WORD_TONE: Record<StepState, string> = { searching: "orange", testing: "cyan", passed: "green", failed: "red", cancelled: "gray", waiting: "gray" };
 
 function Steps({ steps }: { steps: AppSummary["steps"] }) {
   return (
@@ -127,16 +135,24 @@ function Steps({ steps }: { steps: AppSummary["steps"] }) {
   );
 }
 
+async function retryRun(): Promise<AppStatusData | "no_github" | "failed"> {
+  const response = await fetch("/api/app/retry", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+  if (response?.ok) return ((await response.json().catch(() => undefined)) as AppStatusData | undefined) ?? "failed";
+  return response?.status === 409 ? "no_github" : "failed";
+}
+
 /** Configuración › App: where the owner's latest change to the iPhone app is on its way, in plain words. */
 export function AppStatusGroup({ initialStatus }: { initialStatus?: AppStatusData } = {}) {
   const [status, setStatus] = useState<AppStatusData | "loading" | "failed">(initialStatus ?? "loading");
+  const [attempt, setAttempt] = useState<{ key: string; state: "busy" | "sent" | "no_github" | "failed" } | undefined>();
 
+  const load = () => void fetchStatus().then((next) => setStatus((current) => next ?? (typeof current === "string" ? "failed" : current)));
   useEffect(() => {
     if (initialStatus) return;
     let alive = true;
-    const load = () => void fetchStatus().then((next) => alive && setStatus((current) => next ?? (typeof current === "string" ? "failed" : current)));
-    load();
-    const timer = setInterval(() => document.visibilityState === "visible" && load(), REFRESH_MS);
+    const refresh = () => alive && load();
+    refresh();
+    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), REFRESH_MS);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -145,10 +161,19 @@ export function AppStatusGroup({ initialStatus }: { initialStatus?: AppStatusDat
 
   if (status === "loading") return <p className="group-footer">Mirando cómo va tu app…</p>;
   if (status === "failed") return <p className="group-footer">No pude consultar el estado. Se reintenta solo.</p>;
-  const now = new Date();
-  const summary = summarize(status, now);
+  const summary = summarize(status, new Date());
+  const attemptKey = `${summary.run?.id}-${summary.run?.attempt}`;
+  const retrying = attempt?.key === attemptKey ? attempt.state : "idle";
+  const setRetrying = (state: "busy" | "sent" | "no_github" | "failed") => setAttempt({ key: attemptKey, state });
   const href = summary.link ? safeHref(summary.link) : undefined;
-  const earlier = status.iphone.runs.slice(1, 4);
+  const retry = async () => {
+    setRetrying("busy");
+    const result = await retryRun();
+    if (typeof result === "string") return setRetrying(result);
+    setStatus(result);
+    setRetrying("sent");
+    setTimeout(load, 4_000);
+  };
   return (
     <>
       <div className="group app-hero" data-stage={summary.stage}>
@@ -161,27 +186,29 @@ export function AppStatusGroup({ initialStatus }: { initialStatus?: AppStatusDat
         </div>
         {summary.run && summary.stage !== "done" && <p className="app-hero-change">{plainTitle(summary.run.title)}</p>}
         {summary.steps.length > 0 && summary.stage !== "done" && <Steps steps={summary.steps} />}
-        {href && summary.stage !== "idle" && (
-          <a className="tone-pill" data-tone={summary.stage === "failed" ? "red" : "cyan"} href={href} target="_blank" rel="noopener noreferrer">
-            <GlyphIcon path={glyphPath("open")} size={15} />
-            {summary.stage === "failed" ? "Ver qué pasó" : "Ver en GitHub"}
-          </a>
+        {summary.retry && (
+          <p className="app-hero-note" role="status">
+            {retrying === "sent" && "Listo, lo mandé a probar de nuevo. En unos segundos se actualiza."}
+            {retrying === "no_github" && "Para reintentar tengo que tener GitHub conectado. Conectalo en Conexiones."}
+            {retrying === "failed" && "GitHub no me dejó reintentar. Probá de nuevo en un rato."}
+          </p>
         )}
-      </div>
-      {earlier.length > 0 && (
-        <div className="group">
-          <p className="group-title">Versiones anteriores</p>
-          {earlier.map((run) => (
-            <a key={run.number} className="row" href={safeHref(run.url) ?? "#"} target="_blank" rel="noopener noreferrer">
-              <span className="row-name">{plainTitle(run.title)}</span>
-              <span className="row-value" data-tone={WORD_TONE[run.state]}>
-                {WORDS[run.state]} · {ago(run.updatedAt, now)}
-              </span>
+        <div className="app-hero-actions">
+          {summary.retry && (
+            <button type="button" className="tone-pill" data-tone="cyan" disabled={retrying === "busy" || retrying === "sent"} onClick={() => void retry()}>
+              <GlyphIcon path={glyphPath("retry")} size={15} />
+              {retrying === "busy" ? "Reintentando…" : "Reintentar ahora"}
+            </button>
+          )}
+          {href && summary.stage !== "idle" && summary.stage !== "done" && (
+            <a className="tone-pill" data-tone="gray" href={href} target="_blank" rel="noopener noreferrer">
+              <GlyphIcon path={glyphPath("open")} size={15} />
+              Ver en GitHub
             </a>
-          ))}
+          )}
         </div>
-      )}
-      <p className="group-footer">Se actualiza sola mientras está abierta.{status.githubConnected ? "" : " Conectá GitHub en Conexiones para ver también la firma."}</p>
+      </div>
+      <p className="group-footer">Se actualiza sola mientras está abierta.{status.githubConnected ? "" : " Conectá GitHub en Conexiones para poder reintentar y ver la firma."}</p>
     </>
   );
 }
