@@ -79,8 +79,10 @@ const RECORDER_USE = `<h2>Cómo se usa</h2>
 </ol>
 <p class="warn">Avisá a quienes participan que la reunión se graba, sobre todo si es un cliente.</p>`;
 
-const TROUBLESHOOTING = `<h2>Si algo no anda</h2>
-<ul><li>«No se puede cargar»: elegiste la carpeta equivocada; tiene que ser la que contiene <code>manifest.json</code>.</li><li>Después de actualizar una extensión: en <code>chrome://extensions</code> tocá el botón de recargar de esa extensión.</li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`;
+const TROUBLESHOOTING = `<h2>Cómo se actualiza</h2>
+<p>Cuando la extensión avise «Hay una versión nueva», descargá el zip y descomprimilo <b>encima de la misma carpeta</b>, reemplazando los archivos. En <code>chrome://extensions</code> tocá el botón de recargar de la extensión. La clave y las opciones se quedan: no hay que volver a pegarlas.</p>
+<h2>Si algo no anda</h2>
+<ul><li>«No se puede cargar»: elegiste la carpeta equivocada; tiene que ser la que contiene <code>manifest.json</code>.</li><li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`;
 
 export const INSTALL_TABS = [
   { id: "jarvis", label: "Guía de JARVIS" },

@@ -231,6 +231,7 @@ describe("pages and download", () => {
     expect(jarvis).toContain('aria-current="page">Guía de JARVIS');
     expect(jarvis).not.toContain("data-key=");
     expect(await tab()).toContain('aria-current="page">Guía de JARVIS');
+    expect(jarvis).toContain("encima de la misma carpeta");
     const recorder = await tab("grabador");
     expect(recorder).toContain("/extension/zip/reuniones");
     expect(recorder).not.toContain("/extension/zip/jarvis");

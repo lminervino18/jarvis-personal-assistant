@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { fetchLatest, isNewer } from "./update.js";
 import { CaptionTracker, blocksFromLeaves, meetCode, mergeText, speakerName } from "./captions.js";
 import { UploadError, groupParts, normalizeAddress, ping, uploadMeeting } from "./destinations.js";
@@ -174,5 +175,12 @@ describe("updates", () => {
     expect(await fetchLatest(async () => new Response(JSON.stringify({ ...answer, version: "0.2.0" })), "https://jarvis.test", "x", "0.2.0")).toBeNull();
     expect(await fetchLatest(async (_url, init) => (init.signal ? new Response("{}", { status: 404 }) : new Response("{}")), "https://jarvis.test", "x", "0.2.0")).toBeNull();
     expect(await fetchLatest(async () => new Response("{}", { status: 404 }), "https://jarvis.test", "x", "0.2.0")).toBeNull();
+  });
+});
+
+describe("manifest", () => {
+  it("pins the extension id with a public key, so updating from another folder keeps the saved key and options", () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+    expect(manifest.key).toMatch(/^[A-Za-z0-9+/=]{300,}$/);
   });
 });

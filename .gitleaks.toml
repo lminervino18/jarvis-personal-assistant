@@ -1,0 +1,8 @@
+title = "JARVIS"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The public key that pins each Chrome extension's id is not a secret"
+paths = ['''apps/extension-[a-z]+/manifest\.json''']
