@@ -4,6 +4,7 @@ export * from "./activity.js";
 export * from "./tasks.js";
 export * from "./projects.js";
 export * from "./videos.js";
+export * from "./studio.js";
 export * from "./media.js";
 export * from "./cards.js";
 export * from "./links.js";

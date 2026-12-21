@@ -1,0 +1,196 @@
+import { createHash } from "node:crypto";
+import { STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
+import { contrastRatio, resolveColor } from "@jarvis/video/studio";
+
+/** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
+export const PROVISIONAL_STYLE: StudioStyle = {
+  palette: { bg: "#101114", ink: "#f4f1ea", accent: "#ff6b3d", accent2: "#3dd6c6", paper: "#f4f1ea" },
+  fonts: { display: "Space Grotesk", body: "Inter" },
+  provisional: true,
+};
+
+export function frameMs(ms: number, fps = STUDIO_FPS): number {
+  return Math.round((Math.round((ms / 1000) * fps) / fps) * 1000);
+}
+
+export function frameCount(ms: number, fps = STUDIO_FPS): number {
+  return Math.max(1, Math.round((ms / 1000) * fps));
+}
+
+/** The style of a brand over the provisional one: each field the brand sets replaces the placeholder. */
+export function styleFromBrand(brand: StudioBrand | undefined): StudioStyle {
+  if (!brand) return PROVISIONAL_STYLE;
+  const palette = { ...PROVISIONAL_STYLE.palette, ...(brand.palette ?? {}) };
+  const customized = Boolean(brand.palette && Object.keys(brand.palette).length > 0) || Boolean(brand.fonts?.display) || Boolean(brand.logoAttachmentId);
+  return {
+    palette,
+    fonts: { display: brand.fonts?.display ?? PROVISIONAL_STYLE.fonts.display, body: brand.fonts?.body ?? PROVISIONAL_STYLE.fonts.body },
+    provisional: !customized,
+    ...(brand.logoAttachmentId ? { logoAttachmentId: brand.logoAttachmentId } : {}),
+  };
+}
+
+/** Durations on whole frames, transitions that fit, cues and layers inside the scene. */
+export function normalizePlan(plan: StudioPlan): StudioPlan {
+  const seen = new Set<string>();
+  const scenes = plan.scenes.map((scene, index) => {
+    let id = scene.id;
+    while (seen.has(id)) id = `${scene.id.slice(0, 20)}-${index + 1}`;
+    seen.add(id);
+    const durationMs = frameMs(scene.durationMs);
+    const limit = (transition: Scene["transitionIn"]) => (transition ? { ...transition, ms: Math.min(transition.ms, Math.floor(durationMs / 2)) } : undefined);
+    const transitionIn = limit(scene.transitionIn);
+    const transitionOut = limit(scene.transitionOut);
+    return {
+      ...scene,
+      id,
+      durationMs,
+      cues: scene.cues.filter((cue) => cue.atMs < durationMs),
+      layers: scene.layers.map((layer) => ({ ...layer, ...(layer.toMs !== undefined ? { toMs: Math.min(layer.toMs, durationMs) } : {}) }) as Layer),
+      ...(transitionIn ? { transitionIn } : { transitionIn: undefined }),
+      ...(transitionOut ? { transitionOut } : { transitionOut: undefined }),
+    } as Scene;
+  });
+  return { ...plan, scenes };
+}
+
+/** The owner's explicit choices win over what the planner wrote. */
+export function applyRequest(plan: StudioPlan, request: StudioRequest): StudioPlan {
+  return {
+    ...plan,
+    format: request.format ?? plan.format,
+    audio: {
+      ...plan.audio,
+      ...(request.voice ? { voice: request.voice } : {}),
+      music: { ...plan.audio.music, ...(request.music ? { kind: request.music } : {}) },
+    },
+    captions: { ...plan.captions, ...(request.captions !== undefined ? { enabled: request.captions } : {}) },
+  };
+}
+
+export function totalMs(plan: StudioPlan): number {
+  return plan.scenes.reduce((sum, scene) => sum + scene.durationMs, 0);
+}
+
+export interface PlanIssues {
+  errors: string[];
+  warnings: string[];
+}
+
+function restingValue(track: Layer["x"]): number | undefined {
+  if (track === undefined) return undefined;
+  return typeof track === "number" ? track : [...track].sort((a, b) => a.t - b.t).at(-1)?.v;
+}
+
+/** Checks a plan before it is rendered: what would break, and what would look bad on a phone. */
+export function planIssues(plan: StudioPlan, attachments?: { has(id: string): boolean }, request?: StudioRequest): PlanIssues {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const total = totalMs(plan);
+  if (total > STUDIO_MAX_SECONDS * 1000) errors.push(`El video dura ${Math.round(total / 1000)} s y el máximo es ${STUDIO_MAX_SECONDS} s.`);
+  if (request?.durationSeconds && Math.abs(total / 1000 - request.durationSeconds) > Math.max(1.5, request.durationSeconds * 0.15)) {
+    warnings.push(`Pediste ${request.durationSeconds} s y el plan dura ${(total / 1000).toFixed(1)} s.`);
+  }
+  const ids = new Set<string>();
+  const size = STUDIO_SIZES[plan.format];
+  for (const scene of plan.scenes) {
+    if (ids.has(scene.id)) errors.push(`La escena «${scene.id}» está repetida.`);
+    ids.add(scene.id);
+    const layerIds = new Set<string>();
+    const bg = resolveColor(scene.background.colors[0] ?? "bg", plan.style.palette);
+    for (const layer of scene.layers) {
+      if (layerIds.has(layer.id)) errors.push(`Escena «${scene.id}»: la capa «${layer.id}» está repetida.`);
+      layerIds.add(layer.id);
+      if ((layer.fromMs ?? 0) >= scene.durationMs) errors.push(`Escena «${scene.id}»: «${layer.id}» empieza después de que termina la escena.`);
+      if ((layer.type === "image" || layer.type === "clip") && attachments && !attachments.has(layer.attachmentId)) errors.push(`Escena «${scene.id}»: el archivo de «${layer.id}» no existe.`);
+      if (layer.type !== "text") continue;
+      if (layer.size < 3.2) errors.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» es demasiado chico para leerlo en un celular (mínimo 3.2).`);
+      const color = resolveColor(layer.color, plan.style.palette);
+      if (/^#[0-9a-f]{6}$/i.test(color) && /^#[0-9a-f]{6}$/i.test(bg) && contrastRatio(color, bg) < 2.2 && !layer.outline && scene.layers.every((other) => other.type !== "shape" || other.fromMs === undefined)) {
+        warnings.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» tiene poco contraste con el fondo.`);
+      }
+      const x = restingValue(layer.x) ?? 0.5;
+      const y = restingValue(layer.y) ?? 0.5;
+      if (layer.wrap && !layer.orbit && (x < 0.03 || x > 0.97 || y < 0.03 || y > 0.97)) warnings.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» queda pegado al borde.`);
+      const longest = Math.max(...layer.text.split(/\s+/).map((word) => word.length));
+      const wordPx = longest * layer.size * 0.58 * (1 + layer.tracking) * (Math.min(size.width, size.height) / 100);
+      if (wordPx > size.width * layer.maxWidth * 1.02 && !layer.text.includes(" ")) errors.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» no entra en el ancho del cuadro; bajale el tamaño.`);
+    }
+    if (scene.product3d) {
+      const last = scene.product3d.camera.at(-1);
+      if (last && last.t > scene.durationMs + 1) warnings.push(`Escena «${scene.id}»: la cámara 3D termina después de la escena.`);
+    }
+    if (scene.narration) {
+      const speech = (scene.narration.text.length / 15) * 1000 + scene.narration.delayMs;
+      if (plan.audio.voice === "none") warnings.push(`Escena «${scene.id}»: tiene narración pero la voz está apagada.`);
+      else if (speech > scene.durationMs * 1.25) warnings.push(`Escena «${scene.id}»: la narración probablemente dura más que la escena y se va a extender.`);
+    }
+  }
+  if (plan.captions.enabled && plan.audio.voice === "none") warnings.push("Subtítulos prendidos sin voz: no hay nada que subtitular.");
+  return { errors, warnings };
+}
+
+/** Stable JSON: object keys sorted, so the same scene always hashes the same. */
+export function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export interface SceneKeyContext {
+  plan: StudioPlan;
+  words: { text: string; fromMs: number; toMs: number }[];
+  assetDigests: Record<string, string>;
+  engine: string;
+}
+
+function sceneAssets(scene: Scene, digests: Record<string, string>): Record<string, string> {
+  const used = scene.layers.flatMap((layer) => (layer.type === "image" || layer.type === "clip" ? [layer.attachmentId] : []));
+  return Object.fromEntries(used.flatMap((id) => (digests[id] ? [[id, digests[id]!]] : [])));
+}
+
+/** The files a video may use: what the owner attached to this request, the brand's own and what the previous version already used. */
+export function allowedAttachments(request: StudioRequest, brand: StudioBrand | undefined, parent: StudioPlan | undefined): Set<string> {
+  const ids = new Set<string>(request.attachmentIds);
+  if (brand?.logoAttachmentId) ids.add(brand.logoAttachmentId);
+  for (const example of brand?.examples ?? []) if (example.attachmentId) ids.add(example.attachmentId);
+  for (const scene of parent?.scenes ?? []) for (const layer of scene.layers) if (layer.type === "image" || layer.type === "clip") ids.add(layer.attachmentId);
+  return ids;
+}
+
+/** Identity of a rendered scene: everything that changes a pixel of it, and nothing else. */
+export function sceneKey(scene: Scene, context: SceneKeyContext): string {
+  const { plan } = context;
+  const size = STUDIO_SIZES[plan.format];
+  const captions = scene.narration && plan.captions.enabled && scene.captions !== false ? plan.captions : null;
+  return createHash("sha256")
+    .update(canonical({ scene, size, fps: STUDIO_FPS, palette: plan.style.palette, fonts: plan.style.fonts, captions, words: captions ? context.words : [], assets: sceneAssets(scene, context.assetDigests), engine: context.engine }))
+    .digest("hex")
+    .slice(0, 24);
+}
+
+/** Puts the scenes the owner wanted untouched back exactly as they were. */
+export function keepScenes(previous: StudioPlan, next: StudioPlan, keep: readonly string[]): StudioPlan {
+  const wanted = new Set(keep);
+  const old = new Map(previous.scenes.map((scene) => [scene.id, scene]));
+  const used = new Set<string>();
+  const scenes = next.scenes.map((scene) => {
+    const before = old.get(scene.id);
+    if (wanted.has(scene.id) && before) {
+      used.add(scene.id);
+      return before;
+    }
+    return scene;
+  });
+  for (const id of wanted) {
+    const before = old.get(id);
+    if (before && !used.has(id)) scenes.push(before);
+  }
+  return { ...next, scenes };
+}

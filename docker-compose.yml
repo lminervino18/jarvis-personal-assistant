@@ -127,6 +127,9 @@ services:
       - /home/jarvis:size=128m,uid=10001,gid=10001,mode=0700
     shm_size: 256m
     cpu_shares: 256
+    environment:
+      PIPER_URL: http://piper:5000
+    networks: [default, voice]
     depends_on:
       server:
         condition: service_healthy

@@ -171,7 +171,7 @@ interface TurnTiming {
 }
 
 const MAX_VIEWPORT_REPORTS = 6;
-const FINISHES_LATER: ReadonlySet<Card["kind"]> = new Set(["reminder", "task", "video", "app", "edit"]);
+const FINISHES_LATER: ReadonlySet<Card["kind"]> = new Set(["reminder", "task", "video", "studio", "app", "edit"]);
 const REMINDER_OFFER = "¿Te aviso en el teléfono cuando sea la hora? Así te llega aunque no tengas JARVIS abierto.";
 const WORK_OFFER = "¿Te aviso cuando termine? Así no hace falta que tengas JARVIS abierto.";
 const MAX_DICTATION_RETRIES = 2;

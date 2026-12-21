@@ -13,6 +13,7 @@ import { phoneTools } from "./phone-tools.js";
 import { remindersTools } from "./reminders-tools.js";
 import { taskTools } from "./task-tools.js";
 import { videoTools } from "./video-tools.js";
+import { studioTools } from "./studio-tools.js";
 import { editTools } from "./edit-tools.js";
 import { imageTools } from "./image-tools.js";
 import { aiVideoTools } from "./ai-video-tools.js";
@@ -48,6 +49,7 @@ export const allTools: readonly AnyToolDefinition[] = [
   ...appTools,
   ...fileTools,
   ...videoTools,
+  ...studioTools,
   ...editTools,
   ...imageTools,
   ...aiVideoTools,

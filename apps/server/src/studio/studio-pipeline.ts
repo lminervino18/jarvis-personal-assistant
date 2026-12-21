@@ -1,0 +1,429 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
+import { captionGroups, groupsToSrt, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
+import type { AttachmentStore } from "../attachments/attachment-store.js";
+import type { Db } from "../db/database.js";
+import { NOTIFICATION_TITLE } from "../push/notification.js";
+import { saveToTransfers, type TransferSink } from "../transfers/transfer-output.js";
+import { formatDuration } from "../videos/video-paths.js";
+import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
+import { serveFolder } from "../videos/video-render.js";
+import { SpeechUnavailableError } from "../voice/types.js";
+import { Outbox } from "../worker/outbox.js";
+import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
+import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
+import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
+import { assemble, checkStudioFile, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
+import { STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
+import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
+
+export const STUDIO_LEASE_MS = 10 * 60_000;
+const RENDER_TIMEOUT_MS = 90 * 60_000;
+const ELEVENLABS_USD_PER_CHARACTER = 0.00004;
+
+/** A failure the owner fixes by changing the request; a retry would end the same way. */
+export class StudioError extends Error {}
+
+export interface StudioPipelineDeps {
+  db: Db;
+  store: StudioStore;
+  attachments: AttachmentStore;
+  transfers?: TransferSink;
+  /** Without a model, versions that need a plan fail with a clear reason. */
+  planner?: PlannerDeps & { providerName?: string };
+  voices: StudioVoices;
+  exec: Exec;
+  bundleDir: string;
+  studioDir: string;
+  concurrency?: number;
+  log: { info(data: object, message: string): void; warn(data: object, message: string): void };
+  render?: typeof renderScenes;
+  now?: () => Date;
+}
+
+function slug(title: string): string {
+  return (
+    title
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "video"
+  );
+}
+
+function kindOf(mediaType: string): PlannerAttachment["kind"] {
+  return mediaType.startsWith("image/") ? "image" : mediaType.startsWith("video/") ? "video" : mediaType.startsWith("audio/") ? "audio" : "other";
+}
+
+interface SceneAudio {
+  narration?: StudioNarration;
+  words: SceneWord[];
+}
+
+/** Turns a queued version into a finished, verified MP4: plan, voice, scenes, sound, assembly and checks. */
+export class StudioPipeline {
+  private readonly now: () => Date;
+
+  constructor(private readonly deps: StudioPipelineDeps) {
+    this.now = deps.now ?? (() => new Date());
+  }
+
+  async run(version: StudioVersion): Promise<void> {
+    const { studioId } = version;
+    const started = Date.now();
+    const dir = join(this.deps.studioDir, studioId);
+    const vdir = join(dir, `v${version.version}`);
+    mkdirSync(vdir, { recursive: true, mode: 0o700 });
+    const usage: StudioUsage = { engine: RENDER_ENGINE, costUsd: 0 };
+    try {
+      let plan = version.plan;
+      if (!plan) {
+        const planned = await this.plan(version, usage);
+        plan = planned;
+      }
+      if (version.review) {
+        if (this.deps.store.hold(studioId, version.version, this.now())) this.notifyDraft(version, plan);
+        return;
+      }
+      const result = await this.produce(version, plan, dir, vdir, usage, started);
+      if (this.deps.store.finish(studioId, version.version, result, this.now())) this.notifyReady(version, result.durationMs, result.qa.passed ? [] : result.qa.checks.filter((check) => !check.ok).map((check) => `${check.name}: ${check.detail}`));
+      this.deps.log.info({ studioId, version: version.version, ...result.usage }, "studio ready");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "error desconocido";
+      if (message === "cancelled") return;
+      const status = this.deps.store.fail(studioId, version.version, message, !(error instanceof StudioError), this.now());
+      this.deps.log.warn({ studioId, version: version.version, status, err: message.slice(0, 200) }, "studio failed");
+      if (status === "failed") this.notifyFailed(version, message);
+    }
+  }
+
+  private advance(version: StudioVersion, status: "planning" | "voice" | "render" | "mix" | "verify", stage: string, progress: number): boolean {
+    return this.deps.store.stage(version.studioId, version.version, status, stage, progress, this.now(), STUDIO_LEASE_MS);
+  }
+
+  private async plan(version: StudioVersion, usage: StudioUsage): Promise<StudioPlan> {
+    const planner = this.deps.planner;
+    if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
+    const store = this.deps.store;
+    const brand = store.brand();
+    const parent = version.parentVersion ? store.version(version.studioId, version.parentVersion) : undefined;
+    const attachments = version.request.attachmentIds.flatMap((id) => {
+      const found = this.deps.attachments.get(id);
+      return found ? [{ id, name: found.name, kind: kindOf(found.mediaType) }] : [];
+    });
+    const allowed = allowedAttachments(version.request, brand, parent?.plan);
+    const controller = new AbortController();
+    const watch = setInterval(() => {
+      if (!store.isWorking(version.studioId, version.version)) controller.abort();
+    }, 2000);
+    const started = Date.now();
+    try {
+      const { plan } = await planVideo(planner, {
+        request: version.request,
+        ...(brand ? { brand } : {}),
+        attachments,
+        ...(parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
+        signal: controller.signal,
+        has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
+      });
+      const styled = resolveStyle(plan, brand, version.request.useBrand);
+      store.savePlan(version.studioId, version.version, styled, styled.notes, this.now());
+      usage.planMs = Date.now() - started;
+      usage.provider = planner.providerName ?? "claude";
+      if (planner.model) usage.model = planner.model;
+      return styled;
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error("cancelled", { cause: error });
+      throw error instanceof PlanFailure ? new StudioError(error.message) : error;
+    } finally {
+      clearInterval(watch);
+    }
+  }
+
+  private async produce(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, started: number): Promise<{ files: StudioFiles; qa: { passed: boolean; checks: QaCheck[] }; usage: StudioUsage; durationMs: number }> {
+    const { store } = this.deps;
+    const { studioId } = version;
+    const parentPlanIssues = planIssues(initial, { has: (id) => Boolean(this.deps.attachments.get(id)) }, version.request);
+    if (parentPlanIssues.errors.length > 0) throw new StudioError(`El plan no se puede renderizar: ${parentPlanIssues.errors.slice(0, 3).join(" ")}`);
+    const notes = [...initial.notes];
+
+    if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.voice)) throw new Error("cancelled");
+    const voiceStart = Date.now();
+    const { plan, audio } = await this.voice(version, normalizePlan(initial), vdir, usage, notes);
+    usage.voiceMs = Date.now() - voiceStart;
+    store.savePlan(studioId, version.version, plan, notes, this.now());
+
+    const assets = this.assets(plan, dir);
+    const size = STUDIO_SIZES[plan.format];
+    const scenes: SceneRender[] = plan.scenes.map((scene, index) => {
+      const words = audio[index]!.words;
+      const key = sceneKey(scene, { plan, words, assetDigests: assets.digests, engine: RENDER_ENGINE });
+      return {
+        key,
+        props: {
+          scene,
+          style: plan.style,
+          width: size.width,
+          height: size.height,
+          fps: STUDIO_FPS,
+          durationInFrames: frameCount(scene.durationMs),
+          words,
+          captions: plan.captions,
+          assetBase: "",
+          assets: assets.map,
+        },
+      };
+    });
+    const segmentsDir = join(dir, "segments");
+    const states: StudioSceneState[] = plan.scenes.map((scene, index) => ({ id: scene.id, name: scene.name, durationMs: scene.durationMs, key: scenes[index]!.key, reused: existsSync(segmentPath(segmentsDir, scenes[index]!.key)) }));
+    store.saveScenes(studioId, version.version, states, totalMs(plan), this.now());
+
+    const total = scenes.reduce((sum, scene) => sum + scene.props.durationInFrames, 0);
+    const doneFrames = new Array<number>(scenes.length).fill(0);
+    scenes.forEach((scene, index) => {
+      if (states[index]!.reused) doneFrames[index] = scene.props.durationInFrames;
+    });
+    if (!this.advance(version, "render", "Animando las escenas", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
+    const renderStart = Date.now();
+    const server = await serveFolder(join(dir, "assets"));
+    try {
+      const withBase = scenes.map((scene) => ({ ...scene, props: { ...scene.props, assetBase: server.url } }));
+      const counts = await (this.deps.render ?? renderScenes)({
+        bundleDir: this.deps.bundleDir,
+        segmentsDir,
+        scenes: withBase,
+        concurrency: this.deps.concurrency ?? 1,
+        timeoutMs: RENDER_TIMEOUT_MS,
+        onScene: (index, state, ms) => {
+          if (state === "done") {
+            doneFrames[index] = scenes[index]!.props.durationInFrames;
+            if (ms !== undefined) states[index]!.renderMs = ms;
+            store.saveScenes(studioId, version.version, states, totalMs(plan), this.now());
+          }
+          const name = plan.scenes[index]!.name;
+          this.advance(version, "render", state === "start" ? `Animando «${name}» (${index + 1} de ${scenes.length})` : "Animando las escenas", STUDIO_STAGE_STARTS.render + (doneFrames.reduce((a, b) => a + b, 0) / total) * (STUDIO_STAGE_STARTS.mix - STUDIO_STAGE_STARTS.render));
+        },
+        onProgress: (index, progress) => {
+          const frames = doneFrames.reduce((a, b) => a + b, 0) + progress * scenes[index]!.props.durationInFrames;
+          this.advance(version, "render", `Animando «${plan.scenes[index]!.name}» (${index + 1} de ${scenes.length})`, STUDIO_STAGE_STARTS.render + (frames / total) * (STUDIO_STAGE_STARTS.mix - STUDIO_STAGE_STARTS.render));
+        },
+        shouldStop: () => !store.isWorking(studioId, version.version),
+      });
+      usage.scenesRendered = counts.rendered;
+      usage.scenesReused = counts.reused;
+    } finally {
+      await server.close();
+    }
+    usage.renderMs = Date.now() - renderStart;
+
+    if (!this.advance(version, "mix", "Mezclando el sonido", STUDIO_STAGE_STARTS.mix)) throw new Error("cancelled");
+    const mixStart = Date.now();
+    const mix = this.mix(plan, audio, vdir);
+    usage.mixMs = Date.now() - mixStart;
+
+    if (!this.advance(version, "verify", "Armando el MP4 y revisándolo", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
+    const verifyStart = Date.now();
+    const durationMs = scenes.reduce((sum, scene) => sum + (scene.props.durationInFrames / STUDIO_FPS) * 1000, 0);
+    const final = join(vdir, "final.mp4");
+    await assemble(this.deps.exec, scenes.map((scene) => segmentPath(segmentsDir, scene.key)), mix?.path, final, vdir);
+    const checks = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
+    checks.push(...this.planChecks(plan, audio, version.request));
+    const same = await this.startCheck(version, states, final, vdir);
+    if (same) checks.push(same);
+    const light = join(vdir, "light.mp4");
+    await lightVersion(this.deps.exec, final, light, plan.format === "vertical");
+    const cover = join(vdir, "thumbnail.jpg");
+    await thumbnail(this.deps.exec, final, cover, this.coverAt(plan));
+    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), plan.format === "vertical" ? 20 : 34, plan.format === "vertical" ? 4 : 6));
+    const srt = join(vdir, "subtitles.srt");
+    writeFileSync(srt, groupsToSrt(groups));
+    usage.verifyMs = Date.now() - verifyStart;
+    usage.totalMs = Date.now() - started;
+
+    const files = this.saveFiles(version, plan, final, light, cover, plan.captions.enabled && groups.length > 0 ? srt : undefined);
+    usage.bytes = files.size ?? statSync(final).size;
+    rmSync(light, { force: true });
+    rmSync(join(vdir, "concat.txt"), { force: true });
+    return { files, qa: { passed: checks.every((check) => check.ok), checks }, usage, durationMs: Math.round(durationMs) };
+  }
+
+  private startOf(plan: StudioPlan, index: number): number {
+    return plan.scenes.slice(0, index).reduce((sum, scene) => sum + scene.durationMs, 0);
+  }
+
+  private coverAt(plan: StudioPlan): number {
+    const best = plan.scenes.findLast((scene) => scene.layers.some((layer) => layer.type === "text")) ?? plan.scenes[0]!;
+    const index = plan.scenes.indexOf(best);
+    return Math.max(0, this.startOf(plan, index) + best.durationMs - 400);
+  }
+
+  /** Records the narration of every scene, lengthening a scene when its voice would be cut. */
+  private async voice(version: StudioVersion, plan: StudioPlan, vdir: string, usage: StudioUsage, notes: string[]): Promise<{ plan: StudioPlan; audio: SceneAudio[] }> {
+    const wanted = plan.audio.voice !== "none" && plan.scenes.some((scene) => scene.narration);
+    const audio: SceneAudio[] = plan.scenes.map(() => ({ words: [] }));
+    if (!wanted) return { plan, audio };
+    const chosen = this.deps.voices.choose(plan.audio.voice);
+    if (!chosen) {
+      notes.push("No hay una voz configurada en el servidor: el video salió sin narración.");
+      return { plan: { ...plan, audio: { ...plan.audio, voice: "none" } }, audio };
+    }
+    if (chosen.note) notes.push(chosen.note);
+    let engine: VoiceEngine = chosen.engine;
+    const scenes: Scene[] = [];
+    let characters = 0;
+    let cached = 0;
+    for (const [index, scene] of plan.scenes.entries()) {
+      if (!scene.narration) {
+        scenes.push(scene);
+        continue;
+      }
+      let narration: StudioNarration;
+      try {
+        narration = await engine.narrate(scene.narration.text);
+      } catch (error) {
+        const fallback = error instanceof SpeechUnavailableError ? this.deps.voices.fallback() : undefined;
+        if (!fallback || fallback.id === engine.id) throw new StudioError(error instanceof Error ? error.message : "No pude grabar la voz.");
+        notes.push(`${error instanceof Error ? error.message : "ElevenLabs no está disponible"}: la narración se grabó con Piper (voz mexicana gratuita).`);
+        engine = fallback;
+        narration = await engine.narrate(scene.narration.text);
+      }
+      characters += narration.characters;
+      if (narration.cached) cached += narration.characters;
+      usage.voiceEngine = engine.id;
+      if (engine.id.startsWith("elevenlabs")) usage.costUsd += (narration.cached ? 0 : narration.characters) * ELEVENLABS_USD_PER_CHARACTER;
+      const delay = scene.narration.delayMs;
+      const need = delay + narration.durationMs + 500;
+      let durationMs = scene.durationMs;
+      if (need > durationMs) {
+        durationMs = frameMs(need);
+        notes.push(`La escena «${scene.name}» se alargó a ${(durationMs / 1000).toFixed(1)} s para que entre la narración.`);
+      }
+      audio[index] = { narration, words: narration.words.map((word) => ({ text: word.text, fromMs: word.fromMs + delay, toMs: word.toMs + delay })) };
+      scenes.push({ ...scene, durationMs });
+      copyFileSync(narration.path, join(vdir, `voice-${index}.wav`));
+      if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.voice + ((index + 1) / plan.scenes.length) * (STUDIO_STAGE_STARTS.render - STUDIO_STAGE_STARTS.voice))) throw new Error("cancelled");
+    }
+    usage.ttsCharacters = characters;
+    usage.ttsCachedCharacters = cached;
+    if (audio.some((item) => item.narration?.alignment === "estimated")) notes.push("Los tiempos de cada palabra de los subtítulos se estimaron a partir del audio (la voz usada no los entrega).");
+    return { plan: { ...plan, scenes }, audio };
+  }
+
+  /** Copies the owner's files (and the logo) next to the renders so the browser can load them. */
+  private assets(plan: StudioPlan, dir: string): { map: Record<string, SceneAsset>; digests: Record<string, string> } {
+    const folder = join(dir, "assets");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const map: Record<string, SceneAsset> = {};
+    const digests: Record<string, string> = {};
+    const ids = new Set<string>();
+    for (const scene of plan.scenes) for (const layer of scene.layers) if (layer.type === "image" || layer.type === "clip") ids.add(layer.attachmentId);
+    for (const id of ids) {
+      const stored = this.deps.attachments.read(id);
+      const kind = stored?.attachment.mediaType.startsWith("image/") ? "image" : stored?.attachment.mediaType.startsWith("video/") ? "video" : undefined;
+      if (!stored || !kind) throw new StudioError("Una capa usa un archivo que no existe o que no es una foto ni un video.");
+      const extension = stored.attachment.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || (kind === "image" ? "jpg" : "mp4");
+      const file = `${id}.${extension}`;
+      writeFileSync(join(folder, file), stored.data, { mode: 0o600 });
+      map[id] = { file, kind };
+      digests[id] = createHash("sha256").update(stored.data).digest("hex").slice(0, 16);
+    }
+    return { map, digests };
+  }
+
+  private mix(plan: StudioPlan, audio: SceneAudio[], vdir: string): { path: string } | undefined {
+    const tracks: MixTrack[] = [];
+    const narration: { startMs: number; endMs: number }[] = [];
+    let cursor = 0;
+    for (const [index, scene] of plan.scenes.entries()) {
+      const spoken = audio[index]!.narration;
+      if (spoken && scene.narration) {
+        const data = readWavMono(spoken.path);
+        const startMs = cursor + scene.narration.delayMs;
+        tracks.push({ startMs, data, gain: speechGain(data), pan: 0 });
+        narration.push({ startMs, endMs: startMs + spoken.durationMs });
+      }
+      if (plan.audio.sfx) for (const [cueIndex, cue] of scene.cues.entries()) tracks.push({ startMs: cursor + cue.atMs, data: synthSfx(cue.kind, index * 31 + cueIndex + 1), gain: cue.gain, pan: cue.pan });
+      cursor += scene.durationMs;
+    }
+    const music = plan.audio.music.kind === "none" ? undefined : { kind: plan.audio.music.kind, bpm: plan.audio.music.bpm, level: plan.audio.music.level };
+    if (tracks.length === 0 && !music) return undefined;
+    const path = join(vdir, "mix.wav");
+    writeMix({ durationMs: totalMs(plan), narration, tracks, ...(music ? { music } : {}) }, path);
+    return { path };
+  }
+
+  private planChecks(plan: StudioPlan, audio: SceneAudio[], request: StudioVersion["request"]): QaCheck[] {
+    const checks: QaCheck[] = [];
+    const issues = planIssues(plan, undefined, request);
+    checks.push({ name: "legibilidad en celular", ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
+    const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
+    if (spoken.length > 0) {
+      const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));
+      checks.push({ name: "voz y subtítulos sincronizados", ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (${audio.find((item) => item.narration)?.narration?.alignment === "provider" ? "medidos por la voz" : "estimados del audio"})` });
+    }
+    return checks;
+  }
+
+  /** For a revision: the stretch of unchanged scenes at the start must show the same pictures as the version it came from. */
+  private async startCheck(version: StudioVersion, states: StudioSceneState[], final: string, vdir: string): Promise<QaCheck | undefined> {
+    if (!version.parentVersion) return undefined;
+    const parent = this.deps.store.version(version.studioId, version.parentVersion);
+    const before = join(vdir, "..", `v${version.parentVersion}`, "final.mp4");
+    if (!parent || !existsSync(before) || parent.scenes.length === 0) return undefined;
+    let same = 0;
+    while (same < states.length && same < parent.scenes.length && states[same]!.key === parent.scenes[same]!.key) same++;
+    if (same === 0) return { name: "inicio igual a la versión anterior", ok: true, detail: "no hay escenas iniciales sin cambios para comparar" };
+    const frames = states.slice(0, same).reduce((sum, scene) => sum + frameCount(scene.durationMs), 0);
+    const result = await sameStart(this.deps.exec, before, final, frames);
+    return { name: "inicio igual a la versión anterior", ok: result.same, detail: result.same ? `${same} escena(s), ${frames} cuadros idénticos a la v${version.parentVersion}` : `difiere en el cuadro ${result.firstDifference ?? 0} de ${frames}` };
+  }
+
+  private saveFiles(version: StudioVersion, plan: StudioPlan, final: string, light: string, cover: string, srt: string | undefined): StudioFiles {
+    const now = this.now();
+    const name = slug(plan.title);
+    const save = (path: string, file: string, mediaType: string) => {
+      const saved = this.deps.attachments.save({ name: file, mediaType, data: readFileSync(path) }, now);
+      if (!saved) throw new StudioError(`El archivo ${file} pesa más de lo que JARVIS guarda (${Math.round(statSync(path).size / 1048576)} MB).`);
+      return saved;
+    };
+    const full = save(final, `${name}-v${version.version}.mp4`, "video/mp4");
+    saveToTransfers(this.deps.transfers, { sender: "Estudio de video", name: `${name}-v${version.version}.mp4`, mediaType: "video/mp4", sourcePath: final }, now);
+    return {
+      full: full.id,
+      light: save(light, `${name}-v${version.version}-liviano.mp4`, "video/mp4").id,
+      thumbnail: save(cover, `${name}-v${version.version}.jpg`, "image/jpeg").id,
+      ...(srt ? { srt: save(srt, `${name}-v${version.version}.srt`, "application/x-subrip").id } : {}),
+      size: full.size,
+    };
+  }
+
+  private notifyDraft(version: StudioVersion, plan: StudioPlan): void {
+    const outline = plan.scenes.map((scene, index) => `${index + 1}. ${scene.name} (${(scene.durationMs / 1000).toFixed(1)} s)${scene.narration ? `: «${scene.narration.text}»` : ""}`).join("\n");
+    const card = this.deps.store.card(version.studioId, version.version);
+    this.notify(version, "draft", `Guion de «${plan.title}» (${formatDuration(totalMs(plan))}, ${plan.format}):\n${outline}\nDecime si lo apruebo o qué cambio.`, card ? [card] : [], "El guion de tu video está listo para revisar.");
+  }
+
+  private notifyReady(version: StudioVersion, durationMs: number, problems: string[]): void {
+    const card = this.deps.store.card(version.studioId, version.version);
+    const title = card?.title ?? "video";
+    const warn = problems.length > 0 ? ` No quedó perfecto: ${problems.join("; ")}.` : "";
+    this.notify(version, "ready", `Listo el video «${title}» (${formatDuration(durationMs)}, versión ${version.version}).${warn}`, card ? [card] : [], "Tu video está listo.");
+  }
+
+  private notifyFailed(version: StudioVersion, error: string): void {
+    const card = this.deps.store.card(version.studioId, version.version);
+    this.notify(version, "failed", `No pude terminar el video «${card?.title ?? "sin título"}»: ${error}`, card ? [card] : [], "No pude terminar un video.");
+  }
+
+  private notify(version: StudioVersion, outcome: string, text: string, cards: NonNullable<ReturnType<StudioStore["card"]>>[], body: string): void {
+    const outbox = new Outbox(this.deps.db);
+    const key = `studio:${version.studioId}:${version.version}:${outcome}`;
+    const now = this.now();
+    outbox.enqueue({ kind: "chat_message", dedupeKey: `${key}:chat`, payload: { text, cards } }, now);
+    outbox.enqueue({ kind: "push", dedupeKey: `${key}:push`, payload: { title: NOTIFICATION_TITLE, category: "creations", body, tag: key, url: "/" } }, now);
+  }
+}

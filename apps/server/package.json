@@ -15,7 +15,8 @@
     "wa:import": "tsx --env-file-if-exists=../../.env scripts/wa-import.ts",
     "bench:voice": "tsx scripts/voice-bench.ts",
     "bench:call": "tsx scripts/call-bench.ts",
-    "demo:tasks": "tsx scripts/agent-demo.ts"
+    "demo:tasks": "tsx scripts/agent-demo.ts",
+    "studio:samples": "tsx scripts/studio-samples.ts"
   },
   "devDependencies": {
     "@jarvis/device-sim": "workspace:*",

@@ -8,7 +8,7 @@ export const ProjectState = z.enum(["pending", "running", "waiting", "paused", "
 export type ProjectState = z.infer<typeof ProjectState>;
 
 /** What JARVIS is making for the owner: a narrated video, an edit of his footage, a web page, an app, or a multi-step job. */
-export const ProjectKind = z.enum(["video", "edit", "page", "app", "task"]);
+export const ProjectKind = z.enum(["video", "edit", "studio", "page", "app", "task"]);
 export type ProjectKind = z.infer<typeof ProjectKind>;
 
 /** A step already done, the one in progress (or waiting), one still ahead, or the one where the work failed or was stopped. */

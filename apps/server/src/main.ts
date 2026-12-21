@@ -97,6 +97,8 @@ import { CalendarStore } from "./agenda/calendar-store.js";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { MemoryStore } from "./memory/memory-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
+import { StudioStore } from "./studio/studio-store.js";
+import { registerStudioRoutes } from "./studio/studio-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
 import { registerEditRoutes } from "./edits/edit-routes.js";
 import { relayOps } from "./ops/server-ops.js";
@@ -507,6 +509,8 @@ if (publications) {
 const videos = new VideoStore(db);
 const videosDir = join(config.dataDir, "videos");
 services.videos = videos;
+const studio = new StudioStore(db);
+services.studio = studio;
 const edits = new EditStore(db);
 services.edits = edits;
 /** Set once the orchestrator exists: a turn of the main chat that carries on when background work ends. */
@@ -782,7 +786,7 @@ const app = await buildApp({
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
     const taskStore = workDb ? new TaskStore(workDb) : undefined;
-    const projectSources = { videos, edits, ...(pages ? { pages } : {}), ...(services.apps ? { apps: services.apps } : {}), ...(taskStore ? { tasks: taskStore } : {}) };
+    const projectSources = { videos, studio, edits, ...(pages ? { pages } : {}), ...(services.apps ? { apps: services.apps } : {}), ...(taskStore ? { tasks: taskStore } : {}) };
     registerProjectRoutes(instance, helpers, {
       sources: projectSources,
       ...(tasks && taskStore ? { tasks: { service: tasks, store: taskStore } } : {}),
@@ -826,6 +830,7 @@ const app = await buildApp({
       transferRoutes.sweep().catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "transfer sweep failed"));
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
+    registerStudioRoutes(instance, helpers, studio);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);
@@ -877,6 +882,7 @@ const app = await buildApp({
     if (card.kind === "task") return tasks?.cardFor(card.taskId) ?? card;
     if (card.kind === "invoice") return invoices?.cardFor(card.draftId) ?? card;
     if (card.kind === "video") return videos.card(card.videoId, card.version) ?? card;
+    if (card.kind === "studio") return studio.card(card.studioId, card.version) ?? card;
     if (card.kind === "media_choice" && mediaChoices) {
       const choice = mediaChoices.get(card.choiceId);
       return choice ? mediaChoices.card(choice) : card;

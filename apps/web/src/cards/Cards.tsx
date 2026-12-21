@@ -7,6 +7,7 @@ import { QrCode } from "./QrCode.js";
 import { YoutubeCard } from "./YoutubeCard.js";
 import { ChartCard } from "./ChartCard.js";
 import { AppCard } from "./AppCard.js";
+import { StudioCard } from "./StudioCard.js";
 import { VideoCard } from "./VideoCard.js";
 import { EditCard } from "./EditCard.js";
 import { DownloadCard } from "./DownloadCard.js";
@@ -475,6 +476,8 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
       return <VideoCard card={card} />;
     case "edit":
       return <EditCard card={card} />;
+    case "studio":
+      return <StudioCard card={card} />;
     case "download":
       return <DownloadCard card={card} />;
     case "media_choice":

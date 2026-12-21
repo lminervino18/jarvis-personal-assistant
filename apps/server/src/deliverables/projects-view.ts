@@ -1,4 +1,4 @@
-import type { EditStatus, Project, ProjectResult, ProjectState, ProjectsView, VideoStatus } from "@jarvis/contracts";
+import type { EditStatus, Project, ProjectResult, ProjectState, ProjectsView, StudioStatus, VideoStatus } from "@jarvis/contracts";
 import type { AppCardData } from "../apps/app-service.js";
 import type { App } from "../apps/app-store.js";
 import { EDIT_STAGE_STARTS, type EditVersion, type VideoEdit } from "../edits/edit-store.js";
@@ -6,6 +6,7 @@ import type { Page } from "../pages/page-store.js";
 import { taskProject } from "../tasks/task-project.js";
 import type { Task, TaskStore } from "../tasks/task-store.js";
 import { formatDuration } from "../videos/video-paths.js";
+import { STUDIO_STAGE_STARTS, type Studio, type StudioVersion } from "../studio/studio-store.js";
 import { VIDEO_STAGE_STARTS, type Video, type VideoVersion } from "../videos/video-store.js";
 import { failedAt, sentence, stepsAt } from "./project-text.js";
 
@@ -13,6 +14,7 @@ import { failedAt, sentence, stepsAt } from "./project-text.js";
 export interface ProjectSources {
   tasks?: Pick<TaskStore, "listDeliverables" | "publication" | "runs">;
   videos?: { list(limit: number): Video[]; version(videoId: string): VideoVersion | undefined; latestReady(videoId: string): VideoVersion | undefined };
+  studio?: { list(limit: number): Studio[]; version(studioId: string): StudioVersion | undefined; latestReady(studioId: string): StudioVersion | undefined };
   edits?: { list(limit: number): VideoEdit[]; version(editId: string): EditVersion | undefined; latestReady(editId: string): EditVersion | undefined };
   pages?: { list(limit: number): (Page & { responses: number })[]; url(page: Pick<Page, "slug">): string };
   apps?: { list(limit: number): App[]; card(app: App): AppCardData };
@@ -23,8 +25,11 @@ const TASK_SCAN = 30;
 const MAX_PROJECTS = 60;
 const ACTIVE: ReadonlySet<ProjectState> = new Set(["pending", "running", "waiting", "paused"]);
 
-const STATES: Record<VideoStatus | EditStatus, ProjectState> = {
+const STATES: Record<VideoStatus | EditStatus | StudioStatus, ProjectState> = {
   queued: "pending",
+  planning: "running",
+  draft: "waiting",
+  mix: "running",
   voice: "running",
   analyze: "running",
   plan: "running",
@@ -43,6 +48,15 @@ const VIDEO_WORK: Record<keyof typeof VIDEO_STAGE_STARTS, string> = {
   verify: "Está revisando el video terminado.",
 };
 
+const STUDIO_STEPS = ["Escribir el guion", "Grabar la voz", "Animar las escenas", "Mezclar el sonido", "Revisar el video"];
+const STUDIO_WORK: Record<keyof typeof STUDIO_STAGE_STARTS, string> = {
+  planning: "Está escribiendo el guion y la línea de tiempo.",
+  voice: "Está grabando la narración.",
+  render: "Está animando las escenas.",
+  mix: "Está mezclando voz, música y efectos.",
+  verify: "Está revisando el video terminado.",
+};
+
 const EDIT_STEPS = ["Mirar el material", "Planear la edición", "Preparar las tomas", "Editar el video", "Revisar el video"];
 const EDIT_WORK: Record<keyof typeof EDIT_STAGE_STARTS, string> = {
   analyze: "Está mirando y escuchando el material.",
@@ -58,7 +72,7 @@ const EDIT_WORK: Record<keyof typeof EDIT_STAGE_STARTS, string> = {
  * in progress always makes the list; finished ones fill it up to its size, newest first.
  */
 export function projectsView(sources: ProjectSources, runnerOnline: boolean): ProjectsView {
-  const projects = [...taskProjects(sources), ...videoProjects(sources), ...editProjects(sources), ...pageProjects(sources), ...appProjects(sources)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const projects = [...taskProjects(sources), ...videoProjects(sources), ...studioProjects(sources), ...editProjects(sources), ...pageProjects(sources), ...appProjects(sources)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const active = projects.filter((project) => ACTIVE.has(project.state));
   return { runnerOnline, projects: [...active, ...projects.filter((project) => !ACTIVE.has(project.state))].slice(0, MAX_PROJECTS) };
 }
@@ -118,6 +132,50 @@ export function videoProject(video: Video, version: VideoVersion, previous: Vide
     actions: [],
     createdAt: video.createdAt,
     updatedAt: later(video.updatedAt, version.updatedAt),
+    ...(state === "completed" ? { finishedAt: version.updatedAt } : {}),
+  };
+}
+
+function studioProjects({ studio }: ProjectSources): Project[] {
+  if (!studio) return [];
+  return studio.list(SCAN).flatMap((item) => {
+    const version = studio.version(item.id);
+    return version ? [studioProject(item, version, studio.latestReady(item.id))] : [];
+  });
+}
+
+/** A video of the studio, through the stages its pipeline records; a draft waits for the owner's go-ahead. */
+export function studioProject(studio: Studio, version: StudioVersion, previous: StudioVersion | undefined): Project {
+  const state = STATES[version.status];
+  const stage = stageAt(STUDIO_STAGE_STARTS, version.status, version.progress);
+  const index = state === "completed" ? STUDIO_STEPS.length : state === "pending" || state === "waiting" ? 0 : Object.keys(STUDIO_STAGE_STARTS).indexOf(stage);
+  const files = (ready: StudioVersion | undefined) => ready?.files.full;
+  const shown = state === "completed" ? files(version) : files(previous);
+  const results: ProjectResult[] = shown
+    ? [
+        { label: state === "completed" ? "Ver video" : "Ver la versión anterior", url: `/api/attachments/${shown}` },
+        { label: "Descargar", url: `/api/attachments/${shown}`, download: true },
+      ]
+    : [];
+  const activity = {
+    pending: version.attempts > 0 ? "Se cortó mientras se armaba; lo vuelve a intentar." : "En cola.",
+    waiting: "El guion está listo y espera tu visto bueno.",
+    running: STUDIO_WORK[stage],
+    completed: version.durationMs ? `Listo: dura ${formatDuration(version.durationMs)}.` : "Listo.",
+    failed: failedAt(STUDIO_STEPS[index]),
+    cancelled: "Lo reemplazó una versión más nueva.",
+  }[state as "pending" | "waiting" | "running" | "completed" | "failed" | "cancelled"];
+  return {
+    id: `studio:${studio.id}`,
+    kind: "studio",
+    title: (version.plan?.title ?? studio.title).slice(0, 200),
+    state,
+    activity: version.version > 1 && ACTIVE.has(state) ? `Versión ${version.version}: ${activity.charAt(0).toLowerCase()}${activity.slice(1)}` : activity,
+    steps: stepsAt(STUDIO_STEPS, index, state),
+    results,
+    actions: [],
+    createdAt: studio.createdAt,
+    updatedAt: later(studio.updatedAt, version.updatedAt),
     ...(state === "completed" ? { finishedAt: version.updatedAt } : {}),
   };
 }

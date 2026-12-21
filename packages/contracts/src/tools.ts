@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ChartShape, DocumentShape, TableShape } from "./cards.js";
 import { MediaFormat } from "./media.js";
+import { StudioBrand, StudioPlan, StudioRequest } from "./studio.js";
 import { VideoBrief, VideoSendRequest } from "./videos.js";
 
 const isoDateTimeWithOffset = z.iso.datetime({ offset: true });
@@ -402,6 +403,35 @@ export const toolInputs = {
   video_edit_file: {
     editId: z.uuid(),
   },
+  studio_create: {
+    ...StudioRequest.shape,
+    plan: StudioPlan.optional().describe("Solo si ya escribiste el plan completo; sin él, el estudio lo planifica a partir del pedido"),
+  },
+  studio_revise: {
+    studioId: z.uuid(),
+    instruction: z.string().trim().min(1).max(3000).describe("El cambio pedido con las palabras del dueño: «cambiá el cierre», «hacelo más corto», «pasalo a horizontal»"),
+    keepScenes: z.array(z.string().max(24)).max(30).optional().describe("Ids de las escenas que no deben cambiar; el estudio las reutiliza tal cual, sin volver a renderizarlas"),
+    reviewFirst: z.boolean().optional(),
+    plan: StudioPlan.optional().describe("Solo si ya escribiste el plan completo de la versión nueva"),
+  },
+  studio_status: {
+    studioId: z.uuid().optional(),
+    includePlan: z.boolean().optional().describe("Devolver el plan completo (guion y línea de tiempo) para mostrarlo o corregirlo"),
+  },
+  studio_approve: {
+    studioId: z.uuid(),
+  },
+  studio_control: {
+    studioId: z.uuid(),
+    action: z.enum(["cancel", "retry"]),
+  },
+  studio_brand: {
+    action: z.enum(["get", "set"]),
+    brand: StudioBrand.partial().optional().describe("Con set: los campos a guardar; los que no mandes quedan como estaban"),
+  },
+  studio_samples: {
+    which: z.array(z.enum(["logo", "eclipse", "product", "edit"])).max(4).optional().describe("Las pruebas de aceptación del estudio; sin lista, las cuatro"),
+  },
   page_create: {
     title: z.string().trim().min(1).max(80),
     brief: z.string().trim().min(1).max(4000),
@@ -737,6 +767,12 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "video_edit",
   "video_edit_revise",
   "video_edit_file",
+  "studio_create",
+  "studio_revise",
+  "studio_approve",
+  "studio_control",
+  "studio_brand",
+  "studio_samples",
   "image_create",
   "ai_video_create",
   "drive_create_folder",

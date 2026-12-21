@@ -14,6 +14,9 @@ import { ClaudeAgentRuntime } from "./runtime/claude-runtime.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
 import { ProviderRouter } from "./runtime/provider-router.js";
 import { ProviderSettingsStore, ProviderStateStore } from "./runtime/provider-routes.js";
+import { STUDIO_LEASE_MS, StudioPipeline } from "./studio/studio-pipeline.js";
+import { StudioStore } from "./studio/studio-store.js";
+import { StudioVoices, voiceSettingsFromEnv } from "./studio/voice.js";
 import { TransferStore } from "./transfers/transfer-store.js";
 import { narratorFromEnv } from "./videos/narrator.js";
 import { LEASE_MS, VideoPipeline } from "./videos/video-pipeline.js";
@@ -31,6 +34,8 @@ const Env = z.object({
   TIMEZONE: z.string().default("America/Argentina/Buenos_Aires"),
   CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
   CLAUDE_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
+  STUDIO_MODEL: z.string().optional().transform((value) => value || undefined),
+  STUDIO_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
   EDITOR_MODEL: z.string().optional().transform((value) => value || undefined),
   EDITOR_FACES_SCRIPT: z.string().default("/app/editor/faces.py"),
   EDITOR_FACES_MODEL: z.string().default("/app/editor/face_detection_yunet_2023mar.onnx"),
@@ -128,6 +133,32 @@ const editor = editorRouter
     })
   : undefined;
 
+const studioStore = new StudioStore(db);
+const studio = new StudioPipeline({
+  db,
+  store: studioStore,
+  attachments: new AttachmentStore(db, join(dataDir, "attachments")),
+  transfers: { store: new TransferStore(db), dir: join(dataDir, "transfers") },
+  ...(editorRouter
+    ? {
+        planner: {
+          complete: (request, signal) => {
+            editorRouter.configure(new ProviderSettingsStore(providerSettingsPath).get());
+            return editorRouter.complete(request, signal);
+          },
+          model: env.STUDIO_MODEL ?? env.CLAUDE_MODEL,
+          providerName: "claude",
+        },
+      }
+    : {}),
+  voices: new StudioVoices(voiceSettingsFromEnv(process.env), join(dataDir, "studio", "voice")),
+  exec: defaultExec,
+  bundleDir: env.VIDEO_BUNDLE_DIR,
+  studioDir: join(dataDir, "studio"),
+  concurrency: env.STUDIO_CONCURRENCY,
+  log: logger,
+});
+
 let stopping = false;
 let timer: NodeJS.Timeout | undefined;
 let cycle: Promise<void> = Promise.resolve();
@@ -147,6 +178,13 @@ async function runCycle(): Promise<void> {
       logger.info({ editId: edit.editId, version: edit.version, attempt: edit.attempts }, "edit started");
       const beat = setInterval(() => writeFileSync(heartbeat, String(Date.now())), 15_000);
       await editor.run(edit).finally(() => clearInterval(beat));
+      return;
+    }
+    const clip = studioStore.claimNext(new Date(), STUDIO_LEASE_MS);
+    if (clip) {
+      logger.info({ studioId: clip.studioId, version: clip.version, attempt: clip.attempts }, "studio started");
+      const beat = setInterval(() => writeFileSync(heartbeat, String(Date.now())), 15_000);
+      await studio.run(clip).finally(() => clearInterval(beat));
     }
   } catch (error) {
     logger.error({ err: error instanceof Error ? error.message : "unknown" }, "video cycle failed");

@@ -51,6 +51,7 @@ import { sql as dropLeadsSql } from "./migrations/047-drop-leads.js";
 import { sql as arcaInvoicesSql } from "./migrations/048-arca-invoices.js";
 import { sql as shareRequestsSql } from "./migrations/049-share-requests.js";
 import { sql as mediaConversationSql } from "./migrations/050-media-conversation.js";
+import { sql as studioSql } from "./migrations/051-studio.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -126,6 +127,7 @@ export const migrations: Migration[] = [
   { version: 48, name: "arca-invoices", sql: arcaInvoicesSql },
   { version: 49, name: "share-requests", sql: shareRequestsSql },
   { version: 50, name: "media-conversation", sql: mediaConversationSql },
+  { version: 51, name: "studio", sql: studioSql },
 ];
 
 /**

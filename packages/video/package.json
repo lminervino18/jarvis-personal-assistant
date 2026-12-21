@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./timeline": "./src/timeline.ts",
-    "./edit": "./src/edit/timeline.ts"
+    "./edit": "./src/edit/timeline.ts",
+    "./studio": "./src/studio/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

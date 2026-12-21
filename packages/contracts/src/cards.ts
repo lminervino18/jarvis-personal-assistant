@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MediaFormat } from "./media.js";
 import { PublicationStatus, ReviewVerdict, TaskBlocker, TaskPhase, TaskStatus, TaskTarget } from "./tasks.js";
+import { StudioCard } from "./studio.js";
 import { VideoFile, VideoFormat, VideoSendState, VideoStatus } from "./videos.js";
 
 const IsoDateTime = z.iso.datetime({ offset: true });
@@ -409,6 +410,7 @@ export const Card = z.discriminatedUnion("kind", [
   DocumentCard,
   AttachmentCard,
   VideoCard,
+  StudioCard,
   EditCard,
   DownloadCard,
   MediaChoiceCard,
