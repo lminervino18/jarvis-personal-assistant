@@ -4,36 +4,40 @@ const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char);
 
 const STYLE = `
-:root{color-scheme:dark}
-body{margin:0;background:#070b12;color:#dbe7f5;font:16px/1.55 system-ui,sans-serif}
-main{max-width:760px;margin:0 auto;padding:28px 20px 80px}
-h1{font-size:24px;margin:0 0 4px;color:#7fd8ff}
-h2{font-size:18px;margin:28px 0 8px}
-a{color:#7fd8ff}
-.muted{color:#8aa0b8;font-size:14px}
-button,.button{background:#12324a;color:#dff4ff;border:1px solid #2b6a94;border-radius:10px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
-button:hover,.button:hover{background:#18405e}
-button.danger{background:#3a1620;border-color:#7a2c3d}
-code,textarea{background:#0e1622;border:1px solid #1e2c40;border-radius:8px;padding:2px 6px}
-textarea{width:100%;box-sizing:border-box;padding:10px;color:#dbe7f5;font:14px monospace}
-ol li{margin:8px 0}
-.card{background:#0c1420;border:1px solid #1b2a3f;border-radius:14px;padding:14px 16px;margin:10px 0;display:block;color:inherit;text-decoration:none}
-.card:hover{border-color:#2b6a94}
+:root{color-scheme:dark;--bg:#04060b;--label:#f5f5f7;--secondary:rgba(235,235,245,.62);--jarvis:#46e3ff;--accent:#0a84ff;--edge:rgba(255,255,255,.09)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(70,227,255,.16),transparent),radial-gradient(ellipse 60% 40% at 90% 30%,rgba(10,132,255,.1),transparent),var(--bg);color:var(--label);font:16px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:720px;margin:0 auto;padding:44px 20px 96px}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.02em;margin:0 0 8px;background:linear-gradient(120deg,#fff,var(--jarvis));-webkit-background-clip:text;background-clip:text;color:transparent}
+h1::before{content:"";display:block;width:46px;height:46px;margin-bottom:18px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#d7faff,var(--jarvis) 38%,#0a6bd6 72%,transparent 74%);box-shadow:0 0 44px rgba(70,227,255,.55),0 0 90px rgba(10,132,255,.3);animation:glow 4s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 60px rgba(70,227,255,.8),0 0 120px rgba(10,132,255,.4)}}
+@media(prefers-reduced-motion:reduce){h1::before{animation:none}}
+h2{font-size:20px;letter-spacing:-.01em;margin:38px 0 6px}
+a{color:var(--jarvis)}
+.muted{color:var(--secondary);font-size:15px}
+button,.button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid rgba(70,227,255,.35);background:linear-gradient(180deg,rgba(70,227,255,.22),rgba(10,132,255,.16));color:#eafcff;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;transition:transform .15s ease,box-shadow .2s ease}
+button:hover,.button:hover{box-shadow:0 0 24px rgba(70,227,255,.3);transform:translateY(-1px)}
+button.danger{background:rgba(255,69,58,.16);border-color:rgba(255,69,58,.4)}
+code,textarea{background:rgba(255,255,255,.06);border:1px solid var(--edge);border-radius:8px;padding:2px 7px;font:.9em ui-monospace,SFMono-Regular,Menlo,monospace}
+textarea{width:100%;padding:12px;color:var(--label)}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.035));border:1px solid var(--edge);border-radius:18px;padding:14px 18px;margin:10px 0;display:block;color:inherit;text-decoration:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+a.card:hover{border-color:rgba(70,227,255,.35)}
 .line{margin:10px 0}
 .who{font-weight:600}
 .tag{font-size:12px;margin-left:6px;opacity:.7}
-video{width:100%;border-radius:12px;background:#000}
-.steps{counter-reset:step;list-style:none;padding:0}
-.steps>li{counter-increment:step;position:relative;background:#0c1420;border:1px solid #1b2a3f;border-radius:14px;padding:14px 16px 14px 56px;margin:12px 0}
-.steps>li::before{content:counter(step);position:absolute;left:14px;top:14px;width:28px;height:28px;border-radius:50%;background:#12324a;border:1px solid #2b6a94;color:#7fd8ff;font-weight:700;display:flex;align-items:center;justify-content:center}
+video{width:100%;border-radius:16px;background:#000}
+ol li{margin:8px 0}
+.steps{counter-reset:step;list-style:none;padding:0;margin:14px 0}
+.steps>li{counter-increment:step;position:relative;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.035));border:1px solid var(--edge);border-radius:18px;padding:16px 18px 16px 64px;margin:12px 0;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.steps>li::before{content:counter(step);position:absolute;left:16px;top:14px;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--jarvis),var(--accent));color:#04121a;font-weight:800;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(70,227,255,.35)}
 .steps b{color:#fff}
-.hero{background:linear-gradient(135deg,#0c1d30,#0a1220);border:1px solid #1b2a3f;border-radius:16px;padding:18px 20px;margin:14px 0}
-.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
-.warn{border-left:3px solid #e0a43a;padding-left:12px;color:#e8c98a}
+.hero{background:linear-gradient(135deg,rgba(70,227,255,.12),rgba(10,132,255,.06));border:1px solid rgba(70,227,255,.22);border-radius:22px;padding:20px 22px;margin:16px 0}
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.warn{border-left:3px solid #ff9f0a;padding:2px 0 2px 14px;color:#ffd08a}
 `;
 
-function shell(title: string, body: string, withScript = true): string {
-  const script = withScript ? '<script src="/extension/page.js"></script>' : "";
+function shell(title: string, body: string): string {
+  const script = '<script src="/extension/page.js"></script>';
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
 }
 
@@ -86,10 +90,10 @@ function guideSteps(extension: string, folder: string, settings: string, shortcu
 </ol>`;
 }
 
-/** The step-by-step guide; `origin` makes its links absolute when it is published as a page on another domain. */
-export function guideHtml(kind: "owner" | "recorder", hasFiles: boolean, origin = ""): string {
+/** The step-by-step guide of an extension, for the owner or for the recorder alone (what Juan gets). */
+export function guideHtml(kind: "owner" | "recorder", hasFiles: boolean): string {
   const zip = (target: string, label: string) =>
-    hasFiles ? `<a class="button" href="${origin}/extension/zip/${target}" download>${label}</a>` : `<span class="muted">La descarga no está disponible en este servidor.</span>`;
+    hasFiles ? `<a class="button" href="/extension/zip/${target}" download>${label}</a>` : `<span class="muted">La descarga no está disponible en este servidor.</span>`;
   const recorderUse = `<h2>Cómo se usa</h2>
 <ol class="steps">
 <li><b>Entrá a la reunión en Meet.</b> La extensión detecta la llamada y te avisa; si no empieza sola, tocá el ícono o usá <code>Alt+Shift+R</code>.</li>
@@ -111,16 +115,15 @@ ${guideSteps(
   "<b>Listo.</b> Para grabar, mirá más abajo.",
 )}
 ${recorderUse}`,
-      origin === "",
     );
   }
   return shell(
     "Guía de instalación",
     `<h1>Guía de instalación</h1>
 <p class="muted">Dos extensiones que conviven en tu Chrome. Cada una con su zip, su carpeta y su clave.</p>
-<div class="tabs"><a class="button" href="#jarvis">JARVIS</a><a class="button" href="#grabador">Grabador de reuniones</a><a class="button" href="${origin}/extension/guia/grabador">Guía para Juan</a></div>
+<div class="tabs"><a class="button" href="#jarvis">JARVIS</a><a class="button" href="#grabador">Grabador de reuniones</a><a class="button" href="/extension/guia/grabador">Guía para Juan</a></div>
 <h2 id="jarvis">1 · JARVIS (solo para vos)</h2>
-<div class="hero"><p style="margin:0 0 10px">Primero descargá el zip y creá su clave en <a href="${origin}/extension">la página de la extensión</a>:</p>${zip("jarvis", "Descargar JARVIS")}</div>
+<div class="hero"><p style="margin:0 0 10px">Primero descargá el zip y creá su clave en <a href="/extension">la página de la extensión</a>:</p>${zip("jarvis", "Descargar JARVIS")}</div>
 ${guideSteps(
   "JARVIS",
   "JARVIS",
@@ -128,7 +131,7 @@ ${guideSteps(
   "<b>Usalo:</b> <code>Alt+J</code> abre el panel sobre cualquier pestaña (Ctrl+J no se puede: Chrome lo usa para las descargas; cambialo cuando quieras en <code>chrome://extensions/shortcuts</code> o en las Opciones de JARVIS). En páginas internas de Chrome, como la de extensiones, Chrome no deja que se abra. Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
 )}
 <h2 id="grabador">2 · Grabador de reuniones</h2>
-<div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="${origin}/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>
+<div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>
 ${guideSteps(
   "el Grabador",
   "Grabador",
@@ -138,7 +141,6 @@ ${guideSteps(
 ${recorderUse}
 <h2>Si algo no anda</h2>
 <ul><li>«No se puede cargar»: elegiste la carpeta de arriba; tiene que ser la que contiene <code>manifest.json</code>.</li><li>Después de actualizar una extensión: en <code>chrome://extensions</code> tocá el botón de recargar de esa extensión.</li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`,
-    origin === "",
   );
 }
 

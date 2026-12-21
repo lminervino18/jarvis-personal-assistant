@@ -8,6 +8,7 @@ import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { AppStatusGroup } from "./AppStatusGroup.js";
 import { SpendGroup } from "./SpendGroup.js";
+import { ChromeExtensionGroup } from "./ChromeExtensionGroup.js";
 import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useDialogFocus } from "../hooks.js";
@@ -172,6 +173,12 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       {!demo && (
         <SettingsSection id="spend" title="Gastos" caption="Servidor, ElevenLabs y Groq: lo pagado y lo que falta" glyph="pin" tone="orange">
           <SpendGroup />
+        </SettingsSection>
+      )}
+
+      {!demo && (
+        <SettingsSection id="chrome" title="Extensión de Chrome" caption="JARVIS y el Grabador de reuniones: guías y descargas" glyph="browser" tone="cyan">
+          <ChromeExtensionGroup />
         </SettingsSection>
       )}
 
