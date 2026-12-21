@@ -386,6 +386,14 @@ export class BuildSessionStore {
     );
   }
 
+  name(): string | undefined {
+    return (this.db.prepare("SELECT name FROM build_sessions WHERE id = ? AND archived_at IS NULL").get(this.id) as { name: string } | undefined)?.name;
+  }
+
+  rename(name: string, now: Date): boolean {
+    return this.db.prepare(`UPDATE build_sessions SET name = ?, rev = ${NEXT_REV}, updated_at = ? WHERE id = ? AND archived_at IS NULL`).run(name, now.toISOString(), this.id).changes > 0;
+  }
+
   /** Whether the owner wrote anything after `id`: a question he answered, or one his own words replaced. */
   answered(id: number): boolean {
     return this.db.prepare("SELECT 1 FROM build_messages WHERE session_id = ? AND role = 'owner' AND id > ? LIMIT 1").get(this.id, id) !== undefined;

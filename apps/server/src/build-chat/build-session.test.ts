@@ -116,6 +116,18 @@ function setup(scripts: Script[], diff = "diff --git a/a b/a\n", extra: Partial<
 }
 
 describe("Construir as a conversation", () => {
+  it("names the tab from the agent and never overwrites the owner's own name", () => {
+    const env = setup([]);
+    env.chats.rename("main", "Sesión 1", env.at());
+    expect(env.session.setName("«Nombrar sesiones solas.»")).toContain("Listo");
+    expect(env.store.name()).toBe("Nombrar sesiones solas");
+    expect(env.session.setName("Un nombre demasiado largo para una pestaña")).toContain("muy largo");
+    expect(env.session.setName("Otro tema")).toContain("Listo");
+    env.chats.rename("main", "Mi nombre", env.at());
+    expect(env.session.setName("Pisar nombre")).toContain("propio nombre");
+    expect(env.store.name()).toBe("Mi nombre");
+  });
+
   it("answers the owner, keeps its steps as the progress bar and never shows its notes", async () => {
     const env = setup([
       async function* () {

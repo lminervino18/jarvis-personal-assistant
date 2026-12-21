@@ -34,7 +34,7 @@ export function describeTool(name: string, input: Record<string, unknown>): stri
 export const WRITING_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 
 /** Tools that never show in the activity: the question shows as a message and the steps as the bar. */
-const QUIET_TOOLS = new Set(["mcp__jarvis__preguntar", "mcp__jarvis__pasos", "TodoWrite", "AskUserQuestion"]);
+const QUIET_TOOLS = new Set(["mcp__jarvis__preguntar", "mcp__jarvis__pasos", "mcp__jarvis__nombre", "TodoWrite", "AskUserQuestion"]);
 
 /** Tools whose result is worth keeping, cut short: what a command printed, what a subagent or the server answered. */
 const KEEPS_OUTPUT = new Set(["Bash", "Agent", "Task", "mcp__jarvis__publicar", "mcp__jarvis__servidor", "mcp__jarvis__repositorio"]);

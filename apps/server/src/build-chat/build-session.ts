@@ -98,6 +98,9 @@ const CodexBuildOutput = z.object({ answer: z.string().max(4000) });
 const CodexReviewOutput = z.object({ approved: z.boolean(), problems: z.array(z.string().max(500)).max(20) });
 const BuildStepsInput = z.object({ steps: z.array(z.object({ text: z.string().min(1).max(200), status: z.enum(["pending", "in_progress", "completed"]) })).min(1).max(30) });
 const ServerInput = z.object({ accion: z.enum(OPS_ACTIONS), servicio: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(), desde: z.string().regex(/^\d{1,4}[smhd]$/).optional(), lineas: z.number().int().min(1).max(2000).optional(), base: z.enum(["jarvis", "trabajo"]).optional(), sql: z.string().min(1).max(4000).optional(), buscar: z.string().max(200).optional(), limite: z.number().int().min(1).max(500).optional(), parte: z.enum(WORKSPACE_PARTS).optional(), ronda: z.number().int().min(1).max(100_000).optional(), inicio: z.number().int().min(0).max(1_000_000).optional() });
+const NameInput = z.object({ nombre: z.string().min(1).max(60).describe("El nombre de la sesión: 2 a 5 palabras, empieza con un verbo en infinitivo o un sustantivo, sin punto ni comillas, por ejemplo «Nombrar sesiones solas»") });
+const NAME_DESCRIPTION = "Pone el nombre de esta sesión, la pestaña que ve Lorenzo en Construir. Llamala con el primer mensaje de Lorenzo y de nuevo solo si el pedido cambia de tema. Formato fijo: 2 a 5 palabras, sin punto final, por ejemplo «Nombrar sesiones solas».";
+const DEFAULT_NAME = /^Sesión \d+$/;
 const Destination = z.enum(["base", "pull_request"]);
 const OtherRepo = z.string().min(3).max(200);
 const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000), destination: Destination.optional(), reason: z.string().max(400).optional() });
@@ -277,6 +280,8 @@ export class BuildSession {
   private operationTurnKey?: string;
   /** The Claude account of the running turn, whose folder holds its session. */
   private account = ORIGINAL_ACCOUNT;
+
+  private autoName: string | undefined;
 
   constructor(private readonly deps: BuildSessionDeps) {}
 
@@ -776,6 +781,13 @@ export class BuildSession {
         return codexText(this.ask(parsed.data.pregunta, parsed.data.opciones, parsed.data.varias));
       },
     };
+    const name: AgentDynamicTool = {
+      name: "nombre", description: NAME_DESCRIPTION, inputSchema: jsonSchemaOf(NameInput),
+      invoke: async (raw) => {
+        const parsed = NameInput.safeParse(raw);
+        return parsed.success ? codexText(this.setName(parsed.data.nombre)) : codexText("Nombre inválido", false);
+      },
+    };
     const publish: AgentDynamicTool = {
       name: "publicar", description: `Revisa en una copia aislada y publica el cambio con un Conventional Commit; no publica si el revisor falla.${this.deps.repo ? ` ${publishDescription(this.deps.repo)}` : ""}`, inputSchema: jsonSchemaOf(PublishInput),
       invoke: async (raw) => {
@@ -801,7 +813,7 @@ export class BuildSession {
     const previous = this.deps.store.state().sessionId;
     const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
     const run = (resume: string | undefined) =>
-      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place(), this.deps.repo)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.ops ? [steps, ask, server, publish] : [steps, ask, publish] });
+      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place(), this.deps.repo)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.ops ? [steps, ask, name, server, publish] : [steps, ask, name, publish] });
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
       let result = await run(resumeSessionId);
@@ -1036,6 +1048,7 @@ export class BuildSession {
       async (input) => text(await this.serverOperation(input)),
       { alwaysLoad: true },
     );
+    const name = tool("nombre", NAME_DESCRIPTION, NameInput.shape, async (input) => text(this.setName(input.nombre)), { alwaysLoad: true });
     const ask = tool("preguntar", ASK_DESCRIPTION, AskInput.shape, async (input) => text(this.ask(input.pregunta, input.opciones, input.varias)), { alwaysLoad: true });
     return {
       cwd: this.deps.workspace,
@@ -1050,7 +1063,7 @@ export class BuildSession {
       systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place(), this.deps.repo) },
       settingSources: ["project"],
       settings: { disableClaudeAiConnectors: true },
-      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, repository, server] : [publish, steps, ask, repository], alwaysLoad: true }) },
+      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, name, repository, server] : [publish, steps, ask, name, repository], alwaysLoad: true }) },
       agents: {
         revisor: {
           description: "Revisor independiente: revisa el cambio completo antes de publicar y devuelve los problemas o «aprobado».",
@@ -1111,6 +1124,18 @@ export class BuildSession {
     const current = todos.find((todo) => todo.status === "in_progress");
     this.deps.store.update({ todos, activity: current?.content ?? null }, this.now());
     return `Listo, la barra está al día.${this.live && !this.spoke ? UNANSWERED : ""}`;
+  }
+
+  /** The `nombre` tool: renames the tab, unless the owner chose its name himself. */
+  setName(raw: string): string {
+    const name = raw.replace(/["«»“”]/g, "").replace(/[.\s]+$/, "").replace(/\s+/g, " ").trim();
+    if (!name) return "El nombre quedó vacío.";
+    if (name.split(" ").length > 6 || name.length > 40) return "El nombre es muy largo: tiene que tener de 2 a 5 palabras y hasta 40 letras.";
+    const current = this.deps.store.name();
+    if (current === name) return "Ya tiene ese nombre.";
+    if (current !== undefined && !DEFAULT_NAME.test(current) && current !== this.autoName) return "Lorenzo le puso su propio nombre a esta sesión: no lo cambies.";
+    if (this.deps.store.rename(name, this.now())) this.autoName = name;
+    return "Listo, la pestaña ya tiene el nombre.";
   }
 
   /** The `preguntar` tool: the question with the answers the owner can tap, one or several; the owner hears once per turn about its questions unless looking at the session. */
