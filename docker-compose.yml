@@ -44,6 +44,7 @@ services:
       WORK_DIR: /work
       PAGES_BASE_URL: ${PAGES_BASE_URL:-}
       YTDLP_WARP_CONTROL: ${YTDLP_WARP_CONTROL:-http://warp:40001}
+      PIPER_URL: http://piper:5000
     networks: [default, voice]
     expose: ["8080", "8081"]
     deploy:
@@ -286,7 +287,6 @@ services:
 
   piper:
     <<: *hardening
-    profiles: [voice]
     image: jarvis-piper:${JARVIS_TAG:-local}
     pull_policy: never
     build:

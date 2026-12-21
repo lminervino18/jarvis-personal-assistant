@@ -190,6 +190,7 @@ button {
 .app {
   position: fixed;
   inset: 0;
+  width: 100%;
   max-width: 760px;
   margin: 0 auto;
   overflow: hidden;
@@ -1340,6 +1341,7 @@ button {
 
 .composer {
   position: relative;
+  max-width: 100%;
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -7164,7 +7166,49 @@ button.activity-head:focus-visible {
   text-transform: uppercase;
 }
 
-.project-group h3 span {
+.project-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.project-group-toggle:focus-visible {
+  outline: 2px solid var(--cyan, #5ac8fa);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.project-group-chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 2px 3px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.18s ease;
+}
+
+.project-group-toggle[aria-expanded="false"] .project-group-chevron {
+  transform: rotate(-45deg);
+}
+
+.project-list[hidden] {
+  display: none;
+}
+
+.project-group h3 span:not(.project-group-chevron) {
   min-width: 20px;
   padding: 1px 7px;
   border-radius: 999px;

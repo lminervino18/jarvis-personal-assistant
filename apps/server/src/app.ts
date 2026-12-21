@@ -29,6 +29,7 @@ export interface AppDeps {
   assistantContext: () => AssistantContext;
   stt: SpeechToTextService;
   tts: TextToSpeechService;
+  callFallbackTts?: TextToSpeechService;
   pushPublicKey?: string | null;
   onPushSubscribe?(subscription: PushSubscription, userAgent: string | undefined): Promise<boolean>;
   onDeviceRegister?(device: DeviceRegistration): boolean;
@@ -146,6 +147,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         orchestrator: deps.orchestrator,
         stt: deps.stt,
         tts: deps.tts,
+        ...(deps.callFallbackTts ? { callFallbackTts: deps.callFallbackTts } : {}),
         ownerName: config.ownerDisplayName,
         followUpWindowMs: config.followUpWindowMs,
         pushPublicKey: deps.pushPublicKey ?? null,

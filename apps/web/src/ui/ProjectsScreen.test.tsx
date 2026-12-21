@@ -1,6 +1,6 @@
 import type { Project, ProjectStep, ProjectsView } from "@jarvis/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectsScreen } from "./ProjectsScreen.js";
 
 const now = new Date("2026-12-18T18:00:00Z");
@@ -44,6 +44,22 @@ const view: ProjectsView = { runnerOnline: true, projects: [reel, report, landin
 const render = (extra: Partial<Parameters<typeof ProjectsScreen>[0]> = {}) => renderToStaticMarkup(<ProjectsScreen onClose={() => {}} initial={view} now={now} {...extra} />);
 
 describe("Proyectos", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("gives every section a toggle that starts open", () => {
+    const html = render();
+    expect(html.match(/class="project-group-toggle" aria-expanded="true"/g)).toHaveLength(3);
+    expect(html).not.toContain(` hidden=""`);
+  });
+
+  it("keeps folded the sections the owner folded before", () => {
+    vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(["finished", "unfinished"]), setItem: () => {} });
+    const html = render();
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
+    expect(html.match(/<ul class="project-list" id="[^"]+" hidden="">/g)).toHaveLength(2);
+    expect(html).toMatch(/Terminados <span>2<\/span>/);
+  });
+
   it("separates what is going on, what did not come out and what is finished, in that order", () => {
     const html = render();
     const order = ["En curso", "Informe de ventas", "Video para Instagram", "Landing del club", "No se completaron", "Reel del asado", "Migrar la planilla", "Terminados", "Cena del viernes", "Torneo del sábado"].map((text) => html.indexOf(text));

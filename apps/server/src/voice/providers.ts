@@ -31,6 +31,8 @@ type VoiceEnv = z.infer<typeof VoiceEnvSchema>;
 export interface VoiceServices {
   stt: SpeechToTextService;
   tts: TextToSpeechService;
+  /** Speaks calls, and only calls, when `tts` has no credits; voice notes never use it. */
+  callFallback?: TextToSpeechService;
   /** Development only: with JARVIS's voice out, clients may speak with their own system voice, labeled as a test voice. */
   testVoice: boolean;
   warnings: string[];
@@ -48,8 +50,15 @@ export function createVoiceServices(env: NodeJS.ProcessEnv, options: VoiceServic
   const warnings: string[] = [];
   const stt = buildStt(parsed, options, warnings);
   const tts = buildTts(parsed, options, warnings);
+  const callFallback = buildCallFallback(parsed);
   const testVoice = buildTestVoice(parsed, options, warnings);
-  return { stt, tts, testVoice, warnings };
+  return { stt, tts, ...(callFallback ? { callFallback } : {}), testVoice, warnings };
+}
+
+function buildCallFallback(env: VoiceEnv): TextToSpeechService | undefined {
+  if (env.TTS_PROVIDER !== "elevenlabs" || !env.PIPER_URL) return undefined;
+  const engine = new PiperEngine({ baseUrl: env.PIPER_URL, sampleRate: env.PIPER_SAMPLE_RATE });
+  return new EngineTextToSpeech({ provider: "piper", engine, effectIntensity: env.VOICE_ROBOTIC_INTENSITY });
 }
 
 function buildTestVoice(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[]): boolean {

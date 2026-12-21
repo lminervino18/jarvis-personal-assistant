@@ -11,7 +11,8 @@ One small Linux VPS runs everything with Docker Compose: the server (API, WebSoc
 | `caddy` | `caddy:2.11.7-alpine` (pinned by digest) | 80, 443 tcp, 443 udp | always |
 | `backup` | `jarvis-backup:<tag>` (`infra/backup`) | none | always |
 | `whatsapp-bridge` | same image, `node dist/whatsapp-bridge.js` | none | `whatsapp` |
-| `whisper`, `piper` | `infra/voice/*` | none, private network without internet | `voice` |
+| `piper` | `jarvis-piper:<tag>` (`infra/voice/piper`), not built by CI: `docker compose up` builds it on the server when the tag has no image yet (a small image, its layers stay cached) | none, private network without internet | always |
+| `whisper` | `infra/voice/faster-whisper` | none, private network without internet | `voice` |
 | `agent-runner` | `jarvis-agent-runner:<tag>` (`Dockerfile` target `agent-runner`: adds git, bubblewrap, socat) | none, own network `agents` | `agents` |
 
 All containers: `restart: unless-stopped`, read-only root filesystem, all capabilities dropped (Caddy keeps only `NET_BIND_SERVICE`), `no-new-privileges`, CPU, memory and PID limits, JSON logs rotated at 10 MB x 5 files. The application image runs as UID 10001. The data lives in two volumes:

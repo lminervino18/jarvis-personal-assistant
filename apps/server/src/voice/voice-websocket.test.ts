@@ -43,7 +43,7 @@ afterEach(async () => {
 async function startServer(
   engineOptions: FixtureEngineOptions = {},
   reply = "Son las diez de la noche. Algo más en lo que te ayude?",
-  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers; probe?: VoiceProbe; testVoice?: boolean } = {},
+  overrides: { stt?: SpeechToTextService; runtime?: ModelRuntime; acknowledgeAfterMs?: number; acks?: AckLibrary; build?: BuildHandlers; probe?: VoiceProbe; testVoice?: boolean; callFallback?: boolean } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), "jarvis-voice-test-"));
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -69,6 +69,7 @@ async function startServer(
         timezone: config.timezone,
       }),
     calls: new CallLog(db),
+    ...(overrides.callFallback ? { callFallbackTts: new EngineTextToSpeech({ provider: "piper", engine: new FixtureSpeechEngine(engineOptions), effectIntensity: 0 }) } : {}),
     testVoice: overrides.testVoice,
     build: overrides.build,
     stt: overrides.stt ?? new FixtureStt({ transcript: "¿Qué hora es?", partials: ["¿Qué"] }),
@@ -559,6 +560,41 @@ describe("voice over the WebSocket with fixture providers", () => {
     await fine.hello();
     fine.send({ type: "voice.check" });
     expect(await fine.waitFor("voice.status")).toMatchObject({ available: true });
+  });
+
+  it("speaks a call with the backup voice when the main one has no credits, and keeps the call", async () => {
+    const probe: VoiceProbe = async () => ({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+    const { port } = await startServer({}, undefined, { probe, callFallback: true });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    client.send({ type: "voice.check" });
+    expect(await client.waitFor("voice.status")).toMatchObject({ available: true });
+    client.send({ type: "call.state", active: true });
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    await client.waitFor("turn.end", (m) => m.turnId === turnId);
+    expect(client.frames.some((frame) => frame.turnId === turnId)).toBe(true);
+  });
+
+  it("ends the call's voice when the backup voice fails too", async () => {
+    const probe: VoiceProbe = async () => ({ available: false, reason: "ElevenLabs se quedó sin créditos" });
+    const { port } = await startServer({ failWhen: () => true, failure: new SpeechUnavailableError("Piper no responde") }, undefined, { probe, callFallback: true });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    client.send({ type: "voice.check" });
+    await client.waitFor("voice.status");
+    client.send({ type: "call.state", active: true });
+    client.speak(conversationId, crypto.randomUUID());
+    expect(await client.waitFor("voice.status", (m) => !m.available)).toMatchObject({ reason: "Piper no responde" });
+  });
+
+  it("does not use the backup voice outside a call", async () => {
+    const { port } = await startServer({ failWhen: () => true, failure: new SpeechUnavailableError("ElevenLabs se quedó sin créditos") }, undefined, { callFallback: true });
+    const client = await VoiceClient.connect(port);
+    const { conversationId } = await client.hello();
+    const turnId = crypto.randomUUID();
+    client.speak(conversationId, turnId);
+    expect(await client.waitFor("voice.status")).toMatchObject({ available: false });
   });
 
   it("says a test voice is allowed only when the server runs in development with it on", async () => {

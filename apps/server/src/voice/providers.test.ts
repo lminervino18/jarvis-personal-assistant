@@ -282,6 +282,12 @@ describe("createVoiceServices", () => {
     expect(createVoiceServices({ TTS_PROVIDER: "piper", PIPER_URL: "http://piper:5000" }, options).tts.provider).toBe("piper");
   });
 
+  it("keeps Piper only as the voice of calls beside ElevenLabs", () => {
+    const both = createVoiceServices({ TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v", PIPER_URL: "http://piper:5000" }, options);
+    expect([both.tts.provider, both.callFallback?.provider]).toEqual(["elevenlabs", "piper"]);
+    expect(createVoiceServices({ TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v" }, options).callFallback).toBeUndefined();
+  });
+
   it("falls back to unavailable with a warning when settings are missing or fixtures are forbidden", () => {
     const missing = createVoiceServices({ STT_PROVIDER: "groq", TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "k" }, options);
     expect([missing.stt.available(), missing.tts.available(), missing.warnings]).toEqual([

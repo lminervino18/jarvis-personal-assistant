@@ -45,13 +45,48 @@ export function useVisibleViewport(): VisibleViewport | null {
   return box;
 }
 
+const OVERFLOW_PX = 1;
+const ZOOM_EPSILON = 0.01;
+
+function pageWiderThanScreen(app: HTMLElement): boolean {
+  const viewport = window.visualViewport;
+  const zoomed = viewport !== null && Math.abs(viewport.scale - 1) > ZOOM_EPSILON;
+  const sideways = viewport !== null && Math.abs(viewport.offsetLeft) > OVERFLOW_PX;
+  const wide = app.getBoundingClientRect().width > window.innerWidth + OVERFLOW_PX || document.documentElement.scrollWidth > window.innerWidth + OVERFLOW_PX;
+  return zoomed || sideways || wide;
+}
+
+function resetZoom(): void {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) return;
+  const content = meta.content;
+  meta.content = content.replace("initial-scale=1", "initial-scale=1.0001");
+  requestAnimationFrame(() => {
+    meta.content = content;
+  });
+}
+
+function relayout(element: HTMLElement): void {
+  const thread = element.querySelector<HTMLElement>(".thread");
+  const top = thread?.scrollTop ?? 0;
+  element.style.display = "none";
+  void element.offsetHeight;
+  element.style.display = "";
+  if (thread) thread.scrollTop = top;
+}
+
 /**
  * After the keyboard closes, iOS web apps can keep a viewport shorter than the screen, which
- * leaves a band at the bottom. Scrolling back and forcing one layout of the app restores it;
- * the thread keeps its scroll position. `onSettled` runs once the layout is back.
+ * leaves a band at the bottom, or keep the page zoomed or wider than the screen, which leaves
+ * the composer oversized until the chat is left and entered again. Scrolling back, declaring the
+ * viewport again and forcing one layout of the app restores it; the thread keeps its scroll
+ * position. It looks again when the app comes back to the foreground or the visual viewport
+ * changes. `onSettled` runs once the layout is back.
  */
 export function useViewportRecovery(app: RefObject<HTMLElement | null>, keyboardOpen: boolean, onSettled?: () => void): void {
   const tallest = useRef({ width: 0, height: 0 });
+  const keyboard = useRef(keyboardOpen);
+  keyboard.current = keyboardOpen;
   useEffect(() => {
     const track = () => {
       const width = window.innerWidth;
@@ -63,21 +98,38 @@ export function useViewportRecovery(app: RefObject<HTMLElement | null>, keyboard
     return () => window.removeEventListener("resize", track);
   }, []);
   useEffect(() => {
-    if (keyboardOpen) return;
-    const timer = setTimeout(() => {
-      window.scrollTo(0, 0);
-      const element = app.current;
-      if (element && tallest.current.height - window.innerHeight > SHRUNK_PX) {
-        const thread = element.querySelector<HTMLElement>(".thread");
-        const top = thread?.scrollTop ?? 0;
-        element.style.display = "none";
-        void element.offsetHeight;
-        element.style.display = "";
-        if (thread) thread.scrollTop = top;
-      }
-      onSettled?.();
-    }, SETTLE_MS);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (keyboard.current) return;
+        window.scrollTo(0, 0);
+        const element = app.current;
+        if (element) {
+          const shrunk = tallest.current.height - window.innerHeight > SHRUNK_PX;
+          const wider = pageWiderThanScreen(element);
+          if (wider) resetZoom();
+          if (shrunk || wider) relayout(element);
+        }
+        onSettled?.();
+      }, SETTLE_MS);
+    };
+    settle();
+    const viewport = window.visualViewport;
+    const onVisible = () => {
+      if (!document.hidden) settle();
+    };
+    viewport?.addEventListener("resize", settle);
+    window.addEventListener("pageshow", settle);
+    window.addEventListener("orientationchange", settle);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(timer);
+      viewport?.removeEventListener("resize", settle);
+      window.removeEventListener("pageshow", settle);
+      window.removeEventListener("orientationchange", settle);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [app, keyboardOpen, onSettled]);
 }
 

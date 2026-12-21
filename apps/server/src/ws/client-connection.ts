@@ -66,6 +66,8 @@ export interface ConnectionDeps {
   orchestrator: ConversationOrchestrator;
   stt: SpeechToTextService;
   tts: TextToSpeechService;
+  /** The voice a call uses when `tts` has no credits. */
+  callFallbackTts?: TextToSpeechService;
   ownerName: string;
   followUpWindowMs: number;
   pushPublicKey: string | null;
@@ -144,6 +146,7 @@ export class ClientConnection implements Subscriber {
   private outputFormat: AudioFormat | null = null;
   private sendHistory = true;
   private inCall = false;
+  private callOnFallback = false;
   private call?: Omit<CallSummary, "endedAt" | "endReason">;
   private readonly captures = new Map<string, Capture>();
   /** Captures that ended and wait for their transcript, so a cancel still reaches them. */
@@ -350,7 +353,8 @@ export class ClientConnection implements Subscriber {
         return;
       case "voice.check": {
         const status = this.outputFormat ? await this.deps.tts.check() : { available: false, reason: VOICE_NOT_CONFIGURED };
-        this.send({ type: "voice.status", ...status });
+        this.callOnFallback = !status.available && this.outputFormat !== null && this.deps.callFallbackTts !== undefined;
+        this.send({ type: "voice.status", ...(this.callOnFallback ? { available: true } : status) });
         return;
       }
       case "warm":
@@ -391,6 +395,7 @@ export class ClientConnection implements Subscriber {
     const call = this.call;
     if (!call) return;
     this.call = undefined;
+    this.callOnFallback = false;
     try {
       this.deps.calls?.record({ ...call, endedAt: new Date(), endReason: reason });
     } catch (error) {
@@ -523,15 +528,22 @@ export class ClientConnection implements Subscriber {
       this.send({ type: "notice", level: "warning", code: "tts_unavailable", message: "La voz no está disponible; respondo por texto." });
       return undefined;
     }
-    return (signal: AbortSignal) => this.deps.tts.createSpeaker({ turnId, output, sink: this.audioSink(turnId), signal, onFailure: (error) => this.voiceFailed(error) });
+    const backup = this.inCall && this.callOnFallback ? this.deps.callFallbackTts : undefined;
+    const tts = backup ?? this.deps.tts;
+    return (signal: AbortSignal) => tts.createSpeaker({ turnId, output, sink: this.audioSink(turnId), signal, onFailure: (error) => this.voiceFailed(error, backup !== undefined) });
   }
 
   /**
    * Tells this client at once that the reply's voice broke: a voice only the owner can bring back ends
    * the call on the phone with its reason; anything else leaves the reply written and the call going.
    */
-  private voiceFailed(error: unknown): void {
+  private voiceFailed(error: unknown, usedBackup: boolean): void {
     if (error instanceof SpeechUnavailableError) {
+      if (this.inCall && this.deps.callFallbackTts && !usedBackup) {
+        this.callOnFallback = true;
+        this.send({ type: "notice", level: "warning", code: "voice_failed", message: "No pude decir esta respuesta; quedó escrita en el chat." });
+        return;
+      }
       this.send({ type: "voice.status", available: false, reason: error.message });
       return;
     }

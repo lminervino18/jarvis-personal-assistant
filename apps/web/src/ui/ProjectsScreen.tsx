@@ -9,6 +9,12 @@ import { anyMoving, groupProjects, isActive, metaLine, retryLine, stateChanges }
 
 const MOVING_REFRESH_MS = 8_000;
 
+const GROUPS = [
+  { id: "active", title: "En curso" },
+  { id: "unfinished", title: "No se completaron" },
+  { id: "finished", title: "Terminados" },
+] as const;
+
 function Glyph({ name, size = 16 }: { name: GlyphName; size?: number }) {
   return <GlyphIcon path={glyphPath(name)} size={size} />;
 }
@@ -126,15 +132,56 @@ function ProjectCard({ project, now, busy, notice, onAction, onAnswer }: CardPro
   );
 }
 
-function Group({ title, projects, card }: { title: string; projects: Project[]; card(project: Project): ReactNode }) {
+const COLLAPSED_KEY = "jarvis.projects.collapsed";
+
+function readCollapsed(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The sections the owner folded, kept on this device so a folded one stays folded. */
+function useCollapsed(): [string[], (id: string) => void] {
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggle = useCallback((id: string) => {
+    setCollapsed((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {
+        return next;
+      }
+      return next;
+    });
+  }, []);
+  return [collapsed, toggle];
+}
+
+interface GroupProps {
+  id: string;
+  title: string;
+  projects: Project[];
+  open: boolean;
+  onToggle(id: string): void;
+  card(project: Project): ReactNode;
+}
+
+function Group({ id, title, projects, open, onToggle, card }: GroupProps) {
   const headId = useId();
+  const listId = useId();
   if (projects.length === 0) return null;
   return (
     <section className="project-group" aria-labelledby={headId}>
       <h3 id={headId}>
-        {title} <span>{projects.length}</span>
+        <button type="button" className="project-group-toggle" aria-expanded={open} aria-controls={listId} onClick={() => onToggle(id)}>
+          <span className="project-group-chevron" aria-hidden="true" />
+          {title} <span>{projects.length}</span>
+        </button>
       </h3>
-      <ul className="project-list">
+      <ul className="project-list" id={listId} hidden={!open}>
         {projects.map((project) => (
           <li key={project.id}>{card(project)}</li>
         ))}
@@ -179,6 +226,7 @@ export function ProjectsScreen({ onClose, embedded, initial, now }: Props) {
   const [announcement, setAnnouncement] = useState("");
   const [notices, setNotices] = useState<Record<string, ActionOutcome>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [collapsed, toggleGroup] = useCollapsed();
   const seen = useRef<Project[]>(initial?.projects ?? []);
   const dialog = useRef<HTMLElement>(null);
   useDialogFocus(dialog, !embedded);
@@ -261,9 +309,9 @@ export function ProjectsScreen({ onClose, embedded, initial, now }: Props) {
           </p>
         )}
         {typeof view === "object" && projects.length === 0 && <p className="transfer-message">Todavía no le encargaste nada. Cuando le pidas a JARVIS un video, una página, una app o un trabajo, lo seguís acá.</p>}
-        <Group title="En curso" projects={groups.active} card={card} />
-        <Group title="No se completaron" projects={groups.unfinished} card={card} />
-        <Group title="Terminados" projects={groups.finished} card={card} />
+        {GROUPS.map(({ id, title }) => (
+          <Group key={id} id={id} title={title} projects={groups[id]} open={!collapsed.includes(id)} onToggle={toggleGroup} card={card} />
+        ))}
       </div>
       <div className="sr-only" aria-live="polite">
         {announcement}
