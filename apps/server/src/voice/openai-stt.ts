@@ -46,6 +46,8 @@ export interface OpenAiSttOptions {
   prompt?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
+  /** Seconds of audio the provider just transcribed, for whoever keeps the monthly count. */
+  onAudio?: (seconds: number) => void;
 }
 
 /**
@@ -113,6 +115,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
       return (await response.json()) as { text?: unknown };
     });
     if (typeof body.text !== "string") throw new Error(`${this.provider} returned no transcript`);
+    this.options.onAudio?.(audioMs / 1000);
     const text = this.prompt && repeatsPrompt(body.text, this.prompt) ? "" : body.text.trim();
     return { text, provider: this.provider, latencyMs: performance.now() - startedAt, audioMs };
   }
@@ -167,6 +170,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     });
     if (!response.ok) throw new Error(`${this.provider} transcription failed with status ${response.status}`);
     const body = (await response.json()) as { segments?: { start?: unknown; end?: unknown; text?: unknown }[] };
+    this.countSegments(body.segments);
     return (body.segments ?? []).flatMap((segment) =>
       typeof segment.start === "number" && typeof segment.end === "number" && typeof segment.text === "string" && segment.text.trim()
         ? [{ start: segment.start, end: segment.end, text: segment.text.trim() }]
@@ -200,6 +204,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
       words?: { word?: unknown; start?: unknown; end?: unknown }[];
       segments?: { start?: unknown; end?: unknown; text?: unknown; no_speech_prob?: unknown; avg_logprob?: unknown }[];
     };
+    this.countSegments(body.segments);
     const words = (body.words ?? []).flatMap((word) =>
       typeof word.word === "string" && typeof word.start === "number" && typeof word.end === "number" && word.word.trim() ? [{ text: word.word.trim(), start: word.start, end: word.end }] : [],
     );
@@ -209,6 +214,11 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
         : [],
     );
     return { words, segments };
+  }
+
+  private countSegments(segments: { end?: unknown }[] | undefined): void {
+    const ends = (segments ?? []).flatMap((segment) => (typeof segment.end === "number" ? [segment.end] : []));
+    if (ends.length) this.options.onAudio?.(Math.max(...ends));
   }
 
   private buildForm(pcm: Uint8Array, format: AudioFormat): FormData {

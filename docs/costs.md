@@ -142,3 +142,12 @@ Free tiers were not researched for production use: the box holds private data an
 1. Open each URL in the tables and compare. Prices, plan names and the 10 s Groq minimum are the figures most likely to change.
 2. Confirm the Hetzner product is orderable and the Lightsail Sao Paulo price.
 3. Order the smallest option first; both providers bill by the hour or month and the stack moves with one restic restore (`docs/runbook.md`).
+
+## Gastos en Configuración
+
+Since 2026-12-21 (owner's decision) the only paid services are the server, ElevenLabs and Groq; everything else (Vercel, GitHub, cut.pro, WARP, OpenAI images, Apple) is left out of the count. Configuración › Gastos (`GET /api/spend`, `apps/server/src/spend`) shows, for the month in the owner's time zone:
+
+- **Groq**: measured. The server and the video worker add the seconds of audio it sends to Groq (with its 10 s minimum per request) and prices them per hour. Audio files transcribed as plain files (voice notes) are not counted because their length is unknown. A typed ElevenLabs amount wins over the invoice it reads.
+- **ElevenLabs**: read from its subscription endpoint with the server's own key (plan, characters used, next invoice and its status); the amount is the next invoice unless the owner typed one. A subscription in `past_due` shows a warning.
+- **Server**: the owner types the monthly amount once.
+- Each service has «Marcar pagado»; every month starts as «Falta pagar». The file `spend.json` in the data directory keeps amounts, marks and the Groq counter. Status: *tested with fixtures*; the ElevenLabs reading is *pending validation with the real service*.

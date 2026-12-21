@@ -9,6 +9,8 @@ import { loadConfig } from "./config.js";
 import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
+import { SPEND_FILE, SpendStore, monthKey } from "./spend/spend-store.js";
+import { readElevenLabsPlan, registerSpendRoutes } from "./spend/spend-routes.js";
 import { AppStatusSource, registerAppStatusRoutes } from "./app-status/app-status.js";
 import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
 import { buildRuntimeEnv } from "./runtime/runtime-env.js";
@@ -337,7 +339,12 @@ const liveActivities = new LiveActivityStore(db);
 const work = workSources(db, workDb);
 services.statusSources.push(new PushStatusSource(db, vapid), new AgendaStatusSource(db, config.timezone));
 
-const voice = createVoiceServices(process.env, { allowFixtures: config.env !== "production", ackDir: join(config.dataDir, "voice", "acks") });
+const spendStore = new SpendStore(join(config.dataDir, SPEND_FILE), config.timezone);
+const voice = createVoiceServices(process.env, {
+  allowFixtures: config.env !== "production",
+  ackDir: join(config.dataDir, "voice", "acks"),
+  onSttAudio: (provider, seconds) => provider === "groq" && spendStore.recordGroqAudio(seconds),
+});
 const acks = voice.tts instanceof EngineTextToSpeech ? voice.tts.acks : undefined;
 if (voice.stt instanceof OpenAiCompatibleStt) {
   const stt = voice.stt;
@@ -708,6 +715,13 @@ const app = await buildApp({
       ...(askPlan ? { ask: askPlan } : {}),
       ...(claudeLinker ? { linker: claudeLinker } : {}),
       changed: () => providerRouter.clearCooldown("claude"),
+    });
+    const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
+    registerSpendRoutes(instance, helpers, {
+      store: spendStore,
+      monthKey: () => monthKey(new Date(), config.timezone),
+      ...(elevenLabsKey ? { elevenLabsPlan: () => readElevenLabsPlan(elevenLabsKey) } : {}),
+      ...(process.env.STT_MODEL ? { groqModel: process.env.STT_MODEL } : {}),
     });
     registerAppStatusRoutes(instance, helpers, new AppStatusSource(() => connections.accounts?.token("github")));
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));

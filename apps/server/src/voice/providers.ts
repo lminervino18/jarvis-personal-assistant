@@ -42,6 +42,8 @@ export interface VoiceServiceOptions {
   allowFixtures: boolean;
   /** Where the spoken acknowledgments are kept once synthesized; without it they are made again after a restart. */
   ackDir?: string;
+  /** Seconds of audio sent to the speech-to-text provider, for the monthly spending count. */
+  onSttAudio?: (provider: string, seconds: number) => void;
 }
 
 /** Builds the configured providers; anything missing its settings stays unavailable so the app remains text-only. */
@@ -76,21 +78,22 @@ function buildStt(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
       return new FixtureStt({ transcript: "Hola, ¿me escuchás?" });
     case "groq":
       if (!env.GROQ_API_KEY) return refuse("STT_PROVIDER=groq needs GROQ_API_KEY", warnings, unavailableStt);
-      return openAiStt(env, "groq", env.STT_BASE_URL ?? "https://api.groq.com/openai/v1", "whisper-large-v3-turbo", env.GROQ_API_KEY);
+      return openAiStt(env, options, "groq", env.STT_BASE_URL ?? "https://api.groq.com/openai/v1", "whisper-large-v3-turbo", env.GROQ_API_KEY);
     case "openai":
       if (!env.OPENAI_API_KEY) return refuse("STT_PROVIDER=openai needs OPENAI_API_KEY", warnings, unavailableStt);
-      return openAiStt(env, "openai", env.STT_BASE_URL ?? "https://api.openai.com/v1", "gpt-4o-mini-transcribe", env.OPENAI_API_KEY);
+      return openAiStt(env, options, "openai", env.STT_BASE_URL ?? "https://api.openai.com/v1", "gpt-4o-mini-transcribe", env.OPENAI_API_KEY);
     case "faster-whisper":
       if (!env.FASTER_WHISPER_URL) return refuse("STT_PROVIDER=faster-whisper needs FASTER_WHISPER_URL", warnings, unavailableStt);
-      return openAiStt(env, "faster-whisper", env.FASTER_WHISPER_URL, "whisper", undefined);
+      return openAiStt(env, options, "faster-whisper", env.FASTER_WHISPER_URL, "whisper", undefined);
   }
 }
 
 /** Context for the recognizer: the owner's accent and the names Whisper tends to misspell. */
 export const STT_VOCABULARY = "Charla con JARVIS en español rioplatense, con voseo, sobre WhatsApp, Gmail, Instagram, Drive, la agenda, recordatorios, Archivos, Construir, Tricount, videos y tareas.";
 
-function openAiStt(env: VoiceEnv, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined) {
-  return new OpenAiCompatibleStt({ provider, baseUrl, apiKey, model: env.STT_MODEL ?? defaultModel, language: env.VOICE_LANGUAGE, prompt: STT_VOCABULARY });
+function openAiStt(env: VoiceEnv, options: VoiceServiceOptions, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined) {
+  const onAudio = options.onSttAudio ? (seconds: number) => options.onSttAudio?.(provider, seconds) : undefined;
+  return new OpenAiCompatibleStt({ provider, baseUrl, apiKey, model: env.STT_MODEL ?? defaultModel, language: env.VOICE_LANGUAGE, prompt: STT_VOCABULARY, ...(onAudio ? { onAudio } : {}) });
 }
 
 function buildTts(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[]): TextToSpeechService {

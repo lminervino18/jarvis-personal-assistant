@@ -21,6 +21,7 @@ import { defaultExec } from "./videos/video-qa.js";
 import { VideoStore } from "./videos/video-store.js";
 import { OpenAiCompatibleStt } from "./voice/openai-stt.js";
 import { createVoiceServices } from "./voice/providers.js";
+import { SPEND_FILE, SpendStore } from "./spend/spend-store.js";
 
 const Env = z.object({
   DATA_DIR: z.string().default("./data"),
@@ -46,7 +47,8 @@ const heartbeat = process.env.VIDEO_HEARTBEAT_FILE ?? "/tmp/video-heartbeat";
 const narrator = narratorFromEnv(process.env, join(dataDir, "videos", "cache", "tts"));
 if (!narrator) logger.error("video worker needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID; videos stay queued");
 
-const stt = createVoiceServices(process.env, { allowFixtures: false }).stt;
+const spend = new SpendStore(join(dataDir, SPEND_FILE), env.TIMEZONE);
+const stt = createVoiceServices(process.env, { allowFixtures: false, onSttAudio: (provider, seconds) => provider === "groq" && spend.recordGroqAudio(seconds) }).stt;
 const pipeline = narrator
   ? new VideoPipeline({
       db,
