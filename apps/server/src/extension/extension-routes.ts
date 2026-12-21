@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
 import { bearerToken } from "../devices/device-gateway.js";
 import type { DeviceScope, DeviceStore } from "../devices/device-store.js";
-import { AskInput, DriveInput, answerAboutPage, nextStep, type Complete } from "./browser-agent.js";
+import { AgentInput, nextStep, type Complete } from "./browser-agent.js";
 import { MAX_PART_BYTES, MeetingInput, Segment, type MeetingStore } from "./meeting-store.js";
 import { QuickSessions } from "./quick-sessions.js";
 import { transcribeAudioFile, type AudioFileTranscriber } from "../voice/audio-file-transcription.js";
@@ -152,27 +152,15 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     return { id: result.done.id, url: `${deps.publicOrigin}/extension/reuniones/${result.done.id}`, videoExpiresAt: result.done.videoExpiresAt };
   });
 
-  app.post("/api/extension/ask", { bodyLimit: 8 * 1024 * 1024, config: { rateLimit: { max: 40, timeWindow: "1 minute" } } }, async (request, reply) => {
+  app.post("/api/extension/agent", { bodyLimit: 8 * 1024 * 1024, config: { rateLimit: { max: 90, timeWindow: "1 minute" } } }, async (request, reply) => {
     if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
     if (!deps.complete) return reply.code(503).send({ error: "assistant_off" });
-    const body = AskInput.safeParse(request.body);
+    const body = AgentInput.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "bad_request" });
     try {
-      const answer = await answerAboutPage(deps.complete, body.data, sessions.recall(body.data.session), AbortSignal.timeout(MODEL_TIMEOUT_MS));
-      if (body.data.session) sessions.remember(body.data.session, body.data.question, answer);
-      return { answer };
-    } catch {
-      return reply.code(502).send({ error: "model_failed" });
-    }
-  });
-
-  app.post("/api/extension/drive", { bodyLimit: 8 * 1024 * 1024, config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (request, reply) => {
-    if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
-    if (!deps.complete) return reply.code(503).send({ error: "assistant_off" });
-    const body = DriveInput.safeParse(request.body);
-    if (!body.success) return reply.code(400).send({ error: "bad_request" });
-    try {
-      return await nextStep(deps.complete, body.data, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      const step = await nextStep(deps.complete, body.data, sessions.recall(body.data.session), AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      if (body.data.session && step.action.type === "done" && step.say) sessions.remember(body.data.session, body.data.goal, step.say);
+      return step;
     } catch {
       return reply.code(502).send({ error: "model_failed" });
     }

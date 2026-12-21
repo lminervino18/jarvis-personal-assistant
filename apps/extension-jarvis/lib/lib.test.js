@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fetchLatest, isNewer } from "./update.js";
-import { describeAction, isHttpUrl, pageText } from "./actions.js";
+import { describeAction, isHttpUrl, isRepeating, pageText } from "./actions.js";
+import { DEFAULT_POSITION, MAX_MESSAGES, emptyThread, placeWidget, positionFrom, shouldCapture, withMessage, withStatus } from "./chat.js";
 import { CoreAnimator, coreStyles, mixColor, palette, smoothLevel, targetLevel } from "./core.js";
 import { normalizeAddress, plainSpeech } from "./jarvis.js";
 
@@ -76,5 +77,57 @@ describe("manifest", () => {
   it("pins the extension id with a public key, so updating from another folder keeps the saved key and options", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
     expect(manifest.key).toMatch(/^[A-Za-z0-9+/=]{300,}$/);
+  });
+});
+
+describe("agent steps", () => {
+  it("describes the new actions and stops loops", () => {
+    expect(describeAction({ type: "open", url: "https://a.com" })).toBe("abrir en otra pestaña https://a.com");
+    expect(describeAction({ type: "switch", n: 1 })).toBe("pasar a la pestaña 1");
+    expect(describeAction({ type: "back" })).toBe("volver atrás");
+    const click = JSON.stringify({ type: "click", id: 1 });
+    expect(isRepeating([click, click])).toBe(false);
+    expect(isRepeating([click, click, click])).toBe(true);
+    expect(isRepeating([click, "x", click, click])).toBe(false);
+    const scroll = JSON.stringify({ type: "scroll", dy: 600 });
+    expect(isRepeating(Array(5).fill(scroll))).toBe(false);
+    expect(isRepeating(Array(6).fill(scroll))).toBe(true);
+    expect(isRepeating([])).toBe(false);
+  });
+});
+
+describe("chat widget", () => {
+  const view = { width: 1200, height: 800 };
+  const size = { width: 360, height: 460 };
+
+  it("keeps a short thread and its status", () => {
+    let thread = emptyThread();
+    for (let index = 0; index < MAX_MESSAGES + 5; index += 1) thread = withMessage(thread, "user", String(index), index);
+    expect(thread.messages).toHaveLength(MAX_MESSAGES);
+    expect(thread.messages[0].text).toBe("5");
+    expect(withStatus(thread, "working", "Buscando").status).toEqual({ phase: "working", label: "Buscando" });
+  });
+
+  it("remembers the place as a fraction of the window and keeps it on screen", () => {
+    const corner = placeWidget(DEFAULT_POSITION, view, size);
+    expect(corner).toEqual({ x: 1200 - 360 - 12, y: 800 - 460 - 12 });
+    expect(placeWidget({ fx: 0, fy: 0 }, view, size)).toEqual({ x: 12, y: 12 });
+    const dragged = positionFrom({ x: 300, y: 200 }, view, size);
+    expect(placeWidget(dragged, view, size)).toEqual({ x: 300, y: 200 });
+    const small = placeWidget(dragged, { width: 600, height: 500 }, size);
+    expect(small.x).toBeLessThanOrEqual(600 - 360 - 12);
+    expect(small.y).toBeLessThanOrEqual(500 - 460 - 12);
+    expect(positionFrom({ x: -50, y: 9000 }, view, size)).toEqual({ fx: 0, fy: 1 });
+  });
+
+  it("takes a screenshot only when it helps", () => {
+    const base = { step: 1, active: true, wantScreen: true, previousFailed: false, elements: 10 };
+    expect(shouldCapture({ ...base, step: 0 })).toBe(true);
+    expect(shouldCapture(base)).toBe(false);
+    expect(shouldCapture({ ...base, step: 3 })).toBe(true);
+    expect(shouldCapture({ ...base, previousFailed: true })).toBe(true);
+    expect(shouldCapture({ ...base, elements: 0 })).toBe(true);
+    expect(shouldCapture({ ...base, step: 0, active: false })).toBe(false);
+    expect(shouldCapture({ ...base, step: 0, wantScreen: false })).toBe(false);
   });
 });

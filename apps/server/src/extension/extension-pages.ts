@@ -93,13 +93,13 @@ export const INSTALL_TABS = [
 export type InstallTab = (typeof INSTALL_TABS)[number]["id"];
 
 function jarvisTab(hasFiles: boolean): string {
-  return `<p class="muted">Un panel de JARVIS sobre cualquier pestaña. Es solo para vos.</p>
+  return `<p class="muted">Un chat flotante de JARVIS que te acompaña en cualquier pestaña. Es solo para vos.</p>
 <div class="hero"><p style="margin:0 0 10px">Descargá el zip. Después creá su clave en la pestaña <a href="?tab=claves">Claves</a>.</p>${zipButton(hasFiles, "jarvis", "Descargar JARVIS")}</div>
 ${guideSteps(
   "JARVIS",
   "JARVIS",
   "tu <b>nombre</b>, la <b>Dirección</b> de JARVIS y la <b>Clave</b> de JARVIS (la creás en la pestaña Claves). Tocá «Probar».",
-  "<b>Usalo:</b> <code>Alt+J</code> abre el panel sobre cualquier pestaña (Ctrl+J no se puede: Chrome lo usa para las descargas; cambialo cuando quieras en <code>chrome://extensions/shortcuts</code> o en las Opciones de JARVIS). En páginas internas de Chrome, como la de extensiones, Chrome no deja que se abra. Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
+  "<b>Usalo:</b> <code>Alt+J</code> abre o cierra el chat flotante (Ctrl+J no se puede: Chrome lo usa para las descargas; cambialo cuando quieras en <code>chrome://extensions/shortcuts</code> o en las Opciones de JARVIS). En páginas internas de Chrome, como la de extensiones, Chrome no deja que se abra. Escribile o hablale en el mismo lugar: te contesta ahí, y si hay que hacer algo lo hace solo (busca, abre links y pestañas, toca botones, completa formularios) y lo ves: un cursor se mueve por la página, la pestaña brilla y queda en un grupo «JARVIS». Podés mover el chat (se acuerda dónde lo dejaste), achicarlo o seguir en otra pestaña mientras trabaja. Frena con el botón de enviar, que se vuelve «Frenar».",
 )}
 ${TROUBLESHOOTING}`;
 }
@@ -120,7 +120,7 @@ ${TROUBLESHOOTING}`;
 function keysTab(origin: string): string {
   return `<p class="muted">Cada extensión tiene su propia clave. Se muestra una sola vez: copiala y pegala en las Opciones de la extensión. Si creás otra, la anterior deja de servir.</p>
 <h2>Clave de JARVIS</h2>
-<p class="muted">Para la extensión JARVIS (el panel Alt+J).</p>
+<p class="muted">Para la extensión JARVIS (el chat Alt+J).</p>
 ${keyBlock("jarvis", origin)}
 <h2>Clave del Grabador de reuniones</h2>
 <p class="muted">Para que el Grabador guarde las reuniones en JARVIS. No sirve para hablar con JARVIS.</p>

@@ -1,10 +1,10 @@
 import { updateAvailable } from "./lib/update.js";
-import { MAX_STEPS, describeAction, isHttpUrl } from "./lib/actions.js";
+import { MAX_STEPS, describeAction, isHttpUrl, isRepeating } from "./lib/actions.js";
+import { emptyThread, shouldCapture, withMessage, withStatus } from "./lib/chat.js";
 import { plainSpeech } from "./lib/jarvis.js";
 import { jarvisTarget, loadSettings } from "./lib/settings.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const agents = new Map();
 const speakCache = new Map();
 const SESSION_IDLE_MS = 5 * 60_000;
 const SHOT_WIDTH = 1100;
@@ -67,8 +67,9 @@ async function jarvisFetch(path, init, off = "El asistente de JARVIS está apaga
   let response;
   try {
     response = await fetch(`${target.base}${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${target.token}` } });
-  } catch {
-    throw new Error("No pude hablar con JARVIS. ¿Tenés internet?");
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new Error("No pude hablar con JARVIS. ¿Tenés internet?", { cause: error });
   }
   if (response.status === 401) throw new Error("La clave de JARVIS ya no sirve. Creá otra en la página /extension de JARVIS.");
   if (response.status === 503) throw new Error(off);
@@ -79,8 +80,8 @@ async function jarvisFetch(path, init, off = "El asistente de JARVIS está apaga
   return response;
 }
 
-async function jarvis(path, body) {
-  const response = await jarvisFetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function jarvis(path, body, signal) {
+  const response = await jarvisFetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
   return response.json();
 }
 
@@ -97,29 +98,263 @@ async function shrink(dataUrl) {
   }
 }
 
-async function capture(tab) {
-  await chrome.tabs.sendMessage(tab.id, { type: "hide-panel" }).catch(() => undefined);
-  await sleep(120);
-  try {
-    return await shrink(await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 }));
-  } catch {
-    return undefined;
-  } finally {
-    await chrome.tabs.sendMessage(tab.id, { type: "show-panel" }).catch(() => undefined);
-  }
+
+const WIDGET_FILES = ["content/agent.js", "content/widget.js"];
+const GROUP_TITLE = "JARVIS";
+const PAGE_RETRIES = 6;
+let run = null;
+let threadWrites = Promise.resolve();
+
+function editThread(change) {
+  threadWrites = threadWrites
+    .then(async () => {
+      const { thread } = await chrome.storage.session.get("thread");
+      await chrome.storage.session.set({ thread: change(thread ?? emptyThread()) });
+    })
+    .catch(() => undefined);
+  return threadWrites;
 }
 
-async function ask(tab, { question, withScreen }) {
-  const page = await chrome.tabs.sendMessage(tab.id, { type: "page-info" });
-  const screenshot = withScreen ? await capture(tab) : undefined;
-  const { id } = await quickSession({ touch: true });
-  const { answer } = await jarvis("/api/extension/ask", { question, page, session: id, ...(screenshot ? { screenshot } : {}) });
-  return answer;
+const say = (role, text) => editThread((thread) => withMessage(thread, role, text));
+const status = (phase, label = "") => editThread((thread) => withStatus(thread, phase, label));
+const failure = (error) => (error instanceof Error ? error.message : "Algo falló.");
+
+async function widgetPrefs() {
+  const { widget } = await chrome.storage.local.get("widget");
+  return { voice: false, screen: true, talk: false, ...(widget?.prefs ?? {}) };
 }
 
 function forward(tabId, message) {
   if (tabId == null) return Promise.resolve();
   return chrome.tabs.sendMessage(tabId, message).catch(() => undefined);
+}
+
+async function waitForTab(tabId) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || tab.status === "complete") return;
+    await sleep(500);
+  }
+}
+
+async function inject(tabId) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: WIDGET_FILES });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readPage(tab, withText) {
+  const restricted = { url: tab.url ?? "", title: tab.title ?? "", text: "", selection: "", elements: [], restricted: true };
+  if (!isHttpUrl(tab.url ?? "")) return restricted;
+  let injected = false;
+  for (let attempt = 0; attempt < PAGE_RETRIES; attempt += 1) {
+    try {
+      return { ...(await chrome.tabs.sendMessage(tab.id, { type: "snapshot", withText })), restricted: false };
+    } catch {
+      if (!injected && attempt >= 2) {
+        injected = true;
+        if (!(await inject(tab.id))) return restricted;
+      }
+      await sleep(400);
+    }
+  }
+  return restricted;
+}
+
+async function capture(tab) {
+  try {
+    return await shrink(await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 }));
+  } catch {
+    return undefined;
+  }
+}
+
+async function mark(tabId, on, label) {
+  await forward(tabId, { type: "mark", on, label });
+}
+
+async function groupTab(current, tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.groupId !== chrome.tabs.TAB_GROUP_ID_NONE) return;
+    const known = current.groups.get(tab.windowId);
+    const groupId = await chrome.tabs.group(known ? { tabIds: [tabId], groupId: known } : { tabIds: [tabId], createProperties: { windowId: tab.windowId } });
+    current.groups.set(tab.windowId, groupId);
+    current.grouped.add(tabId);
+    if (!known) await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: "cyan", collapsed: false });
+  } catch {
+    return;
+  }
+}
+
+async function release(current) {
+  for (const tabId of current.tabs) await mark(tabId, false);
+  const grouped = [...current.grouped];
+  if (grouped.length) await chrome.tabs.ungroup(grouped).catch(() => undefined);
+}
+
+async function track(current, tabId) {
+  if (!current.tabs.includes(tabId)) current.tabs.push(tabId);
+  await groupTab(current, tabId);
+}
+
+function listTabs(current, tabs) {
+  return current.tabs.map((id, n) => {
+    const tab = tabs.get(id);
+    return { n, title: (tab?.title ?? "").slice(0, 200), url: (tab?.url ?? "").slice(0, 500), current: id === current.tab };
+  });
+}
+
+async function perform(current, action, label) {
+  if (action.type === "wait") {
+    await sleep(1500);
+    return "listo";
+  }
+  if (action.type === "goto") {
+    if (!isHttpUrl(action.url)) return "dirección no válida";
+    await chrome.tabs.update(current.tab, { url: action.url });
+    await sleep(700);
+    await waitForTab(current.tab);
+    return "abierta";
+  }
+  if (action.type === "open") {
+    if (!isHttpUrl(action.url)) return "dirección no válida";
+    if (current.tabs.length >= 20) return "ya hay demasiadas pestañas abiertas";
+    const tab = await chrome.tabs.create({ url: action.url, active: false, openerTabId: current.tab });
+    await track(current, tab.id);
+    current.tab = tab.id;
+    await sleep(500);
+    await waitForTab(tab.id);
+    return "abierta en otra pestaña";
+  }
+  if (action.type === "switch") {
+    const target = current.tabs[action.n];
+    if (target == null) return "esa pestaña no existe";
+    current.tab = target;
+    return "listo";
+  }
+  if (action.type === "back") {
+    await chrome.tabs.goBack(current.tab).catch(() => undefined);
+    await sleep(600);
+    await waitForTab(current.tab);
+    return "listo";
+  }
+  const result = await chrome.tabs.sendMessage(current.tab, { type: "perform", action, label }).catch(() => undefined);
+  await sleep(700);
+  await waitForTab(current.tab);
+  return result?.result ?? "no pude hacerlo en esa página";
+}
+
+async function finish(origin, text, { spoken }) {
+  await editThread((thread) => withStatus(withMessage({ ...thread, messages: thread.messages.filter((m) => m.role !== "step") }, "jarvis", text), "idle"));
+  const prefs = await widgetPrefs();
+  if (text && (spoken || prefs.voice)) {
+    await status("speaking", "Hablando");
+    try {
+      await speak(origin, text);
+    } catch {
+      await status("idle");
+    }
+  }
+}
+
+const clip = (text, max) => String(text ?? "").slice(0, max);
+
+async function endRun(current) {
+  await release(current);
+  if (run === current) run = null;
+  current.finish();
+}
+
+async function converse(origin, text, { spoken, screen }) {
+  while (run) {
+    if (!run.stop) {
+      run.notes.push(text);
+      await say("user", text);
+      return;
+    }
+    await run.finished;
+  }
+  let resolveRun;
+  const current = { tabs: [], tab: origin.id, groups: new Map(), grouped: new Set(), notes: [], stop: false, controller: new AbortController(), finished: new Promise((resolve) => (resolveRun = resolve)), finish: () => resolveRun() };
+  run = current;
+  const { id, fresh } = await quickSession({ touch: true });
+  const stored = (await chrome.storage.session.get("pending")).pending;
+  const goalBase = stored && !fresh ? `${stored.goal}\n\nLo que te pregunté: ${stored.question}\nLa respuesta de Lorenzo: ${text}` : text;
+  const ownerBase = stored && !fresh ? `${stored.owner ?? stored.goal}\n${text}` : text;
+  await chrome.storage.session.remove("pending");
+  if (fresh) await editThread((thread) => ({ ...emptyThread(), id, messages: [], status: thread.status }));
+  await editThread((thread) => ({ ...thread, id }));
+  await say("user", text);
+
+  await track(current, origin.id);
+  const steps = [];
+  const keys = [];
+  let lastUrl = null;
+  let failed = false;
+  let answer = null;
+  try {
+    for (let index = 0; index < MAX_STEPS && !current.stop; index += 1) {
+      const tab = await chrome.tabs.get(current.tab).catch(() => null);
+      if (!tab) {
+        current.tabs = current.tabs.filter((id) => id !== current.tab);
+        if (!current.tabs.length) throw new Error("Se cerró la pestaña donde estaba trabajando.");
+        current.tab = current.tabs[0];
+        continue;
+      }
+      await status("working", index === 0 ? "Mirando la página…" : "Pensando el próximo paso…");
+      await mark(tab.id, true);
+      const page = await readPage(tab, index === 0 || tab.url !== lastUrl);
+      lastUrl = tab.url;
+      const tabsById = new Map(await Promise.all(current.tabs.map(async (id) => [id, await chrome.tabs.get(id).catch(() => null)])));
+      const wanted = shouldCapture({ step: index, active: Boolean(tab.active), wantScreen: screen, previousFailed: failed, elements: page.elements.length });
+      const screenshot = wanted ? await capture(tab) : undefined;
+      const goal = current.notes.length ? `${goalBase}\n\nLorenzo agregó mientras trabajabas: ${current.notes.join(" / ")}` : goalBase;
+      const owner = current.notes.length ? `${ownerBase}\n${current.notes.join("\n")}` : ownerBase;
+      const reply = await jarvis("/api/extension/agent", { goal: clip(goal, 4000), owner: clip(owner, 4000), session: id, page: { ...page, url: clip(page.url, 2000), title: clip(page.title, 300) }, tabs: listTabs(current, tabsById), steps, ...(screenshot ? { screenshot } : {}) }, current.controller.signal);
+      if (current.stop) break;
+      const { action } = reply;
+      if (action.type === "done") {
+        answer = reply.say || "Listo.";
+        break;
+      }
+      if (action.type === "ask") {
+        await chrome.storage.session.set({ pending: { goal: clip(goalBase, 3000), owner: clip(ownerBase, 3000), question: clip(action.question, 500) } });
+        answer = action.question;
+        break;
+      }
+      const label = reply.say || describeAction(action);
+      await say("step", label);
+      await status("working", label);
+      const result = await perform(current, action, label);
+      failed = /no pude|ya no está|no existe|no válida|no escribo/.test(result);
+      steps.push({ say: clip(reply.say, 500), action: clip(describeAction(action), 400), result: clip(result, 300) });
+      keys.push(JSON.stringify(action));
+      if (isRepeating(keys)) {
+        answer = "Me quedé dando vueltas con lo mismo y frené. Decime cómo seguimos.";
+        break;
+      }
+    }
+    if (answer == null && !current.stop) answer = "Llegué al tope de pasos de seguridad. Decime si sigo.";
+  } catch (error) {
+    if (!current.stop) {
+      await endRun(current);
+      await editThread((thread) => withStatus({ ...thread, messages: thread.messages.filter((m) => m.role !== "step") }, "idle"));
+      await say("error", failure(error));
+      return;
+    }
+  }
+  await endRun(current);
+  await quickSession({ touch: true });
+  if (current.stop) {
+    await editThread((thread) => withStatus({ ...thread, messages: thread.messages.filter((m) => m.role !== "step") }, "idle"));
+    await say("jarvis", "Frenado.");
+    return;
+  }
+  await finish(origin.id, answer, { spoken });
 }
 
 async function voiceStart(tabId) {
@@ -178,99 +413,55 @@ async function stopSound({ recording }) {
   return { ok: true };
 }
 
-function emit(tabId, event) {
-  return forward(tabId, { type: "agent-event", event });
+
+async function startNew() {
+  if (run) {
+    run.stop = true;
+    run.controller.abort();
+  }
+  await chrome.storage.session.remove(["pending", "quick"]);
+  await stopSound({ recording: true });
+  await chrome.storage.session.set({ thread: emptyThread() });
 }
 
-async function waitForTab(tabId) {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status === "complete") return;
-    await sleep(500);
-  }
-}
-
-async function snapshot(tabId) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    try {
-      return await chrome.tabs.sendMessage(tabId, { type: "snapshot" });
-    } catch {
-      await sleep(500);
-    }
-  }
-  throw new Error("No pude leer esta página.");
-}
-
-async function perform(tabId, action) {
-  if (action.type === "goto") {
-    if (!isHttpUrl(action.url)) return "dirección no válida";
-    await chrome.tabs.update(tabId, { url: action.url });
-    await sleep(800);
-    await waitForTab(tabId);
-    return "abierta";
-  }
-  if (action.type === "wait") {
-    await sleep(1500);
-    return "listo";
-  }
-  const result = await chrome.tabs.sendMessage(tabId, { type: "perform", action });
-  await sleep(900);
-  await waitForTab(tabId);
-  return result?.result ?? "hecho";
-}
-
-async function drive(tab, goal) {
-  if (agents.has(tab.id)) return emit(tab.id, { kind: "error", text: "Ya estoy haciendo algo en esta pestaña. Frenalo antes." });
-  const state = { stop: false };
-  agents.set(tab.id, state);
-  const steps = [];
+async function greet(tab) {
+  const prefs = await widgetPrefs();
+  const { thread } = await chrome.storage.session.get("thread");
+  if (!prefs.voice || thread?.messages?.length || !jarvisTarget(await loadSettings())) return;
+  const { selfName } = await loadSettings();
+  const text = selfName ? `Hola, ${selfName}. ¿Qué necesitás?` : "Hola. ¿Qué necesitás?";
   try {
-    for (let index = 0; index < MAX_STEPS && !state.stop; index += 1) {
-      const page = await snapshot(tab.id);
-      const screenshot = await capture(tab);
-      const { say, action } = await jarvis("/api/extension/drive", { goal, page, steps, ...(screenshot ? { screenshot } : {}) });
-      if (state.stop) break;
-      if (action.type === "done") return emit(tab.id, { kind: "done", text: say });
-      if (action.type === "ask") return emit(tab.id, { kind: "ask", text: action.question, say, goal });
-      await emit(tab.id, { kind: "step", text: say || describeAction(action) });
-      const result = await perform(tab.id, action);
-      steps.push({ say, action: describeAction(action), result });
-    }
-    return emit(tab.id, { kind: state.stop ? "stopped" : "limit", text: state.stop ? "Frenado." : "Llegué al límite de pasos. Decime si sigo." });
-  } catch (error) {
-    return emit(tab.id, { kind: "error", text: error instanceof Error ? error.message : "Algo falló." });
-  } finally {
-    agents.delete(tab.id);
+    await speak(tab.id, text);
+  } catch {
+    return;
   }
 }
 
 async function onMessage(message, sender) {
   const tabId = sender.tab?.id;
   switch (message.type) {
-    case "panel-opened": {
-      const settings = await loadSettings();
-      const { fresh } = await quickSession({ touch: false });
-      return { fresh, name: settings.selfName, ready: Boolean(jarvisTarget(settings)) };
-    }
     case "update":
       return { update: await updateAvailable("jarvis") };
-    case "new-session":
-      await chrome.storage.session.set({ quick: { id: crypto.randomUUID(), at: Date.now() } });
+    case "chat-send": {
+      const text = String(message.text ?? "").trim().slice(0, 3000);
+      if (!text || !sender.tab) return { ok: true };
+      void converse(sender.tab, text, { spoken: Boolean(message.spoken), screen: message.screen !== false }).catch((error) => say("error", failure(error)));
       return { ok: true };
-    case "jarvis-ready":
-      return { ready: Boolean(jarvisTarget(await loadSettings())) };
-    case "ask":
-      try {
-        return { answer: await ask(sender.tab, message) };
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : "Algo falló." };
+    }
+    case "chat-error":
+      await say("error", String(message.text ?? "Algo falló.").slice(0, 300));
+      await status("idle");
+      return { ok: true };
+    case "chat-stop":
+      if (run) {
+        run.stop = true;
+        run.controller.abort();
       }
-    case "agent-start":
-      void drive(sender.tab, message.goal);
+      await stopSound({ recording: false });
+      await status("idle");
       return { ok: true };
-    case "agent-stop":
-      if (agents.has(tabId)) agents.get(tabId).stop = true;
-      else await emit(tabId, { kind: "stopped", text: "Frenado." });
+    case "chat-new":
+      await startNew();
       return { ok: true };
     case "voice-start":
       return voiceStart(tabId);
@@ -278,14 +469,10 @@ async function onMessage(message, sender) {
       return voiceStop();
     case "voice-cancel":
       return stopSound({ recording: true });
-    case "speak":
-      try {
-        return await speak(tabId, message.text);
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : "Algo falló." };
-      }
     case "play-stop":
-      return stopSound({ recording: false });
+      await stopSound({ recording: false });
+      if ((await chrome.storage.session.get("thread")).thread?.status.phase === "speaking") await status("idle");
+      return { ok: true };
     case "voice-level": {
       const tabs = await tabsInUse();
       await forward(message.source === "input" ? tabs.voice : tabs.play, message);
@@ -297,6 +484,7 @@ async function onMessage(message, sender) {
     case "play-ended": {
       const tabs = await tabsInUse();
       await useTab("play", null);
+      if ((await chrome.storage.session.get("thread")).thread?.status.phase === "speaking") await status("idle");
       await forward(tabs.play, { type: "play-ended" });
       await closeOffscreenIfIdle();
       return undefined;
@@ -308,24 +496,22 @@ async function onMessage(message, sender) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.target === "offscreen") return false;
-  onMessage(message, sender).then(sendResponse, (error) => sendResponse({ error: error instanceof Error ? error.message : "Algo falló." }));
+  onMessage(message, sender).then(sendResponse, (error) => sendResponse({ error: failure(error) }));
   return true;
 });
 
-const INJECT_WAIT_MS = 150;
-const INJECT_TRIES = 12;
 const REFUSAL_MS = 4000;
 
-async function reachPanel(tabId) {
+async function reachWidget(tabId) {
   try {
-    await chrome.tabs.sendMessage(tabId, { type: "toggle-panel" });
+    await chrome.tabs.sendMessage(tabId, { type: "widget-ping" });
     return true;
   } catch {
     return false;
   }
 }
 
-async function refusePanel(tabId) {
+async function refuseWidget(tabId) {
   await chrome.action.setBadgeBackgroundColor({ tabId, color: "#c0392b" });
   await chrome.action.setBadgeText({ tabId, text: "!" });
   await chrome.action.setTitle({ tabId, title: "JARVIS no puede abrirse en esta página: Chrome no deja a las extensiones entrar acá (probá en otra pestaña)." });
@@ -335,28 +521,46 @@ async function refusePanel(tabId) {
   }, REFUSAL_MS);
 }
 
-async function togglePanel(tab) {
-  if (!tab?.id) return;
-  if (await reachPanel(tab.id)) return;
-  try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/panel.js"] });
-  } catch {
-    await refusePanel(tab.id);
-    return;
+async function reachable(tabId) {
+  if (await reachWidget(tabId)) return true;
+  if (!(await inject(tabId))) return false;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await sleep(150);
+    if (await reachWidget(tabId)) return true;
   }
-  for (let attempt = 0; attempt < INJECT_TRIES; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, INJECT_WAIT_MS));
-    if (await reachPanel(tab.id)) return;
-  }
-  await refusePanel(tab.id);
+  return false;
 }
 
-chrome.action.onClicked.addListener(togglePanel);
+async function toggleWidget(tab) {
+  if (!tab?.id) return;
+  const { widget } = await chrome.storage.local.get("widget");
+  if (widget?.open) {
+    await chrome.storage.local.set({ widget: { ...widget, open: false } });
+    return;
+  }
+  if (!(await reachable(tab.id))) {
+    await refuseWidget(tab.id);
+    return;
+  }
+  await chrome.storage.local.set({ widget: { ...(widget ?? {}), open: true, min: false } });
+  await greet(tab);
+}
+
+chrome.action.onClicked.addListener(toggleWidget);
 
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command !== "toggle-panel") return;
   const [active] = tab?.id ? [tab] : await chrome.tabs.query({ active: true, currentWindow: true });
-  await togglePanel(active);
+  await toggleWidget(active);
+});
+
+chrome.tabs.onCreated.addListener((tab) => {
+  if (run && tab.openerTabId != null && run.tabs.includes(tab.openerTabId) && run.tabs.length < 20) void track(run, tab.id);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (run) run.tabs = run.tabs.filter((id) => id !== tabId);
+  void releaseTab(tabId);
 });
 
 async function releaseTab(tabId) {
@@ -364,7 +568,8 @@ async function releaseTab(tabId) {
   if (tabs.voice === tabId || tabs.play === tabId) await stopSound({ recording: tabs.voice === tabId });
 }
 
-chrome.tabs.onRemoved.addListener((tabId) => void releaseTab(tabId));
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.status === "loading") void releaseTab(tabId);
 });
+
+chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" }).catch(() => undefined);

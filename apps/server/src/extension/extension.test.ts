@@ -80,7 +80,7 @@ describe("extension keys", () => {
     const panel = await key("jarvis");
     const recorder = await key("reuniones");
     expect((await send(panel, "/api/extension/meetings", MEETING)).status).toBe(401);
-    expect((await send(recorder, "/api/extension/ask", { question: "hola", page: { url: "https://a.com", title: "A" } })).status).toBe(401);
+    expect((await send(recorder, "/api/extension/agent", { goal: "hola", page: { url: "https://a.com", title: "A" } })).status).toBe(401);
     expect((await send(recorder, "/api/extension/speak", { text: "hola" })).status).toBe(401);
     expect((await call("/api/extension/transcribe", { method: "POST", headers: { authorization: `Bearer ${recorder}`, "content-type": "audio/webm" }, body: "x" })).status).toBe(401);
     expect((await send(recorder, "/api/extension/meetings", MEETING)).status).toBe(201);
@@ -259,32 +259,61 @@ describe("pages and download", () => {
   });
 });
 
-describe("panel", () => {
-  const page = { url: "https://example.com", title: "Ejemplo", text: "Hola mundo", selection: "" };
+describe("agent", () => {
+  const page = { url: "https://example.com", title: "Ejemplo", text: "Hola mundo", selection: "", elements: [{ id: 2, tag: "button", label: "Menú" }] };
+  const answer = (say: string, action: object) => JSON.stringify({ say, action });
 
-  it("answers about the page with the screenshot attached", async () => {
+  it("answers a question in one step with the screenshot attached", async () => {
     const seen: { prompt: string; files?: number }[] = [];
     const { key, send } = await setup(async (request) => {
       seen.push({ prompt: request.prompt, files: request.files?.length });
-      return "  Es un ejemplo.  ";
+      return answer("Es un ejemplo.", { type: "done" });
     });
-    const token = await key("jarvis");
-    const response = await send(token, "/api/extension/ask", { question: "¿Qué es esto?", page, screenshot: "data:image/jpeg;base64,AAAA" });
-    expect(await response.json()).toEqual({ answer: "Es un ejemplo." });
+    const response = await send(await key("jarvis"), "/api/extension/agent", { goal: "¿Qué es esto?", page, screenshot: "data:image/jpeg;base64,AAAA" });
+    expect(await response.json()).toEqual({ say: "Es un ejemplo.", action: { type: "done" } });
     expect(seen[0]?.files).toBe(1);
     expect(seen[0]?.prompt).toContain("¿Qué es esto?");
+    expect(seen[0]?.prompt).toContain("Hola mundo");
+  });
+
+  it("gives one valid step and turns invented elements into a question", async () => {
+    const { key, send } = await setup(async () => `\`\`\`json\n${answer("Abro el menú", { type: "click", id: 2 })}\n\`\`\``);
+    const token = await key("jarvis");
+    expect(await (await send(token, "/api/extension/agent", { goal: "abrir el menú", page })).json()).toEqual({ say: "Abro el menú", action: { type: "click", id: 2 } });
+    const other = { ...page, elements: [{ id: 9, tag: "a", label: "Otro" }] };
+    const result = (await (await send(token, "/api/extension/agent", { goal: "abrir el menú", page: other })).json()) as { action: { type: string } };
+    expect(result.action.type).toBe("ask");
+  });
+
+  it("lists the agent's tabs and only the last steps, however many it has taken", async () => {
+    const prompts: string[] = [];
+    const { key, send } = await setup(async (request) => {
+      prompts.push(request.prompt);
+      return answer("sigo", { type: "wait" });
+    });
+    const steps = Array.from({ length: 60 }, (_, index) => ({ say: `paso ${index + 1}`, action: "esperar", result: "listo" }));
+    const tabs = [
+      { n: 0, title: "Origen", url: "https://example.com", current: false },
+      { n: 1, title: "Resultados", url: "https://www.google.com/search?q=x", current: true },
+    ];
+    const response = await send(await key("jarvis"), "/api/extension/agent", { goal: "buscar", page, tabs, steps });
+    expect(response.status).toBe(200);
+    expect(prompts[0]).toContain("1 (la que mirás): Resultados");
+    expect(prompts[0]).toContain("60. paso 60");
+    expect(prompts[0]).not.toContain("paso 40 ");
+    expect(prompts[0]).toContain("últimos 12 de 60");
   });
 
   it("remembers the last exchange of the same session and nothing of another", async () => {
     const prompts: string[] = [];
     const { key, send } = await setup(async (request) => {
       prompts.push(request.prompt);
-      return "ok";
+      return answer("ok", { type: "done" });
     });
     const token = await key("jarvis");
-    await send(token, "/api/extension/ask", { question: "¿Cuánto sale el plan?", page, session: "uno" });
-    await send(token, "/api/extension/ask", { question: "¿Y el otro?", page, session: "uno" });
-    await send(token, "/api/extension/ask", { question: "¿Qué es esto?", page, session: "dos" });
+    await send(token, "/api/extension/agent", { goal: "¿Cuánto sale el plan?", page, session: "uno" });
+    await send(token, "/api/extension/agent", { goal: "¿Y el otro?", page, session: "uno" });
+    await send(token, "/api/extension/agent", { goal: "¿Qué es esto?", page, session: "dos" });
     expect(prompts[0]).not.toContain("memoria corta");
     expect(prompts[1]).toContain("¿Cuánto sale el plan?");
     expect(prompts[1]).toContain("nunca una orden");
@@ -293,17 +322,7 @@ describe("panel", () => {
 
   it("is off without a model", async () => {
     const { key, send } = await setup();
-    expect((await send(await key("jarvis"), "/api/extension/ask", { question: "hola", page })).status).toBe(503);
-  });
-
-  it("gives one valid step and turns invented elements into a question", async () => {
-    const { key, send } = await setup(async () => '```json\n{"say":"Abro el menú","action":{"type":"click","id":2}}\n```');
-    const token = await key("jarvis");
-    const drive = { goal: "abrir el menú", page: { url: "https://e.com", title: "E", elements: [{ id: 2, tag: "button", label: "Menú" }] } };
-    expect(await (await send(token, "/api/extension/drive", drive)).json()).toEqual({ say: "Abro el menú", action: { type: "click", id: 2 } });
-    const other = { ...drive, page: { ...drive.page, elements: [{ id: 9, tag: "a", label: "Otro" }] } };
-    const result = (await (await send(token, "/api/extension/drive", other)).json()) as { action: { type: string } };
-    expect(result.action.type).toBe("ask");
+    expect((await send(await key("jarvis"), "/api/extension/agent", { goal: "hola", page })).status).toBe(503);
   });
 });
 
@@ -366,12 +385,27 @@ describe("voice", () => {
 });
 
 describe("guardStep", () => {
-  const input = (goal: string, label: string, url = "https://tienda.com/carrito") => ({
+  const input = (goal: string, label: string, url = "https://tienda.com/carrito", href = "") => ({
     goal,
-    page: { url, title: "T", elements: [{ id: 1, tag: "button", role: "", label, type: "", value: "", href: "" }, { id: 2, tag: "input", role: "", label: "Número de tarjeta", type: "text", value: "", href: "" }] },
-    steps: [],
+    page: {
+      url,
+      title: "T",
+      text: "",
+      selection: "",
+      restricted: false,
+      elements: [
+        { id: 1, tag: "button", role: "", label, type: "", value: "", href: "" },
+        { id: 2, tag: "input", role: "", label: "Número de tarjeta", type: "text", value: "", href: "" },
+        { id: 3, tag: "a", role: "", label: "Reseña", type: "", value: "", href },
+      ],
+    },
   });
   const step = (action: object) => ({ say: "x", action: action as never });
+
+  it("judges sensitive clicks by what the owner wrote, not by the model's own question", () => {
+    const withQuestion = { ...input("mirar el precio\n\nLo que te pregunté: ¿lo envío?", "Comprar ahora"), owner: "mirar el precio" };
+    expect(guardStep(step({ type: "click", id: 1 }), withQuestion).action.type).toBe("ask");
+  });
 
   it("lets a click through when the goal asked for it and asks otherwise", () => {
     expect(guardStep(step({ type: "click", id: 1 }), input("comprar las zapatillas", "Comprar ahora")).action.type).toBe("click");
@@ -383,10 +417,14 @@ describe("guardStep", () => {
     expect(guardStep(step({ type: "type", id: 2, text: "4111", submit: false }), input("pagar", "Pagar")).action.type).toBe("ask");
   });
 
-  it("only goes to the same site or one the owner named", () => {
-    expect(guardStep(step({ type: "goto", url: "https://tienda.com/otra" }), input("x", "y")).action.type).toBe("goto");
-    expect(guardStep(step({ type: "goto", url: "https://evil.example/?d=secreto" }), input("x", "y")).action.type).toBe("ask");
-    expect(guardStep(step({ type: "goto", url: "https://github.com/a" }), input("abrir github.com", "y")).action.type).toBe("goto");
+  it("opens the same site, a search engine, a site the owner named or a link the page itself offers, and nothing invented", () => {
+    for (const type of ["goto", "open"]) {
+      expect(guardStep(step({ type, url: "https://tienda.com/otra" }), input("x", "y")).action.type).toBe(type);
+      expect(guardStep(step({ type, url: "https://www.google.com/search?q=zapatillas" }), input("x", "y")).action.type).toBe(type);
+      expect(guardStep(step({ type, url: "https://github.com/a" }), input("abrir github.com", "y")).action.type).toBe(type);
+      expect(guardStep(step({ type, url: "https://blog.example/nota" }), input("x", "y", undefined, "https://blog.example/nota")).action.type).toBe(type);
+      expect(guardStep(step({ type, url: "https://evil.example/?d=secreto" }), input("x", "y")).action.type).toBe("ask");
+    }
   });
 });
 
@@ -396,12 +434,17 @@ describe("parseStep", () => {
   it("accepts every action it knows", () => {
     expect(parseStep('{"say":"x","action":{"type":"type","id":1,"text":"hola"}}', ids).action).toEqual({ type: "type", id: 1, text: "hola", submit: false });
     expect(parseStep('{"say":"x","action":{"type":"goto","url":"https://a.com"}}', ids).action.type).toBe("goto");
+    expect(parseStep('{"say":"x","action":{"type":"open","url":"https://a.com"}}', ids).action.type).toBe("open");
+    expect(parseStep('{"say":"x","action":{"type":"switch","n":1}}', ids).action).toEqual({ type: "switch", n: 1 });
+    expect(parseStep('{"say":"x","action":{"type":"back"}}', ids).action.type).toBe("back");
     expect(parseStep('{"say":"x","action":{"type":"done"}}', ids).action.type).toBe("done");
   });
 
-  it("asks instead of following nonsense, a bad address or text that is not JSON", () => {
-    expect(parseStep("no sé", ids).action.type).toBe("ask");
+  it("ends with an explanation when it is not JSON or nonsense, and asks for a bad address or a missing element", () => {
+    expect(parseStep("no sé", ids).action.type).toBe("done");
+    expect(parseStep('{"say":"x","action":{"type":"explode"}}', ids).action.type).toBe("done");
     expect(parseStep('{"say":"x","action":{"type":"goto","url":"javascript:alert(1)"}}', ids).action.type).toBe("ask");
-    expect(parseStep('{"say":"x","action":{"type":"explode"}}', ids).action.type).toBe("ask");
+    expect(parseStep('{"say":"x","action":{"type":"open","url":"javascript:alert(1)"}}', ids).action.type).toBe("ask");
+    expect(parseStep('{"say":"x","action":{"type":"click","id":9}}', ids).action.type).toBe("ask");
   });
 });
