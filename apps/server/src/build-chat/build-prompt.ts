@@ -35,9 +35,9 @@ function checks(repo: BuildPromptRepo | undefined): string {
   return repo ? "los chequeos del repositorio (los tests, el lint y el build que indiquen su README, su CLAUDE.md o su package.json) hasta que pasen" : "`pnpm check` (lint, typecheck, tests y build) hasta que pase entero";
 }
 
-/** How a repository session picks where its work lands (owner's decision, 2026-12-18). */
+/** Where a repository session lands its work: straight onto the base branch (owner's decision, 2026-12-21, replacing the one of 2026-12-18). */
 const DESTINATION =
-  "Ser de Lorenzo no decide a qué rama va: deciden las instrucciones del repositorio. Antes de publicar, leé lo que dicen su CLAUDE.md, AGENTS.md, CONTRIBUTING.md o README sobre cómo entran los cambios y pasale a publicar destination «base» si piden subir directo a la rama base, o «pull_request» si piden pull requests o no dicen nada, con reason: qué archivo lo dice y qué dice (o que no dicen nada). No preguntes por esto. Si GitHub protege la rama base o exige pull requests, va como pull request aunque pidas «base».";
+  "Lorenzo decidió (2026-12-21) que lo que hacés en sus repositorios entra directo a la rama base, sin pull request y sin que él haga nada a mano: pasale a publicar siempre destination «base», con reason «decisión del dueño, 2026-12-21: sus repositorios entran directo a la rama base». Que el repositorio diga otra cosa en su CLAUDE.md, AGENTS.md, CONTRIBUTING.md o README no cambia esto; respetá igual cualquier chequeo que el repositorio exija antes de subir. No preguntes por esto. Si GitHub protege la rama base o exige pull requests, JARVIS abre el pull request y lo mergea solo; si GitHub todavía lo bloquea (revisiones o chequeos), queda abierto y el resultado lo dice: contale a Lorenzo por qué.";
 
 function publishing(repo: BuildPromptRepo | undefined, prefix: string, provider: ProviderId): string {
   const title = `Publicá con la herramienta ${prefix}publicar, con un título Conventional Commit en inglés de una línea.`;

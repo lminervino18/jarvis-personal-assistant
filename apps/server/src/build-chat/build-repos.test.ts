@@ -190,7 +190,7 @@ describe("Construir sessions on the owner's repositories", () => {
 
     const prompt = String((env.turns[0]!.options.systemPrompt as { append: string }).append);
     expect(prompt).toContain("repositorio de GitHub owner/app");
-    expect(prompt).toContain("Ser de Lorenzo no decide a qué rama va");
+    expect(prompt).toContain("destination «base», con reason");
     expect(prompt).toContain(`en la rama ${sessionBranch(id)} y abre un pull request contra main de owner/app`);
     expect(prompt).not.toContain("El servidor y el chat de JARVIS");
     expect(env.chats.session(id).messages().at(-1)?.text).toBe("El README tiene el nombre del proyecto.");
