@@ -219,7 +219,7 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(files.filter((file) => leaks(readFileSync(file, "latin1")))).toEqual([]);
   });
 
-  it("publishes onto the base branch when the repository's instructions ask for it, through the task shipper, never the JARVIS publisher, and moves onto what it shipped", async () => {
+  it("publishes onto the base branch by default through the task shipper, never the JARVIS publisher, and moves onto what it shipped", async () => {
     const env = world();
     const origin = env.origin("owner/app");
     const id = await env.open("owner/app");
@@ -228,11 +228,10 @@ describe("Construir sessions on the owner's repositories", () => {
     const worktree = env.chats.get(id)!.worktree!;
     writeFileSync(join(worktree, "feature.ts"), "export const answer = 42;\n");
 
-    const reason = "CLAUDE.md: «los cambios van directo a main»";
-    expect(await env.session(id).ship({ commitTitle: "feat: add the answer", summary: "Agrega la respuesta.", destination: "base", reason })).toContain("Listo: lo mandé a publicar en owner/app");
+    expect(await env.session(id).ship({ commitTitle: "feat: add the answer", summary: "Agrega la respuesta." })).toContain("Listo: lo mandé a publicar en owner/app");
     const task = env.tasks.require(env.chats.session(id).state().shipTaskId!);
     expect(task).toMatchObject({ status: "ready", project: "gh-owner-app", source: "build-chat", target: { kind: "github", repo: "owner/app", base: "main", branch: sessionBranch(id) } });
-    expect(task.report?.destination).toEqual({ to: "base", reason });
+    expect(task.report?.destination).toEqual({ to: "base", reason: expect.stringContaining("2026-12-21") });
 
     const publication = await env.publish(id);
     expect(publication).toMatchObject({ kind: "main", status: "published" });
@@ -247,7 +246,7 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(git(worktree, "status", "--porcelain")).toBe("");
   });
 
-  it("publishes as one pull request per session when the repository says nothing, even on the owner's own, and every publication adds to it without rewriting it", async () => {
+  it("publishes as one pull request per session when pull_request is requested, and every publication adds to it without rewriting it", async () => {
     const env = world();
     const origin = env.origin("owner/app");
     const id = await env.open("owner/app");
@@ -259,8 +258,8 @@ describe("Construir sessions on the owner's repositories", () => {
     const worktree = env.chats.get(id)!.worktree!;
 
     writeFileSync(join(worktree, "one.ts"), "export const one = 1;\n");
-    await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno." });
-    expect(env.tasks.require(env.chats.session(id).state().shipTaskId!).report?.destination).toEqual({ to: "pull_request", reason: expect.stringContaining("no dicen") });
+    await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno.", destination: "pull_request", reason: "Pedido explícito como PR" });
+    expect(env.tasks.require(env.chats.session(id).state().shipTaskId!).report?.destination).toEqual({ to: "pull_request", reason: "Pedido explícito como PR" });
     const first = await env.publish(id);
     expect(first).toMatchObject({ kind: "pr", status: "published", url: "https://github.com/owner/app/pull/1" });
     expect(env.pulls).toEqual([{ repo: "owner/app", head: sessionBranch(id), base: "main" }]);
@@ -269,7 +268,7 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(env.turns.at(-1)?.prompt).toContain("el pull request contra main de owner/app está al día (https://github.com/owner/app/pull/1)");
 
     writeFileSync(join(worktree, "two.ts"), "export const two = 2;\n");
-    expect(await env.session(id).ship({ commitTitle: "feat: add two", summary: "Dos." })).toContain("Listo:");
+    expect(await env.session(id).ship({ commitTitle: "feat: add two", summary: "Dos.", destination: "pull_request", reason: "Sigue en el PR" })).toContain("Listo:");
     expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
     expect(env.pulls).toHaveLength(1);
     expect(git(origin, "ls-tree", "--name-only", sessionBranch(id)).split("\n").sort()).toEqual(["README.md", "one.ts", "two.ts"]);
@@ -301,8 +300,8 @@ describe("Construir sessions on the owner's repositories", () => {
     expect(summary?.text).toBe("2 archivos cambiados en esta sesión");
     expect(summary?.tool?.files?.sort()).toEqual(["one.ts", "pnpm-lock.yaml"]);
     await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno." });
-    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
-    expect(git(origin, "ls-tree", "--name-only", sessionBranch(id)).split("\n").sort()).toEqual(["README.md", "one.ts", "pnpm-lock.yaml"]);
+    expect(await env.publish(id)).toMatchObject({ kind: "main", status: "published" });
+    expect(git(origin, "ls-tree", "--name-only", "main").split("\n").sort()).toEqual(["README.md", "one.ts", "pnpm-lock.yaml"]);
   });
 
   it("puts its work on top when the base branch moved, keeps conflicts marked and refuses to publish them", async () => {
@@ -476,7 +475,7 @@ describe("Construir opening another repository from a JARVIS session", () => {
     expect(filesUnder(env.workRoot).filter((file) => leaks(readFileSync(file, "latin1")))).toEqual([]);
   });
 
-  it("publishes the opened repository through the task shipper as a pull request, or onto its base when its instructions say so, and never through the JARVIS publisher", async () => {
+  it("publishes the opened repository onto its base branch by default, or as a pull request when asked, and never through the JARVIS publisher", async () => {
     const env = world();
     const origin = env.origin("owner/app");
     const id = await env.jarvis();
@@ -487,20 +486,18 @@ describe("Construir opening another repository from a JARVIS session", () => {
     expect(await env.session(id).ship({ commitTitle: "feat: add one", summary: "Uno.", repositorio: "owner/app" })).toContain("Listo: lo mandé a publicar en owner/app");
     const task = env.tasks.require(env.chats.session(id).state().shipTaskId!);
     expect(task).toMatchObject({ status: "ready", project: "gh-owner-app", kind: "internal", target: { kind: "github", repo: "owner/app", base: "main", branch: sessionBranch(id) } });
-    expect(task.report?.destination).toEqual({ to: "pull_request", reason: expect.stringContaining("no dicen") });
-    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
-    expect(env.pulls).toEqual([{ repo: "owner/app", head: sessionBranch(id), base: "main" }]);
-    expect(git(origin, "log", "-1", "--format=%s", "main")).toBe("init");
+    expect(task.report?.destination).toEqual({ to: "base", reason: expect.stringContaining("2026-12-21") });
+    expect(await env.publish(id)).toMatchObject({ kind: "main", status: "published" });
+    expect(git(origin, "log", "-1", "--format=%an|%s", "main")).toBe("owner|feat: add one");
+    expect(git(origin, "show", "main:one.ts")).toBe("export const one = 1;");
     await env.manager.tick();
-    expect(env.turns.at(-1)?.prompt).toContain("el pull request contra main de owner/app está al día");
+    expect(env.turns.at(-1)?.prompt).toContain("ya está en la rama main de owner/app");
     expect(env.chats.session(id).state().resetNeeded).toBe(false);
 
     writeFileSync(join(place, "two.ts"), "export const two = 2;\n");
-    const reason = "CLAUDE.md: «los cambios van directo a main»";
-    await env.session(id).ship({ commitTitle: "feat: add two", summary: "Dos.", repositorio: "owner/app", destination: "base", reason });
-    expect(await env.publish(id)).toMatchObject({ kind: "main", status: "published" });
-    expect(git(origin, "log", "-1", "--format=%an|%s", "main")).toBe("owner|feat: add two");
-    expect(git(origin, "show", "main:two.ts")).toBe("export const two = 2;");
+    await env.session(id).ship({ commitTitle: "feat: add two", summary: "Dos.", repositorio: "owner/app", destination: "pull_request", reason: "Pedido como PR" });
+    expect(await env.publish(id)).toMatchObject({ kind: "pr", status: "published" });
+    expect(env.pulls).toEqual([{ repo: "owner/app", head: sessionBranch(id), base: "main" }]);
     expect(env.spool.submit).not.toHaveBeenCalled();
   });
 

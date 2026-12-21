@@ -1,3 +1,4 @@
+import { SECRET_ASKED, SECRET_DESCRIPTION, SecretInput, secretMetaFromInput, type SecretMeta } from "./secret-slots.js";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -106,7 +107,7 @@ const OtherRepo = z.string().min(3).max(200);
 const PublishInput = z.object({ commitTitle: z.string().max(100), summary: z.string().max(2000), destination: Destination.optional(), reason: z.string().max(400).optional() });
 /** What `publicar` takes; `repositorio` (Claude only) publishes another repository the session opened. */
 type ShipInput = z.infer<typeof PublishInput> & { repositorio?: string };
-const NO_INSTRUCTIONS = "Las instrucciones del repositorio no dicen cómo entran los cambios.";
+const OWNER_BASE_REASON = "Decisión del dueño (2026-12-21): desde Construir sus repositorios entran directo a la rama base.";
 const AskInput = z.object({
   pregunta: z.string().min(1).max(600).describe("La pregunta, corta y en palabras para Lorenzo"),
   opciones: z.array(z.string().min(1).max(120)).min(2).max(4).describe("De 2 a 4 respuestas posibles, cada una de pocas palabras"),
@@ -781,6 +782,14 @@ export class BuildSession {
         return codexText(this.ask(parsed.data.pregunta, parsed.data.opciones, parsed.data.varias));
       },
     };
+    const secret: AgentDynamicTool = {
+      name: "secreto", description: SECRET_DESCRIPTION, inputSchema: jsonSchemaOf(SecretInput),
+      invoke: async (raw) => {
+        const parsed = SecretInput.safeParse(raw);
+        if (!parsed.success) return codexText("Pedido de secreto inválido: el destino tiene que ser azure-token, vercel-token, vultr-key o cloudflare-token.", false);
+        return codexText(this.askSecret(parsed.data.destino, parsed.data.motivo, secretMetaFromInput(parsed.data)));
+      },
+    };
     const name: AgentDynamicTool = {
       name: "nombre", description: NAME_DESCRIPTION, inputSchema: jsonSchemaOf(NameInput),
       invoke: async (raw) => {
@@ -813,7 +822,7 @@ export class BuildSession {
     const previous = this.deps.store.state().sessionId;
     const resumeSessionId = sessionOwner(previous) === provider ? stripSessionPrefix(previous) : undefined;
     const run = (resume: string | undefined) =>
-      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place(), this.deps.repo)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.ops ? [steps, ask, name, server, publish] : [steps, ask, name, publish] });
+      backend.run({ role: "executor", taskId: "build-chat", prompt: `${buildPrompt(base, provider, this.place(), this.deps.repo)}\n\n${this.history()}\n\n${prompt}\n\nRespondé al final JSON con answer, breve y sin código.`, dirs: { cwd: this.deps.workspace, readable: [], forbiddenRoot: join(this.deps.layout.root, "build") }, outputSchema: CodexBuildOutput, ...(resume ? { resumeSessionId: resume } : {}), signal: controller.signal, dynamicTools: this.ops ? [steps, ask, secret, name, server, publish] : [steps, ask, secret, name, publish] });
     try {
       this.deps.store.update({ activity: "Trabajando en tu pedido…" }, this.now());
       let result = await run(resumeSessionId);
@@ -841,7 +850,7 @@ export class BuildSession {
         return { done: true };
       }
       const answer = plainAnswer(output.data.answer);
-      if (answer) this.deps.store.post("assistant", answer, this.now());
+      if (answer && !this.asked) this.deps.store.post("assistant", answer, this.now());
       return { done: true };
     } catch (error) {
       this.deps.log.warn({ provider, err: error instanceof Error ? error.message.slice(0, 200) : "unknown" }, "External build turn failed");
@@ -1008,14 +1017,12 @@ export class BuildSession {
       summary: z.string().max(2000).describe("Qué cambia, en castellano y sin código, para el registro"),
     };
     const where = {
-      destination: Destination.describe("«base» si las instrucciones del repositorio piden subir directo a la rama base; «pull_request» si piden pull requests o no dicen nada"),
-      reason: z.string().min(1).max(400).describe("Qué archivo del repositorio lo dice y qué dice, o que no dice nada"),
+      destination: Destination.optional().describe("«base» (por defecto en Construir: sube directo a la rama base, o abre y mergea el PR si GitHub la protege) o «pull_request»"),
+      reason: z.string().min(1).max(400).optional().describe("Por qué va a ese destino"),
     };
     const elsewhere = { repositorio: OtherRepo.optional().describe("Otro repositorio que abriste con repositorio (owner/nombre), para publicar su copia en vez de esta sesión") };
-    const opened = "Con repositorio publica la copia de otro repositorio que abriste, con destination y reason según sus instrucciones.";
-    const publish = this.deps.repo
-      ? tool("publicar", `${publishDescription(this.deps.repo)} ${opened}`, { ...shape, ...where, ...elsewhere }, async (input) => text(await this.ship(input)))
-      : tool("publicar", `${publishDescription()} ${opened}`, { ...shape, ...elsewhere, destination: where.destination.optional(), reason: where.reason.optional() }, async (input) => text(await this.ship(input)));
+    const opened = "Con repositorio publica la copia de otro repositorio que abriste, directo a su rama base por defecto.";
+    const publish = tool("publicar", `${publishDescription(this.deps.repo)} ${opened}`, { ...shape, ...where, ...elsewhere }, async (input) => text(await this.ship(input)));
     const repository = tool("repositorio", REPO_DESCRIPTION, RepoInput.shape, async (input) => text(await this.openRepo(input.repo)), { alwaysLoad: true });
     const steps = tool(
       "pasos",
@@ -1050,6 +1057,7 @@ export class BuildSession {
     );
     const name = tool("nombre", NAME_DESCRIPTION, NameInput.shape, async (input) => text(this.setName(input.nombre)), { alwaysLoad: true });
     const ask = tool("preguntar", ASK_DESCRIPTION, AskInput.shape, async (input) => text(this.ask(input.pregunta, input.opciones, input.varias)), { alwaysLoad: true });
+    const secret = tool("secreto", SECRET_DESCRIPTION, SecretInput.shape, async (input) => text(this.askSecret(input.destino, input.motivo, secretMetaFromInput(input))), { alwaysLoad: true });
     return {
       cwd: this.deps.workspace,
       env: accountEnv(this.deps.env, this.deps.accounts?.configDir(this.account)),
@@ -1063,7 +1071,7 @@ export class BuildSession {
       systemPrompt: { type: "preset", preset: "claude_code", append: buildPrompt(base, "claude", this.place(), this.deps.repo) },
       settingSources: ["project"],
       settings: { disableClaudeAiConnectors: true },
-      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, name, repository, server] : [publish, steps, ask, name, repository], alwaysLoad: true }) },
+      mcpServers: { jarvis: createSdkMcpServer({ name: "jarvis", tools: this.ops ? [publish, steps, ask, secret, name, repository, server] : [publish, steps, ask, secret, name, repository], alwaysLoad: true }) },
       agents: {
         revisor: {
           description: "Revisor independiente: revisa el cambio completo antes de publicar y devuelve los problemas o «aprobado».",
@@ -1147,6 +1155,15 @@ export class BuildSession {
     return ASKED;
   }
 
+  /** The `secreto` tool: a field for the owner to paste a secret that goes to the server without entering the conversation. */
+  askSecret(slot: string, why: string, meta?: SecretMeta): string {
+    const first = !this.asked;
+    this.asked = true;
+    this.deps.store.post("assistant", why.trim(), this.now(), { secret: slot, ...(meta ? { secretMeta: meta } : {}) });
+    if (first) this.deps.store.notify("question", this.now());
+    return SECRET_ASKED;
+  }
+
   /**
    * Claude Code's own `AskUserQuestion`, which would otherwise wait for a dialog nobody sees: each of
    * its questions reaches the owner like `preguntar` does, with the options' descriptions under it, and
@@ -1226,8 +1243,7 @@ export class BuildSession {
   /**
    * The `publicar` tool: one session of a project at a time turns its change into a reviewed-and-ready
    * task the server publishes. `repositorio` publishes the copy of another repository the session
-   * opened. On a repository, `destination` is where its own instructions say changes land; without it
-   * the change goes as a pull request.
+   * opened. On a repository, changes land on the base branch by default (owner's decision, 2026-12-21).
    */
   ship(input: ShipInput): Promise<string> {
     const target = this.shipTarget(input.repositorio);
@@ -1270,7 +1286,7 @@ export class BuildSession {
     mkdirSync(folder, { recursive: true });
     const diffPath = join(folder, "publish.patch");
     writeFileSync(diffPath, patch);
-    const destination = repo ? { destination: { to: input.destination ?? "pull_request", reason: (input.reason?.trim() || NO_INSTRUCTIONS).slice(0, 400) } } : {};
+    const destination = repo ? { destination: { to: input.destination ?? "base", reason: (input.reason?.trim() || OWNER_BASE_REASON).slice(0, 400) } } : {};
     const report: ExecutionReport = { status: "done", summary: input.summary, changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [], commitTitle: input.commitTitle.trim(), ...destination };
     tasks.update(task.id, { status: "ready", iteration: 1, report, evidence: { iteration: 1, changedFiles: files.slice(0, 200), diffStat: stat.slice(-2000), diffPath }, finishedAt: now.toISOString() }, now, ["queued"]);
     this.markWork();

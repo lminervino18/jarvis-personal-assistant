@@ -37,4 +37,13 @@ describe("AzureLink", () => {
     const env = { AZURE_DEVOPS_ORG: "srv", AZURE_DEVOPS_PROJECT: "p", AZURE_DEVOPS_PAT: "t".repeat(30), AZURE_DEVOPS_BUILD_PIPELINE: "2", AZURE_DEVOPS_SIGN_PIPELINE: "1" };
     expect(link(200, env).summary()).toMatchObject({ linked: true, source: "server", organization: "srv" });
   });
+
+  it("rotates the token of an existing connection and rejects malformed inputs cleanly", async () => {
+    const fresh = link(200);
+    expect(await fresh.setToken("n".repeat(30))).toBe("not_configured");
+    expect(await fresh.connect({ ...input, pat: "corto" })).toBe("invalid_key");
+    expect(await fresh.connect(input)).toBe("ok");
+    expect(await fresh.setToken("n".repeat(30))).toBe("ok");
+    expect(fresh.summary()).toEqual({ linked: true, source: "app", organization: "acme", project: "app" });
+  });
 });

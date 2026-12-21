@@ -67,7 +67,7 @@ Apple exige un número mayor que el último de la misma versión. Azure toma `m�
 - La Mac solo firma. El resto de la firma (número, subida, consultas a Apple) corre en Linux.
 - **Ojo con la velocidad:** el agente `macOS-26` de Azure es Intel de 3 núcleos y 14 GB; el de GitHub es más rápido. Hay que medir la primera corrida real antes de decidir cuál usar por defecto.
 
-Desde Configuración › App se conecta Azure sin tocar el servidor: se pegan organización, proyecto, los dos números de pipeline y el token, que queda cifrado y no se vuelve a mostrar (`/api/ios/azure`). Las variables del servidor, si están, tienen prioridad.
+Desde Configuración › Gastos se conecta Azure sin tocar el servidor: se pegan organización, proyecto, los dos números de pipeline y el token, que queda cifrado y no se vuelve a mostrar (`/api/ios/azure`). Las variables del servidor, si están, tienen prioridad.
 
 ## Lo que tenés que hacer vos (no lo puedo hacer yo)
 

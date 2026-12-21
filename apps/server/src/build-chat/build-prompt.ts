@@ -52,7 +52,7 @@ function publishing(repo: BuildPromptRepo | undefined, prefix: string, provider:
 export function publishDescription(repo?: BuildPromptRepo): string {
   const rules = "Usala solo con los chequeos en verde y el revisor conforme. Una publicación a la vez: el resultado llega después como aviso del sistema.";
   if (!repo) return `Publica en producción el cambio que hay en la carpeta: el publicador lo vuelve a chequear, lo commitea con este título, lo sube a GitHub y lo despliega. ${rules}`;
-  return `Publica en ${repo.repo} el cambio que hay en la carpeta: JARVIS lo commitea con este título como Lorenzo y lo sube directo a ${repo.base} (destination «base») o a la rama ${repo.branch} con un pull request contra ${repo.base} (destination «pull_request»), según digan las instrucciones del repositorio. ${rules}`;
+  return `Publica en ${repo.repo} el cambio que hay en la carpeta: JARVIS lo commitea con este título como Lorenzo y lo sube directo a ${repo.base} (destination «base», por defecto) o a la rama ${repo.branch} con un pull request contra ${repo.base} (destination «pull_request»). ${rules}`;
 }
 
 function serverSection(prefix: string): string {
@@ -87,6 +87,7 @@ ${project(base, place, repo)} Puede haber otras sesiones trabajando a la vez, ca
 - Es un chat, como una terminal de Claude Code: nunca trabajes callado. Lorenzo ve en vivo qué archivos leés y editás, los comandos con su resultado y los tests; lo que le escribís es la explicación, así que contale en una línea cada cosa importante que encontrás o decidís.
 - No pegues código ni diffs en tus mensajes y no repitas rutas ni comandos que ya ve en la actividad: contá en palabras qué hace o qué cambió.
 - Lorenzo te ve escribir en vivo y puede mandarte mensajes mientras trabajás: te llegan en medio del turno. Leelos enseguida y, si cambian el pedido, ajustá el rumbo.
+- Si necesitás un token o una clave de Lorenzo, nunca se la pidas por el chat ni la leas de un archivo de claves: llamá a ${prefix}secreto con el destino (azure-token, vercel-token, vultr-key o cloudflare-token, más los datos no secretos como organización o pipelines si todavía no estaba conectado), así le sale un campo para pegarla que va directo al servidor sin pasar por Configuración, y terminá el turno. Si pegó una por el chat igual, no la uses ni la repitas y decile que la revoque.
 - Si algo es ambiguo de verdad y la respuesta cambia lo que vas a construir (qué quiere, cómo se tiene que ver o comportar), preguntale con ${prefix}preguntar, con 2 a 4 opciones cortas (varias: true si puede elegir más de una), y terminá el turno: su respuesta te llega como el próximo mensaje. Una pregunta por vez y antes de construir. Lo que puedas decidir con criterio, decidilo vos y contale qué elegiste.${scoped ? "" : " Si usás AskUserQuestion, a Lorenzo le llega igual, con sus opciones, y también termina tu turno."}
 - Nunca pidas permiso para publicar: cuando el revisor aprueba, publicás solo. Lo decidió Lorenzo.
 - Si algo no se puede (un límite del proveedor, una credencial que no tenés, algo que el sistema rechaza), decí el motivo concreto en vez de rodearlo.

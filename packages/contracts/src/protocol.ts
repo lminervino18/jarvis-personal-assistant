@@ -257,6 +257,8 @@ export const BuildChatMessage = z.object({
   options: z.array(z.string().max(120)).max(4).optional(),
   /** The owner may pick several of the `options`. */
   multiple: z.boolean().optional(),
+  /** The agent asks for a secret to be pasted into a field that goes straight to the server; the value never travels in the conversation. */
+  secret: z.string().max(40).optional(),
   tool: BuildToolEvent.optional(),
 });
 export type BuildChatMessage = z.infer<typeof BuildChatMessage>;

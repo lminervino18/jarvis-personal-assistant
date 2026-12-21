@@ -10,9 +10,9 @@ import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
 import { SPEND_FILE, SpendStore } from "./spend/spend-store.js";
-import { SpendSecret } from "./spend/vultr.js";
+import { readVultr, SpendSecret } from "./spend/vultr.js";
 import { cutproCredits, githubPlan, vercelPlan } from "./spend/watched.js";
-import { parseCredentials, readCloudflare } from "./spend/cloudflare.js";
+import { parseCredentials, readCloudflare, validAccountId } from "./spend/cloudflare.js";
 import { readElevenLabsPlan, registerSpendRoutes } from "./spend/spend-routes.js";
 import { AppStatusSource, registerAppStatusRoutes } from "./app-status/app-status.js";
 import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
@@ -30,6 +30,7 @@ import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { testflightRelease } from "./build-chat/testflight-release.js";
 import { AzureLink } from "./build-chat/azure-link.js";
 import { registerAzureRoutes } from "./build-chat/azure-routes.js";
+import { registerSecretRoutes } from "./build-chat/secret-routes.js";
 import { IosRelease } from "./build-chat/ios-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildWatch } from "./build-chat/build-watch.js";
@@ -42,6 +43,7 @@ import { WhatsAppOutbox } from "./integrations/whatsapp/outbox.js";
 import { ProjectShipper } from "./projects/project-shipper.js";
 import { RepoProjects } from "./projects/repo-projects.js";
 import { createConnections } from "./integrations/connections.js";
+import { VercelError } from "./integrations/vercel/vercel-client.js";
 import { registerTransferRoutes } from "./transfers/transfer-routes.js";
 import { TransferStore } from "./transfers/transfer-store.js";
 import { TransferPreviews } from "./transfers/transfer-previews.js";
@@ -730,9 +732,56 @@ const app = await buildApp({
   hub,
   assistantContext,
   registerRoutes: async (instance, helpers) => {
+    const cloudflareKey = tokenCipher ? new SpendSecret(join(config.dataDir, "spend-cloudflare.key"), tokenCipher, "spend:cloudflare") : undefined;
+    const vultrKey = tokenCipher ? new SpendSecret(join(config.dataDir, "spend-vultr.key"), tokenCipher) : undefined;
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
     registerAzureRoutes(instance, helpers, azureLink);
+    if (buildChat) {
+      registerSecretRoutes(instance, helpers, {
+        pending: (sessionId, messageId) => buildChat.secretRequest(sessionId, messageId),
+        apply: {
+          "azure-token": async (value, meta) => {
+            const result =
+              meta?.organization && meta.project && meta.buildPipeline && meta.signPipeline
+                ? await azureLink.connect({ organization: meta.organization, project: meta.project, buildPipeline: meta.buildPipeline, signPipeline: meta.signPipeline, pat: value })
+                : await azureLink.setToken(value);
+            return result === "invalid_key" ? "invalid" : result;
+          },
+          "vercel-token": async (value) => {
+            if (!connections.accounts) return "not_configured";
+            if (value.length < 10 || value.length > 200) return "invalid";
+            try {
+              const account = await connections.vercel.user(value);
+              const teamId = connections.projectsDomain ? await connections.vercel.teamForDomain(value, connections.projectsDomain) : undefined;
+              connections.accounts.connect({ provider: "vercel", account, token: value, ...(teamId ? { detail: teamId } : {}) }, new Date());
+              return "ok";
+            } catch (error) {
+              return error instanceof VercelError && error.reason === "unauthorized" ? "invalid" : "unavailable";
+            }
+          },
+          "vultr-key": async (value) => {
+            if (!vultrKey) return "not_configured";
+            if (value.length < 16 || value.length > 200) return "invalid";
+            const reading = await readVultr(value);
+            if ("trouble" in reading) return reading.trouble === "key" ? "invalid" : "unavailable";
+            vultrKey.set(value);
+            return "ok";
+          },
+          "cloudflare-token": async (value, meta) => {
+            if (!cloudflareKey) return "not_configured";
+            const accountId = meta?.accountId ?? parseCredentials(cloudflareKey.get())?.accountId;
+            if (!accountId) return "not_configured";
+            if (!validAccountId(accountId) || value.length < 20 || value.length > 200) return "invalid";
+            const reading = await readCloudflare({ accountId, token: value });
+            if ("trouble" in reading) return reading.trouble === "unavailable" ? "unavailable" : "invalid";
+            cloudflareKey.set(JSON.stringify({ accountId, token: value }));
+            return "ok";
+          },
+        },
+        answer: (sessionId, messageId, text) => void buildChat.request(text, undefined, sessionId, messageId),
+      });
+    }
     const askPlan = claudeRuntime instanceof ClaudeAgentRuntime ? (account: string) => (signal: AbortSignal) => claudeRuntime.planUsage(signal, account) : undefined;
     registerUsageRoutes(instance, helpers, () => {
       const account = claudeAccounts.pick()?.id ?? ORIGINAL_ACCOUNT;
@@ -747,7 +796,6 @@ const app = await buildApp({
     });
     const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
     const cutproKey = process.env.CUTPRO_API_KEY;
-    const cloudflareKey = tokenCipher ? new SpendSecret(join(config.dataDir, "spend-cloudflare.key"), tokenCipher, "spend:cloudflare") : undefined;
     const watchers = {
       backups: async () => {
         const credentials = parseCredentials(cloudflareKey?.get());
@@ -777,7 +825,7 @@ const app = await buildApp({
       timezone: config.timezone,
       watchers,
       ...(cloudflareKey ? { cloudflareKey } : {}),
-      ...(tokenCipher ? { vultrKey: new SpendSecret(join(config.dataDir, "spend-vultr.key"), tokenCipher) } : {}),
+      ...(vultrKey ? { vultrKey } : {}),
       ...(elevenLabsKey ? { elevenLabsPlan: () => readElevenLabsPlan(elevenLabsKey) } : {}),
       ...(process.env.STT_MODEL ? { groqModel: process.env.STT_MODEL } : {}),
     });

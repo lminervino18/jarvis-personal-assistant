@@ -168,13 +168,13 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       {!demo && (
         <SettingsSection id="app" title="App" caption="Dónde va tu último cambio del iPhone" glyph="phone" tone="green">
           <AppStatusGroup />
-          <AzureGroup />
         </SettingsSection>
       )}
 
       {!demo && (
-        <SettingsSection id="spend" title="Gastos" caption="Servidor, ElevenLabs y Groq: lo pagado y lo que falta" glyph="pin" tone="orange">
+        <SettingsSection id="spend" title="Gastos" caption="Servidor, ElevenLabs, Groq y Azure: lo pagado y lo que falta" glyph="pin" tone="orange">
           <SpendGroup />
+          <AzureGroup />
         </SettingsSection>
       )}
 

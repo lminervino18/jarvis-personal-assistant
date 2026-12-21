@@ -3,6 +3,8 @@ import { ProjectError } from "../projects/repo-projects.js";
 import type { TaskStore } from "../tasks/task-store.js";
 import type { BuildChatStore, BuildMessage, BuildSessionInfo, BuildSessionStore } from "./build-chat-store.js";
 import type { BuildRepoSource } from "./build-repos.js";
+import type { PendingSecret } from "./secret-routes.js";
+import { SecretMeta } from "./secret-slots.js";
 
 const RUNNER_STALE_MS = 2 * 60_000;
 const MAX_OPEN_SESSIONS = 12;
@@ -54,6 +56,7 @@ const toWire = (message: BuildMessage): BuildChatMessage => ({
   ...(message.files ? { files: message.files.names } : {}),
   ...(message.options ? { options: message.options } : {}),
   ...(message.multiple ? { multiple: true } : {}),
+  ...(message.secret ? { secret: message.secret } : {}),
   ...(message.tool ? { tool: message.tool } : {}),
 });
 
@@ -126,6 +129,16 @@ export class BuildChatService {
     if (!files && unread && !unread.files && unread.text === text) return target;
     store.post("owner", text, now, files ? { files } : {});
     return target;
+  }
+
+  /** The slot (and non-secret target metadata) a secret request in this session still waits for; nothing once answered or when the message asks for none. */
+  secretRequest(sessionId: string, messageId: number): PendingSecret | undefined {
+    if (!this.chats.active().some((info) => info.id === sessionId)) return undefined;
+    const store = this.chats.session(sessionId);
+    const message = store.messages().find((item) => item.id === messageId);
+    if (!message?.secret || store.answered(messageId)) return undefined;
+    const meta = message.secretMeta ? SecretMeta.safeParse(message.secretMeta) : undefined;
+    return { slot: message.secret, ...(meta?.success ? { meta: meta.data } : {}) };
   }
 
   /** Interrupts a session's turn, or every session's when none is given; a request still in line is dropped. */

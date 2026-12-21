@@ -84,7 +84,7 @@ function Panel({ card, onClose }: { card: DocumentData; onClose(): void }) {
             </button>
           </div>
         </header>
-        <div className="document-panel-body">
+        <div className="document-panel-body markdown">
           <Markdown text={card.text} />
         </div>
       </section>

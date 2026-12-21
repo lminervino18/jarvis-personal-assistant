@@ -62,20 +62,25 @@ describe("BuildScreen as a conversation", () => {
     expect(answered).not.toContain('class="tone-pill build-option"');
   });
 
-  it("shows the owner's messages and the agent's answers", () => {
+  it("shows the owner's messages and the agent's answers, including copyable code blocks and secret fields", () => {
     const html = render({
       chat: {
         sessions: [],
         projects: [],
         messages: [
           { id: 1, role: "owner", text: "Agregá un botón", at: "2026-11-28T10:00:00Z" },
-          { id: 2, role: "assistant", text: "Listo, ya está **publicado**.", at: "2026-11-28T10:05:00Z" },
+          { id: 2, role: "assistant", text: "Listo, ya está **publicado**.\n\n```env\nPORT=8080\n```", at: "2026-11-28T10:05:00Z", secret: "azure-token" },
         ],
         state: idle,
       },
     });
     expect(html).toContain("Agregá un botón");
+    expect(html).toContain('class="build-markdown markdown"');
+    expect(html).toContain('<figure class="code-block">');
+    expect(html).toContain("PORT=8080");
+    expect(html).toContain("Copiar");
     expect(html).toContain("<strong>publicado</strong>");
+    expect(html).toContain('type="password"');
     expect(html).not.toContain("ver cambios");
   });
 

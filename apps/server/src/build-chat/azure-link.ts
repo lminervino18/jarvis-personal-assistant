@@ -59,7 +59,9 @@ export class AzureLink {
 
   async connect(input: unknown): Promise<AzureConnect> {
     if (!this.secret) return "not_configured";
-    const settings = AzureSettingsInput.parse(input);
+    const parsed = AzureSettingsInput.safeParse(input);
+    if (!parsed.success) return "invalid_key";
+    const settings = parsed.data;
     const candidate = new AzurePipelines(settings, this.request);
     try {
       await candidate.builds(settings.buildPipeline, "&$top=1");
@@ -69,6 +71,13 @@ export class AzureLink {
     }
     this.secret.set(JSON.stringify(settings));
     return "ok";
+  }
+
+  /** Replaces only the token of a connection already known, after Azure accepts it. */
+  async setToken(token: string): Promise<AzureConnect> {
+    const current = this.stored() ?? azureSettings(this.env);
+    if (!current) return "not_configured";
+    return this.connect({ ...current, pat: token });
   }
 
   disconnect(): void {

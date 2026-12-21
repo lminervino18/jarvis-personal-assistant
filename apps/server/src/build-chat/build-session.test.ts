@@ -861,6 +861,31 @@ describe("Construir with Codex", () => {
     expect(env.visible().at(-1)).toBe("assistant: No publiqué ningún cambio.");
   });
 
+  it("posts a single masked secret request and waits in asking state when an external engine calls secreto", async () => {
+    const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {
+      const secret = request.dynamicTools?.find((item) => item.name === "secreto");
+      expect((await secret?.invoke({ destino: "otro", motivo: "Token" }))?.success).toBe(false);
+      expect(
+        (await secret?.invoke({
+          destino: "azure-token",
+          motivo: "Pegá el token de Azure DevOps.",
+          organizacion: "lminervino18",
+          proyecto: "segui",
+          buildPipeline: 2,
+          signPipeline: 1,
+        }))?.contentItems[0],
+      ).toMatchObject({ type: "inputText", text: expect.stringContaining("sin repetirlo") });
+      return { costUsd: 0, turns: 1, models: ["codex"], sessionId: "thread-secret", output: { answer: "Te dejé el campo." } };
+    } };
+    const env = setup([], undefined, { backends: { codex: backend }, providerSettings: () => codexOnly });
+    env.service.request("Conectame Azure");
+    await env.session.tick();
+    expect(env.store.state()).toMatchObject({ status: "asking", sessionId: "codex:thread-secret" });
+    expect(env.visible()).toEqual(["owner: Conectame Azure", "assistant: Pegá el token de Azure DevOps."]);
+    expect(env.service.view().messages.at(-1)).toMatchObject({ secret: "azure-token" });
+    expect(env.store.postNotice("Otro aviso", new Date())).toBe(false);
+  });
+
   it("does not replay a publication if Codex loses quota after the publish boundary", async () => {
     const settings: ProviderSettings = { mode: "automatic", primary: "codex", claudeEnabled: true, codexEnabled: true };
     const backend: AgentBackend = { name: "fake-codex", runsCommands: true, async run(request) {

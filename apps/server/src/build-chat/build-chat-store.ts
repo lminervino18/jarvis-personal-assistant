@@ -23,6 +23,10 @@ export interface BuildMessage {
   options?: string[];
   /** The owner may pick several of the `options`. */
   multiple?: boolean;
+  /** The slot of a secret the agent asks the owner for; the value never enters a message. */
+  secret?: string;
+  /** Non-secret target metadata for `secret` (such as Azure organization/pipelines or Cloudflare account ID). */
+  secretMeta?: Record<string, unknown>;
   tool?: BuildToolDetail;
   /** Grows on every write to any message or session, so readers can ask only for what changed. */
   rev: number;
@@ -43,6 +47,23 @@ interface MessageRow {
 const COLUMNS_READ = "id, role, text, created_at, files_json, options_json, multiple, tool_json, rev";
 const NEXT_REV = "(SELECT MAX(r) + 1 FROM (SELECT COALESCE(MAX(rev), 0) AS r FROM build_messages UNION ALL SELECT COALESCE(MAX(rev), 0) FROM build_sessions))";
 
+const SECRET_PREFIX = "@secret:";
+const secretOf = (row: MessageRow): string | undefined => {
+  const first = row.options_json ? (JSON.parse(row.options_json) as string[])[0] : undefined;
+  return first?.startsWith(SECRET_PREFIX) ? first.slice(SECRET_PREFIX.length) : undefined;
+};
+const secretMetaOf = (row: MessageRow): Record<string, unknown> | undefined => {
+  if (!secretOf(row) || !row.options_json) return undefined;
+  const raw = (JSON.parse(row.options_json) as string[])[1];
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 const toMessage = (row: MessageRow): BuildMessage => ({
   id: row.id,
   role: row.role,
@@ -50,7 +71,9 @@ const toMessage = (row: MessageRow): BuildMessage => ({
   createdAt: row.created_at,
   rev: row.rev,
   ...(row.files_json ? { files: JSON.parse(row.files_json) as BuildMessage["files"] } : {}),
-  ...(row.options_json ? { options: JSON.parse(row.options_json) as string[] } : {}),
+  ...(row.options_json && !secretOf(row) ? { options: JSON.parse(row.options_json) as string[] } : {}),
+  ...(secretOf(row) ? { secret: secretOf(row) } : {}),
+  ...(secretMetaOf(row) ? { secretMeta: secretMetaOf(row) } : {}),
   ...(row.multiple === 1 ? { multiple: true } : {}),
   ...(row.tool_json ? { tool: JSON.parse(row.tool_json) as BuildToolDetail } : {}),
 });
@@ -368,7 +391,7 @@ export class BuildSessionStore {
     readonly id: string,
   ) {}
 
-  post(role: BuildRole, text: string, now: Date, extra: { files?: BuildMessage["files"]; options?: string[]; multiple?: boolean; tool?: BuildToolDetail } = {}): number {
+  post(role: BuildRole, text: string, now: Date, extra: { files?: BuildMessage["files"]; options?: string[]; multiple?: boolean; secret?: string; secretMeta?: Record<string, unknown>; tool?: BuildToolDetail } = {}): number {
     return Number(
       this.db
         .prepare(`INSERT INTO build_messages (session_id, role, text, handled, created_at, files_json, options_json, multiple, tool_json, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_REV})`)
@@ -379,7 +402,7 @@ export class BuildSessionStore {
           role === "assistant" || role === "tool" ? 1 : 0,
           now.toISOString(),
           extra.files ? JSON.stringify(extra.files) : null,
-          extra.options ? JSON.stringify(extra.options) : null,
+          extra.secret ? JSON.stringify(extra.secretMeta ? [`${SECRET_PREFIX}${extra.secret}`, JSON.stringify(extra.secretMeta)] : [`${SECRET_PREFIX}${extra.secret}`]) : extra.options ? JSON.stringify(extra.options.map((option) => (option.startsWith(SECRET_PREFIX) ? option.slice(1) : option))) : null,
           extra.options && extra.multiple ? 1 : 0,
           extra.tool ? JSON.stringify(extra.tool) : null,
         ).lastInsertRowid,
@@ -401,7 +424,7 @@ export class BuildSessionStore {
 
   postNotice(text: string, now: Date): boolean {
     const last = this.messages(1)[0];
-    if (last?.role === "assistant" && last.options?.length) return false;
+    if (last?.role === "assistant" && (last.options?.length || last.secret)) return false;
     this.post("assistant", text, now);
     return true;
   }

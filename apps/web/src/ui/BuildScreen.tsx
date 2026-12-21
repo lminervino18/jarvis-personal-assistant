@@ -6,6 +6,7 @@ import type { BuildChat, Notice, SessionSnapshot } from "../conversation/session
 import { useDialogFocus, useStickToBottom } from "../hooks.js";
 import type { AttachmentCard, ChatUpload } from "../attachments/upload.js";
 import { ActivityBlock, groupThread } from "./BuildActivity.js";
+import { SecretRequest, openSecrets } from "./BuildSecret.js";
 import { answerText, answersOnTap, openQuestions, QuestionOptions, togglePick } from "./BuildQuestion.js";
 import { BuildTabs, sessionBusy, sessionStatusLabel } from "./BuildTabs.js";
 import { Composer } from "./Composer.js";
@@ -273,6 +274,7 @@ export function BuildScreen(props: Props) {
   const messages = chat?.messages ?? [];
   const current = sessions.find((session) => session.id === chat?.sessionId);
   const questions = openQuestions(messages);
+  const secrets = openSecrets(messages);
   const tapAnswers = answersOnTap(questions);
   const entries = groupThread(messages);
   const live = chat ? chat.state.status === "thinking" || chat.state.status === "working" : false;
@@ -418,7 +420,10 @@ export function BuildScreen(props: Props) {
                 const open = questions.includes(message);
                 return (
                   <li key={message.id} className="build-turn build-reply">
-                    <Markdown text={message.text} />
+                    <div className="build-markdown markdown">
+                      <Markdown text={message.text} />
+                    </div>
+                    {secrets.includes(message) && <SecretRequest message={message} sessionId={chat?.sessionId} online={online} />}
                     {open && <QuestionOptions question={message} picks={picks[message.id] ?? []} sent={sent.includes(message.id)} online={online} onPick={(option) => pick(message, option)} />}
                     {open && !tapAnswers && message === questions.at(-1) && (
                       <button type="button" className="tone-pill build-answer" disabled={!online || !answerReady || answered} onClick={() => sendAnswer(picks)}>
