@@ -16,7 +16,7 @@ struct StillProvider: TimelineProvider {
     }
 }
 
-/// «Hablar con JARVIS»: a tap opens the app in a call.
+/// «Hablar con JARVIS»: a tap starts the call from the widget, without opening the app.
 struct TalkWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "com.lminervino18.jarvis.home.talk", provider: StillProvider()) { _ in
@@ -24,7 +24,7 @@ struct TalkWidget: Widget {
         }
         .configurationDisplayName("Hablar con JARVIS")
         .description("Un toque y estás en una llamada con JARVIS.")
-        .supportedFamilies([.systemSmall, .accessoryCircular])
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular])
     }
 }
 
@@ -33,17 +33,38 @@ struct TalkWidgetView: View {
 
     var body: some View {
         Button(intent: TalkIntent()) {
-            if family == .accessoryCircular {
-                ZStack {
-                    AccessoryWidgetBackground()
-                    Image(systemName: "waveform").font(.title2.weight(.semibold))
+            Group {
+                switch family {
+                case .accessoryCircular:
+                    ZStack {
+                        AccessoryWidgetBackground()
+                        JarvisCore(tint: .cyan, glyph: "waveform", glow: false).padding(6)
+                    }
+                case .systemMedium:
+                    HStack(spacing: 18) {
+                        JarvisCore(tint: .cyan, glyph: "waveform").frame(width: 86, height: 86)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("J.A.R.V.I.S").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(.cyan).widgetAccentable()
+                            Text("Hablar").font(.title.weight(.bold))
+                            Text("Un toque y empieza la llamada").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                default:
+                    VStack(alignment: .leading, spacing: 4) {
+                        JarvisCore(tint: .cyan, glyph: "waveform").frame(width: 58, height: 58)
+                        Spacer(minLength: 0)
+                        Text("J.A.R.V.I.S").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(.cyan).widgetAccentable()
+                        Text("Hablar").font(.title2.weight(.bold))
+                    }
                 }
-            } else {
-                WidgetTile(symbol: "waveform", title: "Hablar", caption: "con JARVIS", tint: .cyan)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Hablar con JARVIS")
+        .environment(\.colorScheme, .dark)
         .containerBackground(for: .widget) { WidgetBackdrop(tint: .cyan) }
     }
 }
@@ -70,13 +91,20 @@ struct IdeaWidgetView: View {
             if family == .accessoryCircular {
                 ZStack {
                     AccessoryWidgetBackground()
-                    Image(systemName: "lightbulb.fill").font(.title2)
+                    JarvisCore(tint: .yellow, glyph: "lightbulb.fill", glow: false).padding(6)
                 }
             } else {
-                WidgetTile(symbol: "lightbulb.fill", title: "Idea", caption: "Anotala ya", tint: .yellow)
+                VStack(alignment: .leading, spacing: 4) {
+                    JarvisCore(tint: .yellow, glyph: "lightbulb.fill").frame(width: 58, height: 58)
+                    Spacer(minLength: 0)
+                    Text("Idea").font(.title2.weight(.bold))
+                    Text("Anotala ya").font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
         .accessibilityLabel("Anotar una idea")
+        .environment(\.colorScheme, .dark)
         .containerBackground(for: .widget) { WidgetBackdrop(tint: .yellow) }
     }
 }
@@ -217,35 +245,50 @@ struct AgentsWidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .environment(\.colorScheme, .dark)
         .containerBackground(for: .widget) { WidgetBackdrop(tint: panel.color) }
     }
 }
 
-/// A Home Screen tile: a big glyph, a word and a caption, like the design board's.
-struct WidgetTile: View {
-    let symbol: String
-    let title: String
-    let caption: String
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: symbol)
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(tint)
-            Spacer(minLength: 0)
-            Text(title).font(.title3.weight(.bold))
-            Text(caption).font(.footnote).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// The dark glass behind every JARVIS widget, warmed by the widget's own tint.
+/// The dark glass behind every JARVIS widget: near-black with a glow of the widget's own tint in the corner.
 struct WidgetBackdrop: View {
     let tint: Color
 
     var body: some View {
-        LinearGradient(colors: [tint.opacity(0.28), Color.black.opacity(0.9)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        ZStack {
+            Color(red: 0.02, green: 0.04, blue: 0.07)
+            RadialGradient(colors: [tint.opacity(0.42), tint.opacity(0.0)], center: .topLeading, startRadius: 0, endRadius: 220)
+            LinearGradient(colors: [Color.clear, Color.black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
+/// JARVIS's core: a glowing disc inside two rings, one broken like an arc reactor, with a glyph in the middle.
+struct JarvisCore: View {
+    let tint: Color
+    let glyph: String
+    var glow = true
+
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height)
+            ZStack {
+                Circle().fill(RadialGradient(colors: [tint.opacity(0.5), tint.opacity(0.04)], center: .center, startRadius: 0, endRadius: side / 2))
+                Circle().stroke(tint.opacity(0.35), style: StrokeStyle(lineWidth: max(1, side * 0.02), dash: [side * 0.03, side * 0.05]))
+                Circle().trim(from: 0.04, to: 0.7)
+                    .stroke(tint, style: StrokeStyle(lineWidth: max(2, side * 0.06), lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(side * 0.1)
+                Circle().stroke(tint.opacity(0.9), lineWidth: max(1, side * 0.025)).padding(side * 0.27)
+                Image(systemName: glyph)
+                    .font(.system(size: side * 0.3, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: side, height: side)
+            .shadow(color: glow ? tint.opacity(0.7) : .clear, radius: side * 0.12)
+            .frame(width: box.size.width, height: box.size.height)
+        }
+        .widgetAccentable()
+        .accessibilityHidden(true)
     }
 }
