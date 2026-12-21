@@ -86,6 +86,8 @@ function world(scripts: Record<string, Script> = {}) {
     },
     repos: async () => Object.keys(origins).map((fullName) => ({ full_name: fullName, private: true })),
     profile: async () => ({ login: "owner", id: 7 }),
+    openPull: async () => undefined,
+    mergePull: async () => {},
     createPull: async (_token: string, repo: string, input: { head: string; base: string }) => {
       if (pulls.some((pull) => pull.repo === repo && pull.head === input.head)) throw new GitHubError("conflict", 422);
       pulls.push({ repo, head: input.head, base: input.base });

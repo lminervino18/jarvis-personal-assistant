@@ -9,6 +9,8 @@ import type { WorkLayout } from "../tasks/workspace.js";
 import { git, GitError, githubRemote, type GitIdentity } from "./git.js";
 import type { RepoProjects } from "./repo-projects.js";
 
+const MERGE_RETRY_MS = process.env.VITEST ? [0, 0] : [0, 3000, 8000];
+
 export type ShipKind = "pr" | "main" | "new";
 
 /**
@@ -85,7 +87,7 @@ export class ProjectShipper {
    * Ships `task` as `kind`; a push onto a base branch that GitHub protects goes as a pull request.
    * `previous` is the commit this task's pull request branch last got from JARVIS, when it had one.
    */
-  async ship(task: Task, kind: ShipKind, commitTitle: string, onStep: (step: string) => void, previous?: string): Promise<ShipResult> {
+  async ship(task: Task, kind: ShipKind, commitTitle: string, onStep: (step: string) => void, previous?: string, refusedPush = false): Promise<ShipResult> {
     const target = task.target;
     if (!target || (kind === "new") !== (target.kind === "new")) throw new ShipError("request", "Esta tarea no se publica de esa forma.");
     const token = this.deps.accounts.token("github");
@@ -100,17 +102,25 @@ export class ProjectShipper {
       writeFileSync(patchFile, patch);
       if (target.kind === "github") {
         try {
-          const guarded = kind === "main" && (await this.protectedBase(token, target.repo, target.base));
+          const guarded = refusedPush || (kind === "main" && (await this.protectedBase(token, target.repo, target.base)));
           onStep("clone");
           await this.step("clone", "No pude clonar el repositorio.", () =>
             git(dir, ["clone", "--quiet", "--branch", target.base, "--single-branch", this.remote(target.repo), "repo"], { token }),
           );
           const branch = target.branch ?? `jarvis/tarea-${task.ref}`;
           const place = { repo: target.repo, base: target.base, branch, work, patchFile, previous };
-          if (kind === "main" && !guarded) return await this.shipToBase(task, place, commitTitle, token, identity, onStep);
-          const note = guarded ? ` La rama ${target.base} está protegida en GitHub y pide pull request, así que no subí directo.` : "";
+          if (kind === "main" && !guarded) {
+            try {
+              return await this.shipToBase(task, place, commitTitle, token, identity, onStep);
+            } catch (error) {
+              if (!(error instanceof ShipError) || error.step !== "push") throw error;
+              return await this.ship(task, kind, commitTitle, onStep, previous, true);
+            }
+          }
+          const note = guarded ? ` La rama ${target.base} está protegida en GitHub o no acepta un push directo, así que fue por pull request.` : "";
           const result = await this.shipAsPull(task, place, commitTitle, token, identity, onStep);
-          return { ...result, message: `${result.message}${note}` };
+          const merged = kind === "main" ? await this.mergeLanded(token, place, result.number) : "";
+          return { kind: result.kind, commit: result.commit, url: result.url, message: `${result.message}${note}${merged}` };
         } finally {
           await this.deps.projects?.prepare(target.repo).catch(() => undefined);
         }
@@ -135,7 +145,29 @@ export class ProjectShipper {
     return { kind: "main", commit, url: `https://github.com/${repo}/commit/${commit}`, message: `Subí la tarea #${task.ref} a ${base} de ${repo}.` };
   }
 
-  private async shipAsPull(task: Task, place: RepoPlace, commitTitle: string, token: string, identity: GitIdentity, onStep: (step: string) => void): Promise<ShipResult> {
+  /** The repository's own instructions ask for the change on the base branch: merge its pull request when GitHub lets. */
+  private async mergeLanded(token: string, place: RepoPlace, number: number | undefined): Promise<string> {
+    if (number === undefined) return " No pude ubicar el PR para mergearlo: mergealo en GitHub.";
+    for (const wait of MERGE_RETRY_MS) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      try {
+        await this.deps.github.mergePull(token, place.repo, number);
+        return ` Lo mergeé a ${place.base}.`;
+      } catch {
+        continue;
+      }
+    }
+    return " No pude mergearlo (GitHub pide algo más antes, como revisiones o chequeos): mergealo en GitHub."
+  }
+
+  private async shipAsPull(
+    task: Task,
+    place: RepoPlace,
+    commitTitle: string,
+    token: string,
+    identity: GitIdentity,
+    onStep: (step: string) => void,
+  ): Promise<ShipResult & { number?: number }> {
     const { repo, base, branch, work } = place;
     const head = await this.step("clone", `No pude leer la rama ${branch} en GitHub.`, () => this.remoteBranch(work, branch, token));
     if (!head) await git(work, ["checkout", "--quiet", "-b", branch]);
@@ -147,10 +179,11 @@ export class ProjectShipper {
     onStep("pull_request");
     try {
       const pull = await this.deps.github.createPull(token, repo, { title: commitTitle, body: this.pullBody(task), head: branch, base });
-      return { kind: "pr", commit, url: pull.url, message: `Abrí el PR #${pull.number} en ${repo} con la tarea #${task.ref}.` };
+      return { kind: "pr", commit, url: pull.url, number: pull.number, message: `Abrí el PR #${pull.number} en ${repo} con la tarea #${task.ref}.` };
     } catch (error) {
       if (error instanceof GitHubError && error.reason === "conflict") {
-        return { kind: "pr", commit, url: `https://github.com/${repo}/pulls`, message: `Actualicé la rama ${branch}; el PR ya estaba abierto en ${repo}.` };
+        const number = await this.deps.github.openPull(token, repo, branch).catch(() => undefined);
+        return { kind: "pr", commit, url: `https://github.com/${repo}/pulls`, number, message: `Actualicé la rama ${branch}; el PR ya estaba abierto en ${repo}.` };
       }
       throw new ShipError("pull_request", "Subí la rama pero GitHub no me dejó abrir el PR.");
     }

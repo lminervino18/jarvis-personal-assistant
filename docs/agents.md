@@ -154,7 +154,7 @@ Inside the runner container:
 - The runner never publishes, deploys or sends anything itself.
 - Since 2026-11-25, by the owner's decision, the server publishes what the reviewer approved without waiting for a tap (`TaskService.autoPublish`, every 5 s):
   - build tasks go to production through the signed host publisher ([build-mode.md](build-mode.md));
-  - repository tasks go as a pull request, or onto the base branch when the repository's own instructions ask for it and GitHub does not protect that branch (owner's decision, 2026-12-18: owning the repository decides nothing). The executor reports the destination and its reason in `report.destination`; without one it is a pull request. A pull request branch is never force-pushed: a later shipment adds a commit on top and merges what others pushed there, or stops with the reason;
+  - repository tasks go as a pull request, or onto the base branch when the repository's own instructions ask for it and GitHub does not protect that branch (owner's decision, 2026-12-18: owning the repository decides nothing). The executor reports the destination and its reason in `report.destination`; without one it is a pull request. When the instructions asked for the base branch but GitHub forces a pull request, the shipper merges it itself (squash) unless GitHub still blocks it (owner's decision, 2026-12-20). A pull request branch is never force-pushed: a later shipment adds a commit on top and merges what others pushed there, or stops with the reason;
   - new projects become a private repository and a Vercel site ([integrations/github-vercel.md](integrations/github-vercel.md)).
 
   No agent is involved, and the owner gets a chat message and a push when each publication ends.

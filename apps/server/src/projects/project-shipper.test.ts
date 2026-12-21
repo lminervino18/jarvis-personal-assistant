@@ -72,8 +72,9 @@ function task(target: Task["target"]): Task {
 function shipper(
   patch: string | (() => string),
   remote: (repo: string) => string,
-  options: { vercel?: boolean; deployed?: DeployFile[]; projects?: ProjectShipperDeps["projects"]; protected?: boolean } = {},
+  options: { vercel?: boolean; deployed?: DeployFile[]; projects?: ProjectShipperDeps["projects"]; protected?: boolean; mergeFails?: boolean; openPull?: number } = {},
 ) {
+  const merged: number[] = [];
   const pulls: { repo: string; input: { head: string } }[] = [];
   const github = {
     profile: async () => ({ login: "owner", id: 7 }),
@@ -82,6 +83,11 @@ function shipper(
       if (pulls.some((pull) => pull.repo === repo && pull.input.head === input.head)) throw new GitHubError("conflict", 422);
       pulls.push({ repo, input });
       return { url: `https://github.com/${repo}/pull/${pulls.length}`, number: pulls.length };
+    },
+    openPull: async () => options.openPull,
+    mergePull: async (_token: string, _repo: string, number: number) => {
+      if (options.mergeFails) throw new GitHubError("rejected", 405);
+      merged.push(number);
     },
     createRepo: async (_token: string, input: { name: string }) => ({ full_name: `owner/${input.name}`, html_url: `https://github.com/owner/${input.name}` }),
   } as unknown as GitHubClient;
@@ -96,7 +102,7 @@ function shipper(
     get: () => ({ detail: "team_1" }),
   } as unknown as ServiceAccountStore;
   const layout = { patch: () => (typeof patch === "string" ? patch : patch()) };
-  return { pulls, shipper: new ProjectShipper({ github, vercel, accounts, layout, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}) }) };
+  return { pulls, merged, shipper: new ProjectShipper({ github, vercel, accounts, layout, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}) }) };
 }
 
 /** What the agents leave in a new project: every file is new, against an empty baseline. */
@@ -136,11 +142,49 @@ describe("ProjectShipper", () => {
 
   it("opens a pull request instead when GitHub protects the base branch or requires pull requests", async () => {
     const { origin, patch } = setup();
-    const { shipper: ship, pulls } = shipper(patch, () => origin, { protected: true });
+    const { shipper: ship, pulls, merged } = shipper(patch, () => origin, { protected: true });
     const result = await ship.ship(task({ kind: "github", repo: "owner/app", base: "main" }), "main", "feat: add the feature", () => {});
     expect(result).toMatchObject({ kind: "pr", url: "https://github.com/owner/app/pull/1", message: expect.stringContaining("protegida") });
+    expect(result.message).toContain("Lo mergeé a main");
+    expect(merged).toEqual([1]);
     expect(run(origin, "log", "-1", "--format=%s", "main").trim()).toBe("init");
     expect(pulls).toEqual([{ repo: "owner/app", input: expect.objectContaining({ head: "jarvis/tarea-7", base: "main" }) }]);
+  });
+
+  it("leaves the pull request open and says so when GitHub refuses to merge it, and never merges one that was not meant for the base", async () => {
+    const { origin, patch } = setup();
+    const refused = await shipper(patch, () => origin, { protected: true, mergeFails: true }).shipper.ship(
+      task({ kind: "github", repo: "owner/app", base: "main" }),
+      "main",
+      "feat: add the feature",
+      () => {},
+    );
+    expect(refused.message).toContain("No pude mergearlo");
+    const plain = shipper(patch, () => origin, { protected: true });
+    await plain.shipper.ship(task({ kind: "github", repo: "owner/app", base: "main" }), "pr", "feat: add the feature", () => {});
+    expect(plain.merged).toEqual([]);
+  });
+
+  it("merges the pull request that was already open, or says it could not find it", async () => {
+    const { origin, patch } = setup();
+    const target = task({ kind: "github", repo: "owner/app", base: "main", branch: "jarvis/construir-abc" });
+    const found = shipper(patch, () => origin, { protected: true, openPull: 5 });
+    await found.shipper.ship(target, "pr", "feat: add the feature", () => {});
+    const again = await found.shipper.ship(target, "main", "feat: add the feature", () => {});
+    expect(again.message).toContain("el PR ya estaba abierto");
+    expect(found.merged).toEqual([5]);
+    const lost = shipper(patch, () => origin, { protected: true });
+    await lost.shipper.ship(target, "pr", "feat: add the feature", () => {});
+    expect((await lost.shipper.ship(target, "main", "feat: add the feature", () => {})).message).toContain("No pude ubicar el PR");
+  });
+
+  it("falls back to a pull request merged on its own when GitHub rejects the direct push", async () => {
+    const { origin, patch } = setup();
+    writeFileSync(join(origin, "hooks", "pre-receive"), "#!/bin/sh\nwhile read old new ref; do [ \"$ref\" = refs/heads/main ] && exit 1; done\nexit 0\n", { mode: 0o755 });
+    const { shipper: ship, merged } = shipper(patch, () => origin);
+    const result = await ship.ship(task({ kind: "github", repo: "owner/app", base: "main" }), "main", "feat: add the feature", () => {});
+    expect(result.kind).toBe("pr");
+    expect(merged).toEqual([1]);
   });
 
   it("creates a new repository, pushes main and deploys its files to the project's subdomain", async () => {

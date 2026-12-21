@@ -27,9 +27,34 @@ describe("GitHubClient.requiresPullRequest", () => {
     expect(await client({ [branch]: { protected: false }, [rules]: [{ type: "deletion" }] }).requiresPullRequest("t", "owner/app", "main")).toBe(false);
   });
 
+  it("goes on without the rules when GitHub will not list them, but not when it is down", async () => {
+    expect(await client({ [branch]: { protected: false } }).requiresPullRequest("t", "owner/app", "main")).toBe(false);
+    const status = (code: number) =>
+      new GitHubClient({ clientId: "id", clientSecret: "secret", redirectUri: "https://example.test/cb" }, (async (url: string) =>
+        new URL(url).pathname.includes("/rules/") ? new Response("{}", { status: code }) : new Response(JSON.stringify({ protected: false }), { status: 200 })) as unknown as typeof fetch);
+    expect(await status(403).requiresPullRequest("t", "owner/app", "main")).toBe(false);
+    await expect(status(502).requiresPullRequest("t", "owner/app", "main")).rejects.toBeInstanceOf(GitHubError);
+  });
+
   it("keeps the slashes of a branch name in the path, and fails rather than guess when GitHub does not answer", async () => {
     const nested = { "/repos/owner/app/branches/release/v1": { protected: false }, "/repos/owner/app/rules/branches/release/v1?per_page=100": [] };
     expect(await client(nested).requiresPullRequest("t", "owner/app", "release/v1")).toBe(false);
     await expect(client({}).requiresPullRequest("t", "owner/app", "main")).rejects.toBeInstanceOf(GitHubError);
+  });
+});
+
+describe("GitHubClient pull requests", () => {
+  it("finds the open pull request of a branch and merges it by squash", async () => {
+    const calls: { path: string; method?: string; body?: string }[] = [];
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname + new URL(url).search;
+      calls.push({ path, method: init.method, body: init.body as string | undefined });
+      return new Response(JSON.stringify(path.includes("/merge") ? { merged: true } : [{ number: 4 }]), { status: 200 });
+    }) as unknown as typeof fetch;
+    const github = new GitHubClient({ clientId: "id", clientSecret: "secret", redirectUri: "https://example.test/cb" }, fetchFn);
+    expect(await github.openPull("t", "owner/app", "jarvis/x")).toBe(4);
+    await github.mergePull("t", "owner/app", 4);
+    expect(calls[0]?.path).toBe("/repos/owner/app/pulls?state=open&head=owner%3Ajarvis%2Fx");
+    expect(calls[1]).toMatchObject({ path: "/repos/owner/app/pulls/4/merge", method: "PUT", body: JSON.stringify({ merge_method: "squash" }) });
   });
 });

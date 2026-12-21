@@ -122,8 +122,23 @@ export class GitHubClient {
   async requiresPullRequest(token: string, fullName: string, branch: string): Promise<boolean> {
     const ref = branch.split("/").map(encodeURIComponent).join("/");
     if (Branch.parse(await this.api(token, "GET", `/repos/${fullName}/branches/${ref}`)).protected) return true;
-    const rules = BranchRules.parse(await this.api(token, "GET", `/repos/${fullName}/rules/branches/${ref}?per_page=100`));
-    return rules.some((rule) => rule.type === "pull_request");
+    const rules = await this.api(token, "GET", `/repos/${fullName}/rules/branches/${ref}?per_page=100`).catch((error: unknown) => {
+      if (error instanceof GitHubError && (error.reason === "rejected" || error.reason === "not_found")) return [];
+      throw error;
+    });
+    return BranchRules.parse(rules).some((rule) => rule.type === "pull_request");
+  }
+
+  /** The number of the open pull request from `branch` into the same repository, if there is one. */
+  async openPull(token: string, fullName: string, branch: string): Promise<number | undefined> {
+    const owner = fullName.split("/")[0] ?? "";
+    const pulls = z.array(z.object({ number: z.number() })).parse(await this.api(token, "GET", `/repos/${fullName}/pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}`));
+    return pulls[0]?.number;
+  }
+
+  /** Squash-merges a pull request; GitHub refuses it while a rule (reviews, checks) still blocks it. */
+  async mergePull(token: string, fullName: string, number: number): Promise<void> {
+    await this.api(token, "PUT", `/repos/${fullName}/pulls/${number}/merge`, { merge_method: "squash" });
   }
 
   private async api(token: string, method: string, path: string, body?: unknown): Promise<unknown> {
