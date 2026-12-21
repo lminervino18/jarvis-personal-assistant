@@ -11,6 +11,7 @@ import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
 import { SPEND_FILE, SpendStore } from "./spend/spend-store.js";
 import { VultrKeyStore } from "./spend/vultr.js";
+import { cutproCredits, githubPlan, vercelPlan } from "./spend/watched.js";
 import { readElevenLabsPlan, registerSpendRoutes } from "./spend/spend-routes.js";
 import { AppStatusSource, registerAppStatusRoutes } from "./app-status/app-status.js";
 import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
@@ -724,9 +725,22 @@ const app = await buildApp({
       changed: () => providerRouter.clearCooldown("claude"),
     });
     const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
+    const cutproKey = process.env.CUTPRO_API_KEY;
+    const watchers = {
+      github: async () => {
+        const token = connections.accounts?.token("github");
+        return token ? githubPlan(token) : undefined;
+      },
+      vercel: async () => {
+        const token = connections.accounts?.token("vercel");
+        return token ? vercelPlan(token) : undefined;
+      },
+      ...(cutproKey ? { cutpro: () => cutproCredits(cutproKey) } : {}),
+    };
     registerSpendRoutes(instance, helpers, {
       store: spendStore,
       timezone: config.timezone,
+      watchers,
       ...(tokenCipher ? { vultrKey: new VultrKeyStore(join(config.dataDir, "spend-vultr.key"), tokenCipher) } : {}),
       ...(elevenLabsKey ? { elevenLabsPlan: () => readElevenLabsPlan(elevenLabsKey) } : {}),
       ...(process.env.STT_MODEL ? { groqModel: process.env.STT_MODEL } : {}),

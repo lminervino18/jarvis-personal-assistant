@@ -5,10 +5,13 @@ import { RowIcon, type RowGlyph, type RowTone } from "./SettingsParts.js";
 type Service = "server" | "elevenlabs" | "groq";
 
 interface SpendItem {
-  service: Service;
+  service: string;
+  watched?: boolean;
+  what?: string;
+  payUrl?: string;
   name: string;
   amountUsd?: number;
-  status: "paid" | "unpaid" | "later";
+  status: "paid" | "unpaid" | "later" | "free";
   paidAt?: string;
   source: "provider" | "manual";
   detail: string[];
@@ -23,7 +26,7 @@ export interface SpendData {
   totalUsd: number;
   paidUsd: number;
   missingUsd: number;
-  withoutAmount: Service[];
+  withoutAmount: string[];
 }
 
 /** What each service is for, its colors and where its payment is made. */
@@ -56,7 +59,7 @@ async function call(path: string, body?: unknown): Promise<SpendData | undefined
   return (await response.json().catch(() => undefined)) as SpendData | undefined;
 }
 
-const BADGE = { paid: "Pagado", unpaid: "Falta pagar", later: "Se cobra a fin de mes" } as const;
+const BADGE = { paid: "Pagado", unpaid: "Falta pagar", later: "Se cobra a fin de mes", free: "Gratis" } as const;
 const VULTR_API_PAGE = "https://my.vultr.com/settings/#settingsapi";
 
 function ConnectVultr({ onChange }: { onChange(next: SpendData | undefined): void }) {
@@ -111,7 +114,7 @@ function ConnectVultr({ onChange }: { onChange(next: SpendData | undefined): voi
 }
 
 function Card({ item, onChange }: { item: SpendItem; onChange(next: SpendData | undefined): void }) {
-  const info = SERVICES[item.service];
+  const info = SERVICES[item.service as Service];
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState("");
   const [failed, setFailed] = useState(false);
@@ -231,6 +234,89 @@ function Card({ item, onChange }: { item: SpendItem; onChange(next: SpendData | 
   );
 }
 
+function WatchRow({ item, onChange }: { item: SpendItem; onChange(next: SpendData | undefined): void }) {
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [failed, setFailed] = useState(false);
+  const costs = item.status !== "free";
+  const apply = (next: SpendData | undefined) => {
+    setFailed(!next);
+    onChange(next);
+  };
+  const save = async () => {
+    const typed = amount.trim().replace(",", ".");
+    if (!/^\d+(\.\d{1,2})?$/.test(typed)) return setFailed(true);
+    setEditing(false);
+    apply(await call(`/api/spend/${item.service}/amount`, { amountUsd: Number(typed) }));
+  };
+  return (
+    <div className="spend-watch" data-status={item.status}>
+      <div className="spend-watch-main">
+        <div className="spend-card-name">
+          <strong>{item.name}</strong>
+          <small>{[item.what, ...item.detail].filter(Boolean).join(" · ")}</small>
+        </div>
+        {editing ? null : (
+          <button
+            type="button"
+            className="spend-watch-amount"
+            data-status={item.status}
+            aria-label={`${item.name}: ${costs ? usd(item.amountUsd ?? 0) : "gratis"}. Tocá para cargar cuánto pagás`}
+            onClick={() => {
+              setAmount(item.amountUsd ? String(item.amountUsd).replace(".", ",") : "");
+              setEditing(true);
+            }}
+          >
+            {costs ? (item.amountUsd ? usd(item.amountUsd) : "Cargar monto") : "Gratis"}
+          </button>
+        )}
+      </div>
+      {item.warning && (
+        <p className="spend-warning" role="alert">
+          {item.warning}
+        </p>
+      )}
+      {editing && (
+        <form
+          className="spend-edit"
+          onKeyDown={(event) => event.key === "Escape" && setEditing(false)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <span>USD por mes</span>
+          <input autoFocus type="text" inputMode="decimal" aria-label={`Cuánto pagás por ${item.name} cada mes`} placeholder="0" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          <button type="submit" className="tone-pill" data-tone="green">
+            Guardar
+          </button>
+          <button type="button" className="tone-pill" data-tone="gray" onClick={() => setEditing(false)}>
+            Cancelar
+          </button>
+        </form>
+      )}
+      {costs && Boolean(item.amountUsd) && (
+        <div className="spend-actions">
+          {item.status === "unpaid" && item.payUrl && (
+            <a className="tone-pill" data-tone="cyan" href={item.payUrl} target="_blank" rel="noopener noreferrer">
+              <GlyphIcon path={glyphPath("open")} size={15} />
+              Pagar
+            </a>
+          )}
+          <button type="button" className="tone-pill" data-tone={item.status === "paid" ? "gray" : "green"} onClick={() => void call(`/api/spend/${item.service}/paid`, { paid: item.status !== "paid" }).then(apply)}>
+            {item.status === "paid" ? "Deshacer" : "Ya pagué"}
+          </button>
+        </div>
+      )}
+      {failed && (
+        <p className="spend-warning" role="alert">
+          No pude guardarlo. Escribí el monto con números, por ejemplo 5 o 12,50.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Configuración › Gastos: what the month adds up to, what is already paid, and a button to pay each service. */
 export function SpendGroup({ initialData }: { initialData?: SpendData } = {}) {
   const [data, setData] = useState<SpendData | "loading" | "failed">(initialData ?? "loading");
@@ -261,10 +347,21 @@ export function SpendGroup({ initialData }: { initialData?: SpendData } = {}) {
           {data.totalUsd === 0 ? "Todavía no hay montos para sumar." : settled ? `Todo pagado este mes${atEnd}.` : `Ya pagaste ${usd(data.paidUsd)} · falta ${usd(data.missingUsd)}${atEnd}`}
         </p>
       </div>
-      {data.items.map((item) => (
-        <Card key={item.service} item={item} onChange={update} />
-      ))}
-      <p className="group-footer">Solo cuenta el servidor, la voz y la transcripción. Cada mes empieza en «Falta pagar».</p>
+      {data.items
+        .filter((item) => !item.watched)
+        .map((item) => (
+          <Card key={item.service} item={item} onChange={update} />
+        ))}
+      <div className="spend-watchlist">
+        <h4>Gratis, pero los vigilo</h4>
+        <p>Hoy no pagás nada por estos. Si alguno empieza a cobrarte, tocalo y cargá cuánto, así entra en el total.</p>
+        {data.items
+          .filter((item) => item.watched)
+          .map((item) => (
+            <WatchRow key={item.service} item={item} onChange={update} />
+          ))}
+      </div>
+      <p className="group-footer">Cada mes empieza en «Falta pagar».</p>
     </>
   );
 }

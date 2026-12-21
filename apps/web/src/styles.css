@@ -7779,3 +7779,62 @@ a.pill-button {
   align-items: center;
   text-decoration: none;
 }
+
+.spend-watchlist {
+  margin-top: 12px;
+  padding: 14px 16px 4px;
+  border: 0.5px solid var(--surface-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--surface-shine);
+}
+
+.spend-watchlist h4 {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.spend-watchlist > p {
+  margin: 0 0 6px;
+  color: var(--secondary);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.spend-watch {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 0.5px solid var(--separator);
+}
+
+.spend-watch-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spend-watch-amount {
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.spend-watch-amount[data-status="unpaid"] {
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  color: var(--orange);
+}
+
+.spend-watch-amount[data-status="paid"] {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+  color: var(--green);
+}

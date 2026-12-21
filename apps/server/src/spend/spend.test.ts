@@ -7,13 +7,14 @@ import { describe, expect, it } from "vitest";
 import { TokenCipher } from "../crypto/token-cipher.js";
 import { registerSpendRoutes, readElevenLabsPlan, type ElevenLabsPlan } from "./spend-routes.js";
 import { VultrKeyStore, readVultr, type VultrReading } from "./vultr.js";
+import { cutproCredits, githubPlan, vercelPlan, type WatchedReaders } from "./watched.js";
 import { SpendStore, groqCostUsd, monthKey } from "./spend-store.js";
 
 const TZ = "America/Argentina/Buenos_Aires";
 
 const KEY = "k".repeat(32);
 
-function setup(options: { owner?: boolean; plan?: () => Promise<ElevenLabsPlan | undefined>; vultr?: (key: string) => Promise<VultrReading> } = {}) {
+function setup(options: { watchers?: WatchedReaders; owner?: boolean; plan?: () => Promise<ElevenLabsPlan | undefined>; vultr?: (key: string) => Promise<VultrReading> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "spend-"));
   let date = new Date("2026-12-21T15:00:00Z");
   const store = new SpendStore(join(dir, "spend.json"), TZ, () => date);
@@ -24,6 +25,7 @@ function setup(options: { owner?: boolean; plan?: () => Promise<ElevenLabsPlan |
     timezone: TZ,
     now: () => date,
     vultrKey,
+    ...(options.watchers ? { watchers: options.watchers } : {}),
     ...(options.plan ? { elevenLabsPlan: options.plan } : {}),
     ...(options.vultr ? { vultr: options.vultr } : {}),
   });
@@ -75,7 +77,7 @@ describe("spending", () => {
   it("reads ElevenLabs by itself: active means paid, and the next invoice is the amount", async () => {
     const { app } = setup({ plan: async () => ({ tier: "starter", status: "active", nextInvoiceUsd: 6, charactersUsed: 500, characterLimit: 30000, nextPaymentAt: "2027-01-05T12:00:00Z" }) });
     const view = (await app.inject({ method: "GET", url: "/api/spend" })).json();
-    expect(view.items.map((item: { service: string }) => item.service)).toEqual(["server", "elevenlabs", "groq"]);
+    expect(view.items.slice(0, 3).map((item: { service: string }) => item.service)).toEqual(["server", "elevenlabs", "groq"]);
     expect(view.items[1]).toMatchObject({ amountUsd: 6, status: "paid", source: "provider" });
     expect(view.items[1].detail).toContain("Plan starter");
     expect(view.items[1].detail).toContain("Se renueva el 5/1");
@@ -131,6 +133,37 @@ describe("spending", () => {
     registerSpendRoutes(app, { requireOwner: () => true } as never, { store: new SpendStore(join(mkdtempSync(join(tmpdir(), "spend-")), "s.json"), TZ), timezone: TZ });
     expect((await app.inject({ method: "POST", url: "/api/spend/vultr/key", payload: { key: KEY } })).statusCode).toBe(503);
     expect((await app.inject({ method: "GET", url: "/api/spend" })).json().items[0].link).toBeUndefined();
+  });
+
+  it("lists the free services at USD 0, reads their plans, and counts one once the owner types what it costs", async () => {
+    const { app } = setup({ watchers: { vercel: async () => ({ detail: ["Plan hobby"] }), github: async () => ({ detail: ["Plan pro"], costing: true }) } });
+    const view = (await app.inject({ method: "GET", url: "/api/spend" })).json();
+    const byId = Object.fromEntries(view.items.map((item: { service: string }) => [item.service, item]));
+    expect(Object.keys(byId)).toEqual(expect.arrayContaining(["github", "vercel", "cutpro", "openai", "cloudflare", "backups", "database", "apple", "domain"]));
+    expect(byId.vercel).toMatchObject({ watched: true, amountUsd: 0, status: "free", detail: ["Plan hobby"] });
+    expect(byId.github).toMatchObject({ status: "unpaid", warning: expect.stringContaining("es de pago") });
+    expect(view.withoutAmount).toEqual(["server", "elevenlabs"]);
+    const typed = (await app.inject({ method: "POST", url: "/api/spend/github/amount", payload: { amountUsd: 4 } })).json();
+    expect(typed.totalUsd).toBe(4);
+    expect(typed.items.find((item: { service: string }) => item.service === "github").warning).toBeUndefined();
+    const paid = (await app.inject({ method: "POST", url: "/api/spend/github/paid", payload: { paid: true } })).json();
+    expect(paid).toMatchObject({ paidUsd: 4, missingUsd: 0 });
+    expect((await app.inject({ method: "POST", url: "/api/spend/nada/paid", payload: { paid: true } })).statusCode).toBe(400);
+  });
+
+  it("reads the GitHub and Vercel plans and the cut.pro credits with each one's own credential", async () => {
+    const seen: string[] = [];
+    const request = (async (url: string, init: RequestInit) => {
+      seen.push(`${url} ${JSON.stringify(init.headers)}`);
+      const body = url.includes("github") ? { plan: { name: "free" } } : url.includes("vercel") ? { user: { billing: { plan: "pro" } } } : { balance: "12", unlimited: false };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await githubPlan("t1", request)).toEqual({ detail: ["Plan free"], costing: false });
+    expect(await vercelPlan("t2", request)).toEqual({ detail: ["Plan pro"], costing: true });
+    expect(await cutproCredits("k3", request)).toEqual({ detail: ["12 créditos"] });
+    expect(seen[0]).toContain("Bearer t1");
+    expect(seen[2]).toContain("k3");
+    expect(await githubPlan("t", (async () => new Response("no", { status: 401 })) as unknown as typeof fetch)).toBeUndefined();
   });
 
   it("keeps Groq as charged later and lets a typed server amount and a manual mark work without a key", async () => {

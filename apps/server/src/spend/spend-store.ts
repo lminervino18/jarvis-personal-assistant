@@ -4,22 +4,27 @@ import { z } from "zod";
 export const SPEND_FILE = "spend.json";
 export const SERVICES = ["server", "elevenlabs", "groq"] as const;
 export type SpendService = (typeof SERVICES)[number];
+/** Services that are free or not paid by the owner today, kept in sight in case that changes. */
+export const WATCHED = ["github", "vercel", "cutpro", "openai", "cloudflare", "backups", "database", "apple", "domain"] as const;
+export type WatchedService = (typeof WATCHED)[number];
+export type AnyService = SpendService | WatchedService;
+export const ALL_SERVICES = [...SERVICES, ...WATCHED] as const;
 
 /** Groq bills each request at least this many seconds of audio. */
 const GROQ_MIN_SECONDS = 10;
 const GROQ_USD_PER_HOUR = { turbo: 0.04, full: 0.111 };
 
 const Month = z.object({
-  paid: z.partialRecord(z.enum(SERVICES), z.iso.datetime()).default({}),
+  paid: z.partialRecord(z.enum(ALL_SERVICES), z.iso.datetime()).default({}),
 });
 const Stored = z.object({
-  amounts: z.partialRecord(z.enum(SERVICES), z.number().nonnegative().max(100_000)).default({}),
+  amounts: z.partialRecord(z.enum(ALL_SERVICES), z.number().nonnegative().max(100_000)).default({}),
   months: z.record(z.string(), Month).default({}),
 });
 export interface SpendMonth {
   groqSeconds: number;
   groqRequests: number;
-  paid: Partial<Record<SpendService, string>>;
+  paid: Partial<Record<AnyService, string>>;
 }
 
 /** The month a date falls in, in the owner's time zone: «2026-12». */
@@ -49,7 +54,7 @@ export class SpendStore {
     return { paid, ...this.groqMonth(key) };
   }
 
-  amount(service: SpendService): number | undefined {
+  amount(service: AnyService): number | undefined {
     return this.read().amounts[service];
   }
 
@@ -63,7 +68,7 @@ export class SpendStore {
     }
   }
 
-  setPaid(service: SpendService, paid: boolean): void {
+  setPaid(service: AnyService, paid: boolean): void {
     this.change((stored, key) => {
       const month = stored.months[key] ?? Month.parse({});
       if (!paid) delete month.paid[service];
@@ -72,7 +77,7 @@ export class SpendStore {
     });
   }
 
-  setAmount(service: SpendService, usd: number | null): void {
+  setAmount(service: AnyService, usd: number | null): void {
     this.change((stored) => {
       if (usd === null) delete stored.amounts[service];
       else stored.amounts[service] = Math.round(usd * 100) / 100;

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
-import { SERVICES, groqCostUsd, monthKey, type SpendService, type SpendStore } from "./spend-store.js";
+import { ALL_SERVICES, groqCostUsd, monthKey, type AnyService, type SpendStore } from "./spend-store.js";
+import { WATCHED_INFO, type WatchedReaders, type WatchedReading } from "./watched.js";
 import { readVultr, type VultrBill, type VultrKeyStore, type VultrReading } from "./vultr.js";
 
 const PLAN_CACHE_MS = 5 * 60_000;
@@ -51,10 +52,14 @@ export async function readElevenLabsPlan(apiKey: string, request: typeof fetch =
 }
 
 /** paid: settled this month; unpaid: still to pay; later: it charges by itself at the end of the month. */
-export type SpendStatus = "paid" | "unpaid" | "later";
+export type SpendStatus = "paid" | "unpaid" | "later" | "free";
 
 export interface SpendItem {
-  service: SpendService;
+  service: AnyService;
+  /** Free or not paid by the owner today, shown to keep it in mind. */
+  watched?: boolean;
+  what?: string;
+  payUrl?: string;
   name: string;
   /** What the month costs, when known. */
   amountUsd?: number;
@@ -76,7 +81,7 @@ export interface SpendView {
   paidUsd: number;
   missingUsd: number;
   /** Services whose amount is not known yet, so the total leaves them out. */
-  withoutAmount: SpendService[];
+  withoutAmount: AnyService[];
 }
 
 export interface SpendDeps {
@@ -87,9 +92,10 @@ export interface SpendDeps {
   vultrKey?: VultrKeyStore;
   vultr?: (key: string) => Promise<VultrReading>;
   groqModel?: string;
+  watchers?: WatchedReaders;
 }
 
-const NAMES: Record<SpendService, string> = { server: "Servidor", elevenlabs: "Voz (ElevenLabs)", groq: "Transcripción (Groq)" };
+const NAMES: Record<"server" | "elevenlabs" | "groq", string> = { server: "Servidor", elevenlabs: "Voz (ElevenLabs)", groq: "Transcripción (Groq)" };
 const PAST_DUE = new Set(["past_due", "unpaid", "incomplete", "canceled"]);
 const round = (value: number) => Math.round(value * 100) / 100;
 
@@ -104,6 +110,7 @@ function dayMonth(iso: string, timezone: string): string {
 interface Readings {
   plan: ElevenLabsPlan | undefined;
   vultr: VultrReading | undefined;
+  watched: Partial<Record<AnyService, WatchedReading>>;
 }
 
 function serverItem(deps: SpendDeps, key: string, readings: Readings): SpendItem {
@@ -161,9 +168,33 @@ function groqItem(deps: SpendDeps, key: string): SpendItem {
   };
 }
 
+function watchedItems(deps: SpendDeps, key: string, readings: Readings): SpendItem[] {
+  const paid = deps.store.month(key).paid;
+  return WATCHED_INFO.map((info): SpendItem => {
+    const typed = deps.store.amount(info.id);
+    const reading = readings.watched[info.id];
+    const costs = typed !== undefined && typed > 0;
+    const surprise = reading?.costing === true && typed === undefined;
+    const paidAt = paid[info.id];
+    return {
+      service: info.id,
+      name: info.name,
+      watched: true,
+      what: info.what,
+      ...(info.payUrl ? { payUrl: info.payUrl } : {}),
+      amountUsd: typed ?? 0,
+      status: costs || surprise ? (paidAt ? "paid" : "unpaid") : "free",
+      ...(paidAt ? { paidAt } : {}),
+      source: "manual",
+      detail: reading?.detail ?? [],
+      ...(surprise ? { warning: `Tu plan de ${info.name} es de pago. Cargá cuánto pagás para sumarlo.` } : {}),
+    };
+  });
+}
+
 function build(deps: SpendDeps, readings: Readings): SpendView {
   const key = monthKey((deps.now ?? (() => new Date()))(), deps.timezone);
-  const items = [serverItem(deps, key, readings), voiceItem(deps, key, readings.plan), groqItem(deps, key)];
+  const items = [serverItem(deps, key, readings), voiceItem(deps, key, readings.plan), groqItem(deps, key), ...watchedItems(deps, key, readings)];
   const sum = (list: SpendItem[]) => round(list.reduce((total, item) => total + (item.amountUsd ?? 0), 0));
   return {
     month: key,
@@ -171,13 +202,13 @@ function build(deps: SpendDeps, readings: Readings): SpendView {
     totalUsd: sum(items),
     paidUsd: sum(items.filter((item) => item.status === "paid")),
     missingUsd: sum(items.filter((item) => item.status === "unpaid")),
-    withoutAmount: items.filter((item) => item.amountUsd === undefined).map((item) => item.service),
+    withoutAmount: items.filter((item) => item.amountUsd === undefined && !item.watched).map((item) => item.service),
   };
 }
 
 const Paid = z.object({ paid: z.boolean() });
 const Amount = z.object({ amountUsd: z.number().nonnegative().max(100_000).nullable() });
-const Service = z.object({ service: z.enum(SERVICES) });
+const Service = z.object({ service: z.enum(ALL_SERVICES) });
 const VultrBody = z.object({ key: z.string().trim().min(20).max(200).regex(/^\S+$/) });
 
 /** Configuración's «Gastos»: only the server, ElevenLabs and Groq count, read from each provider where it allows it. */
@@ -185,12 +216,21 @@ export function registerSpendRoutes(app: FastifyInstance, helpers: RouteHelpers,
   const readVultrBill = deps.vultr ?? readVultr;
   let plan: { at: number; value: ElevenLabsPlan | undefined } | undefined;
   let vultr: { at: number; value: VultrReading | undefined } | undefined;
+  let watched: { at: number; value: Partial<Record<AnyService, WatchedReading>> } | undefined;
   const readings = async (): Promise<Readings> => {
-    if (deps.elevenLabsPlan && (!plan || now() - plan.at > PLAN_CACHE_MS)) plan = { at: now(), value: await deps.elevenLabsPlan() };
+    const stale = (at: number | undefined) => at === undefined || now() - at > PLAN_CACHE_MS;
     const key = deps.vultrKey?.get();
     if (!key) vultr = undefined;
-    else if (!vultr || now() - vultr.at > PLAN_CACHE_MS) vultr = { at: now(), value: await readVultrBill(key) };
-    return { plan: plan?.value, vultr: vultr?.value };
+    await Promise.all([
+      deps.elevenLabsPlan && stale(plan?.at) ? deps.elevenLabsPlan().then((value) => void (plan = { at: now(), value })) : undefined,
+      key && stale(vultr?.at) ? readVultrBill(key).then((value) => void (vultr = { at: now(), value })) : undefined,
+      deps.watchers && stale(watched?.at)
+        ? Promise.all(Object.entries(deps.watchers).map(async ([id, read]) => [id, await read().catch(() => undefined)] as const)).then((entries) => {
+            watched = { at: now(), value: Object.fromEntries(entries.filter((entry): entry is [string, WatchedReading] => entry[1] !== undefined)) };
+          })
+        : undefined,
+    ]);
+    return { plan: plan?.value, vultr: vultr?.value, watched: watched?.value ?? {} };
   };
   const view = async () => build(deps, await readings());
 

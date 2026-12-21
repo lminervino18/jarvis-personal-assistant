@@ -43,6 +43,20 @@ describe("SpendGroup", () => {
     expect(html).toContain("Desconectar Vultr");
   });
 
+  it("keeps the free services in sight with USD 0, and lets one be loaded if it starts to charge", () => {
+    const watched = [
+      { service: "vercel", name: "Vercel", watched: true, what: "Donde se publican tus proyectos", payUrl: "https://vercel.com/account/billing", amountUsd: 0, status: "free" as const, source: "manual" as const, detail: ["Plan hobby"] },
+      { service: "github", name: "GitHub", watched: true, what: "Tu código", payUrl: "https://github.com/settings/billing", amountUsd: 4, status: "unpaid" as const, source: "manual" as const, detail: [], warning: "Tu plan de GitHub es de pago." },
+    ];
+    const html = renderToStaticMarkup(<SpendGroup initialData={{ ...data, items: [...data.items, ...watched] }} />);
+    expect(html).toContain("Gratis, pero los vigilo");
+    expect(html).toContain("Vercel");
+    expect(html).toContain("Plan hobby");
+    expect(html).toContain("Vercel: gratis. Tocá para cargar cuánto pagás");
+    expect(html).toContain("Tu plan de GitHub es de pago.");
+    expect(html).toContain('href="https://github.com/settings/billing"');
+  });
+
   it("says when everything is paid", () => {
     const paid = { ...data, missingUsd: 0, paidUsd: 24.12 };
     expect(renderToStaticMarkup(<SpendGroup initialData={paid} />)).toContain("Todo pagado este mes");
