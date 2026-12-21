@@ -1,4 +1,5 @@
 import { listMeetings } from "./lib/store.js";
+import { renderUpdate, updateAvailable } from "./lib/update.js";
 
 const $ = (id) => document.getElementById(id);
 const send = (message) => chrome.runtime.sendMessage(message);
@@ -50,3 +51,5 @@ async function render() {
 
 $("options").addEventListener("click", () => chrome.runtime.openOptionsPage());
 render();
+
+renderUpdate(document.getElementById("update"), await updateAvailable("reuniones"));

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Grabador de reuniones",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Transcribe y graba tus reuniones de Google Meet y te deja elegir adónde guardarlas.",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },

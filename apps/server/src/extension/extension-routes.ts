@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { zipSync } from "fflate";
+import { strToU8, zipSync } from "fflate";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { RouteHelpers } from "../app.js";
@@ -218,11 +218,23 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     reply.type("text/html; charset=utf-8").header("Cache-Control", "no-cache").send(guideHtml("recorder", Boolean(deps.extensionDir))),
   );
 
+  app.get("/extension/version/:kind", { config: { rateLimit: RATE } }, async (request, reply) => {
+    const params = ZipParams.safeParse(request.params);
+    const manifest = params.success && deps.extensionDir ? join(deps.extensionDir, params.data.kind, "manifest.json") : undefined;
+    if (!params.success || !manifest || !existsSync(manifest)) return reply.code(404).send({ error: "not_found" });
+    const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
+    const guide = params.data.kind === "reuniones" ? "/extension/guia/grabador" : "/extension/guia";
+    return reply
+      .header("Access-Control-Allow-Origin", "*")
+      .header("Cache-Control", "no-cache")
+      .send({ version, zip: `${deps.publicOrigin}/extension/zip/${params.data.kind}`, guide: `${deps.publicOrigin}${guide}` });
+  });
+
   const zips = new Map<string, Buffer>();
   const zipOf = (kind: string, folder: string): Buffer => {
     const cached = zips.get(kind);
     if (cached) return cached;
-    const built = Buffer.from(zipSync(filesUnder(folder)));
+    const built = Buffer.from(zipSync({ ...filesUnder(folder), "update.json": strToU8(JSON.stringify({ origin: deps.publicOrigin })) }));
     zips.set(kind, built);
     return built;
   };

@@ -65,6 +65,9 @@ textarea::placeholder{color:#5f7690}
 .mic.on{background:rgba(70,227,255,.9);color:#041018;border-color:transparent}
 .mic.on::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid rgba(70,227,255,.55);animation:ring 1.4s ease-out infinite}
 .send.stop{background:rgba(90,26,26,.8);border-color:#c62828;color:#ffd6d6}
+.update{margin:0 16px 8px;padding:8px 12px;border-radius:12px;background:rgba(70,227,255,.09);border:1px solid rgba(70,227,255,.25);color:#bfeeff;font-size:13px}
+.update[hidden]{display:none}
+.update a{color:#7fd8ff;margin-left:10px;font-weight:600}
 .chips{display:flex;align-items:center;gap:8px;padding:6px 16px 16px;flex-wrap:wrap}
 .seg{display:flex;background:rgba(14,22,34,.8);border:1px solid rgba(70,227,255,.14);border-radius:999px;padding:2px}
 .seg button,.chip{background:none;border:0;color:#7f97b2;font:inherit;font-size:12.5px;padding:4px 12px;border-radius:999px;cursor:pointer;transition:background .25s,color .25s}
@@ -100,6 +103,7 @@ textarea::placeholder{color:#5f7690}
       <button class="round mic" title="Hablar" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button class="round send" title="Enviar" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </div>
+    <div class="update" hidden></div>
     <div class="chips">
       <div class="seg"><button data-mode="ask" class="on" type="button">Preguntar</button><button data-mode="act" type="button">Hacer</button></div>
       <button class="chip screen" type="button">Ver pantalla</button>
@@ -122,6 +126,7 @@ textarea::placeholder{color:#5f7690}
       input: q("textarea"),
       mic: q(".mic"),
       send: q(".send"),
+      update: q(".update"),
       screen: q(".screen"),
       voice: q(".voice"),
       modes: [...shadow.querySelectorAll("[data-mode]")],
@@ -355,6 +360,22 @@ textarea::placeholder{color:#5f7690}
     if (event.kind === "done" && prefs.voice) speak(event.text);
   }
 
+  function paintUpdate(info) {
+    ui.update.replaceChildren();
+    ui.update.hidden = !info;
+    if (!info) return;
+    ui.update.append(`Hay una versión nueva de JARVIS (${info.version}).`);
+    for (const [label, href] of [["Descargar", info.zip], ["Guía", info.guide]]) {
+      if (!href) continue;
+      const link = document.createElement("a");
+      link.textContent = label;
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      ui.update.append(link);
+    }
+  }
+
   async function open() {
     if (!host) build();
     clearTimeout(closeTimer);
@@ -368,6 +389,7 @@ textarea::placeholder{color:#5f7690}
     stopCore?.();
     stopCore = startCore(ui.canvas, () => STATES[phase], () => levels);
     const opened = await send({ type: "panel-opened" });
+    void send({ type: "update" }).then((answer) => paintUpdate(answer?.update));
     if (Date.now() - lastAnswerAt > FRESH_MS || opened?.fresh) {
       ui.answer.replaceChildren();
       const hello = greeting(opened?.name ?? "");

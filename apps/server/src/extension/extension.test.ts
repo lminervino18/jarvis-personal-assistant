@@ -26,7 +26,7 @@ async function setup(complete?: Complete, voice: { stt?: AudioFileTranscriber; s
   const extensionDir = join(dir, "extensions");
   for (const kind of ["jarvis", "reuniones"]) {
     mkdirSync(join(extensionDir, kind, "lib"), { recursive: true });
-    writeFileSync(join(extensionDir, kind, "manifest.json"), `{"kind":"${kind}"}`);
+    writeFileSync(join(extensionDir, kind, "manifest.json"), `{"kind":"${kind}","version":"0.2.0"}`);
     writeFileSync(join(extensionDir, kind, "package.json"), "{}");
     writeFileSync(join(extensionDir, kind, "lib", "a.js"), "export {}");
     writeFileSync(join(extensionDir, kind, "lib", "a.test.js"), "test");
@@ -206,10 +206,23 @@ describe("pages and download", () => {
       const zip = await call(`/extension/zip/${kind}`, { headers: OWNER });
       expect(zip.headers.get("content-disposition")).toContain(kind === "jarvis" ? "jarvis-extension.zip" : "grabador-de-reuniones.zip");
       const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
-      expect(Object.keys(files).sort()).toEqual(["lib/a.js", "manifest.json"]);
+      expect(Object.keys(files).sort()).toEqual(["lib/a.js", "manifest.json", "update.json"]);
+      expect(JSON.parse(new TextDecoder().decode(files["update.json"]))).toEqual({ origin: expect.stringMatching(/^https?:\/\/[^/]+$/) });
       expect(new TextDecoder().decode(files["manifest.json"])).toContain(kind);
     }
     expect((await call("/extension/zip/otra", { headers: OWNER })).status).toBe(404);
+  });
+
+  it("tell any extension which version is the latest, with the links to download it and read the guide", async () => {
+    const { call } = await setup();
+    const answer = await call("/extension/version/reuniones");
+    expect(answer.headers.get("access-control-allow-origin")).toBe("*");
+    const info = (await answer.json()) as { version: string; zip: string; guide: string };
+    expect(info.version).toBe("0.2.0");
+    expect(info.zip).toMatch(/\/extension\/zip\/reuniones$/);
+    expect(info.guide).toMatch(/\/extension\/guia\/grabador$/);
+    expect(((await (await call("/extension/version/jarvis")).json()) as { guide: string }).guide).toMatch(/\/extension\/guia$/);
+    expect((await call("/extension/version/otra")).status).toBe(404);
   });
 
   it("publish a guide for Juan with the recorder's zip open to anyone, and keep the owner's guide and the JARVIS zip private", async () => {

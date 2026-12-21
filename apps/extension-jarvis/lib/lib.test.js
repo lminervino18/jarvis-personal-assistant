@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fetchLatest, isNewer } from "./update.js";
 import { describeAction, isHttpUrl, pageText } from "./actions.js";
 import { CoreAnimator, coreStyles, mixColor, palette, smoothLevel, targetLevel } from "./core.js";
 import { normalizeAddress, plainSpeech } from "./jarvis.js";
@@ -49,5 +50,23 @@ describe("core", () => {
     animator.step(500, coreStyles.error, { input: 0, output: 0 }, true);
     expect(animator.angles).toEqual(before);
     expect(animator.color).not.toEqual(palette.dim);
+  });
+});
+
+describe("updates", () => {
+  it("compares versions number by number", () => {
+    expect(isNewer("0.10.0", "0.9.5")).toBe(true);
+    expect(isNewer("0.2.0", "0.2.0")).toBe(false);
+    expect(isNewer("0.1.9", "0.2.0")).toBe(false);
+    expect(isNewer("1", "0.9.9")).toBe(true);
+  });
+
+  it("offers a newer version with links only on the server's own origin", async () => {
+    const answer = { version: "0.3.0", zip: "https://jarvis.test/extension/zip/x", guide: "https://evil.test/guia" };
+    const info = await fetchLatest(async () => new Response(JSON.stringify(answer)), "https://jarvis.test", "x", "0.2.0");
+    expect(info).toEqual({ version: "0.3.0", zip: "https://jarvis.test/extension/zip/x", guide: null });
+    expect(await fetchLatest(async () => new Response(JSON.stringify({ ...answer, version: "0.2.0" })), "https://jarvis.test", "x", "0.2.0")).toBeNull();
+    expect(await fetchLatest(async (_url, init) => (init.signal ? new Response("{}", { status: 404 }) : new Response("{}")), "https://jarvis.test", "x", "0.2.0")).toBeNull();
+    expect(await fetchLatest(async () => new Response("{}", { status: 404 }), "https://jarvis.test", "x", "0.2.0")).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { updateAvailable } from "./lib/update.js";
 import { MAX_STEPS, describeAction, isHttpUrl } from "./lib/actions.js";
 import { plainSpeech } from "./lib/jarvis.js";
 import { jarvisTarget, loadSettings } from "./lib/settings.js";
@@ -251,6 +252,8 @@ async function onMessage(message, sender) {
       const { fresh } = await quickSession({ touch: false });
       return { fresh, name: settings.selfName, ready: Boolean(jarvisTarget(settings)) };
     }
+    case "update":
+      return { update: await updateAvailable("jarvis") };
     case "new-session":
       await chrome.storage.session.set({ quick: { id: crypto.randomUUID(), at: Date.now() } });
       return { ok: true };

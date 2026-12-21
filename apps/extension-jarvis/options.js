@@ -1,5 +1,6 @@
 import { normalizeAddress, ping } from "./lib/jarvis.js";
 import { loadSettings, saveSettings } from "./lib/settings.js";
+import { renderUpdate, updateAvailable } from "./lib/update.js";
 
 const $ = (id) => document.getElementById(id);
 const settings = await loadSettings();
@@ -61,3 +62,5 @@ $("mic").addEventListener("click", async () => {
     result.textContent = "Chrome lo bloqueó. Permitilo en el candado de la barra de direcciones.";
   }
 });
+
+renderUpdate(document.getElementById("update"), await updateAvailable("jarvis"));

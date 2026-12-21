@@ -1,5 +1,6 @@
 import { normalizeAddress, ping } from "./lib/destinations.js";
 import { DESTINATIONS, loadSettings, saveSettings } from "./lib/settings.js";
+import { renderUpdate, updateAvailable } from "./lib/update.js";
 
 const $ = (id) => document.getElementById(id);
 const names = Object.keys(DESTINATIONS);
@@ -82,3 +83,5 @@ $("mic").addEventListener("click", async () => {
     result.textContent = "Chrome lo bloqueó. Permitilo en el candado de la barra de direcciones.";
   }
 });
+
+renderUpdate(document.getElementById("update"), await updateAvailable("reuniones"));

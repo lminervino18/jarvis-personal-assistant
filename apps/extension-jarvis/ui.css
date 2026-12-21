@@ -21,3 +21,4 @@ legend{color:#7fd8ff;padding:0 6px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
 .dest{display:flex;gap:10px;align-items:center;padding:8px 0}
 progress{width:100%}
+a{color:#7fd8ff}
