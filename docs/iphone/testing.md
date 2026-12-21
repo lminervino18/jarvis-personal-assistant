@@ -103,10 +103,8 @@ Cada fase nueva suma sus pasos: avisos y sus botones, widgets y actividades en v
 
 ## Estado en Configuración › App
 
-Since 2026-12-21 Configuración has an «App» section (`GET /api/app/status`, `apps/server/src/app-status/app-status.ts`) that reads GitHub Actions and refreshes by itself every 45 s while open:
+Since 2026-12-21 Configuración has an «App» section (`GET /api/app/status`, `apps/server/src/app-status/app-status.ts`; the screen is `AppStatusGroup.tsx`). It reads GitHub Actions and answers one question in plain words: where is the owner's latest change to the iPhone app?
 
-- **Pruebas del iPhone** (`ios.yml`): each recent run says *Buscando una Mac* (a job queued and no macOS runner taken yet, with since when), *Probando*, *Listo*, *Falló* or *Cancelado*, with a link to the run.
-- **Firma y TestFlight** (`testflight.yml` of the private signing repository): only when GitHub is connected, because that repository is private.
-- **Chequeos de JARVIS** (`ci.yml`): the checks of the latest changes.
-
-The server caches each answer for 45 s (one shared reading) so the page does not use up GitHub's rate limit; when GitHub refuses or limits, the section says so instead of showing an empty list. Status: *tested with fixtures*.
+- One card says it: *Esperando una Mac* (GitHub has not found a macOS runner yet, with since when), *Probando tu cambio*, *Firmando para TestFlight*, *Todo al día*, *Algo falló* or *No se pudo firmar*, with the steps it is on (the same step list as Proyectos) and a button to the run in GitHub. Commit titles are shown without their type.
+- Earlier versions are listed under it. The signing step only exists when GitHub is connected, because the signing repository is private.
+- It refreshes every 45 s while open; the server caches one shared reading for 45 s, and says so when GitHub limits or refuses instead of showing an empty list. Status: *tested with fixtures*.

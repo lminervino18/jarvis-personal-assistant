@@ -164,7 +164,7 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       )}
 
       {!demo && (
-        <SettingsSection id="app" title="App" caption="Cambios esperando pruebas, firma y chequeos" glyph="phone" tone="green">
+        <SettingsSection id="app" title="App" caption="Dónde va tu último cambio del iPhone" glyph="phone" tone="green">
           <AppStatusGroup />
         </SettingsSection>
       )}

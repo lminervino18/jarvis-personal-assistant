@@ -79,7 +79,7 @@ export interface SpendDeps {
   groqModel?: string;
 }
 
-const NAMES: Record<SpendService, string> = { server: "Servidor", elevenlabs: "ElevenLabs (voz)", groq: "Groq (transcripción)" };
+const NAMES: Record<SpendService, string> = { server: "Servidor", elevenlabs: "Voz (ElevenLabs)", groq: "Transcripción (Groq)" };
 const PAST_DUE = new Set(["past_due", "unpaid", "incomplete", "canceled"]);
 
 function minutes(seconds: number): string {
@@ -94,14 +94,14 @@ async function build(deps: SpendDeps, plan: ElevenLabsPlan | undefined): Promise
     const paidAt = month.paid[service];
     const base = { service, name: NAMES[service], ...(paidAt ? { paidAt } : {}) };
     if (service === "groq") {
-      return { ...base, measured: true, amountUsd: Math.round(groqUsd * 100) / 100, detail: [`${minutes(month.groqSeconds)} de audio este mes · ${month.groqRequests} pedidos`] };
+      return { ...base, measured: true, amountUsd: Math.round(groqUsd * 100) / 100, detail: [`${minutes(month.groqSeconds)} de audio este mes`] };
     }
     const typed = deps.store.amount(service);
     if (service === "server") return { ...base, measured: false, ...(typed !== undefined ? { amountUsd: typed } : {}), detail: [] };
     const amountUsd = typed ?? plan?.nextInvoiceUsd;
     const detail = [
       plan?.tier ? `Plan ${plan.tier}` : "",
-      plan?.charactersUsed !== undefined && plan.characterLimit ? `${plan.charactersUsed.toLocaleString("es-AR")} de ${plan.characterLimit.toLocaleString("es-AR")} caracteres` : "",
+      plan?.charactersUsed !== undefined && plan.characterLimit ? `${plan.charactersUsed.toLocaleString("es-AR")} de ${plan.characterLimit.toLocaleString("es-AR")} caracteres usados` : "",
     ].filter(Boolean);
     const warning = plan?.status && PAST_DUE.has(plan.status) ? `ElevenLabs dice que la suscripción está «${plan.status}»: revisá el pago.` : undefined;
     return { ...base, measured: false, ...(amountUsd !== undefined ? { amountUsd } : {}), detail, ...(warning ? { warning } : {}) };
