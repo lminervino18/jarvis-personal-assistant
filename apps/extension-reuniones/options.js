@@ -24,15 +24,22 @@ for (const name of names) {
       result.textContent = "Falta la dirección (https://…) o la clave.";
       return;
     }
+    const base = normalizeAddress(destination.url);
     result.className = "muted";
     result.textContent = "Probando…";
     try {
-      const answer = await ping(fetch, destination.url, destination.token);
+      if (!(await chrome.permissions.request({ origins: [`${base}/*`] }))) {
+        result.className = "bad";
+        result.textContent = "Chrome necesita tu permiso para hablar con ese servidor. Tocá Probar de nuevo y aceptá.";
+        return;
+      }
+      const answer = await ping(fetch, base, destination.token);
       result.className = "ok";
       result.textContent = `Conectado como ${answer.name}.`;
     } catch (error) {
       result.className = "bad";
-      result.textContent = error instanceof Error ? error.message : "No conecta.";
+      const message = error instanceof Error ? error.message : "No conecta.";
+      result.textContent = message.includes("(404)") ? "Ese servidor todavía no tiene la parte de reuniones (falta actualizarlo)." : message;
     }
   });
 }

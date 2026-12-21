@@ -4,7 +4,7 @@ Two separate Chrome extensions (Manifest V3, plain JavaScript, no build step) th
 
 | Extension | Folder | For | What it does |
 | --- | --- | --- | --- |
-| **JARVIS** | `apps/extension-jarvis` | the owner only | `Ctrl+J` opens a quick-consult panel over any page: ask, talk, hear the answer, or have JARVIS drive the page. |
+| **JARVIS** | `apps/extension-jarvis` | the owner only | `Alt+J` opens a quick-consult panel over any page: ask, talk, hear the answer, or have JARVIS drive the page. |
 | **Grabador de reuniones** | `apps/extension-reuniones` | the owner and Juan | In Google Meet it transcribes with the name of whoever speaks and, when started, records the tab. When the call ends it asks where the meeting goes: JARVIS, the studio workspace (`lminervino18/lorenzo-juan`), both or nowhere. |
 
 Juan installs only the recorder, with the workspace as its only destination; the JARVIS destination in its options stays empty. The names are the `name` field of each `manifest.json`.
@@ -18,11 +18,11 @@ JARVIS serves a page for this at `/extension` (owner session): one zip and one k
 1. Download its zip, unzip it in a folder that stays (Chrome reads it from there).
 2. `chrome://extensions` → «Modo de desarrollador» → «Cargar descomprimida» → pick the folder.
 3. Pin it, open its options, paste the address and key, and press «Permitir micrófono» once (Chrome asks only a visible page).
-4. Shortcuts in `chrome://extensions/shortcuts`: `Ctrl+J` for JARVIS (if Chrome keeps it for downloads, use `Alt+J`) and `Alt+Shift+R` to record.
+4. Shortcuts in `chrome://extensions/shortcuts`: `Alt+J` for JARVIS (Chrome reserves `Ctrl+J` for downloads, so an extension cannot take it; the owner changes it there or in the options) and `Alt+Shift+R` to record.
 
 ## The JARVIS panel
 
-- **A moment, not a chat.** `Ctrl+J` (or the toolbar icon) opens a card over the page with the JARVIS core animated at its left, an input, a microphone and the latest answer only. The card rises with a blur and a light sweep, the core blooms, the answer appears word by word, and everything respects «reduce motion».
+- **A moment, not a chat.** `Alt+J` (or the toolbar icon) opens a card over the page with the JARVIS core animated at its left, an input, a microphone and the latest answer only. It works in any tab: if the panel is not loaded yet (a tab opened before installing) the background injects it on demand, and on Chrome's own pages it shows a red `!` on the icon instead. The card rises with a blur and a light sweep, the core blooms, the answer appears word by word, and everything respects «reduce motion».
 - **Short memory.** Each consult is a mini session. The server keeps the last three exchanges of a session (answers cut to 500 characters) for ten idle minutes, and the extension starts a new session after five idle minutes or on «Nueva consulta» (`↺`). Nothing older is sent, so a consult costs what the page and the screenshot cost: the text is cut to 9,000 characters and the screenshot is shrunk to about 1,100 px wide.
 - **Voice in.** The microphone button records in the extension's own audio document, shows the level in the core, stops by itself after a pause, and the server transcribes it with JARVIS's transcriber (`/api/extension/transcribe`).
 - **Voice out.** With «Voz» on, or when the question was spoken, the answer is read with JARVIS's voice (`/api/extension/speak`, the same maker as the voice notes) and the core follows its level. With «Voz» on, a fresh session also opens with a spoken greeting. Tapping the core stops it.

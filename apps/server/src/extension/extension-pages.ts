@@ -59,10 +59,10 @@ export function installPage(origin: string, hasFiles: boolean): string {
 <li>Descargá el zip y descomprimilo en una carpeta que vaya a quedar ahí (Chrome la lee desde esa carpeta). Una carpeta por extensión.</li>
 <li>En Chrome abrí <code>chrome://extensions</code>, prendé «Modo de desarrollador» (arriba a la derecha) y tocá «Cargar descomprimida». Elegí la carpeta.</li>
 <li>Fijá la extensión en la barra (el puzzle, y el alfiler) y abrí sus «Opciones» para pegar la dirección y la clave de abajo y tocar «Permitir micrófono» una vez.</li>
-<li>Atajos en <code>chrome://extensions/shortcuts</code>: Ctrl+J abre JARVIS (si Chrome lo guarda para Descargas, usá Alt+J) y Alt+Shift+R empieza a grabar la reunión.</li>
+<li>Atajos en <code>chrome://extensions/shortcuts</code>: Alt+J abre JARVIS (Ctrl+J no se puede: Chrome lo usa para las descargas; el atajo se cambia ahí o en las Opciones de JARVIS) y Alt+Shift+R empieza a grabar la reunión.</li>
 </ol>
 <h2>JARVIS</h2>
-<p class="muted">Ctrl+J abre un panel sobre cualquier página: le preguntás, le hablás, te contesta con su voz y puede hacer cosas en la página. Es solo para vos.</p>
+<p class="muted">Alt+J abre un panel sobre cualquier página: le preguntás, le hablás, te contesta con su voz y puede hacer cosas en la página. Es solo para vos.</p>
 <p>${download("jarvis", "Descargar JARVIS")}</p>
 ${keyBlock("jarvis", origin)}
 <h2>Grabador de reuniones</h2>
@@ -125,7 +125,7 @@ ${guideSteps(
   "JARVIS",
   "JARVIS",
   "tu <b>nombre</b>, la <b>Dirección</b> de JARVIS y la <b>Clave</b> de JARVIS (las creás en la página de la extensión). Tocá «Probar».",
-  "<b>Usalo:</b> <code>Ctrl+J</code> abre el panel sobre cualquier página (en Mac <code>Command+J</code>; si choca con otra cosa, cambialo en <code>chrome://extensions/shortcuts</code>). Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
+  "<b>Usalo:</b> <code>Alt+J</code> abre el panel sobre cualquier pestaña (Ctrl+J no se puede: Chrome lo usa para las descargas; cambialo cuando quieras en <code>chrome://extensions/shortcuts</code> o en las Opciones de JARVIS). En páginas internas de Chrome, como la de extensiones, Chrome no deja que se abra. Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
 )}
 <h2 id="grabador">2 · Grabador de reuniones</h2>
 <div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="${origin}/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>

@@ -309,8 +309,43 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+const INJECT_WAIT_MS = 150;
+const INJECT_TRIES = 12;
+const REFUSAL_MS = 4000;
+
+async function reachPanel(tabId) {
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: "toggle-panel" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function refusePanel(tabId) {
+  await chrome.action.setBadgeBackgroundColor({ tabId, color: "#c0392b" });
+  await chrome.action.setBadgeText({ tabId, text: "!" });
+  await chrome.action.setTitle({ tabId, title: "JARVIS no puede abrirse en esta página: Chrome no deja a las extensiones entrar acá (probá en otra pestaña)." });
+  setTimeout(() => {
+    void chrome.action.setBadgeText({ tabId, text: "" }).catch(() => undefined);
+    void chrome.action.setTitle({ tabId, title: "JARVIS (Alt+J)" }).catch(() => undefined);
+  }, REFUSAL_MS);
+}
+
 async function togglePanel(tab) {
-  if (tab?.id) await chrome.tabs.sendMessage(tab.id, { type: "toggle-panel" }).catch(() => undefined);
+  if (!tab?.id) return;
+  if (await reachPanel(tab.id)) return;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/panel.js"] });
+  } catch {
+    await refusePanel(tab.id);
+    return;
+  }
+  for (let attempt = 0; attempt < INJECT_TRIES; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, INJECT_WAIT_MS));
+    if (await reachPanel(tab.id)) return;
+  }
+  await refusePanel(tab.id);
 }
 
 chrome.action.onClicked.addListener(togglePanel);

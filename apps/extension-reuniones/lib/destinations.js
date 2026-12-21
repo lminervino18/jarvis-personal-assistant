@@ -31,9 +31,9 @@ export async function* groupParts(pieces, minBytes = MIN_PART_BYTES) {
   if (batch.length > 0) yield new Blob(batch, { type: "video/webm" });
 }
 
-async function request(fetchImpl, base, token, path, init, expected) {
+async function request(fetchImpl, base, token, path, init, expected, attempts = MAX_ATTEMPTS) {
   let lastError = "sin conexión";
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await fetchImpl(`${base}${path}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` } });
       if (expected.includes(response.status)) return response;
@@ -44,7 +44,7 @@ async function request(fetchImpl, base, token, path, init, expected) {
       if (error instanceof UploadError) throw error;
       lastError = "sin conexión";
     }
-    await new Promise((resolve) => setTimeout(resolve, attempt * 700));
+    if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, attempt * 700));
   }
   throw new UploadError(`No pude enviar (${lastError}).`);
 }
@@ -52,7 +52,7 @@ async function request(fetchImpl, base, token, path, init, expected) {
 const json = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export async function ping(fetchImpl, base, token) {
-  const response = await request(fetchImpl, base, token, "/api/extension/ping", { method: "GET", headers: {} }, [200]);
+  const response = await request(fetchImpl, base, token, "/api/extension/ping", { method: "GET", headers: {} }, [200], 1);
   return response.json();
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CaptionTracker, blocksFromLeaves, meetCode, mergeText, speakerName } from "./captions.js";
-import { UploadError, groupParts, normalizeAddress, uploadMeeting } from "./destinations.js";
+import { UploadError, groupParts, normalizeAddress, ping, uploadMeeting } from "./destinations.js";
 
 const NOW = new Date("2026-12-19T20:00:00Z");
 
@@ -138,5 +138,22 @@ describe("uploads", () => {
     const { calls, fetchImpl } = server({ "POST /api/extension/meetings": () => new Response("{}", { status: 401 }) });
     await expect(uploadMeeting({ fetchImpl, base: "https://s", token: "BAD", meeting, segments, pieces: video() })).rejects.toBeInstanceOf(UploadError);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("ping", () => {
+  it("asks once, so a wrong address answers at once", async () => {
+    let calls = 0;
+    const failing = async () => {
+      calls += 1;
+      throw new TypeError("blocked");
+    };
+    await expect(ping(failing, "https://a.example.test", "k")).rejects.toBeInstanceOf(UploadError);
+    expect(calls).toBe(1);
+  });
+
+  it("reads who the key belongs to", async () => {
+    const answer = await ping(async () => new Response(JSON.stringify({ name: "Juan" }), { status: 200 }), "https://a.example.test", "k");
+    expect(answer.name).toBe("Juan");
   });
 });

@@ -44,6 +44,11 @@ $("save").addEventListener("click", async () => {
   setTimeout(() => ($("saved").textContent = ""), 2500);
 });
 
+const commands = await chrome.commands.getAll();
+const toggle = commands.find((command) => command.name === "toggle-panel");
+$("shortcut").textContent = toggle?.shortcut || "sin atajo (elegí uno)";
+$("shortcuts").addEventListener("click", () => void chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
+
 $("mic").addEventListener("click", async () => {
   const result = $("mic-result");
   try {
