@@ -113,31 +113,10 @@ export function parseStep(answer: string, validIds: ReadonlySet<number>): { say:
 
 const SENSITIVE = /pagar|pago|comprar|compra|pedido|confirm|checkout|pay\b|buy|purchase|order|delete|eliminar|borrar|enviar|send|publicar|publish|post\b|submit/i;
 const SENSITIVE_FIELD = /cvv|cvc|card|tarjeta|otp|iban|passw|contrase|one-time|cc-/i;
-const KNOWN_SITES = /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|youtube\.com|wikipedia\.org)$/i;
-
-function hostOf(url: string): string | undefined {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return undefined;
-  }
-}
-
-type Page = Pick<AgentInput["page"], "url" | "elements">;
-
-function mayOpen(url: string, goal: string, page: Page): boolean {
-  const target = hostOf(url);
-  if (!target) return false;
-  return target === hostOf(page.url) || goal.toLowerCase().includes(target.toLowerCase()) || KNOWN_SITES.test(target) || page.elements.some((element) => element.href === url);
-}
-
 export function guardStep(step: { say: string; action: Action }, input: Pick<AgentInput, "goal" | "owner" | "page">): { say: string; action: Action } {
   const { action } = step;
   const goal = input.owner ?? input.goal;
   const ask = (question: string) => ({ say: step.say, action: { type: "ask", question } as Action });
-  if (action.type === "goto" || action.type === "open") {
-    return mayOpen(action.url, goal, input.page) ? step : ask(`Quería abrir ${action.url}, que no es de esta página, ni un buscador, ni la nombraste. ¿Lo abro?`);
-  }
   const element = action.type === "click" || action.type === "type" ? input.page.elements.find((candidate) => candidate.id === action.id) : undefined;
   if (action.type === "type" && element && SENSITIVE_FIELD.test(`${element.label} ${element.type}`)) {
     return ask("Ese campo es de contraseña, tarjeta o código: escribilo vos y avisame.");
