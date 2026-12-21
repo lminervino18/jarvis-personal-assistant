@@ -100,3 +100,13 @@ Los pasos 5 a 7 no requieren código; los resultados deciden las propuestas expe
 10. **Versión.** Configuración muestra la versión y build instaladas.
 
 Cada fase nueva suma sus pasos: avisos y sus botones, widgets y actividades en vivo.
+
+## Estado en Configuración › App
+
+Since 2026-12-21 Configuración has an «App» section (`GET /api/app/status`, `apps/server/src/app-status/app-status.ts`) that reads GitHub Actions and refreshes by itself every 45 s while open:
+
+- **Pruebas del iPhone** (`ios.yml`): each recent run says *Buscando una Mac* (a job queued and no macOS runner taken yet, with since when), *Probando*, *Listo*, *Falló* or *Cancelado*, with a link to the run.
+- **Firma y TestFlight** (`testflight.yml` of the private signing repository): only when GitHub is connected, because that repository is private.
+- **Chequeos de JARVIS** (`ci.yml`): the checks of the latest changes.
+
+The server caches each answer for 45 s (one shared reading) so the page does not use up GitHub's rate limit; when GitHub refuses or limits, the section says so instead of showing an empty list. Status: *tested with fixtures*.

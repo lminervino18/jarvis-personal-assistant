@@ -6,6 +6,7 @@ import { TranscriptionRow } from "./TranscriptionRow.js";
 import { ContactsRow } from "./ContactsRow.js";
 import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
+import { AppStatusGroup } from "./AppStatusGroup.js";
 import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useDialogFocus } from "../hooks.js";
@@ -158,6 +159,12 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
         <SettingsSection id="connections" title="Conexiones" caption="Las cuentas que JARVIS usa por vos" glyph="link" tone="green">
           <ConnectionsGroup />
           {app && <ContactsRow app={app} />}
+        </SettingsSection>
+      )}
+
+      {!demo && (
+        <SettingsSection id="app" title="App" caption="Cambios esperando pruebas, firma y chequeos" glyph="phone" tone="green">
+          <AppStatusGroup />
         </SettingsSection>
       )}
 

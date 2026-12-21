@@ -9,6 +9,7 @@ import { loadConfig } from "./config.js";
 import { AccountPlanUsage, registerUsageRoutes } from "./runtime/plan-usage.js";
 import { ClaudeAccounts, ORIGINAL_ACCOUNT } from "./runtime/claude-accounts.js";
 import { registerClaudeAccountRoutes } from "./runtime/claude-account-routes.js";
+import { AppStatusSource, registerAppStatusRoutes } from "./app-status/app-status.js";
 import { bundledClaudeBinary, ClaudeAccountLinker } from "./runtime/claude-login.js";
 import { buildRuntimeEnv } from "./runtime/runtime-env.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
@@ -708,6 +709,7 @@ const app = await buildApp({
       ...(claudeLinker ? { linker: claudeLinker } : {}),
       changed: () => providerRouter.clearCooldown("claude"),
     });
+    registerAppStatusRoutes(instance, helpers, new AppStatusSource(() => connections.accounts?.token("github")));
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
