@@ -32,8 +32,9 @@ video{width:100%;border-radius:12px;background:#000}
 .warn{border-left:3px solid #e0a43a;padding-left:12px;color:#e8c98a}
 `;
 
-function shell(title: string, body: string): string {
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main><script src="/extension/page.js"></script></body></html>`;
+function shell(title: string, body: string, withScript = true): string {
+  const script = withScript ? '<script src="/extension/page.js"></script>' : "";
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
 }
 
 function keyBlock(kind: string, origin: string): string {
@@ -85,9 +86,10 @@ function guideSteps(extension: string, folder: string, settings: string, shortcu
 </ol>`;
 }
 
-export function guideHtml(kind: "owner" | "recorder", hasFiles: boolean): string {
+/** The step-by-step guide; `origin` makes its links absolute when it is published as a page on another domain. */
+export function guideHtml(kind: "owner" | "recorder", hasFiles: boolean, origin = ""): string {
   const zip = (target: string, label: string) =>
-    hasFiles ? `<a class="button" href="/extension/zip/${target}" download>${label}</a>` : `<span class="muted">La descarga no está disponible en este servidor.</span>`;
+    hasFiles ? `<a class="button" href="${origin}/extension/zip/${target}" download>${label}</a>` : `<span class="muted">La descarga no está disponible en este servidor.</span>`;
   const recorderUse = `<h2>Cómo se usa</h2>
 <ol class="steps">
 <li><b>Entrá a la reunión en Meet.</b> La extensión detecta la llamada y te avisa; si no empieza sola, tocá el ícono o usá <code>Alt+Shift+R</code>.</li>
@@ -109,15 +111,16 @@ ${guideSteps(
   "<b>Listo.</b> Para grabar, mirá más abajo.",
 )}
 ${recorderUse}`,
+      origin === "",
     );
   }
   return shell(
     "Guía de instalación",
     `<h1>Guía de instalación</h1>
 <p class="muted">Dos extensiones que conviven en tu Chrome. Cada una con su zip, su carpeta y su clave.</p>
-<div class="tabs"><a class="button" href="#jarvis">JARVIS</a><a class="button" href="#grabador">Grabador de reuniones</a><a class="button" href="/extension/guia/grabador">Guía para Juan</a></div>
+<div class="tabs"><a class="button" href="#jarvis">JARVIS</a><a class="button" href="#grabador">Grabador de reuniones</a><a class="button" href="${origin}/extension/guia/grabador">Guía para Juan</a></div>
 <h2 id="jarvis">1 · JARVIS (solo para vos)</h2>
-<div class="hero"><p style="margin:0 0 10px">Primero descargá el zip y creá su clave en <a href="/extension">la página de la extensión</a>:</p>${zip("jarvis", "Descargar JARVIS")}</div>
+<div class="hero"><p style="margin:0 0 10px">Primero descargá el zip y creá su clave en <a href="${origin}/extension">la página de la extensión</a>:</p>${zip("jarvis", "Descargar JARVIS")}</div>
 ${guideSteps(
   "JARVIS",
   "JARVIS",
@@ -125,7 +128,7 @@ ${guideSteps(
   "<b>Usalo:</b> <code>Ctrl+J</code> abre el panel sobre cualquier página (en Mac <code>Command+J</code>; si choca con otra cosa, cambialo en <code>chrome://extensions/shortcuts</code>). Preguntale con texto o con el micrófono; con «Voz» prendida te contesta hablando, y en «Hacer» maneja la página por vos.",
 )}
 <h2 id="grabador">2 · Grabador de reuniones</h2>
-<div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>
+<div class="hero"><p style="margin:0 0 10px">Es la que también le pasás a Juan (su guía está en <a href="${origin}/extension/guia/grabador">esta página</a>).</p>${zip("reuniones", "Descargar el Grabador")}</div>
 ${guideSteps(
   "el Grabador",
   "Grabador",
@@ -135,6 +138,7 @@ ${guideSteps(
 ${recorderUse}
 <h2>Si algo no anda</h2>
 <ul><li>«No se puede cargar»: elegiste la carpeta de arriba; tiene que ser la que contiene <code>manifest.json</code>.</li><li>Después de actualizar una extensión: en <code>chrome://extensions</code> tocá el botón de recargar de esa extensión.</li><li>Si el micrófono no graba: Opciones, «Permitir micrófono» otra vez.</li></ul>`,
+    origin === "",
   );
 }
 

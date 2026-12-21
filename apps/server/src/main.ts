@@ -109,6 +109,7 @@ import { PageStore } from "./pages/page-store.js";
 import { buildPagesServer } from "./pages/pages-server.js";
 import { PublicationSpool } from "./publisher/spool.js";
 import { registerAppRoutes } from "./apps/app-routes.js";
+import { ensureGuidePages } from "./extension/guide-pages.js";
 import { registerPublicationRoutes } from "./publications/publication-routes.js";
 import { Publications } from "./publications/publications.js";
 import { AppService } from "./apps/app-service.js";
@@ -468,6 +469,13 @@ if (workDb && config.tasks?.publish && config.pages) {
 const fileLinks = new FileLinks(db);
 services.fileLinks = fileLinks;
 services.filesBaseUrl = config.pages?.baseUrl;
+if (config.pages) {
+  try {
+    ensureGuidePages(pageStore, config.publicOrigin, Boolean(process.env.EXTENSION_DIR), new Date());
+  } catch (error) {
+    logger.warn({ err: String(error).slice(0, 200) }, "extension guides were not published");
+  }
+}
 const publications = config.pages
   ? new Publications({ baseUrl: config.pages.baseUrl, pages: pageStore, ...(services.apps ? { apps: services.apps } : {}), ...(workDb && config.tasks ? { tasks: new TaskStore(workDb) } : {}), files: transfers, fileLinks, outbox: new Outbox(db) })
   : undefined;
