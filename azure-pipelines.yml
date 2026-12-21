@@ -1,0 +1,93 @@
+# Builds the iPhone app on Azure's free Microsoft-hosted macOS agent and keeps the unsigned archive.
+# Signing and the TestFlight upload live in the private jarvis-signing repository (docs/iphone/azure-pipelines.md).
+# Nothing here triggers by itself: JARVIS queues it for one commit when Azure is the chosen provider.
+trigger: none
+pr: none
+
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+parameters:
+  - name: image
+    type: string
+    default: macOS-26
+
+variables:
+  PNPM_STORE: $(Pipeline.Workspace)/.pnpm-store
+  SPM_DIR: $(Pipeline.Workspace)/spm
+  CI: "true"
+
+stages:
+  - stage: Build
+    displayName: Build
+    jobs:
+      - job: Archive
+        displayName: Archive the app
+        timeoutInMinutes: 30
+        pool:
+          vmImage: ${{ parameters.image }}
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            persistCredentials: false
+            displayName: Check out one commit
+
+          - task: NodeTool@0
+            displayName: Node from .nvmrc
+            inputs:
+              versionSource: fromFile
+              versionFilePath: .nvmrc
+
+          - task: Cache@2
+            displayName: Restore the pnpm store
+            inputs:
+              key: 'pnpm | "$(Agent.OS)" | pnpm-lock.yaml'
+              restoreKeys: |
+                pnpm | "$(Agent.OS)"
+              path: $(PNPM_STORE)
+
+          - script: |
+              set -euo pipefail
+              corepack enable
+              pnpm config set store-dir "$(PNPM_STORE)"
+              pnpm install --frozen-lockfile --prefer-offline --filter @jarvis/ios --filter @jarvis/web
+              node apps/ios/scripts/silero-weights.mjs
+            displayName: Install only what the app needs
+
+          - script: pnpm --filter @jarvis/ios exec cap sync ios
+            displayName: Sync the app with the production JARVIS
+
+          - task: Cache@2
+            displayName: Restore the Swift packages
+            inputs:
+              key: 'spm | "$(Agent.OS)" | apps/ios/ios/App/CapApp-SPM/Package.swift | pnpm-lock.yaml'
+              restoreKeys: |
+                spm | "$(Agent.OS)"
+              path: $(SPM_DIR)
+
+          - script: |
+              set -euo pipefail
+              xcodebuild -version
+              xcodebuild archive -project apps/ios/ios/App/App.xcodeproj -scheme App -configuration Release \
+                -destination generic/platform=iOS -archivePath build/JARVIS.xcarchive \
+                -clonedSourcePackagesDirPath "$(SPM_DIR)" \
+                CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= AD_HOC_CODE_SIGNING_ALLOWED=YES \
+                CURRENT_PROJECT_VERSION=$(Build.BuildId)
+            displayName: Archive for the iPhone, signed only ad hoc
+
+          - script: node apps/ios/scripts/archive-entitlements.mjs build/JARVIS.xcarchive
+            displayName: Check every part keeps the capabilities Apple signs for
+
+          - script: |
+              set -euo pipefail
+              mkdir -p "$(Build.ArtifactStagingDirectory)/ios-archive"
+              ditto -c -k --keepParent build/JARVIS.xcarchive "$(Build.ArtifactStagingDirectory)/ios-archive/JARVIS.xcarchive.zip"
+              echo "$(Build.SourceVersion)" > "$(Build.ArtifactStagingDirectory)/ios-archive/commit.txt"
+              echo "##vso[build.addbuildtag]sha-$(echo "$(Build.SourceVersion)" | cut -c1-7)"
+            displayName: Pack the archive
+
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the archive for the signing pipeline
+            inputs:
+              targetPath: $(Build.ArtifactStagingDirectory)/ios-archive
+              artifact: ios-archive
+              publishLocation: pipeline

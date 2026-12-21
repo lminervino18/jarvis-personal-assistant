@@ -1,0 +1,321 @@
+# Signs the archive the build pipeline left and uploads it to TestFlight. This file belongs in the private
+# jarvis-signing repository (docs/iphone/azure-pipelines.md): the public repository's agents must not be able
+# to change what runs next to the certificate. It sits here only so it is reviewed and versioned with the rest.
+#
+# Free-minute use: the Mac holds only the signing (a few minutes). Preparation, upload and the Apple checks run on
+# Linux, and Apple's 10 to 30 minutes of processing hold no agent at all: JARVIS queues a short `poll` run only
+# while an uploaded build has not reached TestFlight.
+trigger: none
+pr: none
+
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+parameters:
+  - name: mode
+    type: string
+    default: sign
+    values: [sign, poll]
+  - name: build
+    displayName: Build number to check (poll only)
+    type: string
+    default: ""
+  - name: upload
+    type: boolean
+    default: true
+  - name: force
+    displayName: Sign again a commit that was already uploaded
+    type: boolean
+    default: false
+  - name: macImage
+    type: string
+    default: macOS-26
+
+resources:
+  pipelines:
+    - pipeline: ios
+      source: jarvis-ios-build
+      trigger:
+        branches:
+          include: [main]
+
+variables:
+  - group: jarvis-ios-signing
+  - name: BUNDLE_ID
+    value: com.lminervino18.jarvis
+  - name: GROUP
+    value: group.com.lminervino18.jarvis
+  - name: GITHUB_STEP_SUMMARY
+    value: /dev/null
+
+stages:
+  - stage: Prepare
+    displayName: Number the build
+    condition: eq('${{ parameters.mode }}', 'sign')
+    jobs:
+      - job: Number
+        timeoutInMinutes: 5
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            persistCredentials: false
+          - task: DownloadSecureFile@1
+            name: ascKey
+            displayName: App Store Connect key
+            inputs:
+              secureFile: jarvis-asc.p8
+          - script: |
+              set -euo pipefail
+              short=$(printf '%s' "$(resources.pipeline.ios.sourceCommit)" | cut -c1-7)
+              skip=false
+              if [ "$FORCE" != True ]; then
+                seen=$(curl -fsS -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" \
+                  "$(System.CollectionUri)$(System.TeamProject)/_apis/build/builds?definitions=$(System.DefinitionId)&tagFilters=uploaded,sha-$short&api-version=7.1" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).count))')
+                [ "$seen" = 0 ] || skip=true
+              fi
+              build=0
+              if [ "$skip" = false ]; then
+                others=$(curl -fsS -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" \
+                  "$(System.CollectionUri)$(System.TeamProject)/_apis/build/builds?definitions=$(System.DefinitionId)&statusFilter=inProgress&api-version=7.1" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).value.filter(b=>b.id!=$(Build.BuildId)&&!(b.tags||[]).includes("poll")).length))')
+                [ "$others" = 0 ] || { echo "Otra firma está en curso; dos a la vez recibirían el mismo número."; exit 1; }
+                build=$(ASC_KEY="$(cat "$ASC_FILE")" node scripts/azure-next.mjs)
+              fi
+              echo "Commit $short, build $build, skip $skip"
+              echo "##vso[task.setvariable variable=build;isOutput=true]$build"
+              echo "##vso[task.setvariable variable=skip;isOutput=true]$skip"
+              echo "##vso[task.setvariable variable=short;isOutput=true]$short"
+            name: number
+            displayName: Pick a number above Apple's and GitHub's
+            env:
+              ASC_FILE: $(ascKey.secureFilePath)
+              ASC_KEY_ID: $(ASC_KEY_ID)
+              ASC_ISSUER_ID: $(ASC_ISSUER_ID)
+              FORCE: ${{ parameters.force }}
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  - stage: Sign
+    displayName: Sign on a Mac
+    dependsOn: Prepare
+    condition: and(succeeded(), ne(dependencies.Prepare.outputs['Number.number.skip'], 'true'))
+    variables:
+      BUILD: $[ stageDependencies.Prepare.Number.outputs['number.build'] ]
+    jobs:
+      - job: Sign
+        timeoutInMinutes: 20
+        pool:
+          vmImage: ${{ parameters.macImage }}
+        steps:
+          - checkout: none
+          - download: ios
+            artifact: ios-archive
+            displayName: Take the archive
+          - task: DownloadSecureFile@1
+            name: distP12
+            inputs: { secureFile: jarvis-dist.p12 }
+          - task: DownloadSecureFile@1
+            name: profileApp
+            inputs: { secureFile: jarvis-app.mobileprovision }
+          - task: DownloadSecureFile@1
+            name: profileShare
+            inputs: { secureFile: jarvis-share.mobileprovision }
+          - task: DownloadSecureFile@1
+            name: profileWidgets
+            inputs: { secureFile: jarvis-widgets.mobileprovision }
+
+          - script: |
+              set -euo pipefail
+              WORK="$(Agent.TempDirectory)/sign"
+              echo "##vso[task.setvariable variable=WORK]$WORK"
+              mkdir -p "$WORK"
+              ditto -x -k "$(Pipeline.Workspace)/ios/ios-archive/JARVIS.xcarchive.zip" "$WORK"
+              app="$WORK/JARVIS.xcarchive/Products/Applications/App.app"
+              test -d "$app"
+              for plist in "$app/Info.plist" "$app"/PlugIns/*.appex/Info.plist "$WORK/JARVIS.xcarchive/Info.plist"; do
+                key=CFBundleVersion
+                [ "$plist" = "$WORK/JARVIS.xcarchive/Info.plist" ] && key=ApplicationProperties:CFBundleVersion
+                /usr/libexec/PlistBuddy -c "Set :$key $(BUILD)" "$plist"
+              done
+            displayName: Unpack and number the archive
+
+          - script: |
+              set -euo pipefail
+              keychain="$WORK/signing.keychain-db"
+              password=$(openssl rand -hex 24)
+              echo "##vso[task.setsecret]$password"
+              security create-keychain -p "$password" "$keychain"
+              security set-keychain-settings -lut 3600 "$keychain"
+              security unlock-keychain -p "$password" "$keychain"
+              security import "$DIST_P12" -k "$keychain" -f pkcs12 -P "$DIST_P12_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+              security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+              existing_keychains=()
+              while IFS= read -r line; do existing_keychains+=("$line"); done < <(security list-keychains -d user | tr -d '"' | sed 's/^[[:space:]]*//')
+              security list-keychains -d user -s "$keychain" "${existing_keychains[@]}"
+              profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+              mkdir -p "$profiles"
+              entries=""
+              for part in APP SHARE WIDGETS; do
+                var="PROFILE_$part"
+                cp "${!var}" "$WORK/$part.mobileprovision"
+                security cms -D -i "$WORK/$part.mobileprovision" > "$WORK/$part.plist"
+                uuid=$(plutil -extract UUID raw "$WORK/$part.plist")
+                name=$(plutil -extract Name raw "$WORK/$part.plist")
+                team=$(plutil -extract TeamIdentifier.0 raw "$WORK/$part.plist")
+                bundle=$(plutil -extract Entitlements.application-identifier raw "$WORK/$part.plist")
+                cp "$WORK/$part.mobileprovision" "$profiles/$uuid.mobileprovision"
+                entries+="<key>${bundle#"$team".}</key><string>$name</string>"
+              done
+              cat > "$WORK/ExportOptions.plist" <<EOF
+              <?xml version="1.0" encoding="UTF-8"?>
+              <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+              <plist version="1.0"><dict>
+                <key>method</key><string>app-store-connect</string>
+                <key>destination</key><string>export</string>
+                <key>signingStyle</key><string>manual</string>
+                <key>signingCertificate</key><string>Apple Distribution</string>
+                <key>teamID</key><string>$team</string>
+                <key>provisioningProfiles</key><dict>$entries</dict>
+                <key>manageAppVersionAndBuildNumber</key><false/>
+                <key>uploadSymbols</key><true/>
+                <key>stripSwiftSymbols</key><true/>
+              </dict></plist>
+              EOF
+              plutil -lint "$WORK/ExportOptions.plist"
+            displayName: Install the certificate and the App Store profiles
+            env:
+              DIST_P12: $(distP12.secureFilePath)
+              DIST_P12_PASSWORD: $(DIST_P12_PASSWORD)
+              PROFILE_APP: $(profileApp.secureFilePath)
+              PROFILE_SHARE: $(profileShare.secureFilePath)
+              PROFILE_WIDGETS: $(profileWidgets.secureFilePath)
+
+          - script: |
+              set -euo pipefail
+              xcodebuild -exportArchive -archivePath "$WORK/JARVIS.xcarchive" -exportPath "$WORK/export" \
+                -exportOptionsPlist "$WORK/ExportOptions.plist"
+              ls "$WORK/export"
+            displayName: Sign the app for the App Store
+
+          - script: |
+              set -euo pipefail
+              ipa=$(ls "$WORK"/export/*.ipa)
+              ditto -x -k "$ipa" "$WORK/ipa"
+              app="$WORK/ipa/Payload/App.app"
+              failed=0
+              value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || true; }
+              check() {
+                local bundle=$1 name
+                name=$(basename "$bundle")
+                codesign --verify --strict "$bundle"
+                signature=$(codesign -dvv "$bundle" 2>&1)
+                grep -q '^Authority=Apple Distribution' <<<"$signature" || { echo "$name: no está firmado para distribución"; failed=1; }
+                codesign -d --entitlements - --xml "$bundle" 2>/dev/null > "$WORK/$name.entitlements"
+                [ "$(value "$WORK/$name.entitlements" get-task-allow)" = "false" ] || { echo "$name: get-task-allow"; failed=1; }
+                grep -qxF "    $GROUP" <<<"$(value "$WORK/$name.entitlements" com.apple.security.application-groups)" || { echo "$name: sin el App Group"; failed=1; }
+                echo "$name: $(value "$WORK/$name.entitlements" application-identifier | cut -d. -f2-)"
+              }
+              check "$app"
+              for appex in "$app"/PlugIns/*.appex; do check "$appex"; done
+              [ "$(value "$WORK/App.app.entitlements" aps-environment)" = "production" ] || { echo "App.app: aps-environment no es production"; failed=1; }
+              [ "$(value "$WORK/App.app.entitlements" beta-reports-active)" = "true" ] || { echo "App.app: sin TestFlight"; failed=1; }
+              [ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$BUNDLE_ID" ] || { echo "App.app: bundle id distinto"; failed=1; }
+              [ "$failed" = 0 ]
+              build=$(plutil -extract CFBundleVersion raw "$app/Info.plist")
+              [ "$build" = "$(BUILD)" ] || { echo "la build $build no es la $(BUILD)"; exit 1; }
+              echo "##vso[task.setvariable variable=version;isOutput=true]$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
+              echo "##vso[task.setvariable variable=digest;isOutput=true]$(shasum -a 256 "$ipa" | cut -d' ' -f1)"
+            name: verify
+            displayName: Check every part is signed for the App Store with its capabilities
+
+          - task: PublishPipelineArtifact@1
+            displayName: Keep the signed IPA for the upload
+            inputs:
+              targetPath: $(WORK)/export
+              artifact: signed-ipa
+              publishLocation: pipeline
+
+          - script: |
+              security delete-keychain "$WORK/signing.keychain-db" 2>/dev/null || true
+              rm -rf "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$WORK"
+            displayName: Remove the certificate and the profiles
+            condition: always()
+
+  - stage: Upload
+    displayName: Upload to App Store Connect
+    dependsOn: [Prepare, Sign]
+    condition: and(succeeded(), eq('${{ parameters.upload }}', 'true'))
+    variables:
+      BUILD: $[ stageDependencies.Prepare.Number.outputs['number.build'] ]
+      SHORT: $[ stageDependencies.Prepare.Number.outputs['number.short'] ]
+      VERSION: $[ stageDependencies.Sign.Sign.outputs['verify.version'] ]
+      DIGEST: $[ stageDependencies.Sign.Sign.outputs['verify.digest'] ]
+    jobs:
+      - job: Upload
+        timeoutInMinutes: 10
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            persistCredentials: false
+          - download: current
+            artifact: signed-ipa
+          - task: DownloadSecureFile@1
+            name: ascKey
+            inputs: { secureFile: jarvis-asc.p8 }
+          - script: |
+              set -euo pipefail
+              ipa=$(find "$(Pipeline.Workspace)/signed-ipa" -maxdepth 1 -name '*.ipa' -type f -print -quit)
+              [ -n "$ipa" ] || { echo "no está el IPA firmado"; exit 1; }
+              echo "$DIGEST  $ipa" | sha256sum -c -
+              export IPA="$ipa" ASC_KEY="$(cat "$ASC_FILE")"
+              state=$(node scripts/testflight.mjs upload)
+              echo "##vso[build.addbuildtag]uploaded"
+              echo "##vso[build.addbuildtag]build-$BUILD"
+              echo "##vso[build.addbuildtag]sha-$SHORT"
+              [ "$state" != complete ] || echo "##vso[build.addbuildtag]testflight-ready"
+              echo "Build $BUILD: $state"
+            displayName: Upload once, without holding a Mac while Apple processes it
+            env:
+              ASC_FILE: $(ascKey.secureFilePath)
+              ASC_KEY_ID: $(ASC_KEY_ID)
+              ASC_ISSUER_ID: $(ASC_ISSUER_ID)
+              BUNDLE_ID: $(BUNDLE_ID)
+              BUILD: $(BUILD)
+              VERSION: $(VERSION)
+              DIGEST: $(DIGEST)
+              GITHUB_STEP_SUMMARY: /dev/null
+
+  - stage: Poll
+    displayName: Ask Apple
+    condition: eq('${{ parameters.mode }}', 'poll')
+    jobs:
+      - job: Poll
+        timeoutInMinutes: 5
+        pool:
+          vmImage: ubuntu-24.04
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            persistCredentials: false
+          - task: DownloadSecureFile@1
+            name: ascKey
+            inputs: { secureFile: jarvis-asc.p8 }
+          - script: |
+              set -euo pipefail
+              case "$BUILD" in ''|*[!0-9]*) echo "número de build inválido"; exit 1 ;; esac
+              export ASC_KEY="$(cat "$ASC_FILE")"
+              state=$(node scripts/testflight.mjs status)
+              echo "Build $BUILD: $state"
+              if [ "$state" = complete ]; then
+                echo "##vso[build.addbuildtag]testflight-ready"
+                echo "##vso[build.addbuildtag]build-$BUILD"
+              fi
+            displayName: Is the build in TestFlight yet
+            env:
+              ASC_FILE: $(ascKey.secureFilePath)
+              ASC_KEY_ID: $(ASC_KEY_ID)
+              ASC_ISSUER_ID: $(ASC_ISSUER_ID)
+              BUNDLE_ID: $(BUNDLE_ID)
+              BUILD: ${{ parameters.build }}
+              GITHUB_STEP_SUMMARY: /dev/null

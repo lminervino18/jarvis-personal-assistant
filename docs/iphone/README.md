@@ -23,6 +23,7 @@ Plan para llevar JARVIS al iPhone por tres puertas que comparten todo: la web in
 | `compatibility.md` | Qué permite iOS en la web, en Atajos y en una app nativa, con límites y fuentes |
 | `native.md` | Comparación de enfoques, recomendación, qué se comparte, seguridad del contenedor y la prueba de concepto |
 | `architecture.md` | Pasarela del teléfono, notificador central, atajo intérprete, eventos, cola de acciones, seguridad y reversión |
+| `azure-pipelines.md` | Azure Pipelines como proveedor de compilación y entrega, el respaldo de GitHub y los pasos del dueño |
 | `signing.md` | Cuenta de la empresa, TestFlight o Ad Hoc, dónde viven los secretos, tipos de cambio y actualizaciones |
 | `roadmap.md` | Fases, regla de una sola implementación y reclasificación del plan anterior |
 | `proposals.json` | Fuente única: capítulos, 42 propuestas, 12 piezas base, descartadas, preferencias y preguntas |

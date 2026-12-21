@@ -28,6 +28,8 @@ import { saveBuildFiles } from "./build-chat/build-files.js";
 import { buildRepoSource } from "./build-chat/build-repos.js";
 import { iosRecovery } from "./build-chat/ios-recovery.js";
 import { testflightRelease } from "./build-chat/testflight-release.js";
+import { AzurePipelines, azureSettings } from "./build-chat/azure-pipelines.js";
+import { IosRelease } from "./build-chat/ios-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildWatch } from "./build-chat/build-watch.js";
 import { CallLog } from "./voice/call-log.js";
@@ -331,6 +333,20 @@ if (workDb && buildChat && config.tasks?.publish && config.env === "production")
       .catch(() => logger.warn("TestFlight release check failed"));
   sendToTestflight();
   setInterval(sendToTestflight, 5 * 60_000).unref();
+  const azureConfig = azureSettings(process.env);
+  const iosRelease = new IosRelease(join(config.dataDir, "ios-release.json"), azureConfig ? new AzurePipelines(azureConfig) : undefined, () => connections.accounts?.token("github"));
+  services.iosRelease = iosRelease;
+  const watchAzure = () =>
+    void iosRelease
+      .auto()
+      .then((asked) => asked && logger.info({ run: asked.id }, "iOS build sent to Azure Pipelines"))
+      .then(() => iosRelease.pollPending(Date.now(), (message) => !buildChat.busy() && buildChat.postNotice(message)))
+      .then(() => iosRelease.notifyReady((message) => !buildChat.busy() && buildChat.postNotice(message)))
+      .catch(() => logger.warn("Azure Pipelines check failed"));
+  if (azureConfig) {
+    watchAzure();
+    setInterval(watchAzure, 5 * 60_000).unref();
+  }
 }
 if (repoProjects) services.repoProjects = repoProjects;
 services.attachments = attachments;

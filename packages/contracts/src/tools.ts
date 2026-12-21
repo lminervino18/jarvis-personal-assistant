@@ -599,6 +599,12 @@ export const toolInputs = {
   app_stop: {
     app: z.string().trim().min(1).max(60).describe("El slug o el número de la app (app_list)"),
   },
+  ios_release: {
+    action: z.enum(["request", "status", "logs", "cancel", "usage", "provider"]).describe("request: pide una versión nueva de la app iPhone para TestFlight; status: estado y etapas; logs: el final del log; cancel: cancela la ejecución en curso; usage: minutos usados este mes en Azure; provider: ver o cambiar el proveedor por defecto"),
+    provider: z.enum(["azure", "github"]).optional().describe("Qué proveedor compila: azure (Azure Pipelines) o github (GitHub Actions, el respaldo). En request y cancel, el que el dueño eligió para esta versión; en provider, el nuevo por defecto. Si el dueño no lo dijo, no lo inventes: usá el por defecto"),
+    run: z.number().int().positive().optional().describe("Número de la ejecución; si falta, la última (o la que está en curso para cancel)"),
+    step: z.string().trim().min(1).max(80).optional().describe("Etapa o paso cuyo log se quiere; por defecto el que falló"),
+  },
   web_read: {
     mercadoLibre: z.string().trim().min(1).max(100).optional().describe("Búsqueda en Mercado Libre Argentina. Usá la URL https://listado.mercadolibre.com.ar/ y poné acá el producto"),
     maxPesos: z.number().int().positive().max(9999999999).optional().describe("Precio máximo en pesos para mercadoLibre"),
@@ -749,6 +755,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "app_create",
   "app_update",
   "app_stop",
+  "ios_release",
   "arca_invoice_issue",
 ]);
 

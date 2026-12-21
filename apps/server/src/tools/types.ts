@@ -23,6 +23,7 @@ import type { VoiceNoteMaker } from "../voice/voice-note.js";
 import type { PhoneActions } from "../phone/phone-actions.js";
 import type { WebServices } from "./web-tools.js";
 import type { Invoicing } from "../arca/arca-setup.js";
+import type { IosRelease } from "../build-chat/ios-release.js";
 
 /** Per-turn security state: records whether third-party sources were read in the turn. */
 export interface TurnSecurityState {
@@ -93,6 +94,8 @@ export interface ToolServices {
   phone?: PhoneActions;
   /** Factura E through ARCA, or the settings it still needs. */
   invoicing?: Invoicing;
+  /** Builds the iPhone app on Azure Pipelines or GitHub Actions and sends it to TestFlight. */
+  iosRelease?: IosRelease;
 }
 
 export interface PlayerCommand {

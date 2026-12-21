@@ -26,6 +26,7 @@ import { whatsappTools } from "./whatsapp-tools.js";
 import { youtubeTools } from "./youtube-tools.js";
 import { webTools } from "./web-tools.js";
 import { arcaTools } from "./arca-tools.js";
+import { iosTools } from "./ios-tools.js";
 import type { AnyToolDefinition } from "./types.js";
 
 /** Every tool the assistant can use. A tool absent from this list cannot be called. */
@@ -58,6 +59,7 @@ export const allTools: readonly AnyToolDefinition[] = [
   ...chatStudyTools,
   ...webTools,
   ...arcaTools,
+  ...iosTools,
 ];
 
 export const toolsByName: ReadonlyMap<ToolName, AnyToolDefinition> = new Map(allTools.map((tool) => [tool.name, tool]));

@@ -165,6 +165,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   app_update: t("pages", "Pidiendo cambios a la app…", "Cambios pedidos"),
   app_list: t("pages", "Mirando tus apps…", "Apps consultadas"),
   app_stop: t("pages", "Dando de baja la app…", "App dada de baja"),
+  ios_release: t("pages", "Consultando la app del iPhone…", "App del iPhone consultada"),
   drive_search: t("drive", "Buscando en Google Drive…", "Google Drive consultado"),
   drive_create_folder: t("drive", "Creando una carpeta en Drive…", "Carpeta creada"),
   drive_upload: t("drive", "Subiendo a Google Drive…", "Archivo subido"),
