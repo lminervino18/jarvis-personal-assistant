@@ -3,6 +3,7 @@ import { AckLibrary } from "./acknowledgment.js";
 import { DEFAULT_ROBOTIC_INTENSITY, EngineTextToSpeech } from "./engine-tts.js";
 import { ElevenLabsEngine, elevenLabsQuota, isElevenLabsRate } from "./elevenlabs-tts.js";
 import { FixtureSpeechEngine, FixtureStt } from "./fixture-providers.js";
+import type { RecordingSink } from "./recording-vault.js";
 import { OpenAiCompatibleStt, type OpenAiSttOptions } from "./openai-stt.js";
 import { PiperEngine } from "./piper-tts.js";
 import { unavailableStt, unavailableTts, type SpeechToTextService, type TextToSpeechService } from "./types.js";
@@ -44,6 +45,8 @@ export interface VoiceServiceOptions {
   ackDir?: string;
   /** Seconds of audio sent to the speech-to-text provider, for the monthly spending count. */
   onSttAudio?: (provider: string, seconds: number) => void;
+  /** Where a recording that could not be transcribed is kept until it can be. */
+  recordings?: RecordingSink;
 }
 
 /** Builds the configured providers; anything missing its settings stays unavailable so the app remains text-only. */
@@ -97,7 +100,7 @@ function openAiSttOptions(env: VoiceEnv, options: VoiceServiceOptions, provider:
 }
 
 function openAiStt(env: VoiceEnv, options: VoiceServiceOptions, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined, fallback?: OpenAiSttOptions) {
-  return new OpenAiCompatibleStt({ ...openAiSttOptions(env, options, provider, baseUrl, defaultModel, apiKey), ...(fallback ? { fallback } : {}) });
+  return new OpenAiCompatibleStt({ ...openAiSttOptions(env, options, provider, baseUrl, defaultModel, apiKey), ...(fallback ? { fallback } : {}), ...(options.recordings ? { recordings: options.recordings } : {}) });
 }
 
 function buildTts(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[]): TextToSpeechService {

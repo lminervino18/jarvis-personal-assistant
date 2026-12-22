@@ -55,7 +55,7 @@ describe("voice providers failing on the real server", () => {
 
     const error = await client.waitFor("error", (event) => event.turnId === turnId);
     expect(error).toMatchObject({ code: "stt_failed", retryable: true });
-    expect(error.message).toContain("escribime");
+    expect(error.message).toContain("Lo guardé");
     expect(whisper.requests.length).toBeGreaterThan(0);
     expect(stack.rows("SELECT id FROM turns WHERE id = ?", turnId)).toHaveLength(0);
     expect(stack.rows("SELECT id FROM messages")).toHaveLength(0);

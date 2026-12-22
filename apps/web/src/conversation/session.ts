@@ -673,7 +673,7 @@ export class Session {
       this.dictated = { id: (this.dictated?.id ?? 0) + 1, text: partial, send: false };
       this.setNotice("warning", "Quedó incompleto: transcribí solo hasta donde llegué. Revisalo.");
     } else {
-      this.setNotice("warning", "No pude transcribir el audio. Probá de nuevo o escribime.");
+      this.setNotice("warning", "No pude transcribir el audio ahora. Lo guardé y te mando el texto apenas se pueda.");
     }
     this.emit();
   }

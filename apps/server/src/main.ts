@@ -45,6 +45,8 @@ import { RepoProjects } from "./projects/repo-projects.js";
 import { createConnections } from "./integrations/connections.js";
 import { VercelError } from "./integrations/vercel/vercel-client.js";
 import { registerTransferRoutes } from "./transfers/transfer-routes.js";
+import { RecordingVault } from "./voice/recording-vault.js";
+import { recoverRecordings } from "./voice/recording-recovery.js";
 import { TransferStore } from "./transfers/transfer-store.js";
 import { TransferPreviews } from "./transfers/transfer-previews.js";
 import { MediaConverter } from "./downloads/media-converter.js";
@@ -376,14 +378,26 @@ const work = workSources(db, workDb);
 services.statusSources.push(new PushStatusSource(db, vapid), new AgendaStatusSource(db, config.timezone));
 
 const spendStore = new SpendStore(join(config.dataDir, SPEND_FILE), config.timezone);
+const recordings = new RecordingVault(join(config.dataDir, "recordings"), () => new Date(), (error) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "could not keep a recording"));
 const voice = createVoiceServices(process.env, {
   allowFixtures: config.env !== "production",
+  recordings,
   ackDir: join(config.dataDir, "voice", "acks"),
   onSttAudio: (provider, seconds) => provider === "groq" && spendStore.recordGroqAudio(seconds),
 });
 const acks = voice.tts instanceof EngineTextToSpeech ? voice.tts.acks : undefined;
 if (voice.stt instanceof OpenAiCompatibleStt) {
   const stt = voice.stt;
+  const recover = async () => {
+    try {
+      recordings.purge();
+      await recoverRecordings({ vault: recordings, transcribe: (file) => stt.transcribeFile(file), outbox: new Outbox(db), timezone: config.timezone, log: logger });
+    } catch (error) {
+      logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "could not recover the saved recordings");
+    }
+  };
+  setTimeout(() => void recover(), 30_000).unref();
+  setInterval(() => void recover(), 3 * 60_000).unref();
   const refreshNames = () => {
     try {
       const rows = db.prepare("SELECT name FROM wa_chats WHERE is_group = 0 AND name IS NOT NULL ORDER BY updated_at DESC LIMIT 40").all() as { name: string }[];

@@ -766,7 +766,7 @@ export class ClientConnection implements Subscriber {
       if (capture.controller.signal.aborted) return;
       this.deps.orchestrator.discardPrepared(turnId);
       this.deps.log.warn({ turnId, err: error instanceof Error ? error.message : "unknown" }, "transcription failed");
-      this.send({ type: "error", code: "stt_failed", message: "No pude transcribir el audio. Probá de nuevo o escribime.", turnId, retryable: true });
+      this.send({ type: "error", code: "stt_failed", message: "No pude transcribir el audio ahora. Lo guardé y te mando el texto apenas se pueda.", turnId, retryable: true });
       this.send({ type: "state", state: "idle" });
       return;
     } finally {
@@ -808,7 +808,7 @@ export class ClientConnection implements Subscriber {
     } catch (error) {
       if (capture.controller.signal.aborted) return;
       this.deps.log.warn({ turnId, err: error instanceof Error ? error.message : "unknown" }, "dictation failed");
-      this.send({ type: "error", code: "stt_failed", message: "No pude transcribir el audio. Probá de nuevo o escribime.", turnId, retryable: true });
+      this.send({ type: "error", code: "stt_failed", message: "No pude transcribir el audio ahora. Lo guardé y te mando el texto apenas se pueda.", turnId, retryable: true });
     }
   }
 }

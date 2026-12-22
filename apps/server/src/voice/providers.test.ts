@@ -1,4 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { ElevenLabsEngine, elevenLabsQuota } from "./elevenlabs-tts.js";
@@ -6,6 +9,8 @@ import { OpenAiCompatibleStt } from "./openai-stt.js";
 import { decodeWav, encodeWav, toBytes, toSamples } from "./pcm.js";
 import { PiperEngine } from "./piper-tts.js";
 import { createVoiceServices } from "./providers.js";
+import { recoverRecordings } from "./recording-recovery.js";
+import { RecordingVault } from "./recording-vault.js";
 import { SpeechUnavailableError } from "./types.js";
 
 const FORMAT_16K = { encoding: "pcm_s16le", sampleRate: 16000, channels: 1 } as const;
@@ -76,6 +81,9 @@ describe("OpenAiCompatibleStt", () => {
     const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
     capture.push(tone(16000, 1));
     await expect(capture.peek?.()).rejects.toThrow("status 429");
+    const requests = urls.length;
+    await expect(capture.peek?.()).rejects.toThrow("paused");
+    expect(urls).toHaveLength(requests);
     expect(urls.every((url) => url.startsWith("https://stt.example"))).toBe(true);
     const file = { data: new Uint8Array([1, 2, 3]), mediaType: "audio/ogg", fileName: "nota.ogg" };
     expect(await stt.transcribeFile(file)).toBe("respaldo");
@@ -352,5 +360,93 @@ describe("createVoiceServices", () => {
   it("rejects an invalid provider name or intensity", () => {
     expect(() => createVoiceServices({ TTS_PROVIDER: "azure" }, options)).toThrow();
     expect(() => createVoiceServices({ VOICE_ROBOTIC_INTENSITY: "3" }, options)).toThrow();
+  });
+});
+
+describe("recordings that cannot be transcribed", () => {
+  it("keeps the audio when no provider can transcribe it, once, and forgets it when a retry works", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-vault-"));
+    try {
+      const vault = new RecordingVault(dir);
+      let works = false;
+      const fetcher = (async () => (works ? Response.json({ text: "hola" }) : new Response("limit", { status: 429 }))) as unknown as typeof fetch;
+      const stt = new OpenAiCompatibleStt({ provider: "groq", baseUrl: "https://stt.example/v1", model: "m", fetch: fetcher, recordings: vault });
+      const audio = tone(16000, 1);
+      for (let i = 0; i < 2; i++) {
+        const capture = stt.startCapture({ turnId: `t${i}`, format: FORMAT_16K, signal: idle.signal });
+        capture.push(audio);
+        await expect(capture.finish()).rejects.toThrow("status 429");
+      }
+      expect(vault.pending()).toHaveLength(1);
+      expect(decodeWav(vault.audio(vault.pending()[0]!.id)!).pcm).toEqual(audio);
+      works = true;
+      const capture = stt.startCapture({ turnId: "t3", format: FORMAT_16K, signal: idle.signal });
+      capture.push(audio);
+      expect((await capture.finish()).text).toBe("hola");
+      expect(vault.pending()).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("transcribes the waiting recordings later and tells the owner, and keeps one that still fails", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-vault-"));
+    try {
+      const vault = new RecordingVault(dir);
+      vault.save(tone(16000, 1), 16000);
+      const queued: { kind: string; payload: unknown }[] = [];
+      const outbox = { enqueue: (entry: { kind: string; payload: unknown }) => queued.push(entry) } as never;
+      const log = { warn: () => undefined, info: () => undefined };
+      const failing = await recoverRecordings({ vault, transcribe: async () => { throw new Error("status 429"); }, outbox, timezone: "UTC", log });
+      expect(failing).toBe(0);
+      expect(vault.pending()).toHaveLength(1);
+      const recovered = await recoverRecordings({ vault, transcribe: async () => "  texto recuperado ", outbox, timezone: "UTC", log });
+      expect(recovered).toBe(1);
+      expect(vault.pending()).toHaveLength(0);
+      expect(queued.map((entry) => entry.kind)).toEqual(["push", "chat_message"]);
+      expect(JSON.stringify(queued[1]?.payload)).toContain("texto recuperado");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("forgets a transcribed recording after a month and never a waiting one, and tries the least tried first", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-vault-"));
+    try {
+      let now = new Date("2026-12-01T10:00:00Z");
+      const vault = new RecordingVault(dir, () => now);
+      vault.save(tone(16000, 1), 16000);
+      vault.save(tone(16000, 2), 16000);
+      const [first, second] = vault.pending();
+      vault.failed(first!.id);
+      expect(vault.pending().map((item) => item.id)).toEqual([second!.id, first!.id]);
+      vault.complete(second!.id, "listo");
+      now = new Date("2027-02-01T10:00:00Z");
+      vault.purge();
+      expect(vault.audio(second!.id)).toBeUndefined();
+      expect(vault.audio(first!.id)).toBeDefined();
+      expect(new RecordingVault(dir).pending().map((item) => item.id)).toEqual([first!.id]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("saves high sample rate audio at 16 kHz and skips a recording that was cancelled", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-vault-"));
+    try {
+      const vault = new RecordingVault(dir);
+      expect(vault.save(tone(48000, 1), 48000)).toBe(true);
+      expect(decodeWav(vault.audio(vault.pending()[0]!.id)!).sampleRate).toBe(16000);
+      const fetcher = (async () => new Response("limit", { status: 429 })) as unknown as typeof fetch;
+      const stt = new OpenAiCompatibleStt({ provider: "groq", baseUrl: "https://stt.example/v1", model: "m", fetch: fetcher, recordings: new RecordingVault(join(dir, "other")) });
+      const cancelled = new AbortController();
+      const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: cancelled.signal });
+      capture.push(tone(16000, 1));
+      cancelled.abort();
+      await expect(capture.finish()).rejects.toThrow();
+      expect(new RecordingVault(join(dir, "other")).pending()).toHaveLength(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,4 +1,5 @@
 import type { AudioFormat } from "@jarvis/contracts";
+import type { RecordingSink } from "./recording-vault.js";
 import { concatBytes, encodeWav, pcmDurationMs, resample, toBytes, toSamples } from "./pcm.js";
 import type { SpeechCapture, SpeechToTextService, TranscriptResult } from "./types.js";
 
@@ -22,6 +23,7 @@ function repeatsPrompt(transcript: string, prompt: string): boolean {
 }
 const MIN_AUDIO_MS = 150;
 const MAX_ATTEMPTS = 2;
+const PARTIALS_PAUSE_MS = 60_000;
 const RETRY_DELAY_MS = 600;
 const MAX_TIMEOUT_MS = 120_000;
 
@@ -50,6 +52,8 @@ export interface OpenAiSttOptions {
   onAudio?: (seconds: number) => void;
   /** Another provider for dictation and voice notes when this one fails, such as Groq running out of its rate limit. */
   fallback?: OpenAiSttOptions;
+  /** Keeps a recording no provider could transcribe, so it is never lost. */
+  recordings?: RecordingSink;
 }
 
 /**
@@ -70,6 +74,19 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
   constructor(private readonly options: OpenAiSttOptions) {
     this.provider = options.provider;
     this.fallback = options.fallback ? new OpenAiCompatibleStt(options.fallback) : undefined;
+  }
+
+  private limitedUntil = 0;
+
+  /** A live partial: while the provider says it is overloaded the partials wait, so they do not eat what the final transcript needs. */
+  private async partial<T>(run: () => Promise<T>): Promise<T> {
+    if (Date.now() < this.limitedUntil) throw new TranscriptionError(`${this.provider} transcription paused after status 429`, 429);
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof TranscriptionError && error.status === 429) this.limitedUntil = Date.now() + PARTIALS_PAUSE_MS;
+      throw error;
+    }
   }
 
   private async orFallback<T>(signal: AbortSignal | undefined, run: (stt: OpenAiCompatibleStt) => Promise<T>): Promise<T> {
@@ -106,9 +123,19 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     const chunks: Uint8Array[] = [];
     return {
       push: (pcm) => chunks.push(pcm.slice()),
-      peek: () => this.transcribeOnce(concatBytes(chunks), options.format, options.signal),
-      peekFrom: (startByte) => this.transcribeOnce(concatBytes(chunks).subarray(startByte - (startByte % 2)), options.format, options.signal),
-      finish: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
+      peek: () => this.partial(() => this.transcribeOnce(concatBytes(chunks), options.format, options.signal)),
+      peekFrom: (startByte) => this.partial(() => this.transcribeOnce(concatBytes(chunks).subarray(startByte - (startByte % 2)), options.format, options.signal)),
+      finish: async () => {
+        const pcm = concatBytes(chunks);
+        try {
+          const result = await this.transcribe(pcm, options.format, options.signal);
+          this.options.recordings?.settle(pcm);
+          return result;
+        } catch (error) {
+          if (!options.signal.aborted) this.options.recordings?.save(pcm, options.format.sampleRate);
+          throw error;
+        }
+      },
       cancel: () => {
         chunks.length = 0;
       },
