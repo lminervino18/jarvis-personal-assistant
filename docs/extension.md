@@ -5,7 +5,7 @@ Two separate Chrome extensions (Manifest V3, plain JavaScript, no build step) th
 | Extension | Folder | For | What it does |
 | --- | --- | --- | --- |
 | **JARVIS** | `apps/extension-jarvis` | the owner only | `Alt+J` opens a small floating chat in any tab: ask, talk, hear the answer, or tell it to do things and watch it work. |
-| **Grabador de reuniones** | `apps/extension-reuniones` | the owner and Juan | In Google Meet it transcribes with the name of whoever speaks and, when started, records the tab. When the call ends it asks where the meeting goes: JARVIS, the studio workspace (`lminervino18/lorenzo-juan`), both or nowhere. |
+| **Grabador de reuniones** | `apps/extension-reuniones` | the owner and Juan | In Google Meet it transcribes with the name of whoever speaks and, when started, records the tab. When the call ends it asks where the meeting goes: JARVIS, the studio workspace (`lminervino18/ovante`), both or nowhere. |
 
 Juan installs only the recorder, with the workspace as its only destination; the JARVIS destination in its options stays empty. The names are the `name` field of each `manifest.json`.
 
