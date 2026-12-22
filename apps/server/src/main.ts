@@ -103,6 +103,7 @@ import { AttachmentStore } from "./attachments/attachment-store.js";
 import { MemoryStore } from "./memory/memory-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { StudioStore } from "./studio/studio-store.js";
+import { registerExternalStudioRoutes } from "./studio/external-routes.js";
 import { registerStudioRoutes } from "./studio/studio-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
 import { registerEditRoutes } from "./edits/edit-routes.js";
@@ -917,6 +918,7 @@ const app = await buildApp({
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
+    if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);

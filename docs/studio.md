@@ -53,3 +53,7 @@ El 3D es lento (unos 4,6 s por cuadro). Con ElevenLabs el costo estimado (no med
 ## Límites
 
 Estado: tested with fixtures. El planificador no se probó con un modelo real; las pruebas usan planes escritos a mano. Sin ElevenLabs la voz es Piper.
+
+## Videos for Ovante's Marketing (2026-12-22)
+
+By the owner's request the Marketing space of the studio's workspace (Ovante) asks this studio for videos. `registerExternalStudioRoutes` (`apps/server/src/studio/external-routes.ts`) exposes three routes under `/api/external/studio`, enabled only when `OVANTE_VIDEO_KEY` is set (the same key is in the workspace's `workspace.env`): create a video from a request (`request`, `format`, `durationSeconds`, `apps`), read its state, and download the ready MP4. The key opens only these routes, they are rate limited, at most three videos are open at once, and the video is made without JARVIS's own brand profile (the request carries Ovante's identity). The workspace polls and files the result in its «Creaciones» gallery, where it lasts a week unless pinned. Everything else in this document applies unchanged: one video at a time in the `video` container.
