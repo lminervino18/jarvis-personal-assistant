@@ -78,8 +78,12 @@ const STOP_ERRORS: Record<StopReason, { code: AgentErrorCode; message: string }>
   cancelled: { code: "cancelled", message: "Sesión cancelada" },
 };
 
-/** The environment a Claude Code process gets: a few inherited variables, no autoupdates, and the subscription token. */
-export function agentEnvironment(config: Pick<ClaudeAgentConfig, "baseEnv" | "subagentModel" | "configDir" | "oauthToken">): Record<string, string> {
+/**
+ * The environment a Claude Code process gets: a few inherited variables, no autoupdates, and the subscription token.
+ * `scrubSubprocesses` keeps that token out of the commands the agent runs; Claude Code then also confines them to the
+ * session's folder whatever the sandbox and permission options say, so a session meant to run unconfined turns it off.
+ */
+export function agentEnvironment(config: Pick<ClaudeAgentConfig, "baseEnv" | "subagentModel" | "configDir" | "oauthToken">, scrubSubprocesses = true): Record<string, string> {
   const base = config.baseEnv ?? process.env;
   const env: Record<string, string> = {};
   for (const key of INHERITED_ENV) {
@@ -88,7 +92,7 @@ export function agentEnvironment(config: Pick<ClaudeAgentConfig, "baseEnv" | "su
   }
   env.DISABLE_AUTOUPDATER = "1";
   env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
-  env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
+  if (scrubSubprocesses) env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
   env.CLAUDE_CODE_SUBAGENT_MODEL = config.subagentModel;
   env.CLAUDE_AGENT_SDK_CLIENT_APP = "jarvis-agent-runner/0.1.0";
   if (config.configDir) env.CLAUDE_CONFIG_DIR = config.configDir;

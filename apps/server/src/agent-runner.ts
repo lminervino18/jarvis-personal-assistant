@@ -87,7 +87,7 @@ const build = new BuildSessions({
   layout,
   model: config.agent.models.executor,
   reviewerModel: config.agent.models.reviewer,
-  env: { ...agentEnvironment(config.agent), CI: "true" },
+  env: { ...agentEnvironment(config.agent, false), CI: "true" },
   accounts: claudeAccounts,
   log: logger,
   timezone: config.timezone,
