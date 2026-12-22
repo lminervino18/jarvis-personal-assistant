@@ -48,6 +48,8 @@ export interface OpenAiSttOptions {
   fetch?: typeof fetch;
   /** Seconds of audio the provider just transcribed, for whoever keeps the monthly count. */
   onAudio?: (seconds: number) => void;
+  /** Another provider for dictation and voice notes when this one fails, such as Groq running out of its rate limit. */
+  fallback?: OpenAiSttOptions;
 }
 
 /**
@@ -63,8 +65,21 @@ export interface TranscribedWords {
 export class OpenAiCompatibleStt implements SpeechToTextService {
   readonly provider: string;
 
+  private readonly fallback: OpenAiCompatibleStt | undefined;
+
   constructor(private readonly options: OpenAiSttOptions) {
     this.provider = options.provider;
+    this.fallback = options.fallback ? new OpenAiCompatibleStt(options.fallback) : undefined;
+  }
+
+  private async orFallback<T>(signal: AbortSignal | undefined, run: (stt: OpenAiCompatibleStt) => Promise<T>): Promise<T> {
+    try {
+      return await run(this);
+    } catch (error) {
+      const refusedForTheAudio = error instanceof TranscriptionError && error.status < 500 && ![401, 402, 403, 429].includes(error.status);
+      if (!this.fallback || signal?.aborted || refusedForTheAudio) throw error;
+      return run(this.fallback);
+    }
   }
 
   available(): boolean {
@@ -80,6 +95,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
   setNames(names: readonly string[]): void {
     const unique = [...new Set(names.map((name) => name.trim()).filter((name) => /^[\p{L}][\p{L} '.-]{1,30}$/u.test(name)))].slice(0, 25);
     this.names = unique.length ? ` Nombres: ${unique.join(", ")}.` : "";
+    this.fallback?.setNames(names);
   }
 
   private get prompt(): string | undefined {
@@ -90,8 +106,8 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     const chunks: Uint8Array[] = [];
     return {
       push: (pcm) => chunks.push(pcm.slice()),
-      peek: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
-      peekFrom: (startByte) => this.transcribe(concatBytes(chunks).subarray(startByte - (startByte % 2)), options.format, options.signal),
+      peek: () => this.transcribeOnce(concatBytes(chunks), options.format, options.signal),
+      peekFrom: (startByte) => this.transcribeOnce(concatBytes(chunks).subarray(startByte - (startByte % 2)), options.format, options.signal),
       finish: () => this.transcribe(concatBytes(chunks), options.format, options.signal),
       cancel: () => {
         chunks.length = 0;
@@ -99,7 +115,11 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     };
   }
 
-  private async transcribe(pcm: Uint8Array, format: AudioFormat, signal: AbortSignal): Promise<TranscriptResult> {
+  private transcribe(pcm: Uint8Array, format: AudioFormat, signal: AbortSignal): Promise<TranscriptResult> {
+    return this.orFallback(signal, (stt) => stt.transcribeOnce(pcm, format, signal));
+  }
+
+  private async transcribeOnce(pcm: Uint8Array, format: AudioFormat, signal: AbortSignal): Promise<TranscriptResult> {
     const audioMs = pcmDurationMs(pcm.byteLength, format.sampleRate);
     if (audioMs < MIN_AUDIO_MS) return { text: "", provider: this.provider, latencyMs: 0, audioMs };
     const startedAt = performance.now();
@@ -132,7 +152,11 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
     }
   }
 
-  async transcribeFile(file: { data: Uint8Array; mediaType: string; fileName: string }, signal?: AbortSignal): Promise<string> {
+  transcribeFile(file: { data: Uint8Array; mediaType: string; fileName: string }, signal?: AbortSignal): Promise<string> {
+    return this.orFallback(signal, (stt) => stt.transcribeFileOnce(file, signal));
+  }
+
+  private async transcribeFileOnce(file: { data: Uint8Array; mediaType: string; fileName: string }, signal?: AbortSignal): Promise<string> {
     const form = new FormData();
     form.set("file", new Blob([file.data], { type: file.mediaType }), file.fileName);
     form.set("model", this.options.model);
@@ -146,7 +170,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
       body: form,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!response.ok) throw new Error(`${this.provider} transcription failed with status ${response.status}`);
+    if (!response.ok) throw new TranscriptionError(`${this.provider} transcription failed with status ${response.status}`, response.status);
     const body = (await response.json()) as { text?: unknown };
     if (typeof body.text !== "string") throw new Error(`${this.provider} returned no transcript`);
     return body.text.trim();

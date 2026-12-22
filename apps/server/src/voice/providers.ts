@@ -3,7 +3,7 @@ import { AckLibrary } from "./acknowledgment.js";
 import { DEFAULT_ROBOTIC_INTENSITY, EngineTextToSpeech } from "./engine-tts.js";
 import { ElevenLabsEngine, elevenLabsQuota, isElevenLabsRate } from "./elevenlabs-tts.js";
 import { FixtureSpeechEngine, FixtureStt } from "./fixture-providers.js";
-import { OpenAiCompatibleStt } from "./openai-stt.js";
+import { OpenAiCompatibleStt, type OpenAiSttOptions } from "./openai-stt.js";
 import { PiperEngine } from "./piper-tts.js";
 import { unavailableStt, unavailableTts, type SpeechToTextService, type TextToSpeechService } from "./types.js";
 
@@ -78,7 +78,7 @@ function buildStt(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
       return new FixtureStt({ transcript: "Hola, ¿me escuchás?" });
     case "groq":
       if (!env.GROQ_API_KEY) return refuse("STT_PROVIDER=groq needs GROQ_API_KEY", warnings, unavailableStt);
-      return openAiStt(env, options, "groq", env.STT_BASE_URL ?? "https://api.groq.com/openai/v1", "whisper-large-v3-turbo", env.GROQ_API_KEY);
+      return openAiStt(env, options, "groq", env.STT_BASE_URL ?? "https://api.groq.com/openai/v1", "whisper-large-v3-turbo", env.GROQ_API_KEY, env.OPENAI_API_KEY ? openAiSttOptions(env, options, "openai", "https://api.openai.com/v1", "gpt-4o-mini-transcribe", env.OPENAI_API_KEY, true) : undefined);
     case "openai":
       if (!env.OPENAI_API_KEY) return refuse("STT_PROVIDER=openai needs OPENAI_API_KEY", warnings, unavailableStt);
       return openAiStt(env, options, "openai", env.STT_BASE_URL ?? "https://api.openai.com/v1", "gpt-4o-mini-transcribe", env.OPENAI_API_KEY);
@@ -91,9 +91,13 @@ function buildStt(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
 /** Context for the recognizer: the owner's accent and the names Whisper tends to misspell. */
 export const STT_VOCABULARY = "Charla con JARVIS en español rioplatense, con voseo, sobre WhatsApp, Gmail, Instagram, Drive, la agenda, recordatorios, Archivos, Construir, Tricount, videos y tareas.";
 
-function openAiStt(env: VoiceEnv, options: VoiceServiceOptions, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined) {
+function openAiSttOptions(env: VoiceEnv, options: VoiceServiceOptions, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined, ownModel = false): OpenAiSttOptions {
   const onAudio = options.onSttAudio ? (seconds: number) => options.onSttAudio?.(provider, seconds) : undefined;
-  return new OpenAiCompatibleStt({ provider, baseUrl, apiKey, model: env.STT_MODEL ?? defaultModel, language: env.VOICE_LANGUAGE, prompt: STT_VOCABULARY, ...(onAudio ? { onAudio } : {}) });
+  return { provider, baseUrl, apiKey, model: ownModel ? defaultModel : env.STT_MODEL ?? defaultModel, language: env.VOICE_LANGUAGE, prompt: STT_VOCABULARY, ...(onAudio ? { onAudio } : {}) };
+}
+
+function openAiStt(env: VoiceEnv, options: VoiceServiceOptions, provider: string, baseUrl: string, defaultModel: string, apiKey: string | undefined, fallback?: OpenAiSttOptions) {
+  return new OpenAiCompatibleStt({ ...openAiSttOptions(env, options, provider, baseUrl, defaultModel, apiKey), ...(fallback ? { fallback } : {}) });
 }
 
 function buildTts(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[]): TextToSpeechService {

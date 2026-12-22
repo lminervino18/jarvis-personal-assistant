@@ -53,6 +53,45 @@ describe("OpenAiCompatibleStt", () => {
     expect(wav.pcm).toEqual(audio);
   });
 
+  it("transcribes with the fallback provider when the first one keeps refusing", async () => {
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => {
+      urls.push(url);
+      return url.startsWith("https://stt.example") ? new Response("limit", { status: 429 }) : Response.json({ text: "hola desde el respaldo" });
+    }) as unknown as typeof fetch;
+    const stt = new OpenAiCompatibleStt({ provider: "groq", baseUrl: "https://stt.example/v1", model: "m", fetch: fetcher, fallback: { provider: "openai", baseUrl: "https://api.example/v1", model: "n", fetch: fetcher } });
+    const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
+    capture.push(tone(16000, 1));
+    expect(await capture.finish()).toMatchObject({ text: "hola desde el respaldo", provider: "openai" });
+    expect(urls.at(-1)).toBe("https://api.example/v1/audio/transcriptions");
+  });
+
+  it("keeps the pauses on the main provider and falls back only for the final transcript or a file", async () => {
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => {
+      urls.push(url);
+      return url.startsWith("https://stt.example") ? new Response("limit", { status: 429 }) : Response.json({ text: "respaldo" });
+    }) as unknown as typeof fetch;
+    const stt = new OpenAiCompatibleStt({ provider: "groq", baseUrl: "https://stt.example/v1", model: "m", fetch: fetcher, fallback: { provider: "openai", baseUrl: "https://api.example/v1", model: "n", fetch: fetcher } });
+    const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
+    capture.push(tone(16000, 1));
+    await expect(capture.peek?.()).rejects.toThrow("status 429");
+    expect(urls.every((url) => url.startsWith("https://stt.example"))).toBe(true);
+    const file = { data: new Uint8Array([1, 2, 3]), mediaType: "audio/ogg", fileName: "nota.ogg" };
+    expect(await stt.transcribeFile(file)).toBe("respaldo");
+  });
+
+  it("does not use the fallback for audio the provider cannot read, nor without one", async () => {
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => { urls.push(url); return new Response("bad", { status: 400 }); }) as unknown as typeof fetch;
+    const file = { data: new Uint8Array([1]), mediaType: "audio/ogg", fileName: "a.ogg" };
+    const withFallback = new OpenAiCompatibleStt({ provider: "groq", baseUrl: "https://stt.example/v1", model: "m", fetch: fetcher, fallback: { provider: "openai", baseUrl: "https://api.example/v1", model: "n", fetch: fetcher } });
+    await expect(withFallback.transcribeFile(file)).rejects.toThrow("status 400");
+    const alone = new OpenAiCompatibleStt({ provider: "groq", baseUrl: "https://stt.example/v1", model: "m", fetch: (async () => new Response("", { status: 429 })) as unknown as typeof fetch });
+    await expect(alone.transcribeFile(file)).rejects.toThrow("status 429");
+    expect(urls).toHaveLength(1);
+  });
+
   it("tries again after a server error instead of losing the audio", async () => {
     const answers = [new Response("", { status: 503 }), Response.json({ text: "hola" })];
     const { calls, stt } = setup(() => answers.shift() as Response);
