@@ -1029,6 +1029,9 @@ describe("Construir with Codex", () => {
     const env = setup([], undefined, { ops, opsPollMs: 1 });
     await expect(env.session.serverOperation({ accion: "workspace", parte: "respuestas", ronda: 2, inicio: 0 })).resolves.toBe("[]");
     expect(submitted[0]).toMatchObject({ action: "workspace", part: "respuestas", round: 2, from: 0 });
+    polls = 0;
+    await env.session.serverOperation({ accion: "workspace", parte: "reunion", reunion: "0b9d2c4e-5f1a-4c3b-8d7e-2a6f9c1e4b30", inicio: 150 });
+    expect(submitted[1]).toMatchObject({ action: "workspace", part: "reunion", meeting: "0b9d2c4e-5f1a-4c3b-8d7e-2a6f9c1e4b30", from: 150 });
   });
 
   it("keeps an unresolved checkout intact instead of crashing on git reset", async () => {

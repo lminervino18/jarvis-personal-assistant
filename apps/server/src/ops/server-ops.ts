@@ -9,7 +9,7 @@ const OUTPUT_LIMIT = 60_000;
 const WORKSPACE_CONTAINER = "workspace-server-1";
 
 export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "workspace", "reiniciar", "limpiar-disco", "limpieza", "volver-atras"] as const;
-export const WORKSPACE_PARTS = ["encuestas", "respuestas", "marcas"] as const;
+export const WORKSPACE_PARTS = ["encuestas", "respuestas", "marcas", "reuniones", "reunion"] as const;
 
 export const OpsRequest = z.object({
   id: z.uuid(),
@@ -21,9 +21,10 @@ export const OpsRequest = z.object({
   sql: z.string().min(1).max(4000).optional(),
   search: z.string().max(200).optional(),
   limit: z.number().int().min(1).max(500).optional(),
-  /** For «workspace»: what to read, and for «respuestas» the round and the first answer of the page. */
+  /** For «workspace»: what to read; «respuestas» takes the round, «reunion» the meeting, both with the first item of the page, and «reuniones» filters with `search`. */
   part: z.enum(WORKSPACE_PARTS).optional(),
   round: z.number().int().min(1).max(100_000).optional(),
+  meeting: z.uuid().optional(),
   from: z.number().int().min(0).max(1_000_000).optional(),
   /** For «limpieza»: only list what would go. */
   dryRun: z.boolean().optional(),
@@ -194,12 +195,10 @@ export class ServerOps {
     return this.query("jarvis", sql, request.limit ?? 60);
   }
 
-  /** The workspace's surveys and branding work through its own read-only `cli lectura`; never its channels or credentials. */
+  /** The workspace's surveys, branding work and meeting transcripts through its own read-only `cli lectura`; never its channels, videos or credentials. */
   private workspace(request: OpsRequest): Promise<string> {
     const part = request.part ?? "encuestas";
-    if (part === "respuestas" && !request.round) throw new Error("Falta la ronda.");
-    const page = part === "respuestas" ? [String(request.round), String(request.from ?? 0)] : [];
-    return this.command("docker", ["exec", WORKSPACE_CONTAINER, "node", "dist/cli.js", "lectura", part, ...page]);
+    return this.command("docker", ["exec", WORKSPACE_CONTAINER, "node", "dist/cli.js", "lectura", part, ...workspaceArguments(part, request)]);
   }
 
   private async restart(service: string): Promise<string> {
@@ -262,6 +261,19 @@ export class ServerOps {
     }
     return { count, bytes };
   }
+}
+
+function workspaceArguments(part: (typeof WORKSPACE_PARTS)[number], request: OpsRequest): string[] {
+  const from = String(request.from ?? 0);
+  if (part === "respuestas") {
+    if (!request.round) throw new Error("Falta la ronda.");
+    return [String(request.round), from];
+  }
+  if (part === "reunion") {
+    if (!request.meeting) throw new Error("Falta la reunión.");
+    return [request.meeting, from];
+  }
+  return part === "reuniones" && request.search?.trim() ? [request.search.trim()] : [];
 }
 
 /** The host side: answers every waiting Construir request in the spool and archives it. */

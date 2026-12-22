@@ -57,6 +57,14 @@ describe("server operations", () => {
     await read({ part: "respuestas", round: 2, from: 40 });
     expect(calls.at(-1)).toEqual(["docker", "exec", "workspace-server-1", "node", "dist/cli.js", "lectura", "respuestas", "2", "40"]);
     expect(await read({ part: "respuestas" })).toMatchObject({ ok: false, output: "Falta la ronda." });
+    await read({ part: "reuniones" });
+    expect(calls.at(-1)).toEqual(["docker", "exec", "workspace-server-1", "node", "dist/cli.js", "lectura", "reuniones"]);
+    await read({ part: "reuniones", search: " cliente " });
+    expect(calls.at(-1)).toEqual(["docker", "exec", "workspace-server-1", "node", "dist/cli.js", "lectura", "reuniones", "cliente"]);
+    await read({ part: "reunion", meeting: "0b9d2c4e-5f1a-4c3b-8d7e-2a6f9c1e4b30", from: 150 });
+    expect(calls.at(-1)).toEqual(["docker", "exec", "workspace-server-1", "node", "dist/cli.js", "lectura", "reunion", "0b9d2c4e-5f1a-4c3b-8d7e-2a6f9c1e4b30", "150"]);
+    expect(await read({ part: "reunion" })).toMatchObject({ ok: false, output: "Falta la reunión." });
+    expect(OpsRequest.safeParse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a22", action: "workspace", part: "reunion", meeting: "../canales", requestedAt: at.toISOString() }).success).toBe(false);
     expect(OpsRequest.safeParse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a21", action: "workspace", part: "canales", requestedAt: at.toISOString() }).success).toBe(false);
   });
 
