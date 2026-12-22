@@ -42,6 +42,9 @@ export interface PublisherLog {
   warn(data: object, message: string): void;
 }
 
+/** How many times a publication starts again on a main that moved while GitHub checked it. */
+const MAIN_MOVED_RETRIES = 2;
+
 class StepFailure extends Error {
   constructor(
     readonly step: string,
@@ -153,17 +156,22 @@ export class Publisher {
     };
     try {
       const patchFile = this.verifiedPatch(request);
-      progress("prepare");
-      await this.prepare();
-      progress("apply");
-      const present = await this.alreadyPublished(patchFile);
-      if (present) return { id: request.id, status: "published", step, commit: present, message: "El cambio ya estaba publicado en JARVIS.", at: this.now().toISOString() };
-      await this.apply(patchFile);
-      const commit = await this.commit(request.commitTitle);
-      progress("checks");
-      await this.check(request.id);
-      progress("push");
-      await this.push();
+      let commit = "";
+      for (let attempt = 0; ; attempt += 1) {
+        progress("prepare");
+        await this.prepare();
+        progress("apply");
+        const present = await this.alreadyPublished(patchFile);
+        if (present) return { id: request.id, status: "published", step, commit: present, message: "El cambio ya estaba publicado en JARVIS.", at: this.now().toISOString() };
+        await this.apply(patchFile);
+        commit = await this.commit(request.commitTitle);
+        progress("checks");
+        await this.check(request.id);
+        progress("push");
+        if (await this.push()) break;
+        if (attempt >= MAIN_MOVED_RETRIES || !(await this.mainMoved())) throw new StepFailure("push", "No pude subir el commit a GitHub; si main cambió, pedí publicar de nuevo.");
+        this.log.info({ id: request.id, attempt }, "main moved during the checks, publishing again on top of it");
+      }
       progress("deploy");
       await this.deploy(commit, request.taskRef);
       return { id: request.id, status: "published", step, commit, at: this.now().toISOString() };
@@ -232,8 +240,19 @@ export class Publisher {
     return (await this.must("commit", "git", ["rev-parse", "--short=12", "HEAD"], this.repoDir, "No pude leer el commit.")).trim();
   }
 
-  private async push(): Promise<void> {
-    await this.pushRef("HEAD:refs/heads/main", "push", "No pude subir el commit a GitHub; si main cambió, pedí publicar de nuevo.");
+  /** Moves main to the checked commit; false when GitHub refuses, as it does when main moved meanwhile. */
+  private async push(): Promise<boolean> {
+    return this.pushRef("HEAD:refs/heads/main", "push", "").then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** Whether someone else's commit reached main after this publication was prepared on it. */
+  private async mainMoved(): Promise<boolean> {
+    const fetched = await this.run("git", ["fetch", "--quiet", "origin", "main"], this.repoDir);
+    if (fetched.code !== 0) return false;
+    return (await this.run("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], this.repoDir)).code !== 0;
   }
 
   private async pushRef(refspec: string, step: string, message: string): Promise<void> {

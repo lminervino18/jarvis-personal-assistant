@@ -120,7 +120,7 @@ Since 2026-12-18 (owner's request) Construir works on any of the owner's GitHub 
 3. **apply:** `git apply --3way`. An empty or conflicting change fails here.
 4. **commit:** authored as the owner, one line, no trailers.
 5. **checks:** pushes the commit to `publish/<id>` with the deploy key. GitHub Actions runs the `ci` workflow there (lint, typecheck, tests, build, the image checks) and builds the images. The publisher follows it through GitHub's public API, with no token. A failure answers the failed steps and the error annotations, with file and line, so the session can fix it. The branch is deleted either way. Nothing heavy runs on the server (owner's decision, 2026-12-11).
-6. **push:** moves `main` to that commit with the deploy key, which can write to this repository only. A moved `main` fails cleanly.
+6. **push:** moves `main` to that commit with the deploy key, which can write to this repository only. When `main` moved while GitHub checked the commit (a push from outside Construir; four publications failed that way on 2026-12-22), the publisher starts again from **prepare** on the new `main`, up to twice, before it fails; a push GitHub refuses for another reason fails at once.
 7. **deploy:** `infra/scripts/deploy.sh <commit>` (backup, pull the images CI built, start, health). On failure it runs `deploy.sh rollback`, then pushes a `fix(build): roll back build task N after a failed deploy` revert. GitHub therefore always matches production. Database changes are not rolled back; see the runbook.
 
 ## The server and the JARVIS chat

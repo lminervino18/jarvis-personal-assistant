@@ -109,6 +109,36 @@ describe("publisher", () => {
     expect(existsSync(join(dir, "requests", `${ID}.json`))).toBe(false);
   });
 
+  it("publishes again on top of main when someone else's commit landed during the checks", async () => {
+    let refused = 0;
+    const { publisher, submit, result, ran, pushed } = setup((call) => {
+      if (call.args[0] === "push" && call.args.at(-1) === "HEAD:refs/heads/main" && refused++ === 0) return { code: 1 };
+      if (call.args[0] === "merge-base" && call.args[2] === "origin/main") return { code: 1 };
+      return undefined;
+    });
+    submit();
+    await publisher.runPending();
+    expect(result()).toMatchObject({ status: "published", step: "deploy" });
+    expect(pushed().filter((ref) => ref === "HEAD:refs/heads/main")).toHaveLength(2);
+    expect(ran("ci")).toHaveLength(2);
+    expect(ran("git", "commit")).toHaveLength(2);
+  });
+
+  it("fails at the push when GitHub refuses it and main did not move, and after two new starts", async () => {
+    const stuck = setup((call) => (call.args[0] === "push" && call.args.at(-1) === "HEAD:refs/heads/main" ? { code: 1 } : undefined));
+    stuck.submit();
+    await stuck.publisher.runPending();
+    expect(stuck.result()).toMatchObject({ status: "failed", step: "push" });
+    expect(stuck.ran("ci")).toHaveLength(1);
+    expect(stuck.ran("infra/scripts/deploy.sh")).toEqual([]);
+
+    const busy = setup((call) => ((call.args[0] === "merge-base" && call.args[2] === "origin/main") || (call.args[0] === "push" && call.args.at(-1) === "HEAD:refs/heads/main") ? { code: 1 } : undefined));
+    busy.submit();
+    await busy.publisher.runPending();
+    expect(busy.result()).toMatchObject({ status: "failed", step: "push" });
+    expect(busy.ran("ci")).toHaveLength(3);
+  });
+
   it("refuses a request that was not signed by the server", async () => {
     const { publisher, submit, result, calls } = setup();
     submit(PATCH, "f".repeat(64));
