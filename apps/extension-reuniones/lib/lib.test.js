@@ -113,6 +113,23 @@ describe("CaptionTracker with Meet's history on screen", () => {
   });
 });
 
+describe("captions Meet rewrites", () => {
+  it("keeps one segment while Meet corrects capitals, punctuation and the last words", () => {
+    const tracker = new CaptionTracker();
+    const said = ["depende del cliente si yo veo", "Depende del cliente, si yo veo que está", "Depende del cliente, si yo veo que esta medio", "Depende del cliente, si yo veo que está medio ahí."];
+    const segments = said.flatMap((text) => tracker.ingest([{ speaker: "Juan", text }], NOW));
+    expect(new Set(segments.map((segment) => segment.seq))).toEqual(new Set([0]));
+    expect(segments.at(-1).text).toBe("Depende del cliente, si yo veo que está medio ahí.");
+  });
+
+  it("does not swallow a short answer said again", () => {
+    const tracker = new CaptionTracker();
+    tracker.ingest([{ speaker: "Ana", text: "Bueno, dale, lo vemos mañana" }, { speaker: "Juan", text: "Perfecto" }], NOW);
+    const again = tracker.ingest([{ speaker: "Ana", text: "Bueno, dale, lo vemos mañana" }, { speaker: "Juan", text: "Perfecto" }, { speaker: "Ana", text: "Dale" }], NOW);
+    expect(again).toMatchObject([{ seq: 2, speaker: "Ana", text: "Dale" }]);
+  });
+});
+
 describe("uploads", () => {
   it("normalizes addresses", () => {
     expect(normalizeAddress("https://jarvis.example.com/")).toBe("https://jarvis.example.com");

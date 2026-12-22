@@ -24,13 +24,26 @@ export function blocksFromLeaves(items) {
   return blocks.filter((texts) => texts.length >= 2).map((texts) => ({ speaker: texts[0], text: texts.slice(1).join(" ") }));
 }
 
+const plain = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * The text of a turn after Meet showed it again, or null when `next` is another turn. Meet keeps rewriting a
+ * turn while the person talks (capitals, punctuation, the last words), so both are compared without those.
+ */
 export function mergeText(previous, next) {
-  if (next === previous || previous.includes(next)) return previous;
-  if (next.includes(previous)) return next;
-  const largest = Math.min(previous.length, next.length);
-  for (let size = largest; size >= MIN_OVERLAP; size -= 1) {
+  const before = plain(previous);
+  const after = plain(next);
+  if (!after) return previous;
+  if (before === after) return next;
+  if (before.startsWith(after) || (after.length >= MIN_OVERLAP && before.includes(after))) return previous;
+  if (after.startsWith(before) || (before.length >= MIN_OVERLAP && after.includes(before))) return next;
+  for (let size = Math.min(previous.length, next.length); size >= MIN_OVERLAP; size -= 1) {
     if (previous.endsWith(next.slice(0, size))) return previous + next.slice(size);
   }
+  let shared = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (shared < shortest && before[shared] === after[shared]) shared += 1;
+  if (shared >= Math.max(MIN_OVERLAP, shortest * 0.6)) return after.length >= before.length * 0.8 ? next : previous;
   return null;
 }
 
@@ -38,7 +51,7 @@ function matchingBlock(open, from, speaker, text) {
   let mergeable = -1;
   for (let index = from; index < open.length; index += 1) {
     if (open[index].speaker !== speaker) continue;
-    if (open[index].text === text) return index;
+    if (plain(open[index].text) === plain(text)) return index;
     if (mergeable < 0 && mergeText(open[index].text, text) !== null) mergeable = index;
   }
   return mergeable;
