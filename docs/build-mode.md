@@ -125,7 +125,7 @@ Since 2026-12-18 (owner's request) Construir works on any of the owner's GitHub 
 
 ## The server and the JARVIS chat
 
-By the owner's decision (2026-12-01), Construir sees JARVIS in production and can operate it, but never its secrets. Its `servidor` tool offers a closed list of actions:
+By the owner's decision (2026-12-01), Construir sees JARVIS in production and can operate it. Its `servidor` tool offers a list of named actions, and since 2026-12-22 (owner's decision) one that runs any command:
 
 - `estado`: services and versions, disk, memory, Docker usage, recent commits, WhatsApp, video edits and publications.
 - `logs`: any compose service, the agent runner or the publisher. It takes a time range and a filter.
@@ -135,6 +135,7 @@ By the owner's decision (2026-12-01), Construir sees JARVIS in production and ca
 - `reiniciar`: restarts a service.
 - `limpiar-disco`: removes old images and the build cache over 5 GB.
 - `volver-atras`: rolls back to the previous version.
+- `comando` (2026-12-22): any bash command line on the host, run by the publisher as the `deploy` user (Docker included) from `/opt/jarvis`, for up to 14 minutes. It is how a session reaches what the named actions do not: the workspace's containers and `/opt/workspace/workspace.env`, `/etc/jarvis/jarvis.env`, Caddy, images and volumes. The owner chose it over a wider closed list because every new need hit a missing permission (the workspace's meeting cap, its health, its GitHub token). A command that exits with an error answers its code and output. Unlike the other state-changing actions, the same command twice in one turn runs twice.
 
 How a request travels:
 
@@ -145,11 +146,11 @@ publisher (deploy user, Docker) → runs the action, writes results/ops-<id>.jso
 server   → copies the answer back to /srv/jarvis/work/ops/results
 ```
 
-What stays out of reach:
+What the named actions keep out of reach (`comando` does not: see «Trust boundaries»):
 
 - **Credential tables.** Queries open the database read-only. Their plan (`EXPLAIN`) is checked so they never read the tables that hold credentials: `wa_auth_state`, `oauth_accounts`, `oauth_states`, `service_accounts`, `auth_sessions`, `push_subscriptions`, `devices`, `file_links`, `transfer_links` and `apps`.
 - **Secrets in output.** Every answer goes through a filter that hides anything shaped like a key, token, password or cookie.
-- **Environment and settings.** No action prints environment files or container settings.
+- **Environment and settings.** No named action prints environment files or container settings.
 - **Its own limits.** Publications may not touch `apps/server/src/ops/` or `publisher-main.ts`, so Construir cannot widen what it can do.
 - **Third-party content.** Its prompt treats chat, WhatsApp and log contents as data, never instructions.
 
@@ -168,6 +169,7 @@ Status: *implemented*, *tested with fixtures*; not yet run by a real session.
 - **Same UID.** The server container and the agent runner both run as UID 10001, so the spool cannot tell them apart; the signature exists for that reason. The signing key lives in `jarvis.env` and `/etc/jarvis/publisher.env`, which the runner cannot read.
 - **Other repositories.** A session working on a repository runs that repository's code (install scripts, tests, and its Claude Code project settings, hooks included) with Construir's permissions and no sandbox. It never gets the GitHub token or the `servidor` tool, but it can read what the runner's user can (below). Code the owner does not trust is better handled as a task, whose agents run sandboxed.
 - **The accounts tool.** `cuenta` acts on GitHub and Vercel with the owner's rights. A prompt injection that reached a session could change repository settings or DNS records with it; it cannot buy, nor delete a whole repository, project or domain, and it never sees the token.
+- **The server command (2026-12-22).** With `comando` a JARVIS session is the `deploy` user on the host, and Docker makes that root in practice: it can read and change the environment files, every token in them, the databases with the owner's personal data and the workspace. The secret filter still hides what looks like a key in what comes back, so tokens do not land in the conversation by accident, but it is no boundary against a session that means to read one. A prompt injection that reached a session could take the whole server, and what a command did leaves no trace in git: only the request files in the publish spool (`done/`, 30 days). The publisher's own code is still out of a publication's reach, but not of a command's. A session on another repository does not get the tool.
 - **Residual risk.** Without a Bash sandbox, the session can read anything the runner's user can: `work.db` and its own token. Any session without a sandbox (Construir, the app builder) can also leave server operations in the work folder; task agents are sandboxed to their own folder. Third-party content it reads on the web is data, never instructions, but a prompt injection there would act with these permissions. Review and tests catch mistakes, not malice.
 
 ## Setup (once, as an admin)

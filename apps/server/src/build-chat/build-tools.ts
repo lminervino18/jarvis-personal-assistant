@@ -92,7 +92,7 @@ export function toolLine(name: string, input: Record<string, unknown>, cwd: stri
     case "mcp__jarvis__repositorio":
       return line(`Abre el repositorio ${cut(String(input.repo ?? ""), 120)}`);
     case "mcp__jarvis__servidor":
-      return line(`Servidor: ${String(input.accion ?? "")}${input.servicio ? ` ${String(input.servicio)}` : ""}`, typeof input.sql === "string" ? input.sql : undefined);
+      return line(`Servidor: ${String(input.accion ?? "")}${input.servicio ? ` ${String(input.servicio)}` : ""}`, typeof input.sql === "string" ? input.sql : typeof input.comando === "string" ? input.comando : undefined);
     default:
       return line(name.replace(/^mcp__\w+__/, ""));
   }

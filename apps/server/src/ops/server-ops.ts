@@ -7,8 +7,9 @@ import type { Exec } from "../publisher/publisher.js";
 export const OPS_PREFIX = "ops-";
 const OUTPUT_LIMIT = 60_000;
 const WORKSPACE_CONTAINER = "workspace-server-1";
+const SHELL_TIMEOUT_MS = 14 * 60_000;
 
-export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "workspace", "reiniciar", "limpiar-disco", "limpieza", "volver-atras"] as const;
+export const OPS_ACTIONS = ["estado", "logs", "consulta", "chat", "workspace", "reiniciar", "limpiar-disco", "limpieza", "volver-atras", "comando"] as const;
 export const WORKSPACE_PARTS = ["encuestas", "respuestas", "marcas", "reuniones", "reunion"] as const;
 
 export const OpsRequest = z.object({
@@ -31,6 +32,8 @@ export const OpsRequest = z.object({
   /** For «limpieza»: build cache kept, in GB, and days publish spool files are kept. */
   keepGb: z.number().min(2).max(100).optional(),
   days: z.number().int().min(7).max(365).optional(),
+  /** For «comando»: the shell command line, run on the host as the deploy user. */
+  command: z.string().min(1).max(4000).optional(),
   requestedAt: z.iso.datetime(),
 });
 export type OpsRequest = z.infer<typeof OpsRequest>;
@@ -93,8 +96,9 @@ try {
 
 /**
  * What Construir may do on the server, run by the publisher as the deploy user: look at state,
- * logs, disk and the databases (never the credentials), and restart, clean or roll back. Nothing
- * here prints environment files, container settings or keys, and outputs go through `redact`.
+ * logs, disk and the databases, restart, clean or roll back, and since 2026-12-22 (owner's
+ * decision) run any command with «comando». The named actions never print environment files,
+ * container settings or keys; a command can reach them. Every output goes through `redact`.
  */
 export class ServerOps {
   constructor(
@@ -133,7 +137,17 @@ export class ServerOps {
         return this.clean({ dryRun: request.dryRun ?? false, keepGb: request.keepGb ?? 8, days: request.days ?? 30 });
       case "volver-atras":
         return this.command("bash", ["infra/scripts/deploy.sh", "rollback"], 50 * 60_000);
+      case "comando":
+        if (!request.command) throw new Error("Falta el comando.");
+        return this.shell(request.command);
     }
+  }
+
+  private async shell(command: string): Promise<string> {
+    const result = await this.exec("bash", ["-c", command], { cwd: this.config.jarvisDir, timeoutMs: SHELL_TIMEOUT_MS });
+    const output = result.output.trim();
+    if (result.code !== 0) throw new Error(`El comando terminó con código ${result.code}.\n${output}`);
+    return output || "Hecho, sin salida.";
   }
 
   private async command(command: string, args: string[], timeoutMs = 120_000): Promise<string> {

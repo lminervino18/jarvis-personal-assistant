@@ -68,6 +68,20 @@ describe("server operations", () => {
     expect(OpsRequest.safeParse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a21", action: "workspace", part: "canales", requestedAt: at.toISOString() }).success).toBe(false);
   });
 
+  it("runs any command on the host through bash and hides what looks like a key", async () => {
+    const calls: string[][] = [];
+    const ops = new ServerOps({ jarvisDir: "/opt/jarvis" }, fakeExec({ "bash -c docker ps": "workspace-server-1 Up\nGITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123" }, calls), () => at);
+    const done = await ops.run(OpsRequest.parse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a13", action: "comando", command: "docker ps -a", requestedAt: at.toISOString() }));
+    expect(done.ok).toBe(true);
+    expect(done.output).toContain("workspace-server-1 Up");
+    expect(done.output).not.toContain("ghp_");
+    expect(calls).toEqual([["bash", "-c", "docker ps -a"]]);
+    const failed = await ops.run(OpsRequest.parse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a14", action: "comando", command: "false", requestedAt: at.toISOString() }));
+    expect(failed).toMatchObject({ ok: false, output: expect.stringContaining("código 1") });
+    const empty = await ops.run(OpsRequest.parse({ id: "6c1b8f0e-8a4d-4f6e-9a55-1c3f1d8b2a15", action: "comando", requestedAt: at.toISOString() }));
+    expect(empty).toMatchObject({ ok: false, output: "Falta el comando." });
+  });
+
   it("queries read-only and never the tables with credentials", () => {
     const dir = tempDir();
     const path = join(dir, "jarvis.db");

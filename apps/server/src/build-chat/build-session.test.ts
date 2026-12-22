@@ -1034,6 +1034,20 @@ describe("Construir with Codex", () => {
     expect(submitted[1]).toMatchObject({ action: "workspace", part: "reunion", meeting: "0b9d2c4e-5f1a-4c3b-8d7e-2a6f9c1e4b30", from: 150 });
   });
 
+  it("sends a server command as it is, each call as its own operation", async () => {
+    const submitted: { id: string; command?: string }[] = [];
+    const ops = {
+      available: () => true,
+      submit: (input: { id: string; command?: string }) => (submitted.push(input), { id: input.id }),
+      result: (id: string) => (submitted.some((item) => item.id === id) ? { ok: true, output: "workspace-server-1 Up" } : undefined),
+    } as unknown as OpsSpool;
+    const env = setup([], undefined, { ops, opsPollMs: 1 });
+    await expect(env.session.serverOperation({ accion: "comando", comando: "docker ps -a" })).resolves.toBe("workspace-server-1 Up");
+    await env.session.serverOperation({ accion: "comando", comando: "docker ps -a" });
+    expect(submitted.map((item) => item.command)).toEqual(["docker ps -a", "docker ps -a"]);
+    expect(submitted[0]?.id).not.toBe(submitted[1]?.id);
+  });
+
   it("keeps an unresolved checkout intact instead of crashing on git reset", async () => {
     const calls: string[][] = [];
     let prompt = "";
