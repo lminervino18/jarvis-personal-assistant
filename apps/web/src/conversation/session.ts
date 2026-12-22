@@ -17,7 +17,7 @@ import type { AttachmentCard } from "../attachments/upload.js";
 import type { ActivityRegistration, NativeDevice } from "../native/app.js";
 import { ActivityStore } from "../activity/activity-store.js";
 import { MicError, type AudioEngine } from "../audio/engine.js";
-import { levelFromDbfs, pcm16ToBytes, rmsDbfs } from "../audio/pcm.js";
+import { concatBytes, levelFromDbfs, pcm16ToBytes, rmsDbfs } from "../audio/pcm.js";
 import type { PcmPlayerOptions } from "../audio/playback.js";
 import { speakable, type SystemVoice } from "../audio/system-voice.js";
 import { VoiceLoop, type DetectorFactory } from "../audio/voice-loop.js";
@@ -104,6 +104,8 @@ export interface SessionDeps {
   loadDetectors?(): Promise<DetectorFactory>;
   /** The iPhone app's own call, which goes on with the screen locked; without it the call runs here. */
   nativeCall?: NativeCall;
+  /** The iPhone app's own transcription of a dictation, so the audio never leaves the phone; without it the server transcribes. */
+  phoneDictation?: PhoneDictation;
   /** What the iPhone app does when JARVIS asks: alarms, reminders with a place, the current location. */
   phone?: PhoneHandler;
   /** The device's own voice, for calls only while the server allows a test voice (development). */
@@ -112,6 +114,12 @@ export interface SessionDeps {
 
 export type PhoneAction = Extract<ServerMessage, { type: "phone.action" }>;
 export type PhoneAnswer = Omit<Extract<ClientMessage, { type: "phone.result" }>, "type" | "id">;
+
+/** A dictation transcribed by the iPhone; `transcribe` gives null when the phone could not, and the server takes over. */
+export interface PhoneDictation {
+  available(): Promise<boolean>;
+  transcribe(pcm: Uint8Array): Promise<string | null>;
+}
 
 /** The iPhone app's side of the phone actions, or a browser that reads where it is. */
 export interface PhoneHandler {
@@ -177,6 +185,8 @@ const WORK_OFFER = "¿Te aviso cuando termine? Así no hace falta que tengas JAR
 const MAX_DICTATION_RETRIES = 2;
 const DICTATION_LIMIT_MS = (12 * 60 - 3) * 1000;
 const DICTATION_RETRY_MS = 1500;
+const PHONE_DICTATION_GRACE_MS = 15_000;
+const PHONE_BYTES_PER_SECOND = 32_000;
 /** How long the audio may take to wake up, and the microphone to open (a permission prompt can take a while). */
 const AUDIO_WAKE_MS = 4000;
 const MIC_OPEN_MS = 20_000;
@@ -235,6 +245,8 @@ export class Session {
   private dictationWanted = false;
   private dictation: SessionSnapshot["dictation"] = "idle";
   private dictationTurn: string | null = null;
+  private dictationOnPhone = false;
+  private dictationRun = 0;
   private readonly dictationTurns = new Set<string>();
   private dictated: SessionSnapshot["dictated"] = null;
   private dictationSend = false;
@@ -577,13 +589,17 @@ export class Session {
     if (!this.canRecord()) return;
     this.dictationWanted = true;
     this.resetDictationAudio();
+    this.micStarting = true;
+    this.dictationOnPhone = await this.phoneCanDictate();
+    this.micStarting = false;
+    if (!this.dictationWanted) return this.emit();
     const turnId = await this.openRecorder(() => this.dictationWanted);
     if (!turnId) {
       this.resetDictationAudio();
       return;
     }
     this.dictationTurn = turnId;
-    this.dictationTurns.add(turnId);
+    if (!this.dictationOnPhone) this.dictationTurns.add(turnId);
     this.dictation = "recording";
     this.keepScreenOn();
     this.emit();
@@ -606,7 +622,48 @@ export class Session {
     this.releaseScreen();
     this.closeRecorderMicrophone();
     this.dictation = "transcribing";
-    if (this.dictationUnsent || !this.client.send({ type: "audio.end", turnId: this.dictationTurn })) this.resendDictation();
+    if (this.dictationOnPhone) void this.transcribeOnPhone();
+    else if (this.dictationUnsent || !this.client.send({ type: "audio.end", turnId: this.dictationTurn })) this.resendDictation();
+    this.emit();
+  }
+
+  private dictationConnectionLost(): void {
+    if (this.dictation !== "idle" && this.dictationPcm.length > 0) {
+      this.dictationUnsent = true;
+      if (this.dictation === "transcribing") this.dictationResendOnReady = true;
+      return;
+    }
+    if (this.dictation === "recording") this.engine?.stopMicrophone();
+    this.dictation = "idle";
+    this.dictationTurn = null;
+  }
+
+  private async phoneCanDictate(): Promise<boolean> {
+    return (await this.deps.phoneDictation?.available().catch(() => false)) ?? false;
+  }
+
+  private async transcribeOnPhone(): Promise<void> {
+    const run = ++this.dictationRun;
+    const phone = this.deps.phoneDictation;
+    const pcm = concatBytes(this.dictationPcm);
+    const limit = PHONE_DICTATION_GRACE_MS + (pcm.length / PHONE_BYTES_PER_SECOND) * 1000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), limit)));
+    const text = phone ? await Promise.race([phone.transcribe(pcm).catch(() => null), timeout]) : null;
+    clearTimeout(timer);
+    if (run !== this.dictationRun || this.dictation !== "transcribing") return;
+    if (!text && pcm.length > 0) {
+      this.dictationOnPhone = false;
+      this.resendDictation();
+      this.emit();
+      return;
+    }
+    this.resetDictationAudio();
+    this.dictation = "idle";
+    this.dictationTurn = null;
+    this.dictationOnPhone = false;
+    if (text) this.dictated = { id: (this.dictated?.id ?? 0) + 1, text, send: this.dictationSend };
+    else this.setNotice("info", "No te escuché. Probá de nuevo.");
     this.emit();
   }
 
@@ -682,7 +739,7 @@ export class Session {
     this.inputLevel = levelFromDbfs(rmsDbfs(pcm));
     const bytes = pcm16ToBytes(pcm);
     this.dictationPcm.push(bytes);
-    if (!this.dictationTurn || this.dictationUnsent) return;
+    if (this.dictationOnPhone || !this.dictationTurn || this.dictationUnsent) return;
     if (!this.client.sendAudio(this.dictationTurn, bytes)) this.dictationUnsent = true;
   }
 
@@ -732,7 +789,7 @@ export class Session {
       }
       const turnId = this.newId();
       const begin = { type: "audio.begin", conversationId, turnId, format: STT_INPUT_FORMAT, replyMode: this.replyMode(), purpose: "dictation" } as const;
-      if (!this.client.send(begin)) {
+      if (!this.dictationOnPhone && !this.client.send(begin)) {
         engine.stopMicrophone();
         this.refuse("No hay conexión: no puedo escucharte.");
         return null;
@@ -754,12 +811,14 @@ export class Session {
   cancelDictation(): void {
     this.dictationWanted = false;
     if (this.dictation === "recording" && this.dictationTurn) {
-      this.client.send({ type: "turn.cancel", turnId: this.dictationTurn, reason: "user_stop" });
+      if (!this.dictationOnPhone) this.client.send({ type: "turn.cancel", turnId: this.dictationTurn, reason: "user_stop" });
       this.closeRecorderMicrophone();
     }
+    this.dictationRun += 1;
     this.resetDictationAudio();
     this.dictation = "idle";
     this.dictationTurn = null;
+    this.dictationOnPhone = false;
     this.emit();
   }
 
@@ -1034,14 +1093,7 @@ export class Session {
     this.status = status;
     if (status !== "ready") {
       this.activity.connectionLost();
-      if (this.dictation !== "idle" && this.dictationPcm.length > 0) {
-        this.dictationUnsent = true;
-        if (this.dictation === "transcribing") this.dictationResendOnReady = true;
-      } else {
-        if (this.dictation === "recording") this.engine?.stopMicrophone();
-        this.dictation = "idle";
-        this.dictationTurn = null;
-      }
+      if (!this.dictationOnPhone) this.dictationConnectionLost();
       this.voice.cancel();
       this.captureTurn = null;
       this.engine?.player.stop();

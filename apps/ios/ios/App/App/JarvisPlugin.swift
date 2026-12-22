@@ -42,6 +42,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "locationSharing", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "phoneTranscription", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setPhoneTranscription", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "transcribeDictation", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setLocationSharing", returnType: CAPPluginReturnPromise),
     ]
 
@@ -154,7 +155,7 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
             "apnsEnvironment": Self.apnsEnvironment,
             "version": info["CFBundleShortVersionString"] as? String ?? "",
             "build": info["CFBundleVersion"] as? String ?? "",
-            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription", "haptic", "notificationButtons", "share"],
+            "features": ["call", "scan", "spotlight", "lock", "contacts", "transcription", "dictation", "haptic", "notificationButtons", "share"],
             "phoneActions": PhoneActions.kinds,
         ])
     }
@@ -374,6 +375,14 @@ final class JarvisPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setPhoneTranscription(_ call: CAPPluginCall) {
         let on = call.getBool("enabled") ?? true
         Task { call.resolve(await PhoneTranscription.shared.setEnabled(on)) }
+    }
+
+    @objc func transcribeDictation(_ call: CAPPluginCall) {
+        guard let encoded = call.getString("pcm"), let pcm = Data(base64Encoded: encoded) else { return call.resolve([:]) }
+        Task {
+            guard let text = await PhoneTranscription.shared.transcribe(pcm: pcm) else { return call.resolve([:]) }
+            call.resolve(["text": text])
+        }
     }
 
     @objc func setLocationSharing(_ call: CAPPluginCall) {

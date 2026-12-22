@@ -17,6 +17,6 @@ describe("TranscriptionRow", () => {
   it("says JARVIS transcribes once it is off", () => {
     const html = render(false);
     expect(html).not.toContain("checked");
-    expect(html).toContain("JARVIS pasa a texto lo que decís.");
+    expect(html).toContain("JARVIS pasa a texto lo que dictás y lo que decís en la llamada.");
   });
 });

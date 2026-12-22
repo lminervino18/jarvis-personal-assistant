@@ -20,6 +20,16 @@ export function pcm16ToBytes(pcm: Int16Array): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+export function concatBytes(chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
+  const joined = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return joined;
+}
+
 /** Decodes little-endian s16 PCM (any byte offset) into float samples in [-1, 1). */
 export function pcm16BytesToFloat(bytes: Uint8Array): Float32Array<ArrayBuffer> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

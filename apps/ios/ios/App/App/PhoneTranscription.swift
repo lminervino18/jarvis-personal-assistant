@@ -52,6 +52,26 @@ final class PhoneTranscription {
         return PhoneTranscriber(locale: ready.locale, format: ready.format, queue: queue)
     }
 
+    /// A dictation's words, from its whole recording (16 kHz mono Int16), or nil when the phone cannot
+    /// transcribe it and the server has to.
+    func transcribe(pcm: Data) async -> String? {
+        guard enabled, #available(iOS 26.0, *), let ready = locked({ model }) else {
+            prepare()
+            return nil
+        }
+        let utterance = Utterance(locale: ready.locale, format: ready.format)
+        let samples = pcm.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        var start = 0
+        while start < samples.count {
+            let end = min(start + 16000, samples.count)
+            utterance.feed(Array(samples[start..<end]))
+            start = end
+        }
+        let text = await utterance.text(through: utterance.heardUntil, final: true)
+        if text == nil { utterance.cancel() }
+        return text
+    }
+
     private func available() async -> Bool {
         guard #available(iOS 26.0, *) else { return false }
         if let known = locked({ supported }) { return known }

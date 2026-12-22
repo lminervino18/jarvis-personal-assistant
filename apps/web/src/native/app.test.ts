@@ -8,6 +8,7 @@ import {
   currentNativeDevice,
   followLiveActivities,
   appPhoneTranscription,
+  phoneDictation,
   followNativeCall,
   isNativeApp,
   listenForAppActions,
@@ -57,6 +58,7 @@ function fakeApp(overrides: Partial<JarvisApp> = {}): JarvisApp {
     setLocationSharing: async ({ enabled }) => ({ enabled, blocked: false }),
     phoneTranscription: async () => ({ enabled: true, available: true }),
     setPhoneTranscription: async ({ enabled }) => ({ enabled, available: true }),
+    transcribeDictation: async () => ({}),
     addListener: async () => ({ remove: async () => {} }),
     ...overrides,
   };
@@ -394,5 +396,28 @@ describe("the call's transcription on the iPhone", () => {
     expect(await appPhoneTranscription(fakeApp())).toBeUndefined();
     expect(await appPhoneTranscription(withTranscription(false))).toBeUndefined();
     expect(await appPhoneTranscription(withTranscription(true))).toEqual({ enabled: true, available: true });
+  });
+});
+
+describe("the dictation's transcription on the iPhone", () => {
+  const dictating = (overrides: Partial<JarvisApp> = {}) =>
+    fakeApp({
+      info: async () => ({ apnsEnvironment: "production", version: "1.0", build: "9", features: ["transcription", "dictation"] }),
+      phoneTranscription: async () => ({ enabled: true, available: true }),
+      ...overrides,
+    });
+
+  it("is available only with an app version that dictates, the setting on and an iPhone that can", async () => {
+    expect(await phoneDictation(fakeApp()).available()).toBe(false);
+    expect(await phoneDictation(dictating({ phoneTranscription: async () => ({ enabled: false, available: true }) })).available()).toBe(false);
+    expect(await phoneDictation(dictating({ phoneTranscription: async () => ({ enabled: true, available: false }) })).available()).toBe(false);
+    expect(await phoneDictation(dictating()).available()).toBe(true);
+  });
+
+  it("sends the recording to the app as base64 and gives back its text, or null when the app could not", async () => {
+    const transcribeDictation = vi.fn(async (_options: { pcm: string }) => ({ text: "comprar pan" }));
+    expect(await phoneDictation(dictating({ transcribeDictation })).transcribe(new Uint8Array([1, 2, 3]))).toBe("comprar pan");
+    expect(transcribeDictation).toHaveBeenCalledWith({ pcm: "AQID" });
+    expect(await phoneDictation(dictating({ transcribeDictation: async () => ({}) })).transcribe(new Uint8Array([1]))).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { AssistantState } from "@jarvis/contracts";
 import type { PhoneActionKind } from "@jarvis/contracts";
-import type { NativeCall, NativeCallState, PhoneAnswer, PhoneHandler, PushResult } from "../conversation/session.js";
+import type { NativeCall, NativeCallState, PhoneAnswer, PhoneDictation, PhoneHandler, PushResult } from "../conversation/session.js";
 import { fetchPublications, type Publication } from "../publications/api.js";
 import { fetchTransfers, formatSize, type TransferFile } from "../transfers/api.js";
 import { NOTIFICATION_BUTTONS, type NotificationButtonSet } from "./notification-buttons.js";
@@ -80,6 +80,8 @@ export interface JarvisApp {
   /** Whether the call's words are transcribed on the iPhone, and whether this iPhone can. */
   phoneTranscription(): Promise<PhoneTranscription>;
   setPhoneTranscription(options: { enabled: boolean }): Promise<PhoneTranscription>;
+  /** Transcribes a recorded dictation (16 kHz mono s16le, base64) on the iPhone; `text` is absent when it could not. From the versions that say `dictation` in `features`. */
+  transcribeDictation(options: { pcm: string }): Promise<{ text?: string }>;
   addListener(event: "pushOpened", listener: (data: { url: string }) => void): Promise<ListenerHandle>;
   addListener(event: "appAction", listener: (data: { action: string; opener?: string }) => void): Promise<ListenerHandle>;
   addListener(event: "activityToken", listener: (data: ActivityToken) => void): Promise<ListenerHandle>;
@@ -164,6 +166,7 @@ function bridgedPlugin(call: Required<CapacitorBridge>["nativePromise"], subscri
     setLocationSharing: (options) => invoke("setLocationSharing", options),
     phoneTranscription: () => invoke("phoneTranscription"),
     setPhoneTranscription: (options) => invoke("setPhoneTranscription", options),
+    transcribeDictation: (options) => invoke("transcribeDictation", options),
     addListener: async (eventName: string, listener: (data: never) => void) => {
       const callbackId = subscribe(PLUGIN, "addListener", { eventName }, (data) => listener(data as never));
       return { remove: () => invoke("removeListener", { callbackId, eventName }) };
@@ -434,6 +437,28 @@ export async function appPhoneTranscription(app: JarvisApp): Promise<PhoneTransc
   if (!info?.features?.includes("transcription")) return undefined;
   const status = await app.phoneTranscription().catch(() => undefined);
   return status?.available ? status : undefined;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let start = 0; start < bytes.length; start += 0x8000) binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000));
+  return btoa(binary);
+}
+
+/** The dictation transcribed on the iPhone while the setting is on and this version and iPhone can; the server otherwise. */
+export function phoneDictation(app: JarvisApp): PhoneDictation {
+  return {
+    available: async () => {
+      const info = await app.info().catch(() => undefined);
+      if (!info?.features?.includes("dictation")) return false;
+      const status = await app.phoneTranscription().catch(() => undefined);
+      return status?.enabled === true && status.available;
+    },
+    transcribe: async (pcm) => {
+      const answer = await app.transcribeDictation({ pcm: toBase64(pcm) });
+      return typeof answer.text === "string" ? answer.text : null;
+    },
+  };
 }
 
 /** The app's location setting when this version reads the location. */

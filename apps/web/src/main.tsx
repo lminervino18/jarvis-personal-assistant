@@ -24,6 +24,7 @@ import {
   loadNativeFeatures,
   nativeApp,
   nativeCall,
+  phoneDictation,
   registerNativeDevice,
   registerNotificationButtons,
   startBuildActivity,
@@ -68,7 +69,7 @@ function createSession(): Session {
     isSessionValid: async () => (await fetchAuthState())?.authenticated !== false,
     ...push,
     pushOffer,
-    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app) } : {}),
+    ...(app ? { buildActivity: (request: string) => startBuildActivity(app, request), nativeCall: nativeCall(app), phoneDictation: phoneDictation(app) } : {}),
     phone: app ? appPhoneActions(app) : browserLocation(),
   });
   if (app) {

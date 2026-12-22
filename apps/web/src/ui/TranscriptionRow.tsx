@@ -34,8 +34,8 @@ export function TranscriptionRow({ app, initial }: { app: JarvisApp; initial?: P
       </label>
       <p className="group-footer" role="status">
         {transcription.enabled
-          ? "En la llamada, el iPhone pasa a texto lo que decís. El audio igual llega a JARVIS para reconocer tu voz."
-          : "En la llamada, JARVIS pasa a texto lo que decís."}
+          ? "El iPhone pasa a texto lo que dictás y lo que decís en la llamada. En la llamada el audio igual llega a JARVIS para reconocer tu voz."
+          : "JARVIS pasa a texto lo que dictás y lo que decís en la llamada."}
       </p>
     </div>
   );

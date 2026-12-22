@@ -929,6 +929,72 @@ describe("speaker, voice notes and calls", () => {
     expect(socket().last("user.text")).toBeUndefined();
   });
 
+  it("transcribes a dictation on the iPhone without sending its audio to the server", async () => {
+    const transcribe = vi.fn(async (_pcm: Uint8Array) => "comprar pan" as string | null);
+    const { session, socket, engine, connect } = setup({ phoneDictation: { available: async () => true, transcribe } });
+    connect(true);
+    await session.startDictation();
+    expect(session.getSnapshot()).toMatchObject({ dictation: "recording" });
+    engine().feed(0.1, 10);
+    session.stopDictation();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(transcribe.mock.calls[0]?.[0].length).toBeGreaterThan(0);
+    expect(session.getSnapshot()).toMatchObject({ dictation: "idle", dictated: { id: 1, text: "comprar pan" } });
+    expect(socket().last("audio.begin")).toBeUndefined();
+    expect(socket().last("audio.end")).toBeUndefined();
+    expect(socket().binaryFrames()).toHaveLength(0);
+  });
+
+  it("sends the dictation to the server when the iPhone cannot transcribe it", async () => {
+    const { session, socket, engine, connect } = setup({ phoneDictation: { available: async () => true, transcribe: async () => null } });
+    connect(true);
+    await session.startDictation();
+    engine().feed(0.1, 5);
+    session.stopDictation();
+    await vi.advanceTimersByTimeAsync(0);
+    const begin = socket().last("audio.begin");
+    expect(begin).toMatchObject({ purpose: "dictation" });
+    const turnId = begin?.turnId as string;
+    expect(socket().binaryFrames().filter((frame) => frame.turnId === turnId)).toHaveLength(5);
+    expect(socket().last("audio.end")).toEqual({ type: "audio.end", turnId });
+    socket().server({ type: "transcript", turnId, text: "comprar pan", final: true });
+    expect(session.getSnapshot()).toMatchObject({ dictation: "idle", dictated: { text: "comprar pan" } });
+  });
+
+  it("sends the dictation to the server when the iPhone hears nothing or takes too long", async () => {
+    const { session, socket, engine, connect } = setup({ phoneDictation: { available: async () => true, transcribe: () => new Promise<string>(() => undefined) } });
+    connect(true);
+    await session.startDictation();
+    engine().feed(0.1, 5);
+    session.stopDictation();
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(socket().last("audio.begin")).toMatchObject({ purpose: "dictation" });
+    expect(socket().last("audio.end")).toBeDefined();
+  });
+
+  it("does not open a second recorder when the mic is tapped twice while the iPhone is asked", async () => {
+    const { session, socket, connect } = setup({ phoneDictation: { available: async () => true, transcribe: async () => "hola" } });
+    connect(true);
+    await Promise.all([session.startDictation(), session.startDictation()]);
+    expect(session.getSnapshot()).toMatchObject({ dictation: "recording" });
+    expect(socket().binaryFrames()).toHaveLength(0);
+  });
+
+  it("drops a dictation on the iPhone that was cancelled while it transcribed", async () => {
+    let finish: (text: string) => void = () => undefined;
+    const transcribe = () => new Promise<string>((resolve) => (finish = resolve));
+    const { session, engine, connect } = setup({ phoneDictation: { available: async () => true, transcribe } });
+    connect(true);
+    await session.startDictation();
+    engine().feed(0.1, 3);
+    session.stopDictation();
+    session.cancelDictation();
+    finish("tarde");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.getSnapshot()).toMatchObject({ dictation: "idle", dictated: null });
+  });
+
   it("shows what was heard while dictating and keeps the recording to send it again when the transcript fails", async () => {
     vi.useFakeTimers();
     try {
