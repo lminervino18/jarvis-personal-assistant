@@ -25,7 +25,7 @@ rl.on('line', (line) => {
   if (msg.method==='account/read') return send({id:msg.id,result:{account:{type:process.env.OPENAI_API_KEY?'apiKey':'chatgpt'}}});
   if (msg.method==='account/rateLimits/read') return send({id:msg.id,result:{ordinaryUsageAllowed:${allowed}}});
   if (msg.method==='model/list') return send({id:msg.id,result:{data:[{model:'codex-default',isDefault:true}]}});
-  if (msg.method==='thread/start' || msg.method==='thread/resume') { const failure=${JSON.stringify(threadFailure ?? null)}; return failure ? send({id:msg.id,error:{code:-32001,message:failure}}) : send({id:msg.id,result:{thread:{id:'thread-1'}}}); }
+  if (msg.method==='thread/start' || msg.method==='thread/resume') { let failure=${JSON.stringify(threadFailure ?? null)}; if (failure && failure.startsWith('once:')) { const mark=__dirname+'/failed-once'; if (fs.existsSync(mark)) failure=null; else { fs.writeFileSync(mark,'1'); failure=failure.slice(5); } } return failure ? send({id:msg.id,error:{code:-32001,message:failure}}) : send({id:msg.id,result:{thread:{id:'thread-1'}}}); }
   if (msg.method==='turn/start') {
     send({id:msg.id,result:{turn:{id:'turn-1'}}});
     if (${inspectImage}) {
@@ -88,6 +88,27 @@ describe("CodexRuntime", () => {
       for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
       expect(events).toEqual([expect.objectContaining({ type: "error", code })]);
     }
+  });
+
+  it("opens the thread again once when it fails for an unknown reason", async () => {
+    const runtime = new CodexRuntime({ ...fakeCodex(true, false, false, "once:thread store busy"), systemPrompt: () => "JARVIS" });
+    const events = [];
+    for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
+    expect(events.map((event) => event.type)).toEqual(["session", "text_delta", "result"]);
+  });
+
+  it("does not open the thread again when the failure is a quota limit", async () => {
+    const runtime = new CodexRuntime({ ...fakeCodex(true, false, false, "once:usage limit reached"), systemPrompt: () => "JARVIS" });
+    const events = [];
+    for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
+    expect(events).toEqual([expect.objectContaining({ type: "error", code: "quota_exceeded" })]);
+  });
+
+  it("keeps the real reason of a thread failure for the log", async () => {
+    const runtime = new CodexRuntime({ ...fakeCodex(true, false, false, "invalid model configuration"), systemPrompt: () => "JARVIS" });
+    const events = [];
+    for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);
+    expect(events).toEqual([expect.objectContaining({ type: "error", message: expect.stringContaining("invalid model configuration") })]);
   });
 
   it("executes a dynamic tool through JARVIS's per-turn toolset", async () => {

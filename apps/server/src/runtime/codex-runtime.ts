@@ -252,14 +252,21 @@ export class CodexRuntime implements ModelRuntime {
       const selectedModel = resolved.model;
       const selectedEffort = this.options.effort ?? resolved.effort;
       let thread: Record<string, unknown>;
+      const openThread = () => input.resumeSessionId
+        ? connection.request("thread/resume", { threadId: input.resumeSessionId, excludeTurns: true })
+        : connection.request("thread/start", { ...(selectedModel ? { model: selectedModel } : {}), cwd: this.options.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_personal_assistant", ...(tools.length ? { dynamicTools: [{ type: "namespace", name: "jarvis", description: "Herramientas autorizadas de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] } : {}) });
       try {
-        const response = input.resumeSessionId
-          ? await connection.request("thread/resume", { threadId: input.resumeSessionId, excludeTurns: true })
-          : await connection.request("thread/start", { ...(selectedModel ? { model: selectedModel } : {}), cwd: this.options.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_personal_assistant", ...(tools.length ? { dynamicTools: [{ type: "namespace", name: "jarvis", description: "Herramientas autorizadas de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] } : {}) });
+        const response = await openThread().catch(async (error: unknown) => {
+          if (classifyCodexFailure(error) !== "internal" || input.signal.aborted) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          if (input.signal.aborted) throw error;
+          return openThread();
+        });
         thread = response.thread as Record<string, unknown>;
       } catch (error) {
         const reason = classifyCodexFailure(error);
-        yield { type: "error", code: input.resumeSessionId && reason === "internal" ? "resume_failed" : reason, message: "Codex thread unavailable" };
+        const detail = (error instanceof Error ? error.message : "").replace(/(?:sk-|Bearer\s+|token=|key=)\S+/gi, "[oculto]").replace(/\s+/g, " ").slice(0, 160);
+        yield { type: "error", code: input.resumeSessionId && reason === "internal" ? "resume_failed" : reason, message: `Codex thread unavailable: ${detail}` };
         return;
       }
       sessionId = String(thread.id ?? "");
