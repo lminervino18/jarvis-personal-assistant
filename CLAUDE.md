@@ -48,6 +48,10 @@ Run `pnpm check` (lint, typecheck, test, build) before every commit.
   - Since 2026-12-03 (owner's decision), the owner can attach files to a Construir request; they are copied to `build/inbox/` in the runner's work directory, used for that request only and deleted after 14 days (`docs/build-mode.md`).
   - Since 2026-12-01 (owner's decision), Construir also sees the server and the JARVIS chat, and can restart services, clean the disk and roll back. It reads the state, the logs and the databases read-only, never the credentials. It does this through a closed list of actions the publisher runs (`docs/build-mode.md`). Since 2026-12-21, when a Construir session needs the owner to load a provider token (`azure-token`, `vercel-token`, `vultr-key`, `cloudflare-token`), it calls `secreto`: the owner pastes the secret into a masked field that posts directly to the server (`POST /api/build/secret`), encrypted at rest and never exposed to the conversation or the agent.
 
+## Look and feel
+
+New UI always follows the look of the Construir app and the base screens (same cards, icons, badges, pills, colors and tones; copy a neighboring component such as `SpendGroup.tsx`) or improves on it. Never ship a block that looks different from the rest (owner's rule, 2026-12-21).
+
 ## Git
 
 - Conventional Commits, one-line English title, imperative: `type(scope): summary`. Types: feat, fix, refactor, perf, test, docs, build, ci, chore.

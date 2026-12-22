@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RowIcon } from "./SettingsParts.js";
 
 interface Azure {
   linked: boolean;
@@ -19,6 +20,7 @@ async function read(): Promise<Azure | undefined> {
 export function AzureGroup({ initial }: { initial?: Azure } = {}) {
   const [azure, setAzure] = useState<Azure | "loading" | "failed">(initial ?? "loading");
   const [form, setForm] = useState<Form>(EMPTY);
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "busy" | "invalid" | "failed">("idle");
   useEffect(() => {
     if (initial) return;
@@ -53,13 +55,22 @@ export function AzureGroup({ initial }: { initial?: Azure } = {}) {
     if (response?.ok) setAzure((await response.json()) as Azure);
   };
 
+  const head = (linked: boolean, detail: string) => (
+    <div className="spend-card-head">
+      <RowIcon glyph="phone" tone="blue" />
+      <div className="spend-card-name">
+        <strong>Azure Pipelines</strong>
+        <small>{detail}</small>
+      </div>
+      <span className="spend-badge" data-status={linked ? "paid" : "later"}>
+        {linked ? "Conectado" : "Sin conectar"}
+      </span>
+    </div>
+  );
   if (azure.linked) {
     return (
-      <div className="group">
-        <p className="group-footer">
-          Azure Pipelines conectado: {azure.organization} / {azure.project}
-          {azure.source === "server" ? " (desde el servidor)." : "."}
-        </p>
+      <div className="spend-card" data-status="paid">
+        {head(true, `Compila y firma la app del iPhone · ${azure.organization} / ${azure.project}${azure.source === "server" ? " · desde el servidor" : ""}`)}
         {azure.source === "app" && (
           <button type="button" className="spend-unlink" onClick={() => void disconnect()}>
             Desconectar Azure
@@ -68,14 +79,26 @@ export function AzureGroup({ initial }: { initial?: Azure } = {}) {
       </div>
     );
   }
+  if (!open) {
+    return (
+      <div className="spend-card" data-status="later">
+        {head(false, "Compila y firma la app del iPhone")}
+        <button type="button" className="tone-pill" data-tone="blue" onClick={() => setOpen(true)}>
+          Conectar Azure
+        </button>
+      </div>
+    );
+  }
   return (
     <form
-      className="spend-connect"
+      className="spend-card spend-connect"
+      data-status="later"
       onSubmit={(event) => {
         event.preventDefault();
         void connect();
       }}
     >
+      {head(false, "Compila y firma la app del iPhone")}
       <ol>
         <li>En Azure DevOps creá un token (User settings › Personal access tokens) con el permiso Build › Read &amp; execute y vencimiento.</li>
         <li>Pegalo acá con los datos de tu proyecto. Queda guardado cifrado y no se vuelve a mostrar.</li>
@@ -88,6 +111,9 @@ export function AzureGroup({ initial }: { initial?: Azure } = {}) {
       <div className="spend-actions">
         <button type="submit" className="tone-pill" data-tone="green" disabled={state === "busy" || !ready}>
           {state === "busy" ? "Conectando…" : "Conectar"}
+        </button>
+        <button type="button" className="tone-pill" data-tone="gray" onClick={() => setOpen(false)}>
+          Cancelar
         </button>
       </div>
       {state === "invalid" && <p className="spend-warning" role="alert">Azure no aceptó esos datos. Revisá el token, la organización, el proyecto y los números.</p>}
