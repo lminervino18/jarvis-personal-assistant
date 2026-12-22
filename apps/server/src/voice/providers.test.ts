@@ -100,6 +100,14 @@ describe("OpenAiCompatibleStt", () => {
     expect(urls).toHaveLength(1);
   });
 
+  it("says why the provider refused, with its own code and nothing else", async () => {
+    const fetcher = (async () => Response.json({ error: { code: "insufficient_quota", type: "billing", message: "texto que no se copia" } }, { status: 429 })) as unknown as typeof fetch;
+    const stt = new OpenAiCompatibleStt({ provider: "openai", baseUrl: "https://stt.example/v1", model: "m", fetch: fetcher });
+    const capture = stt.startCapture({ turnId: "t", format: FORMAT_16K, signal: idle.signal });
+    capture.push(tone(16000, 1));
+    await expect(capture.finish()).rejects.toThrow("openai transcription failed with status 429 (insufficient_quota)");
+  });
+
   it("tries again after a server error instead of losing the audio", async () => {
     const answers = [new Response("", { status: 503 }), Response.json({ text: "hola" })];
     const { calls, stt } = setup(() => answers.shift() as Response);

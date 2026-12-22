@@ -27,6 +27,17 @@ const PARTIALS_PAUSE_MS = 60_000;
 const RETRY_DELAY_MS = 600;
 const MAX_TIMEOUT_MS = 120_000;
 
+/** Why the provider refused, as its own short code (`insufficient_quota`, `rate_limit_exceeded`...), never any text it echoes. */
+async function refusalReason(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: { code?: unknown; type?: unknown } };
+    const reason = [body.error?.code, body.error?.type].find((value): value is string => typeof value === "string" && /^[\w.-]{1,60}$/.test(value));
+    return reason ? ` (${reason})` : "";
+  } catch {
+    return "";
+  }
+}
+
 class TranscriptionError extends Error {
   constructor(
     message: string,
@@ -158,7 +169,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
         body: this.buildForm(pcm, format),
         signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
       });
-      if (!response.ok) throw new TranscriptionError(`${this.provider} transcription failed with status ${response.status}`, response.status);
+      if (!response.ok) throw new TranscriptionError(`${this.provider} transcription failed with status ${response.status}${await refusalReason(response)}`, response.status);
       return (await response.json()) as { text?: unknown };
     });
     if (typeof body.text !== "string") throw new Error(`${this.provider} returned no transcript`);
@@ -197,7 +208,7 @@ export class OpenAiCompatibleStt implements SpeechToTextService {
       body: form,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    if (!response.ok) throw new TranscriptionError(`${this.provider} transcription failed with status ${response.status}`, response.status);
+    if (!response.ok) throw new TranscriptionError(`${this.provider} transcription failed with status ${response.status}${await refusalReason(response)}`, response.status);
     const body = (await response.json()) as { text?: unknown };
     if (typeof body.text !== "string") throw new Error(`${this.provider} returned no transcript`);
     return body.text.trim();
