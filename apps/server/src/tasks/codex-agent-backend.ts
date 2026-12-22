@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import type { AgentBackend, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
 import { jsonSchemaOf } from "./schemas.js";
-import { CodexConnection, classifyCodexFailure, parseCodexCatalog } from "../runtime/codex-runtime.js";
+import { CodexConnection, classifyCodexFailure, codexInputSchema, parseCodexCatalog } from "../runtime/codex-runtime.js";
 import { codexUsageRoute } from "../runtime/codex-usage-policy.js";
 import { parseStructuredJson, resolveCodexModel, type CodexCatalogEntry } from "../runtime/model-profiles.js";
 import { createCodexAgentTools } from "./codex-agent-tools.js";
@@ -167,7 +167,7 @@ export class CodexAgentBackend implements AgentBackend {
       try {
         const response = request.resumeSessionId
           ? await connection.request("thread/resume", { threadId: request.resumeSessionId, excludeTurns: true })
-          : await connection.request("thread/start", { ...(model ? { model } : {}), cwd: request.dirs.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_agent_runner", dynamicTools: [{ type: "namespace", name: "jarvis_dev", description: "Herramientas autorizadas para esta tarea y fase de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] });
+          : await connection.request("thread/start", { ...(model ? { model } : {}), cwd: request.dirs.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_agent_runner", dynamicTools: [{ type: "namespace", name: "jarvis_dev", description: "Herramientas autorizadas para esta tarea y fase de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: codexInputSchema(tool.inputSchema) })) }] });
         thread = response.thread as Record<string, unknown>;
       } catch (error) {
         const code = agentFailureCode(error);

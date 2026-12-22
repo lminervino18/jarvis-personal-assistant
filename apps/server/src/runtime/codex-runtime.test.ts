@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { toolInputs, toolNames } from "@jarvis/contracts";
-import { CodexConnection, CodexRuntime } from "./codex-runtime.js";
+import { CodexConnection, CodexRuntime, codexInputSchema } from "./codex-runtime.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -58,6 +58,26 @@ rl.on('line', (line) => {
   return { binary, cwd };
 }
 
+describe("codexInputSchema", () => {
+  it("turns a tuple into an array of its first schema and drops additionalItems", () => {
+    const tuple = { type: "array", items: [{ type: "number" }, { type: "number" }], additionalItems: false, minItems: 2, maxItems: 2 };
+    expect(codexInputSchema({ type: "object", properties: { points: { type: "array", items: tuple } } })).toEqual({
+      type: "object",
+      properties: { points: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 } } },
+    });
+  });
+
+  it("accepts any of the schemas when a tuple mixes them", () => {
+    const tuple = { type: "array", items: [{ type: "number" }, { type: "string" }] };
+    expect(codexInputSchema(tuple)).toEqual({ type: "array", items: { anyOf: [{ type: "number" }, { type: "string" }] } });
+  });
+
+  it("leaves a schema without tuples as it was", () => {
+    const schema = { type: "object", properties: { a: { type: "array", items: { type: "string" } } }, required: ["a"] };
+    expect(codexInputSchema(schema)).toEqual(schema);
+  });
+});
+
 describe("CodexRuntime", () => {
   it("streams a result without passing the server API key to the child", async () => {
     const old = process.env.OPENAI_API_KEY;
@@ -82,7 +102,7 @@ describe("CodexRuntime", () => {
   });
 
   it("classifies thread quota failures separately from configuration defects", async () => {
-    for (const [reason, code] of [["usage limit reached", "quota_exceeded"], ["invalid model configuration", "internal"]] as const) {
+    for (const [reason, code] of [["usage limit reached", "quota_exceeded"], ["invalid model configuration", "unavailable"]] as const) {
       const runtime = new CodexRuntime({ ...fakeCodex(true, false, false, reason), systemPrompt: () => "JARVIS" });
       const events = [];
       for await (const event of runtime.runTurn({ conversationId: "c", turnId: "t", text: "hola", replyMode: "text", signal: new AbortController().signal })) events.push(event);

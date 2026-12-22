@@ -124,6 +124,25 @@ export class CodexConnection {
   }
 }
 
+/** Codex rejects a tuple (`items` as a list) in a tool's input schema; a list of equal schemas is the same array with a fixed length, and different ones become any of them. */
+export function codexInputSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const convert = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(convert);
+    if (!value || typeof value !== "object") return value;
+    const entries = Object.entries(value as Record<string, unknown>).flatMap(([key, child]): [string, unknown][] => {
+      if (key === "additionalItems") return [];
+      if (key === "items" && Array.isArray(child)) {
+        const kinds = child.map(convert);
+        const same = kinds.every((kind) => JSON.stringify(kind) === JSON.stringify(kinds[0]));
+        return kinds.length ? [[key, same ? kinds[0] : { anyOf: kinds }]] : [];
+      }
+      return [[key, convert(child)]];
+    });
+    return Object.fromEntries(entries);
+  };
+  return convert(schema) as Record<string, unknown>;
+}
+
 export function classifyCodexFailure(message: unknown): "quota_exceeded" | "auth_failed" | "unavailable" | "internal" {
   const detail = (message instanceof Error ? message.message : JSON.stringify(message ?? "")).toLowerCase();
   if (/usage[_ .-]limit|quota|rate[_ .-]limit|too[_ .-]many[_ .-]requests/.test(detail)) return "quota_exceeded";
@@ -254,7 +273,7 @@ export class CodexRuntime implements ModelRuntime {
       let thread: Record<string, unknown>;
       const openThread = () => input.resumeSessionId
         ? connection.request("thread/resume", { threadId: input.resumeSessionId, excludeTurns: true })
-        : connection.request("thread/start", { ...(selectedModel ? { model: selectedModel } : {}), cwd: this.options.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_personal_assistant", ...(tools.length ? { dynamicTools: [{ type: "namespace", name: "jarvis", description: "Herramientas autorizadas de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: tool.inputSchema })) }] } : {}) });
+        : connection.request("thread/start", { ...(selectedModel ? { model: selectedModel } : {}), cwd: this.options.cwd, approvalPolicy: "never", sandbox: "read-only", serviceName: "jarvis_personal_assistant", ...(tools.length ? { dynamicTools: [{ type: "namespace", name: "jarvis", description: "Herramientas autorizadas de JARVIS", tools: tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, inputSchema: codexInputSchema(tool.inputSchema) })) }] } : {}) });
       try {
         const response = await openThread().catch(async (error: unknown) => {
           if (classifyCodexFailure(error) !== "internal" || input.signal.aborted) throw error;
@@ -266,7 +285,8 @@ export class CodexRuntime implements ModelRuntime {
       } catch (error) {
         const reason = classifyCodexFailure(error);
         const detail = (error instanceof Error ? error.message : "").replace(/(?:sk-|Bearer\s+|token=|key=)\S+/gi, "[oculto]").replace(/\s+/g, " ").slice(0, 160);
-        yield { type: "error", code: input.resumeSessionId && reason === "internal" ? "resume_failed" : reason, message: `Codex thread unavailable: ${detail}` };
+        const code = reason !== "internal" ? reason : input.resumeSessionId ? "resume_failed" : "unavailable";
+        yield { type: "error", code, message: `Codex thread unavailable: ${detail}` };
         return;
       }
       sessionId = String(thread.id ?? "");
