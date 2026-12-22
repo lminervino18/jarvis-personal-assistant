@@ -5,6 +5,10 @@
   const LEAVE = 'button[aria-label*="leave call" i], button[aria-label*="salir de la llamada" i], button[aria-label*="abandonar la llamada" i], button[aria-label*="dejar la llamada" i]';
   const CAPTIONS_BUTTON = 'button[aria-label*="captions" i], button[aria-label*="subtítulos" i], button[aria-label*="subtitulos" i]';
   const CAPTIONS_REGION = '[role="region"][aria-label*="aption" i], [role="region"][aria-label*="ubt" i]';
+  const CAPTIONS_SETTINGS = 'button[aria-label*="ettings" i], button[aria-label*="onfiguraci" i], button[aria-label*="juste" i]';
+  const LANGUAGE_PICKER = '[role="combobox"], [role="listbox"], select';
+  const SPANISH = /^\s*(espa(ñ|n)ol|spanish)/i;
+  const LANGUAGE_TRIES = 15;
   const LEFT_AFTER_MS = 5000;
 
   let settings = await loadSettings();
@@ -13,6 +17,8 @@
   let lastSeenInCall = 0;
   let pending = [];
   let captionsTries = 0;
+  let languageTries = 0;
+  let languageDone = false;
   let toast;
 
   const send = (message) => chrome.runtime.sendMessage(message).catch(() => undefined);
@@ -75,10 +81,36 @@
     if (captionsTries === 12) say("No pude prender los subtítulos de Meet. Prendelos vos (botón CC) para que transcriba.");
   }
 
+  function languageDialog() {
+    return [...document.querySelectorAll('[role="dialog"]')].find((dialog) => /idioma|language/i.test(dialog.textContent));
+  }
+
+  function ensureSpanish() {
+    if (languageDone || languageTries >= LANGUAGE_TRIES || !document.querySelector(CAPTIONS_REGION)) return;
+    languageTries += 1;
+    if (languageTries === LANGUAGE_TRIES) say("No pude poner los subtítulos en español. Elegí «Español» en la configuración de subtítulos de Meet.");
+    const dialog = languageDialog();
+    if (!dialog) {
+      document.querySelector(`${CAPTIONS_REGION} ${CAPTIONS_SETTINGS}`)?.click();
+      return;
+    }
+    const option = [...document.querySelectorAll('[role="option"]')].find((item) => SPANISH.test(item.textContent));
+    if (option) {
+      option.click();
+      languageDone = true;
+      setTimeout(() => languageDialog()?.querySelector('button[aria-label*="errar" i], button[aria-label*="lose" i]')?.click(), 600);
+      return;
+    }
+    const picker = dialog.querySelector(LANGUAGE_PICKER);
+    if (picker && picker.getAttribute("aria-expanded") !== "true") picker.click();
+  }
+
   function joined() {
     inCall = true;
     tracker = new CaptionTracker(settings.selfName);
     captionsTries = 0;
+    languageTries = 0;
+    languageDone = false;
     send({ type: "call-joined", code: meetCode(location.pathname), title: title() });
     if (settings.autoTranscribe) say("Estoy transcribiendo esta reunión. Para grabar el video, tocá el ícono de JARVIS (o Alt+Shift+R).");
   }
@@ -96,6 +128,7 @@
     if (present && !inCall) joined();
     if (!present && inCall && Date.now() - lastSeenInCall > LEFT_AFTER_MS) left();
     if (inCall) ensureCaptions();
+    if (inCall && settings.autoTranscribe) ensureSpanish();
   }, 2000);
 
   setInterval(() => {

@@ -40,7 +40,7 @@ Each extension has its own key, made from `/extension`, stored as a paired devic
 
 ## How a meeting works (the recorder)
 
-1. Joining a call on `meet.google.com` is detected. The extension turns Meet's captions on and starts reading them: each block is a speaker name and text, so the transcript carries the names Meet shows. «Tú»/«You» becomes the owner's name from the options. Captions need the language of the call set in Meet.
+1. Joining a call on `meet.google.com` is detected. The extension turns Meet's captions on and starts reading them: each block is a speaker name and text, so the transcript carries the names Meet shows. «Tú»/«You» becomes the owner's name from the options. Right after the captions open it also picks «Español» as the captions language in Meet's own settings (a few tries; if the menu is not found it asks the owner to choose it), because with the English default Meet translates Spanish speech into nonsense. Not tested against the real Meet menu: its markup was never walked, so the selectors are a best effort.
 2. Chrome only lets an extension capture a tab after a click on its own icon or its shortcut, so recording starts with one click on the icon (or `Alt+Shift+R`); the icon shows `REC?` while a call is detected and `REC` while recording. The transcript does not need that click.
 3. The recording is the tab's video and audio mixed with the microphone, in WebM, saved in the browser in small pieces while the call lasts. A closed tab or a crash loses nothing already saved.
 4. When the call ends (or the owner stops it) a page opens with the title and the destinations. Nothing is sent before that. A meeting not sent yet stays listed in the popup.
