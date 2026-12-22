@@ -18,10 +18,10 @@ type TextLayer = Extract<Layer, { type: "text" }>;
 type ShapeLayer = Extract<Layer, { type: "shape" }>;
 type PathLayer = Extract<Layer, { type: "path" }>;
 
-const px = (stage: Stage, percent: number) => (percent * stage.vmin) / 100;
+export const px = (stage: Stage, percent: number) => (percent * stage.vmin) / 100;
 
 /** Position, size, rotation and opacity every layer shares, resolved at one instant. */
-function frame(stage: Stage, layer: Layer, tMs: number) {
+export function frame(stage: Stage, layer: Layer, tMs: number) {
   const orbit = layer.orbit;
   const angle = orbit ? ((orbit.fromDeg + (orbit.toDeg - orbit.fromDeg) * ease(orbit.ease, (tMs - orbit.startMs) / Math.max(1, orbit.endMs - orbit.startMs))) * Math.PI) / 180 : 0;
   const radius = orbit ? (orbit.r * stage.vmin) / 100 : 0;
@@ -34,7 +34,7 @@ function frame(stage: Stage, layer: Layer, tMs: number) {
   };
 }
 
-function boxStyle(f: ReturnType<typeof frame>): CSSProperties {
+export function boxStyle(f: ReturnType<typeof frame>): CSSProperties {
   return { position: "absolute", left: f.x, top: f.y, transform: `translate(-50%, -50%) rotate(${f.rotate}deg) scale(${f.scale})`, opacity: f.opacity, transformOrigin: "50% 50%" };
 }
 

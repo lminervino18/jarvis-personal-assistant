@@ -430,7 +430,7 @@ export const toolInputs = {
     brand: StudioBrand.partial().optional().describe("Con set: los campos a guardar; los que no mandes quedan como estaban"),
   },
   studio_samples: {
-    which: z.array(z.enum(["logo", "eclipse", "product", "edit"])).max(4).optional().describe("Las pruebas de aceptación del estudio; sin lista, las cuatro"),
+    which: z.array(z.enum(["logo", "eclipse", "product", "edit", "pizzeria", "padel"])).max(6).optional().describe("Las pruebas de aceptación del estudio; sin lista, las cuatro"),
   },
   page_create: {
     title: z.string().trim().min(1).max(80),

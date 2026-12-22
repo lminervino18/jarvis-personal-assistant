@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
+import { layerSource, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
 import { contrastRatio, resolveColor } from "@jarvis/video/studio";
 
 /** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
@@ -8,6 +8,14 @@ export const PROVISIONAL_STYLE: StudioStyle = {
   fonts: { display: "Space Grotesk", body: "Inter" },
   provisional: true,
 };
+
+export function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
 
 export function frameMs(ms: number, fps = STUDIO_FPS): number {
   return Math.round((Math.round((ms / 1000) * fps) / fps) * 1000);
@@ -93,6 +101,13 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   }
   const ids = new Set<string>();
   const size = STUDIO_SIZES[plan.format];
+  const captureIds = new Set<string>();
+  for (const capture of plan.captures) {
+    if (captureIds.has(capture.id)) errors.push(`La captura «${capture.id}» está repetida.`);
+    captureIds.add(capture.id);
+    if (!plan.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === `capture:${capture.id}`))) warnings.push(`La captura «${capture.id}» no se muestra en ninguna escena.`);
+    if ("url" in capture.source && !request?.apps?.some((app) => sameOrigin(app.url, (capture.source as { url: string }).url))) errors.push(`La captura «${capture.id}» apunta a una dirección que el dueño no nombró en el pedido.`);
+  }
   for (const scene of plan.scenes) {
     if (ids.has(scene.id)) errors.push(`La escena «${scene.id}» está repetida.`);
     ids.add(scene.id);
@@ -102,7 +117,13 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
       if (layerIds.has(layer.id)) errors.push(`Escena «${scene.id}»: la capa «${layer.id}» está repetida.`);
       layerIds.add(layer.id);
       if ((layer.fromMs ?? 0) >= scene.durationMs) errors.push(`Escena «${scene.id}»: «${layer.id}» empieza después de que termina la escena.`);
-      if ((layer.type === "image" || layer.type === "clip") && attachments && !attachments.has(layer.attachmentId)) errors.push(`Escena «${scene.id}»: el archivo de «${layer.id}» no existe.`);
+      const source = layerSource(layer);
+      if (source && !source.startsWith("capture:") && attachments && !attachments.has(source)) errors.push(`Escena «${scene.id}»: el archivo de «${layer.id}» no existe.`);
+      if (source?.startsWith("capture:") && !plan.captures.some((capture) => `capture:${capture.id}` === source)) errors.push(`Escena «${scene.id}»: «${layer.id}» muestra «${source}» y el plan no tiene esa captura.`);
+      if (layer.type === "device") {
+        if (!layer.screen) warnings.push(`Escena «${scene.id}»: el dispositivo «${layer.id}» no tiene pantalla (screen): se vería vacío.`);
+        for (const note of layer.notifications) if (note.fromMs >= scene.durationMs) errors.push(`Escena «${scene.id}»: un aviso de «${layer.id}» empieza después de que termina la escena.`);
+      }
       if (layer.type !== "text") continue;
       if (layer.size < 3.2) errors.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» es demasiado chico para leerlo en un celular (mínimo 3.2).`);
       const color = resolveColor(layer.color, plan.style.palette);
@@ -151,7 +172,7 @@ export interface SceneKeyContext {
 }
 
 function sceneAssets(scene: Scene, digests: Record<string, string>): Record<string, string> {
-  const used = scene.layers.flatMap((layer) => (layer.type === "image" || layer.type === "clip" ? [layer.attachmentId] : []));
+  const used = scene.layers.flatMap((layer) => layerSource(layer) ?? []);
   return Object.fromEntries(used.flatMap((id) => (digests[id] ? [[id, digests[id]!]] : [])));
 }
 
@@ -160,7 +181,10 @@ export function allowedAttachments(request: StudioRequest, brand: StudioBrand | 
   const ids = new Set<string>(request.attachmentIds);
   if (brand?.logoAttachmentId) ids.add(brand.logoAttachmentId);
   for (const example of brand?.examples ?? []) if (example.attachmentId) ids.add(example.attachmentId);
-  for (const scene of parent?.scenes ?? []) for (const layer of scene.layers) if (layer.type === "image" || layer.type === "clip") ids.add(layer.attachmentId);
+  for (const scene of parent?.scenes ?? []) for (const layer of scene.layers) {
+    const source = layerSource(layer);
+    if (source && !source.startsWith("capture:")) ids.add(source);
+  }
   return ids;
 }
 

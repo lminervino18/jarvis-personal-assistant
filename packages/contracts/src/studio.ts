@@ -134,7 +134,36 @@ export const ClipLayer = z.object({
   radius: z.number().min(0).max(50).default(0),
 });
 
-export const Layer = z.discriminatedUnion("type", [TextLayer, ShapeLayer, PathLayer, ImageLayer, ClipLayer]);
+export const DeviceKind = z.enum(["iphone", "android", "tablet", "macbook", "monitor", "browser"]);
+export type DeviceKind = z.infer<typeof DeviceKind>;
+
+export const DeviceTone = z.enum(["carbon", "espresso", "crema", "arena"]);
+
+export const DeviceNotification = z.object({
+  fromMs: Ms,
+  toMs: Ms,
+  app: z.string().trim().min(1).max(24),
+  title: z.string().trim().min(1).max(40),
+  body: z.string().trim().max(80).default(""),
+});
+
+export const DeviceLayer = z.object({
+  ...Common,
+  type: z.literal("device"),
+  device: DeviceKind,
+  tone: DeviceTone.default("carbon"),
+  w: z.number().min(5).max(260).describe("Ancho del dispositivo en % del lado corto del cuadro (un celular de pie: 38 a 60; una computadora: 90 a 160)"),
+  screen: z.string().min(1).max(60).optional().describe("Qué se ve en la pantalla: el attachmentId de una foto o un video, o «capture:<id>» de una captura del plan"),
+  startFromMs: Ms.default(0).describe("Qué milisegundo de la grabación se ve cuando la escena empieza; la grabación avanza al ritmo del video"),
+  zoom: Track.optional().describe("Zoom adentro de la pantalla (1 = pantalla entera, 2 = el doble)"),
+  focusX: Track.optional().describe("Hacia qué punto de la pantalla se acerca el zoom, de 0 a 1 (por defecto 0.5)"),
+  focusY: Track.optional(),
+  notifications: z.array(DeviceNotification).max(4).default([]).describe("Avisos que entran por arriba de un celular o computadora"),
+  shadow: z.boolean().default(true),
+  statusBar: z.boolean().default(true).describe("Hora y batería en los celulares"),
+});
+
+export const Layer = z.discriminatedUnion("type", [TextLayer, ShapeLayer, PathLayer, ImageLayer, ClipLayer, DeviceLayer]);
 export type Layer = z.infer<typeof Layer>;
 
 export const Background = z.object({
@@ -231,12 +260,42 @@ export type StudioVoice = z.infer<typeof StudioVoice>;
 
 export const CaptionStyle = z.enum(["bold", "clean", "karaoke"]);
 
+export const DemoApp = z.enum(["pizzeria-cliente", "pizzeria-panel", "padel-reservas", "padel-admin"]);
+export type DemoApp = z.infer<typeof DemoApp>;
+
+const Target = {
+  text: z.string().trim().min(1).max(80).optional().describe("Texto visible del elemento (botón, enlace, tarjeta)"),
+  label: z.string().trim().min(1).max(80).optional().describe("Etiqueta o placeholder de un campo"),
+  selector: z.string().trim().min(1).max(120).optional().describe("Selector CSS, solo si el texto no alcanza"),
+};
+
+export const CaptureStep = z.discriminatedUnion("do", [
+  z.object({ do: z.literal("wait"), ms: z.number().int().min(100).max(8000) }),
+  z.object({ do: z.literal("click"), ...Target, nth: z.number().int().min(0).max(20).default(0) }),
+  z.object({ do: z.literal("hover"), ...Target }),
+  z.object({ do: z.literal("fill"), ...Target, value: z.string().max(80), perCharMs: z.number().int().min(20).max(250).default(70) }),
+  z.object({ do: z.literal("press"), key: z.enum(["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp"]) }),
+  z.object({ do: z.literal("scroll"), by: z.number().int().min(-4000).max(4000).describe("Píxeles hacia abajo (negativo, hacia arriba)"), ms: z.number().int().min(200).max(6000).default(1200) }),
+]);
+export type CaptureStep = z.infer<typeof CaptureStep>;
+
+/** A real run of a web app, recorded in a browser: what the device mockups show. */
+export const Capture = z.object({
+  id: Id,
+  source: z.union([z.object({ demo: DemoApp }), z.object({ url: z.url().max(400) })]),
+  viewport: z.enum(["phone", "desktop"]),
+  steps: z.array(CaptureStep).max(40).default([]),
+  durationMs: z.number().int().min(1500).max(45_000).describe("Cuánto dura la grabación; los pasos corren al principio y después se queda mirando"),
+});
+export type Capture = z.infer<typeof Capture>;
+
 export const StudioPlan = z.object({
   title: z.string().trim().min(1).max(80),
   format: StudioFormat,
   logline: z.string().trim().max(300).default("").describe("De qué trata el video, en una oración"),
   style: StudioStyle,
   scenes: z.array(Scene).min(1).max(30),
+  captures: z.array(Capture).max(4).default([]).describe("Grabaciones de aplicaciones reales; todas arrancan juntas"),
   audio: z.object({
     voice: StudioVoice.default("none"),
     music: z.object({ kind: MusicKind.default("none"), bpm: z.number().int().min(60).max(180).default(110), level: z.number().min(0).max(1).default(0.5) }).default({ kind: "none", bpm: 110, level: 0.5 }),
@@ -257,6 +316,7 @@ export const StudioRequest = z.object({
   music: MusicKind.optional(),
   reviewFirst: z.boolean().default(false).describe("Armar el guion y esperar el visto bueno antes de renderizar"),
   attachmentIds: z.array(z.uuid()).max(12).default([]),
+  apps: z.array(z.object({ name: z.string().trim().min(1).max(60), url: z.url().max(400) })).max(3).optional().describe("Aplicaciones públicas del dueño que se pueden grabar funcionando"),
   useBrand: z.boolean().default(true),
 });
 export type StudioRequest = z.infer<typeof StudioRequest>;
@@ -290,3 +350,10 @@ export const StudioCard = z.object({
   updatedAt: z.string().max(40),
 });
 export type StudioCard = z.infer<typeof StudioCard>;
+
+/** The file a layer shows: an attachment id, or `capture:<id>` for a recording of the plan. */
+export function layerSource(layer: Layer): string | undefined {
+  if (layer.type === "image" || layer.type === "clip") return layer.attachmentId;
+  if (layer.type === "device") return layer.screen;
+  return undefined;
+}

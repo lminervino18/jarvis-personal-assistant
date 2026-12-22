@@ -1,7 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
+import { layerSource, STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
 import { captionGroups, groupsToSrt, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
@@ -12,6 +12,8 @@ import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
 import { SpeechUnavailableError } from "../voice/types.js";
 import { Outbox } from "../worker/outbox.js";
+import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
+import { extractFrames, feedbackFor, reviewVideo } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
@@ -22,6 +24,9 @@ import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
 export const STUDIO_LEASE_MS = 10 * 60_000;
 const RENDER_TIMEOUT_MS = 90 * 60_000;
 const ELEVENLABS_USD_PER_CHARACTER = 0.00004;
+const CAPTURE_ENGINE = "capture-1";
+const CAPTURE_RETRIES = 2;
+const REVIEW_ROUNDS = 2;
 
 /** A failure the owner fixes by changing the request; a retry would end the same way. */
 export class StudioError extends Error {}
@@ -40,6 +45,8 @@ export interface StudioPipelineDeps {
   concurrency?: number;
   log: { info(data: object, message: string): void; warn(data: object, message: string): void };
   render?: typeof renderScenes;
+  capture?: typeof recordCaptures;
+  outline?: typeof outlineOf;
   now?: () => Date;
 }
 
@@ -62,6 +69,19 @@ function kindOf(mediaType: string): PlannerAttachment["kind"] {
 interface SceneAudio {
   narration?: StudioNarration;
   words: SceneWord[];
+}
+
+interface Built {
+  plan: StudioPlan;
+  audio: SceneAudio[];
+  scenes: SceneRender[];
+  states: StudioSceneState[];
+  mix: { path: string } | undefined;
+  final: string;
+  size: { width: number; height: number };
+  durationMs: number;
+  segmentsDir: string;
+  notes: string[];
 }
 
 /** Turns a queued version into a finished, verified MP4: plan, voice, scenes, sound, assembly and checks. */
@@ -89,7 +109,16 @@ export class StudioPipeline {
         if (this.deps.store.hold(studioId, version.version, this.now())) this.notifyDraft(version, plan);
         return;
       }
-      const result = await this.produce(version, plan, dir, vdir, usage, started);
+      let result: Awaited<ReturnType<StudioPipeline["produce"]>> | undefined;
+      for (let attempt = 0; !result; attempt += 1) {
+        try {
+          result = await this.produce(version, plan, dir, vdir, usage, started);
+        } catch (error) {
+          if (!(error instanceof CaptureError)) throw error;
+          if (attempt >= CAPTURE_RETRIES || !this.deps.planner) throw new StudioError(`No pude grabar la aplicación: ${error.message}`);
+          plan = await this.plan(version, usage, { plan, instruction: `La grabación de la aplicación falló: ${error.message}. Corregí los pasos de esa captura (los textos tienen que ser exactamente los que se ven en pantalla) o usá otra forma de mostrarla.` });
+        }
+      }
       if (this.deps.store.finish(studioId, version.version, result, this.now())) this.notifyReady(version, result.durationMs, result.qa.passed ? [] : result.qa.checks.filter((check) => !check.ok).map((check) => `${check.name}: ${check.detail}`));
       this.deps.log.info({ studioId, version: version.version, ...result.usage }, "studio ready");
     } catch (error) {
@@ -105,7 +134,7 @@ export class StudioPipeline {
     return this.deps.store.stage(version.studioId, version.version, status, stage, progress, this.now(), STUDIO_LEASE_MS);
   }
 
-  private async plan(version: StudioVersion, usage: StudioUsage): Promise<StudioPlan> {
+  private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string }): Promise<StudioPlan> {
     const planner = this.deps.planner;
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
     const store = this.deps.store;
@@ -115,18 +144,25 @@ export class StudioPipeline {
       const found = this.deps.attachments.get(id);
       return found ? [{ id, name: found.name, kind: kindOf(found.mediaType) }] : [];
     });
-    const allowed = allowedAttachments(version.request, brand, parent?.plan);
+    const allowed = allowedAttachments(version.request, brand, feedback?.plan ?? parent?.plan);
     const controller = new AbortController();
     const watch = setInterval(() => {
       if (!store.isWorking(version.studioId, version.version)) controller.abort();
     }, 2000);
     const started = Date.now();
     try {
+      const apps = version.request.apps ?? [];
+      const outlines: Record<string, string> = {};
+      for (const app of apps) {
+        const outline = await (this.deps.outline ?? outlineOf)(app.url, { allowedUrls: apps.map((item) => item.url) });
+        if (outline) outlines[app.url] = outline;
+      }
       const { plan } = await planVideo(planner, {
+        outlines,
         request: version.request,
         ...(brand ? { brand } : {}),
         attachments,
-        ...(parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
+        ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
         has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
       });
@@ -147,6 +183,39 @@ export class StudioPipeline {
   private async produce(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, started: number): Promise<{ files: StudioFiles; qa: { passed: boolean; checks: QaCheck[] }; usage: StudioUsage; durationMs: number }> {
     const { store } = this.deps;
     const { studioId } = version;
+    let built = await this.build(version, initial, dir, vdir, usage);
+    const reviews = await this.reviewLoop(version, built, dir, vdir, usage);
+    built = reviews.built;
+    const { plan, audio, states, mix, final, size, durationMs } = built;
+    if (reviews.notes.length > 0) {
+      built.notes.push(...reviews.notes);
+      store.savePlan(studioId, version.version, plan, built.notes, this.now());
+    }
+    const verifyStart = Date.now();
+    const checks = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
+    checks.push(...this.planChecks(plan, audio, version.request));
+    const same = await this.startCheck(version, states, final, vdir);
+    if (same) checks.push(same);
+    const light = join(vdir, "light.mp4");
+    await lightVersion(this.deps.exec, final, light, plan.format === "vertical");
+    const cover = join(vdir, "thumbnail.jpg");
+    await thumbnail(this.deps.exec, final, cover, this.coverAt(plan));
+    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), plan.format === "vertical" ? 20 : 34, plan.format === "vertical" ? 4 : 6));
+    const srt = join(vdir, "subtitles.srt");
+    writeFileSync(srt, groupsToSrt(groups));
+    usage.verifyMs = Date.now() - verifyStart;
+    usage.totalMs = Date.now() - started;
+
+    const files = this.saveFiles(version, plan, final, light, cover, plan.captions.enabled && groups.length > 0 ? srt : undefined);
+    usage.bytes = files.size ?? statSync(final).size;
+    rmSync(light, { force: true });
+    rmSync(join(vdir, "concat.txt"), { force: true });
+    return { files, qa: { passed: checks.every((check) => check.ok), checks }, usage, durationMs: Math.round(durationMs) };
+  }
+
+  private async build(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage): Promise<Built> {
+    const { store } = this.deps;
+    const { studioId } = version;
     const parentPlanIssues = planIssues(initial, { has: (id) => Boolean(this.deps.attachments.get(id)) }, version.request);
     if (parentPlanIssues.errors.length > 0) throw new StudioError(`El plan no se puede renderizar: ${parentPlanIssues.errors.slice(0, 3).join(" ")}`);
     const notes = [...initial.notes];
@@ -157,7 +226,8 @@ export class StudioPipeline {
     usage.voiceMs = Date.now() - voiceStart;
     store.savePlan(studioId, version.version, plan, notes, this.now());
 
-    const assets = this.assets(plan, dir);
+    const captured = await this.captures(version, plan, dir);
+    const assets = this.assets(plan, dir, captured);
     const size = STUDIO_SIZES[plan.format];
     const scenes: SceneRender[] = plan.scenes.map((scene, index) => {
       const words = audio[index]!.words;
@@ -226,29 +296,10 @@ export class StudioPipeline {
     usage.mixMs = Date.now() - mixStart;
 
     if (!this.advance(version, "verify", "Armando el MP4 y revisándolo", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
-    const verifyStart = Date.now();
     const durationMs = scenes.reduce((sum, scene) => sum + (scene.props.durationInFrames / STUDIO_FPS) * 1000, 0);
     const final = join(vdir, "final.mp4");
     await assemble(this.deps.exec, scenes.map((scene) => segmentPath(segmentsDir, scene.key)), mix?.path, final, vdir);
-    const checks = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
-    checks.push(...this.planChecks(plan, audio, version.request));
-    const same = await this.startCheck(version, states, final, vdir);
-    if (same) checks.push(same);
-    const light = join(vdir, "light.mp4");
-    await lightVersion(this.deps.exec, final, light, plan.format === "vertical");
-    const cover = join(vdir, "thumbnail.jpg");
-    await thumbnail(this.deps.exec, final, cover, this.coverAt(plan));
-    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), plan.format === "vertical" ? 20 : 34, plan.format === "vertical" ? 4 : 6));
-    const srt = join(vdir, "subtitles.srt");
-    writeFileSync(srt, groupsToSrt(groups));
-    usage.verifyMs = Date.now() - verifyStart;
-    usage.totalMs = Date.now() - started;
-
-    const files = this.saveFiles(version, plan, final, light, cover, plan.captions.enabled && groups.length > 0 ? srt : undefined);
-    usage.bytes = files.size ?? statSync(final).size;
-    rmSync(light, { force: true });
-    rmSync(join(vdir, "concat.txt"), { force: true });
-    return { files, qa: { passed: checks.every((check) => check.ok), checks }, usage, durationMs: Math.round(durationMs) };
+    return { plan, audio, scenes, states, mix, final, size, durationMs, segmentsDir, notes };
   }
 
   private startOf(plan: StudioPlan, index: number): number {
@@ -313,14 +364,48 @@ export class StudioPipeline {
     return { plan: { ...plan, scenes }, audio };
   }
 
-  /** Copies the owner's files (and the logo) next to the renders so the browser can load them. */
-  private assets(plan: StudioPlan, dir: string): { map: Record<string, SceneAsset>; digests: Record<string, string> } {
+  /** Records the plan's applications, or reuses the recordings an earlier version of the same spec made. */
+  private async captures(version: StudioVersion, plan: StudioPlan, dir: string): Promise<Record<string, { path: string; digest: string }>> {
+    if (plan.captures.length === 0) return {};
+    const folder = join(dir, "captures");
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const entries = plan.captures.map((capture) => {
+      const day = "url" in capture.source ? this.now().toISOString().slice(0, 10) : "";
+      const digest = createHash("sha256").update(JSON.stringify({ capture, engine: CAPTURE_ENGINE, day })).digest("hex").slice(0, 16);
+      return { capture, digest, path: join(folder, `${digest}.mp4`) };
+    });
+    if (entries.some((entry) => !existsSync(entry.path))) {
+      if (!this.advance(version, "render", "Grabando las aplicaciones funcionando", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
+      const work = join(folder, `work-${Date.now()}`);
+      try {
+        const recorded = await (this.deps.capture ?? recordCaptures)(plan.captures, { exec: this.deps.exec, dir: work, allowedUrls: (version.request.apps ?? []).map((app) => app.url) });
+        for (const entry of entries) renameSync(recorded[entry.capture.id]!, entry.path);
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    }
+    return Object.fromEntries(entries.map((entry) => [`capture:${entry.capture.id}`, { path: entry.path, digest: entry.digest }]));
+  }
+
+  /** Copies the owner's files, the logo and the recordings next to the renders so the browser can load them. */
+  private assets(plan: StudioPlan, dir: string, captured: Record<string, { path: string; digest: string }>): { map: Record<string, SceneAsset>; digests: Record<string, string> } {
     const folder = join(dir, "assets");
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const map: Record<string, SceneAsset> = {};
     const digests: Record<string, string> = {};
     const ids = new Set<string>();
-    for (const scene of plan.scenes) for (const layer of scene.layers) if (layer.type === "image" || layer.type === "clip") ids.add(layer.attachmentId);
+    for (const scene of plan.scenes) for (const layer of scene.layers) {
+      const source = layerSource(layer);
+      if (!source) continue;
+      if (source.startsWith("capture:")) {
+        const recording = captured[source];
+        if (!recording) throw new StudioError(`Una capa muestra «${source}» y esa captura no existe en el plan.`);
+        const file = `${source.replace(":", "-")}-${recording.digest}.mp4`;
+        copyFileSync(recording.path, join(folder, file));
+        map[source] = { file, kind: "video" };
+        digests[source] = recording.digest;
+      } else ids.add(source);
+    }
     for (const id of ids) {
       const stored = this.deps.attachments.read(id);
       const kind = stored?.attachment.mediaType.startsWith("image/") ? "image" : stored?.attachment.mediaType.startsWith("video/") ? "video" : undefined;
@@ -332,6 +417,51 @@ export class StudioPipeline {
       digests[id] = createHash("sha256").update(stored.data).digest("hex").slice(0, 16);
     }
     return { map, digests };
+  }
+
+  /** Looks at frames of the finished video and, when something is wrong, has the planner fix it and renders again (at most twice; a review that cannot run never blocks the video). */
+  private async reviewLoop(version: StudioVersion, first: Built, dir: string, vdir: string, usage: StudioUsage): Promise<{ built: Built; notes: string[] }> {
+    const planner = this.deps.planner;
+    const notes: string[] = [];
+    let built = first;
+    if (!planner || process.env.STUDIO_REVIEW === "off") return { built, notes };
+    for (let round = 1; round <= REVIEW_ROUNDS; round += 1) {
+      if (!this.advance(version, "verify", `Revisando el video cuadro por cuadro (${round} de ${REVIEW_ROUNDS})`, STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
+      const controller = new AbortController();
+      let verdict: Awaited<ReturnType<typeof reviewVideo>>;
+      try {
+        const frames = await extractFrames(this.deps.exec, built.final, vdir, built.plan);
+        verdict = await reviewVideo(planner, { frames, plan: built.plan, signal: controller.signal });
+      } catch (error) {
+        this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review skipped");
+        notes.push("La revisión visual automática no se pudo hacer esta vez.");
+        break;
+      }
+      if (verdict.ok) {
+        notes.push(round === 1 ? "Revisión visual automática: sin problemas." : `Revisión visual automática: corregido en ${round - 1} vuelta(s) y sin problemas.`);
+        break;
+      }
+      if (round === REVIEW_ROUNDS) {
+        notes.push(`Revisión visual: quedaron observaciones sin resolver: ${verdict.issues.map((issue) => issue.problem).slice(0, 3).join("; ")}.`);
+        break;
+      }
+      const before = built;
+      try {
+        const fixed = await this.plan(version, usage, { plan: before.plan, instruction: feedbackFor(verdict) });
+        const folder = join(vdir, `fix-${round}`);
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        built = await this.build(version, fixed, dir, folder, usage);
+      } catch (error) {
+        if (error instanceof Error && error.message === "cancelled") throw error;
+        this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "fix" }, "studio review fix failed");
+        notes.push("La revisión visual encontró observaciones, pero no se pudieron corregir sola: se entregó la versión anterior.");
+        built = before;
+        this.deps.store.savePlan(version.studioId, version.version, before.plan, before.notes, this.now());
+        this.deps.store.saveScenes(version.studioId, version.version, before.states, totalMs(before.plan), this.now());
+        break;
+      }
+    }
+    return { built, notes };
   }
 
   private mix(plan: StudioPlan, audio: SceneAudio[], vdir: string): { path: string } | undefined {

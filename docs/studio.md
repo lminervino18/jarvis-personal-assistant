@@ -22,6 +22,19 @@ Genera y edita videos a partir de un pedido en lenguaje natural. Vive en `apps/s
 
 `studio_brand` guarda logo, colores, tipografías, tono, datos confirmados y ejemplos aprobados. Sin perfil se usa un estilo provisorio y el estudio no inventa datos del proyecto.
 
+## Anuncios comerciales: dispositivos, aplicaciones grabadas y revisión visual
+
+Desde 2026-12-22 (pedido del dueño) el estudio hace reels y anuncios de producto con la aplicación funcionando dentro de un celular o una computadora. Todo corre en el contenedor `video`, de a un video por vez (1,5 CPU, 2 GB); un anuncio de 25 s tardó 3 min 25 s en una máquina de 1 CPU, sin costo salvo la voz.
+
+- **Capa `device`** (`packages/video/src/studio/devices.tsx`, `device-frames.ts`): iphone, android, tablet, macbook, monitor y browser, con tonos carbón, espresso, crema y arena, sombra, hora y batería, avisos que entran por arriba, y zoom y foco adentro de la pantalla (`zoom`, `focusX`, `focusY`). La pantalla muestra una foto, un video del dueño o `capture:<id>`. Las mismas formas viven en el estudio de Ovante (`lminervino18/ovante`, `devices.ts`) para flyers y PDFs.
+- **Capturas** (`studio/capture.ts`): el plan trae `captures`, cada una con un origen (`demo` o una `url` que el dueño nombró en `apps`), un viewport (celular 390×844 a doble densidad, o computadora 1440×900) y pasos cerrados (esperar, clic, pasar el cursor, escribir, tecla, scroll) que apuntan al elemento por su texto visible, su etiqueta o, si no hay otra, un selector. El navegador es el de Remotion (Chromium headless) manejado con `playwright-core`; las imágenes salen del propio navegador (JPEG a 24 cuadros por segundo, con cursor y toques dibujados en la página) y ffmpeg las junta en un MP4 de 30 cuadros. Todas las capturas del plan arrancan juntas y comparten estado: el pedido que el cliente confirma en el celular aparece solo en el panel de la computadora. Si un paso falla (el texto no está en pantalla), el planificador recibe el motivo y reescribe los pasos, hasta dos veces. Una grabación se reutiliza si su especificación no cambió.
+- **Seguridad de las capturas**: solo las demos propias (en el loopback del contenedor) y las direcciones que el dueño nombró en el pedido, que además tienen que resolver a direcciones públicas; cada pedido del navegador se vuelve a revisar contra direcciones privadas, la navegación no sale del sitio, no hay service workers ni descargas. No hay pasos que ejecuten código.
+- **Demos** (`studio/demo`): una pizzería y un club de pádel de fantasía (marca «Demo» a la vista), cada uno con la aplicación del cliente y el panel del comerciante, con estado en vivo. Se usan cuando todavía no hay un producto para grabar; el anuncio dice que es una aplicación de demostración.
+- **Revisión visual automática** (`studio/review.ts`): terminado el video se sacan hasta diez cuadros de las escenas y el modelo los mira buscando texto cortado o ilegible, poco contraste, superposiciones, pantallas vacías y errores técnicos. Si encuentra problemas, el planificador corrige solo eso y se vuelven a renderizar las escenas que cambian (hasta dos vueltas). Corre en todos los videos del estudio, no solo en los que llevan dispositivos; si la revisión o su corrección fallan, el video ya hecho se entrega igual y la nota lo dice. `STUDIO_REVIEW=off` la apaga.
+- **Muestras**: `studio_samples` con `which: ["pizzeria", "padel"]`, o `pnpm --filter @jarvis/server studio:samples pizzeria padel`.
+
+Pendiente: material real de canchas y negocios (bancos de imágenes con licencia comercial, hace falta una clave), música con licencia, registro de recursos y licencias por proyecto, perspectiva y 3D de dispositivos.
+
 ## Pruebas de aceptación
 
 `studio_samples` (o `pnpm --filter @jarvis/server studio:samples`) genera las cuatro con material propio y sin costo: Lorenzo+Juan vertical 12 s, eclipse horizontal 30 s con voz, auriculares 3D vertical 10 s y la edición «Próximamente» de la primera.

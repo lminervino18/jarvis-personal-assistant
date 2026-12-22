@@ -85,7 +85,7 @@ CMD ["node", "dist/main.js"]
 FROM runtime AS video
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2t64 fonts-noto-color-emoji fonts-dejavu-core python3 python3-venv \
+ && apt-get install -y --no-install-recommends libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgbm1 libasound2t64 libxrandr2 libxkbcommon0 libxfixes3 libxcomposite1 libxdamage1 libpango-1.0-0 libcairo2 libcups2t64 fonts-noto-color-emoji fonts-dejavu-core fonts-inter python3 python3-venv \
  && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/editor \
  && /opt/editor/bin/pip install --no-cache-dir opencv-python-headless==4.14.0.94 numpy==2.4.6

@@ -2,6 +2,7 @@ import type { Layer, Scene, StudioPalette, Transition } from "@jarvis/contracts"
 import { useEffect, useState } from "react";
 import { AbsoluteFill, cancelRender, continueRender, delayRender, useCurrentFrame } from "remotion";
 import { captionGroups, groupAt } from "./captions.js";
+import { DeviceView } from "./devices.js";
 import { loadStudioFonts } from "./fonts.js";
 import { MediaView, PathView, ShapeView, TextView, type Stage } from "./layers.js";
 import { Product3d } from "./Product3d.js";
@@ -139,6 +140,8 @@ function renderLayer(layer: Layer, stage: Stage, tMs: number, durationMs: number
     case "image":
     case "clip":
       return <MediaView key={layer.id} layer={layer} stage={stage} tMs={tMs} />;
+    case "device":
+      return <DeviceView key={layer.id} layer={layer} stage={stage} tMs={tMs} />;
   }
 }
 

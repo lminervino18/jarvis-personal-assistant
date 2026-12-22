@@ -182,16 +182,16 @@ export const studioBrand = defineTool({
   },
 });
 
-const SAMPLE_ORDER: SampleName[] = ["logo", "eclipse", "product", "edit"];
+const SAMPLE_ORDER: SampleName[] = ["logo", "eclipse", "product", "edit", "pizzeria", "padel"];
 
 export const studioSamples = defineTool({
   name: "studio_samples",
   description:
-    "Genera las cuatro pruebas de aceptación del estudio con material propio y sin costo: 1) Lorenzo+Juan vertical de 12 s con tipografía cinética, 2) explicativo horizontal de 30 s sobre el eclipse solar con voz y subtítulos, 3) auriculares ficticios en 3D vertical de 10 s, 4) edición de la primera que cambia solo los últimos dos segundos («Próximamente»). La cuarta necesita la primera lista: pedila de nuevo cuando termine.",
+    "Genera las cuatro pruebas de aceptación del estudio con material propio y sin costo (con `which` también «pizzeria» y «padel»: anuncios de 25 s con una aplicación de demostración grabada funcionando dentro de un celular y una computadora, con voz, subtítulos y revisión visual): 1) Lorenzo+Juan vertical de 12 s con tipografía cinética, 2) explicativo horizontal de 30 s sobre el eclipse solar con voz y subtítulos, 3) auriculares ficticios en 3D vertical de 10 s, 4) edición de la primera que cambia solo los últimos dos segundos («Próximamente»). La cuarta necesita la primera lista: pedila de nuevo cuando termine.",
   async execute(ctx, input) {
     const store = ctx.services.studio;
     if (!store) return fail("disabled", DISABLED);
-    const wanted = SAMPLE_ORDER.filter((name) => !input.which || input.which.includes(name));
+    const wanted = SAMPLE_ORDER.filter((name) => (input.which ? input.which.includes(name) : name !== "pizzeria" && name !== "padel"));
     const started: Record<string, unknown>[] = [];
     const notes: string[] = [];
     for (const name of wanted) {

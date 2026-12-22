@@ -1,6 +1,6 @@
 import { StudioPlan, StudioRequest } from "@jarvis/contracts";
 
-export type SampleName = "logo" | "eclipse" | "product" | "edit";
+export type SampleName = "logo" | "eclipse" | "product" | "edit" | "pizzeria" | "padel";
 
 const keys = (...pairs: [number, number, string?][]) => pairs.map(([t, v, ease]) => ({ t, v, ...(ease ? { ease } : {}) }));
 
@@ -311,10 +311,219 @@ export function productPlan(): StudioPlan {
   });
 }
 
+
+const PIZZA_STYLE = {
+  palette: { bg: "#1d1a17", ink: "#fbf7f1", accent: "#e8492f", accent2: "#f4c15d", paper: "#fbf7f1" },
+  fonts: { display: "Space Grotesk", body: "Inter" },
+  provisional: true,
+} as const;
+
+const PADEL_STYLE = {
+  palette: { bg: "#0b1424", ink: "#eaf0f7", accent: "#c6f432", accent2: "#5ec8ff", paper: "#eaf0f7" },
+  fonts: { display: "Montserrat", body: "Inter" },
+  provisional: true,
+} as const;
+
+const heading = (text: string, y: number, extra: Record<string, unknown> = {}) => ({ id: "titulo", type: "text", text, size: 6.2, weight: 700, color: "ink", x: 0.5, y, maxWidth: 0.86, reveal: "words-rise", revealMs: 450, staggerMs: 70, fromMs: 150, ...extra });
+
+const closing = (accentWord: string) => ({
+  id: "cierre",
+  name: "Cierre",
+  durationMs: 4500,
+  background: { kind: "solid", colors: ["bg"] },
+  layers: [
+    { id: "marca", type: "text", text: "Ovante", size: 14, weight: 800, color: "ink", x: 0.5, y: 0.4, reveal: "chars-rise", revealMs: 500, staggerMs: 60, fromMs: 200 },
+    { id: "linea", type: "shape", shape: "line", w: keys([0, 0], [700, 24, "out"]), h: 0.7, fill: "accent", x: 0.5, y: 0.47, glow: 10 },
+    { id: "cta", type: "text", text: `Pedí tu {${accentWord}}`, size: 8, weight: 700, color: "ink", highlight: "accent", x: 0.5, y: 0.56, maxWidth: 0.86, reveal: "slide-left", revealMs: 500, fromMs: 900 },
+    { id: "tag", type: "text", text: "Aplicación de demostración", size: 3.6, weight: 500, font: "body", color: "paper", x: 0.5, y: 0.9, opacity: 0.7 },
+  ],
+  narration: { text: "Pedí tu demostración con Ovante.", delayMs: 500 },
+  cues: [{ atMs: 200, kind: "hit", gain: 0.8 }, { atMs: 900, kind: "pop", gain: 0.7 }],
+  transitionIn: { kind: "fade", ms: 350, color: "bg" },
+});
+
+export function pizzeriaPlan(): StudioPlan {
+  return StudioPlan.parse({
+    title: "Sistema de pedidos para pizzerías (demo)",
+    format: "vertical",
+    logline: "El cliente pide desde el celular y la pizzería recibe el pedido al instante en la computadora, grabado funcionando.",
+    style: PIZZA_STYLE,
+    captures: [
+      {
+        id: "cliente",
+        source: { demo: "pizzeria-cliente" },
+        viewport: "phone",
+        durationMs: 22000,
+        steps: [
+          { do: "wait", ms: 700 },
+          { do: "click", text: "Agregar", nth: 1 },
+          { do: "click", text: "Agregar", nth: 0 },
+          { do: "click", text: "Ver pedido" },
+          { do: "fill", label: "Tu nombre", value: "Martina", perCharMs: 60 },
+          { do: "click", text: "Confirmar pedido" },
+        ],
+      },
+      {
+        id: "panel",
+        source: { demo: "pizzeria-panel" },
+        viewport: "desktop",
+        durationMs: 22000,
+        steps: [
+          { do: "wait", ms: 6000 },
+          { do: "click", text: "Pasar al horno" },
+          { do: "wait", ms: 1500 },
+          { do: "click", text: "Marcar listo" },
+        ],
+      },
+    ],
+    scenes: [
+      {
+        id: "gancho",
+        name: "El problema",
+        durationMs: 3200,
+        background: { kind: "radial", colors: ["#2b2420", "bg"] },
+        layers: [
+          { id: "pregunta", type: "text", text: "¿Todavía anotás los {pedidos} a mano?", size: 10.5, weight: 800, color: "ink", highlight: "accent", x: 0.5, y: 0.4, maxWidth: 0.86, reveal: "words-rise", revealMs: 500, staggerMs: 90, fromMs: 150 },
+          { id: "tag", type: "text", text: "Aplicación de demostración", size: 3.6, weight: 500, font: "body", color: "paper", x: 0.5, y: 0.9, opacity: 0.7 },
+        ],
+        narration: { text: "¿Todavía anotás los pedidos a mano?", delayMs: 250 },
+        cues: [{ atMs: 150, kind: "hit", gain: 0.85 }],
+        transitionOut: { kind: "wipe-left", ms: 350, color: "accent" },
+      },
+      {
+        id: "cliente",
+        name: "Pide desde el celular",
+        durationMs: 8000,
+        background: { kind: "radial", colors: ["#2b2420", "bg"] },
+        layers: [
+          heading("Tu cliente pide desde el celular", 0.07),
+          { id: "celu", type: "device", device: "iphone", tone: "carbon", w: 44, screen: "capture:cliente", startFromMs: 300, x: 0.5, y: keys([0, 0.55, "out"], [700, 0.4]), scale: keys([0, 0.92], [700, 1, "out"]) },
+        ],
+        narration: { text: "Tu cliente elige sus pizzas desde el celular, y confirma en segundos.", delayMs: 250 },
+        cues: [{ atMs: 100, kind: "whoosh", gain: 0.6 }, { atMs: 1900, kind: "click", gain: 0.5 }, { atMs: 3200, kind: "click", gain: 0.5 }, { atMs: 5000, kind: "click", gain: 0.5 }, { atMs: 7100, kind: "chime", gain: 0.6 }],
+        transitionIn: { kind: "wipe-left", ms: 350, color: "accent" },
+      },
+      {
+        id: "panel",
+        name: "Llega a la computadora",
+        durationMs: 6600,
+        background: { kind: "radial", colors: ["#2b2420", "bg"] },
+        layers: [
+          heading("Y vos lo recibís al instante", 0.07),
+          { id: "compu", type: "device", device: "macbook", tone: "carbon", w: 118, screen: "capture:panel", startFromMs: 8000, x: 0.5, y: 0.34, zoom: keys([0, 1], [900, 1, "inout"], [2000, 1.7, "inout"]), focusX: 0.3, focusY: 0.3, notifications: [{ fromMs: 600, toMs: 3200, app: "Pizzería Ejemplo", title: "Nuevo pedido", body: "2 pizzas · $21.000" }] },
+          { id: "celu", type: "device", device: "iphone", tone: "carbon", w: 27, screen: "capture:cliente", startFromMs: 8000, x: 0.78, y: 0.56, rotate: 4 },
+        ],
+        narration: { text: "Y vos ves el pedido llegar al instante en tu computadora.", delayMs: 250 },
+        cues: [{ atMs: 100, kind: "whoosh", gain: 0.6 }, { atMs: 700, kind: "chime", gain: 0.7 }],
+        transitionIn: { kind: "fade", ms: 300, color: "bg" },
+      },
+      {
+        id: "beneficio",
+        name: "Todo en un lugar",
+        durationMs: 3500,
+        background: { kind: "radial", colors: ["#2b2420", "bg"] },
+        layers: [
+          { id: "frase", type: "text", text: "Todo en un solo {lugar}", size: 10, weight: 800, color: "ink", highlight: "accent2", x: 0.5, y: 0.42, maxWidth: 0.86, reveal: "words-rise", revealMs: 450, staggerMs: 90, fromMs: 150 },
+          { id: "sub", type: "text", text: "Pedidos, estados y clientes", size: 5, weight: 500, font: "body", color: "paper", x: 0.5, y: 0.54, opacity: 0.85, reveal: "fade", fromMs: 800, revealMs: 500 },
+        ],
+        narration: { text: "Todo en un solo lugar, sin llamadas ni mensajes perdidos.", delayMs: 250 },
+        cues: [{ atMs: 150, kind: "pop", gain: 0.7 }],
+      },
+      closing("demostración"),
+    ],
+    audio: { voice: "natural", music: { kind: "bright", bpm: 112, level: 0.35 }, sfx: true },
+    captions: { enabled: true, style: "karaoke", position: "bottom" },
+    notes: ["Aplicación de demostración con datos de fantasía: la pizzería y los pedidos no existen."],
+  });
+}
+
+export function padelPlan(): StudioPlan {
+  return StudioPlan.parse({
+    title: "Sistema de reservas para clubes de pádel (demo)",
+    format: "vertical",
+    logline: "El jugador reserva una cancha desde el celular y el club la ve en su agenda al instante, grabado funcionando.",
+    style: PADEL_STYLE,
+    captures: [
+      {
+        id: "jugador",
+        source: { demo: "padel-reservas" },
+        viewport: "phone",
+        durationMs: 20000,
+        steps: [
+          { do: "wait", ms: 800 },
+          { do: "click", text: "20:00", nth: 1 },
+          { do: "wait", ms: 700 },
+          { do: "click", text: "Reservar" },
+        ],
+      },
+      { id: "agenda", source: { demo: "padel-admin" }, viewport: "desktop", durationMs: 20000, steps: [{ do: "wait", ms: 500 }] },
+    ],
+    scenes: [
+      {
+        id: "gancho",
+        name: "El problema",
+        durationMs: 3200,
+        background: { kind: "radial", colors: ["#16294a", "bg"] },
+        layers: [
+          { id: "pregunta", type: "text", text: "¿Todavía reservás canchas por {WhatsApp}?", size: 9.5, weight: 800, color: "ink", highlight: "accent", x: 0.5, y: 0.4, maxWidth: 0.86, reveal: "words-rise", revealMs: 500, staggerMs: 90, fromMs: 150 },
+          { id: "tag", type: "text", text: "Aplicación de demostración", size: 3.6, weight: 500, font: "body", color: "paper", x: 0.5, y: 0.9, opacity: 0.7 },
+        ],
+        narration: { text: "¿Todavía reservás las canchas por WhatsApp?", delayMs: 250 },
+        cues: [{ atMs: 150, kind: "hit", gain: 0.85 }],
+        transitionOut: { kind: "wipe-up", ms: 350, color: "accent" },
+      },
+      {
+        id: "jugador",
+        name: "Reserva desde el celular",
+        durationMs: 7000,
+        background: { kind: "radial", colors: ["#16294a", "bg"] },
+        layers: [
+          heading("El jugador reserva en un toque", 0.07, { weight: 800 }),
+          { id: "celu", type: "device", device: "iphone", tone: "carbon", w: 44, screen: "capture:jugador", startFromMs: 300, x: 0.5, y: keys([0, 0.55, "out"], [700, 0.4]) },
+        ],
+        narration: { text: "El jugador elige día, cancha y horario, y reserva en un toque.", delayMs: 250 },
+        cues: [{ atMs: 100, kind: "whoosh", gain: 0.6 }, { atMs: 2500, kind: "click", gain: 0.5 }, { atMs: 4600, kind: "click", gain: 0.5 }, { atMs: 6000, kind: "chime", gain: 0.6 }],
+        transitionIn: { kind: "wipe-up", ms: 350, color: "accent" },
+      },
+      {
+        id: "agenda",
+        name: "La agenda se actualiza",
+        durationMs: 6600,
+        background: { kind: "radial", colors: ["#16294a", "bg"] },
+        layers: [
+          heading("Y el club la ve al instante", 0.07, { weight: 800 }),
+          { id: "compu", type: "device", device: "macbook", tone: "carbon", w: 118, screen: "capture:agenda", startFromMs: 6500, x: 0.5, y: 0.34, zoom: keys([0, 1], [900, 1, "inout"], [2000, 1.6, "inout"]), focusX: 0.6, focusY: 0.45 },
+          { id: "celu", type: "device", device: "iphone", tone: "carbon", w: 27, screen: "capture:jugador", startFromMs: 6500, x: 0.78, y: 0.56, rotate: 4 },
+        ],
+        narration: { text: "Y el club ve la cancha ocupada en su agenda, al instante.", delayMs: 250 },
+        cues: [{ atMs: 100, kind: "whoosh", gain: 0.6 }, { atMs: 700, kind: "chime", gain: 0.7 }],
+        transitionIn: { kind: "fade", ms: 300, color: "bg" },
+      },
+      {
+        id: "beneficio",
+        name: "Menos llamadas",
+        durationMs: 3500,
+        background: { kind: "radial", colors: ["#16294a", "bg"] },
+        layers: [
+          { id: "frase", type: "text", text: "Más canchas {llenas}, menos llamadas", size: 9.5, weight: 800, color: "ink", highlight: "accent", x: 0.5, y: 0.42, maxWidth: 0.86, reveal: "words-rise", revealMs: 450, staggerMs: 90, fromMs: 150 },
+        ],
+        narration: { text: "Más canchas llenas y muchas menos llamadas.", delayMs: 250 },
+        cues: [{ atMs: 150, kind: "pop", gain: 0.7 }],
+      },
+      closing("demostración"),
+    ],
+    audio: { voice: "natural", music: { kind: "pulse", bpm: 120, level: 0.35 }, sfx: true },
+    captions: { enabled: true, style: "bold", position: "bottom" },
+    notes: ["Aplicación de demostración con datos de fantasía: el club y las reservas no existen. No hay material real de una cancha (hace falta un banco de imágenes o un video propio)."],
+  });
+}
+
 const REQUESTS: Record<SampleName, StudioRequest> = {
   logo: StudioRequest.parse({ request: "Hacé un video vertical de 12 segundos para Lorenzo+Juan: «Lorenzo» y «Juan» entran desde lados opuestos, el signo + los conecta y motiva el cambio de escena, y cerrá con «Lorenzo+Juan» legible durante dos segundos. Identidad visual propia, tipografía en movimiento y diseño sonoro.", format: "vertical", durationSeconds: 12, voice: "none", captions: false, music: "pulse" }),
   eclipse: StudioRequest.parse({ request: "Explicativo horizontal de 30 segundos: cómo se forma un eclipse solar, con el Sol, la Luna, la Tierra y la sombra en movimiento. Narración rioplatense y subtítulos. Aclará que el esquema está fuera de escala.", format: "horizontal", durationSeconds: 30, voice: "natural", captions: true }),
   product: StudioRequest.parse({ request: "Producto ficticio, vertical, 10 segundos: unos auriculares en 3D con un primer plano de textura, una vuelta de cámara y un cierre de producto. Cuidá luces, sombras y continuidad.", format: "vertical", durationSeconds: 10, voice: "none", captions: false }),
+  pizzeria: StudioRequest.parse({ request: "Anuncio vertical de 25 segundos para vender un sistema digital de pedidos a pizzerías: un cliente compra desde el celular y el comerciante recibe el pedido en su computadora. Con voz argentina, subtítulos y cierre con llamado a pedir una demostración.", format: "vertical", durationSeconds: 25, voice: "natural", captions: true, music: "bright" }),
+  padel: StudioRequest.parse({ request: "Anuncio vertical de 25 segundos para vender un sistema de reservas a clubes de pádel: el jugador reserva desde el celular y el club ve la cancha ocupada en su agenda. Estética deportiva, voz argentina, subtítulos dinámicos y cierre con llamado a pedir una demostración.", format: "vertical", durationSeconds: 25, voice: "natural", captions: true, music: "pulse" }),
   edit: StudioRequest.parse({ request: "Dejá el inicio igual y cambiá solo los últimos dos segundos para que diga Próximamente.", format: "vertical", voice: "none", captions: false }),
 };
 
@@ -323,5 +532,5 @@ export function sampleRequest(name: SampleName): StudioRequest {
 }
 
 export function samplePlan(name: Exclude<SampleName, "edit">): StudioPlan {
-  return { logo: logoPlan, eclipse: eclipsePlan, product: productPlan }[name]();
+  return { logo: logoPlan, eclipse: eclipsePlan, product: productPlan, pizzeria: pizzeriaPlan, padel: padelPlan }[name]();
 }

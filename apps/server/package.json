@@ -50,6 +50,7 @@
     "luxon": "3.7.2",
     "pdfmake": "0.3.16",
     "pino": "10.4.0",
+    "playwright-core": "1.60.0",
     "read-excel-file": "9.3.26",
     "saxen": "11.2.0",
     "web-push": "3.6.7",
