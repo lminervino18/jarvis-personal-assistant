@@ -162,6 +162,8 @@ Refused in code, on both sides: buying, renewing or transferring a domain (the o
 
 Status: *implemented*, *tested with fixtures*; not yet run by a real session.
 
+Since 2026-12-22 (owner's decision) the studio's workspace uses that same GitHub token without anybody copying it: the server keeps it in `<work>/workspace-shared/github-token` (owner-only file, rewritten at start and when GitHub is connected, removed when it is disconnected; `integrations/shared-token.ts`), and the workspace mounts that folder read-only in its assistant worker alone, where the master session reads it. The token can reach every repository of the owner; the workspace's own code limits it to its repository. Anything that reads the work folder (a Construir session, the runner) can read the file too.
+
 ## Trust boundaries
 
 - **The owner chose speed over gates (2026-11-28).** The Construir session has full permissions in its checkout and publishes without approvals. What it publishes runs with the app's privileges, which include the owner's personal data, and a change to the Dockerfile or compose runs with Docker's on the next deploy.

@@ -20,6 +20,8 @@ export interface ConnectionsDeps {
   cipher?: TokenCipher;
   publicOrigin: string;
   fetchFn?: typeof fetch;
+  /** Called after the owner's GitHub account is connected or disconnected. */
+  onGithubChange?(): void;
 }
 
 export interface Connections {
@@ -117,6 +119,7 @@ export function createConnections(deps: ConnectionsDeps): Connections {
         const token = await github.exchangeCode(query.data.code, pending.verifier);
         const login = await github.user(token);
         accounts.connect({ provider: "github", account: login, token }, new Date());
+        deps.onGithubChange?.();
         return reply.redirect(resultUrl(publicOrigin, { status: "connected", label: login }), 302);
       } catch (error) {
         request.log.warn({ reason: error instanceof GitHubError ? error.message : "unknown" }, "github connect failed");
@@ -144,7 +147,9 @@ export function createConnections(deps: ConnectionsDeps): Connections {
       if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
       const params = ProviderParams.safeParse(request.params);
       if (!params.success || !accounts) return reply.code(404).send({ error: "not_found" });
-      return { disconnected: accounts.disconnect(params.data.provider as ServiceProvider) };
+      const disconnected = accounts.disconnect(params.data.provider as ServiceProvider);
+      if (params.data.provider === "github") deps.onGithubChange?.();
+      return { disconnected };
     });
   };
 

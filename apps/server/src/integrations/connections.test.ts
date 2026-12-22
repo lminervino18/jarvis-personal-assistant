@@ -67,6 +67,22 @@ describe("GitHub connection", () => {
     expect(again.headers.location).toContain("reason=invalid_state");
   });
 
+  it("says when the GitHub account is connected or disconnected, and not for Vercel", async () => {
+    const db = openMigratedDatabase(":memory:");
+    let changes = 0;
+    const connections = createConnections({ db, env: { GITHUB_CLIENT_ID: "client-id", GITHUB_CLIENT_SECRET: "client-secret" }, cipher: new TokenCipher(randomBytes(32)), publicOrigin: ORIGIN, fetchFn: fakeFetch().fetchFn, onGithubChange: () => (changes += 1) });
+    const app = Fastify();
+    connections.registerRoutes(app, { requireOwner: () => true });
+    await app.ready();
+    const { state } = await authorize(app);
+    await app.inject({ method: "GET", url: `/api/integrations/github/callback?code=abc&state=${state}` });
+    expect(changes).toBe(1);
+    await app.inject({ method: "POST", url: "/api/integrations/vercel/disconnect" });
+    expect(changes).toBe(1);
+    await app.inject({ method: "POST", url: "/api/integrations/github/disconnect" });
+    expect(changes).toBe(2);
+  });
+
   it("refuses a token that cannot write to repositories", async () => {
     const { app, connections } = await setup("read:user");
     const { state } = await authorize(app);

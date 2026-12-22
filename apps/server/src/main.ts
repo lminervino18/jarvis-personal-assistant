@@ -43,6 +43,7 @@ import { WhatsAppOutbox } from "./integrations/whatsapp/outbox.js";
 import { ProjectShipper } from "./projects/project-shipper.js";
 import { RepoProjects } from "./projects/repo-projects.js";
 import { createConnections } from "./integrations/connections.js";
+import { shareToken } from "./integrations/shared-token.js";
 import { VercelError } from "./integrations/vercel/vercel-client.js";
 import { registerTransferRoutes } from "./transfers/transfer-routes.js";
 import { RecordingVault } from "./voice/recording-vault.js";
@@ -191,7 +192,17 @@ if (gmail.calendar) {
 }
 
 const whatsapp = new WhatsAppStatusSource(db, config.timezone, tokenCipher ? new PairingStore(db, tokenCipher) : undefined);
-const connections = createConnections({ db, env: process.env, cipher: tokenCipher, publicOrigin: config.publicOrigin, gmailAccounts: gmail.accounts, whatsapp });
+const workspaceGithubToken = config.tasks ? join(config.tasks.workDir, "workspace-shared", "github-token") : undefined;
+const shareGithubToken = () => {
+  if (!workspaceGithubToken) return;
+  try {
+    shareToken(workspaceGithubToken, connections.accounts?.token("github"));
+  } catch (error) {
+    logger.warn({ reason: error instanceof Error ? error.message : "unknown" }, "could not share the GitHub token with the workspace");
+  }
+};
+const connections = createConnections({ db, env: process.env, cipher: tokenCipher, publicOrigin: config.publicOrigin, gmailAccounts: gmail.accounts, whatsapp, onGithubChange: shareGithubToken });
+shareGithubToken();
 const youtube = new YoutubeService({ apiKey: process.env.YOUTUBE_API_KEY });
 const transfers = new TransferStore(db);
 const transfersDir = join(config.dataDir, "transfers");
