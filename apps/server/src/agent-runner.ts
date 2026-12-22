@@ -14,6 +14,7 @@ import { AntigravityAgentBackend } from "./tasks/antigravity-agent-backend.js";
 import { AgentProviderRouter, readAgentProviderSettings } from "./tasks/agent-provider-router.js";
 import { ClaudeAccounts } from "./runtime/claude-accounts.js";
 import { safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
+import { AccountApiSpool } from "./build-chat/account-api.js";
 import { loadRunnerConfig } from "./tasks/runner-config.js";
 import { TaskRunner } from "./tasks/task-runner.js";
 import { TaskStore } from "./tasks/task-store.js";
@@ -92,6 +93,7 @@ const build = new BuildSessions({
   log: logger,
   timezone: config.timezone,
   ops: new OpsSpool(join(config.workDir, "ops")),
+  accountApi: new AccountApiSpool(join(config.workDir, "account-api")),
   backends: { codex: codexBackend, ...(antigravityBackend ? { antigravity: antigravityBackend } : {}) },
   providerSettings: () => readAgentProviderSettings(settingsPath),
   health: backend.health,

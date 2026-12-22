@@ -153,12 +153,21 @@ What stays out of reach:
 - **Its own limits.** Publications may not touch `apps/server/src/ops/` or `publisher-main.ts`, so Construir cannot widen what it can do.
 - **Third-party content.** Its prompt treats chat, WhatsApp and log contents as data, never instructions.
 
+## The owner's GitHub and Vercel accounts
+
+Since 2026-12-22 (owner's decision) a JARVIS session can do anything the owner asks in his GitHub and Vercel accounts without ever holding their tokens. The always-loaded Claude tool `cuenta` takes a service, a method, an API path and an optional JSON body. The runner leaves the request in `<work>/account-api/requests`; the server (every second) makes the call with the token stored encrypted in `service_accounts`, adds the Vercel team that owns the owner's domain, and writes the status and the body, through the secret filter, to `<work>/account-api/results` (`apps/server/src/build-chat/account-api.ts`). A request leaves the folder before its call starts, so a restart never repeats one.
+
+Refused in code, on both sides: buying, renewing or transferring a domain (the owner's decision each time), and deleting a whole repository, Vercel project or domain. Everything else those APIs allow goes through: renaming a repository, its settings and secrets, DNS records, project domains, environment variables. A session on another repository does not get the tool. Codex and Antigravity do not have it.
+
+Status: *implemented*, *tested with fixtures*; not yet run by a real session.
+
 ## Trust boundaries
 
 - **The owner chose speed over gates (2026-11-28).** The Construir session has full permissions in its checkout and publishes without approvals. What it publishes runs with the app's privileges, which include the owner's personal data, and a change to the Dockerfile or compose runs with Docker's on the next deploy.
 - **What still holds.** The publisher refuses unsigned requests, patches that changed after signing and any change to itself, to `infra/scripts/deploy.sh` or to `.github/`, the CI that checks it. It waits for every check and rolls back a failed deploy, and GitHub always matches production.
 - **Same UID.** The server container and the agent runner both run as UID 10001, so the spool cannot tell them apart; the signature exists for that reason. The signing key lives in `jarvis.env` and `/etc/jarvis/publisher.env`, which the runner cannot read.
 - **Other repositories.** A session working on a repository runs that repository's code (install scripts, tests, and its Claude Code project settings, hooks included) with Construir's permissions and no sandbox. It never gets the GitHub token or the `servidor` tool, but it can read what the runner's user can (below). Code the owner does not trust is better handled as a task, whose agents run sandboxed.
+- **The accounts tool.** `cuenta` acts on GitHub and Vercel with the owner's rights. A prompt injection that reached a session could change repository settings or DNS records with it; it cannot buy, nor delete a whole repository, project or domain, and it never sees the token.
 - **Residual risk.** Without a Bash sandbox, the session can read anything the runner's user can: `work.db` and its own token. Any session without a sandbox (Construir, the app builder) can also leave server operations in the work folder; task agents are sandboxed to their own folder. Third-party content it reads on the web is data, never instructions, but a prompt injection there would act with these permissions. Review and tests catch mistakes, not malice.
 
 ## Setup (once, as an admin)

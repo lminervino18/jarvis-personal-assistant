@@ -104,6 +104,7 @@ import { registerStudioRoutes } from "./studio/studio-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
 import { registerEditRoutes } from "./edits/edit-routes.js";
 import { relayOps } from "./ops/server-ops.js";
+import { answerAccountRequests } from "./build-chat/account-api.js";
 import { EditStore } from "./edits/edit-store.js";
 import { VideoStore } from "./videos/video-store.js";
 import { sendRequestedVideos, sendVideo } from "./videos/video-delivery.js";
@@ -299,6 +300,18 @@ const tasks =
       )
     : undefined;
 if (tasks && config.tasks?.publish) setInterval(() => tasks.syncPublications(new Date()), PUBLICATION_SYNC_MS).unref();
+if (config.tasks && connections.accounts) {
+  const dir = join(config.tasks.workDir, "account-api");
+  const accounts = connections.accounts;
+  let answering = false;
+  setInterval(() => {
+    if (answering) return;
+    answering = true;
+    answerAccountRequests(dir, { token: (service) => accounts.token(service), vercelTeam: () => accounts.get("vercel")?.detail ?? undefined })
+      .catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "account calls failed"))
+      .finally(() => (answering = false));
+  }, OPS_RELAY_MS).unref();
+}
 if (config.tasks?.publish) {
   const { workDir, publish } = config.tasks;
   setInterval(() => {
