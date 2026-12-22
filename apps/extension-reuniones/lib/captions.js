@@ -34,36 +34,54 @@ export function mergeText(previous, next) {
   return null;
 }
 
+function matchingBlock(open, from, speaker, text) {
+  let mergeable = -1;
+  for (let index = from; index < open.length; index += 1) {
+    if (open[index].speaker !== speaker) continue;
+    if (open[index].text === text) return index;
+    if (mergeable < 0 && mergeText(open[index].text, text) !== null) mergeable = index;
+  }
+  return mergeable;
+}
+
+/**
+ * Turns what Meet shows on each reading into segments. Meet keeps the recent captions on screen, with one
+ * block per turn of a person, so the blocks of a reading are matched in order with those of the reading before:
+ * a block that is still there keeps its segment and only a new block starts another.
+ */
 export class CaptionTracker {
   constructor(selfName = "") {
     this.selfName = selfName;
     this.next = 0;
-    this.open = new Map();
+    this.open = [];
   }
 
   ingest(blocks, now) {
     const changed = [];
-    const seen = new Set();
+    const shown = [];
+    let from = 0;
     for (const block of blocks) {
       const speaker = speakerName(block.speaker, this.selfName);
       const text = block.text.replace(/\s+/g, " ").trim();
       if (!speaker || !text) continue;
-      seen.add(speaker);
-      const current = this.open.get(speaker);
-      const merged = current ? mergeText(current.text, text) : null;
-      if (current && merged !== null) {
-        if (merged !== current.text) {
-          current.text = merged;
-          changed.push({ ...current });
-        }
+      const index = matchingBlock(this.open, from, speaker, text);
+      if (index < 0) {
+        const created = { seq: this.next, at: now.toISOString(), speaker, text: text.slice(0, 4000) };
+        this.next += 1;
+        shown.push(created);
+        changed.push({ ...created });
         continue;
       }
-      const created = { seq: this.next, at: now.toISOString(), speaker, text: text.slice(0, 4000) };
-      this.next += 1;
-      this.open.set(speaker, created);
-      changed.push({ ...created });
+      const current = this.open[index];
+      const merged = mergeText(current.text, text);
+      if (merged !== current.text) {
+        current.text = merged;
+        changed.push({ ...current });
+      }
+      shown.push(current);
+      from = index + 1;
     }
-    for (const speaker of this.open.keys()) if (!seen.has(speaker)) this.open.delete(speaker);
+    this.open = shown;
     return changed;
   }
 }

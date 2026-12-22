@@ -75,6 +75,44 @@ describe("CaptionTracker", () => {
   });
 });
 
+describe("CaptionTracker with Meet's history on screen", () => {
+  it("adds nothing while the same turns stay on screen", () => {
+    const tracker = new CaptionTracker();
+    const history = [
+      { speaker: "Juan", text: "Buenas, arrancamos con el presupuesto" },
+      { speaker: "Ana", text: "Dale" },
+      { speaker: "Juan", text: "Son tres etapas" },
+      { speaker: "Ana", text: "Dale" },
+    ];
+    expect(tracker.ingest(history, NOW).map((segment) => segment.seq)).toEqual([0, 1, 2, 3]);
+    for (let reading = 0; reading < 50; reading += 1) expect(tracker.ingest(history, NOW)).toEqual([]);
+  });
+
+  it("grows only the last turn and keeps going when old turns leave the screen", () => {
+    const tracker = new CaptionTracker();
+    tracker.ingest(
+      [
+        { speaker: "Juan", text: "Buenas, arrancamos con el presupuesto" },
+        { speaker: "Ana", text: "Dale" },
+        { speaker: "Juan", text: "Son tres" },
+      ],
+      NOW,
+    );
+    const grown = tracker.ingest(
+      [
+        { speaker: "Ana", text: "Dale" },
+        { speaker: "Juan", text: "Son tres etapas" },
+        { speaker: "Ana", text: "Perfecto" },
+      ],
+      NOW,
+    );
+    expect(grown.map((segment) => [segment.seq, segment.text])).toEqual([
+      [2, "Son tres etapas"],
+      [3, "Perfecto"],
+    ]);
+  });
+});
+
 describe("uploads", () => {
   it("normalizes addresses", () => {
     expect(normalizeAddress("https://jarvis.example.com/")).toBe("https://jarvis.example.com");
