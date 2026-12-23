@@ -37,3 +37,18 @@ export function shouldCapture({ step, active, wantScreen, previousFailed, elemen
 export function tabLabel(tab) {
   return `${tab.title || "sin título"} — ${tab.url}`.slice(0, 200);
 }
+
+export const MIN_CARD = { width: 300, height: 260 };
+export const LARGE_CARD = { width: 520, height: 640 };
+
+export function clampCard(card, view) {
+  return {
+    width: Math.round(clamp(card.width, MIN_CARD.width, view.width - MARGIN * 2)),
+    height: Math.round(clamp(card.height, MIN_CARD.height, view.height - MARGIN * 2)),
+  };
+}
+
+export function resizeFrom(start, delta, grip, view) {
+  const card = clampCard({ width: start.width + (grip.left ? -delta.x : delta.x), height: start.height + (grip.top ? -delta.y : delta.y) }, view);
+  return { card, point: { x: grip.left ? start.x + start.width - card.width : start.x, y: grip.top ? start.y + start.height - card.height : start.y } };
+}

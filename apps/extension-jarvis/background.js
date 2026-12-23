@@ -81,8 +81,15 @@ async function jarvisFetch(path, init, off = "El asistente de JARVIS está apaga
 }
 
 async function jarvis(path, body, signal) {
-  const response = await jarvisFetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
-  return response.json();
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const response = await jarvisFetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+      return await response.json();
+    } catch (error) {
+      if (signal?.aborted || attempt >= 1 || !(error instanceof Error) || !/No pude hablar/.test(error.message)) throw error;
+      await sleep(1500 * (attempt + 1));
+    }
+  }
 }
 
 async function shrink(dataUrl) {
@@ -121,7 +128,7 @@ const failure = (error) => (error instanceof Error ? error.message : "Algo fall�
 
 async function widgetPrefs() {
   const { widget } = await chrome.storage.local.get("widget");
-  return { voice: false, screen: true, talk: false, ...(widget?.prefs ?? {}) };
+  return { voice: false, screen: true, talk: false, call: false, listen: true, ...(widget?.prefs ?? {}) };
 }
 
 function forward(tabId, message) {
@@ -154,7 +161,7 @@ async function readPage(tab, withText) {
     try {
       return { ...(await chrome.tabs.sendMessage(tab.id, { type: "snapshot", withText })), restricted: false };
     } catch {
-      if (!injected && attempt >= 2) {
+      if (!injected && attempt >= 1) {
         injected = true;
         if (!(await inject(tab.id))) return restricted;
       }
@@ -249,6 +256,7 @@ async function perform(current, action, label) {
 }
 
 async function finish(origin, text, { spoken }) {
+  await narration;
   await editThread((thread) => withStatus(withMessage({ ...thread, messages: thread.messages.filter((m) => m.role !== "step") }, "jarvis", text), "idle"));
   const prefs = await widgetPrefs();
   if (text && (spoken || prefs.voice)) {
@@ -269,6 +277,28 @@ async function endRun(current) {
   current.finish();
 }
 
+let narration = Promise.resolve();
+let narrating = 0;
+const playWaiters = [];
+
+function narrate(tabId, text) {
+  if (!text || narrating >= 2) return;
+  narrating += 1;
+  narration = narration
+    .then(async () => {
+      const ended = new Promise((resolve) => {
+        playWaiters.push(resolve);
+        setTimeout(resolve, 20_000);
+      });
+      await speak(tabId, text);
+      await ended;
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      narrating -= 1;
+    });
+}
+
 async function converse(origin, text, { spoken, screen }) {
   while (run) {
     if (!run.stop) {
@@ -282,6 +312,7 @@ async function converse(origin, text, { spoken, screen }) {
   const current = { tabs: [], tab: origin.id, groups: new Map(), grouped: new Set(), notes: [], stop: false, controller: new AbortController(), finished: new Promise((resolve) => (resolveRun = resolve)), finish: () => resolveRun() };
   run = current;
   const { id, fresh } = await quickSession({ touch: true });
+  const call = Boolean((await widgetPrefs()).call);
   const stored = (await chrome.storage.session.get("pending")).pending;
   const goalBase = stored && !fresh ? `${stored.goal}\n\nLo que te pregunté: ${stored.question}\nLa respuesta de Lorenzo: ${text}` : text;
   const ownerBase = stored && !fresh ? `${stored.owner ?? stored.goal}\n${text}` : text;
@@ -314,7 +345,7 @@ async function converse(origin, text, { spoken, screen }) {
       const screenshot = wanted ? await capture(tab) : undefined;
       const goal = current.notes.length ? `${goalBase}\n\nLorenzo agregó mientras trabajabas: ${current.notes.join(" / ")}` : goalBase;
       const owner = current.notes.length ? `${ownerBase}\n${current.notes.join("\n")}` : ownerBase;
-      const reply = await jarvis("/api/extension/agent", { goal: clip(goal, 4000), owner: clip(owner, 4000), session: id, page: { ...page, url: clip(page.url, 2000), title: clip(page.title, 300) }, tabs: listTabs(current, tabsById), steps, ...(screenshot ? { screenshot } : {}) }, current.controller.signal);
+      const reply = await jarvis("/api/extension/agent", { goal: clip(goal, 4000), owner: clip(owner, 4000), call, session: id, page: { ...page, url: clip(page.url, 2000), title: clip(page.title, 300) }, tabs: listTabs(current, tabsById), steps, ...(screenshot ? { screenshot } : {}) }, current.controller.signal);
       if (current.stop) break;
       const { action } = reply;
       if (action.type === "done") {
@@ -327,6 +358,7 @@ async function converse(origin, text, { spoken, screen }) {
         break;
       }
       const label = reply.say || describeAction(action);
+      if (call && reply.say) narrate(origin.id, reply.say);
       await say("step", label);
       await status("working", label);
       const result = await perform(current, action, label);
@@ -481,7 +513,17 @@ async function onMessage(message, sender) {
     case "voice-auto-stop":
       await forward((await tabsInUse()).voice, { type: "voice-auto-stop" });
       return undefined;
+    case "call-start": {
+      const { selfName } = await loadSettings();
+      try {
+        await speak(tabId, selfName ? `Hola, ${selfName}. Te escucho.` : "Hola. Te escucho.");
+      } catch (error) {
+        return { error: error instanceof Error && error.message.includes("voz") ? "La llamada necesita la voz de JARVIS (ElevenLabs) y ahora no está disponible." : failure(error) };
+      }
+      return { ok: true };
+    }
     case "play-ended": {
+      playWaiters.shift()?.();
       const tabs = await tabsInUse();
       await useTab("play", null);
       if ((await chrome.storage.session.get("thread")).thread?.status.phase === "speaking") await status("idle");
@@ -543,6 +585,13 @@ async function toggleWidget(tab) {
     return;
   }
   await chrome.storage.local.set({ widget: { ...(widget ?? {}), open: true, min: false } });
+  const prefs = await widgetPrefs();
+  if (prefs.call) return;
+  if (prefs.listen && jarvisTarget(await loadSettings())) {
+    await sleep(250);
+    await forward(tab.id, { type: "listen-now" });
+    return;
+  }
   await greet(tab);
 }
 

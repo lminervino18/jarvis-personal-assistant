@@ -157,13 +157,19 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
     if (!deps.complete) return reply.code(503).send({ error: "assistant_off" });
     const body = AgentInput.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "bad_request" });
-    try {
-      const step = await nextStep(deps.complete, body.data, sessions.recall(body.data.session), AbortSignal.timeout(MODEL_TIMEOUT_MS));
-      if (body.data.session && step.action.type === "done" && step.say) sessions.remember(body.data.session, body.data.goal, step.say);
-      return step;
-    } catch {
-      return reply.code(502).send({ error: "model_failed" });
+    let failure: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const step = await nextStep(deps.complete, body.data, sessions.recall(body.data.session), AbortSignal.timeout(MODEL_TIMEOUT_MS));
+        if (body.data.session && step.action.type === "done" && step.say) sessions.remember(body.data.session, body.data.goal, step.say);
+        return step;
+      } catch (error) {
+        failure = error;
+        if (reply.raw.destroyed) break;
+      }
     }
+    request.log.warn({ err: String(failure).slice(0, 200) }, "extension agent step failed");
+    return reply.code(502).send({ error: "model_failed" });
   });
 
   app.post("/api/extension/transcribe", { bodyLimit: MAX_VOICE_BYTES, config: { rateLimit: { max: 40, timeWindow: "1 minute" } } }, async (request, reply) => {

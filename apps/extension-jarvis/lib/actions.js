@@ -8,6 +8,12 @@ export function describeAction(action) {
       return `clic en [${action.id}]`;
     case "type":
       return `escribir «${String(action.text).slice(0, 60)}» en [${action.id}]${action.submit ? " y Enter" : ""}`;
+    case "select":
+      return `elegir «${String(action.option).slice(0, 60)}» en [${action.id}]`;
+    case "key":
+      return `apretar ${action.key}${action.id != null ? ` en [${action.id}]` : ""}`;
+    case "hover":
+      return `pasar el mouse por [${action.id}]`;
     case "scroll":
       return action.dy >= 0 ? "bajar la página" : "subir la página";
     case "goto":

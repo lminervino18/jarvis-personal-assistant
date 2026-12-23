@@ -30,7 +30,12 @@ $("test").addEventListener("click", async () => {
   }
 });
 
+const stored = (await chrome.storage.local.get("widget")).widget;
+$("listen").checked = stored?.prefs?.listen !== false;
+
 $("save").addEventListener("click", async () => {
+  const current = (await chrome.storage.local.get("widget")).widget ?? {};
+  await chrome.storage.local.set({ widget: { ...current, prefs: { ...(current.prefs ?? {}), listen: $("listen").checked } } });
   const url = $("url").value.trim();
   const token = $("token").value.trim();
   const base = url ? normalizeAddress(url) : null;

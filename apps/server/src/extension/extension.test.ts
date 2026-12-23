@@ -285,6 +285,32 @@ describe("agent", () => {
     expect(result.action.type).toBe("ask");
   });
 
+  it("shows the model each element's state, options and zone, and tells it when it is a call", async () => {
+    const prompts: string[] = [];
+    const { key, send } = await setup(async (request) => {
+      prompts.push(request.prompt);
+      return answer("ok", { type: "wait" });
+    });
+    const elements = [{ id: 0, tag: "select", label: "País", options: "✓Chile | Argentina", state: "obligatorio", area: "formulario" }];
+    await send(await key("jarvis"), "/api/extension/agent", { goal: "elegir país", call: true, page: { ...page, elements } });
+    expect(prompts[0]).toContain("opciones=[✓Chile | Argentina]");
+    expect(prompts[0]).toContain("estado=obligatorio");
+    expect(prompts[0]).toContain("zona=formulario");
+    expect(prompts[0]).toContain("llamada de voz");
+  });
+
+  it("tries the model again once when it fails, so a hiccup is not shown", async () => {
+    let calls = 0;
+    const { key, send } = await setup(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("boom");
+      return answer("Listo.", { type: "done" });
+    });
+    const response = await send(await key("jarvis"), "/api/extension/agent", { goal: "hola", page });
+    expect(response.status).toBe(200);
+    expect(calls).toBe(2);
+  });
+
   it("lists the agent's tabs and only the last steps, however many it has taken", async () => {
     const prompts: string[] = [];
     const { key, send } = await setup(async (request) => {
@@ -394,9 +420,9 @@ describe("guardStep", () => {
       selection: "",
       restricted: false,
       elements: [
-        { id: 1, tag: "button", role: "", label, type: "", value: "", href: "" },
-        { id: 2, tag: "input", role: "", label: "Número de tarjeta", type: "text", value: "", href: "" },
-        { id: 3, tag: "a", role: "", label: "Reseña", type: "", value: "", href },
+        { id: 1, tag: "button", role: "", label, type: "", value: "", href: "", state: "", options: "", area: "" },
+        { id: 2, tag: "input", role: "", label: "Número de tarjeta", type: "text", value: "", href: "", state: "", options: "", area: "" },
+        { id: 3, tag: "a", role: "", label: "Reseña", type: "", value: "", href, state: "", options: "", area: "" },
       ],
     },
   });
@@ -405,6 +431,12 @@ describe("guardStep", () => {
   it("judges sensitive clicks by what the owner wrote, not by the model's own question", () => {
     const withQuestion = { ...input("mirar el precio\n\nLo que te pregunté: ¿lo envío?", "Comprar ahora"), owner: "mirar el precio" };
     expect(guardStep(step({ type: "click", id: 1 }), withQuestion).action.type).toBe("ask");
+  });
+
+  it("treats Enter or Space on a button like a click", () => {
+    expect(guardStep(step({ type: "key", key: "Enter", id: 1 }), input("mirar el precio", "Comprar ahora")).action.type).toBe("ask");
+    expect(guardStep(step({ type: "key", key: "Enter", id: 1 }), input("comprar las zapatillas", "Comprar ahora")).action.type).toBe("key");
+    expect(guardStep(step({ type: "key", key: "ArrowDown", id: 1 }), input("mirar el precio", "Comprar ahora")).action.type).toBe("key");
   });
 
   it("lets a click through when the goal asked for it and asks otherwise", () => {
@@ -433,6 +465,11 @@ describe("parseStep", () => {
     expect(parseStep('{"say":"x","action":{"type":"open","url":"https://a.com"}}', ids).action.type).toBe("open");
     expect(parseStep('{"say":"x","action":{"type":"switch","n":1}}', ids).action).toEqual({ type: "switch", n: 1 });
     expect(parseStep('{"say":"x","action":{"type":"back"}}', ids).action.type).toBe("back");
+    expect(parseStep('{"say":"x","action":{"type":"select","id":1,"option":"Argentina"}}', ids).action).toEqual({ type: "select", id: 1, option: "Argentina" });
+    expect(parseStep('{"say":"x","action":{"type":"key","key":"Enter"}}', ids).action).toEqual({ type: "key", key: "Enter" });
+    expect(parseStep('{"say":"x","action":{"type":"hover","id":1}}', ids).action).toEqual({ type: "hover", id: 1 });
+    expect(parseStep('{"say":"x","action":{"type":"scroll","dy":400,"id":1}}', ids).action).toEqual({ type: "scroll", dy: 400, id: 1 });
+    expect(parseStep('{"say":"x","action":{"type":"select","id":9,"option":"A"}}', ids).action.type).toBe("ask");
     expect(parseStep('{"say":"x","action":{"type":"done"}}', ids).action.type).toBe("done");
   });
 
