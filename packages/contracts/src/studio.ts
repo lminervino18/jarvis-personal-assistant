@@ -312,6 +312,7 @@ export const StudioRequest = z.object({
   format: StudioFormat.optional(),
   durationSeconds: z.number().min(3).max(STUDIO_MAX_SECONDS).optional(),
   voice: StudioVoice.optional(),
+  voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/).optional().describe("Voz de ElevenLabs distinta de la de JARVIS, elegida por quien pide el video"),
   captions: z.boolean().optional(),
   music: MusicKind.optional(),
   reviewFirst: z.boolean().default(false).describe("Armar el guion y esperar el visto bueno antes de renderizar"),

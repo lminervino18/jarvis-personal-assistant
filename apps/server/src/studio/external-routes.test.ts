@@ -8,6 +8,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { registerExternalStudioRoutes } from "./external-routes.js";
 import { StudioStore } from "./studio-store.js";
+import { VoiceCatalog } from "./voice-catalog.js";
 
 const KEY = "k".repeat(32);
 const dirs: string[] = [];
@@ -71,5 +72,26 @@ describe("external studio routes", () => {
     dirs.push(dir);
     const db = openMigratedDatabase(join(dir, "jarvis.db"));
     expect(() => registerExternalStudioRoutes(app, new StudioStore(db), new AttachmentStore(db, join(dir, "a")), "corta")).toThrow();
+  });
+
+  it("lists voices and makes samples only with the key, and never lets a video use JARVIS's effect", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
+    dirs.push(dir);
+    const db = openMigratedDatabase(join(dir, "jarvis.db"));
+    const studio = new StudioStore(db);
+    const fake = (async (url: string) => (url.includes("/shared-voices") ? new Response(JSON.stringify({ voices: [{ voice_id: "voz1234567", name: "Lucía", gender: "female" }] })) : new Response(Buffer.from("mp3")))) as unknown as typeof fetch;
+    const app = Fastify();
+    await app.register(fastifyRateLimit, { global: false });
+    registerExternalStudioRoutes(app, studio, new AttachmentStore(db, join(dir, "a")), KEY, new VoiceCatalog({ apiKey: KEY, model: "m", languageCode: "es" }, join(dir, "samples"), fake));
+    const headers = { authorization: `Bearer ${KEY}` };
+    expect((await app.inject({ method: "GET", url: "/api/external/voices?gender=female" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/external/voices?gender=female", headers })).json()).toMatchObject([{ id: "voz1234567", name: "Lucía" }]);
+    const sample = await app.inject({ method: "POST", url: "/api/external/voices/sample", headers, payload: { voiceId: "voz1234567", text: "Hola, probando una voz" } });
+    expect([sample.statusCode, sample.headers["content-type"], sample.body]).toEqual([200, "audio/mpeg", "mp3"]);
+    expect((await app.inject({ method: "POST", url: "/api/external/voices/sample", headers, payload: { voiceId: "../etc", text: "Hola, probando" } })).statusCode).toBe(400);
+    const created = await app.inject({ method: "POST", url: "/api/external/studio", headers, payload: { request: "anuncio con otra voz", voice: "natural", voiceId: "voz1234567" } });
+    const { id } = created.json() as { id: string };
+    expect(studio.version(id)?.request).toMatchObject({ voice: "natural", voiceId: "voz1234567" });
+    expect((await app.inject({ method: "POST", url: "/api/external/studio", headers, payload: { request: "anuncio robótico", voice: "jarvis" } })).statusCode).toBe(400);
   });
 });

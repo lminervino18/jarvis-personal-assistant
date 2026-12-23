@@ -49,14 +49,14 @@ export class ElevenVoice implements VoiceEngine {
 }
 
 export interface VoiceSettings {
-  elevenLabs?: { apiKey: string; voiceId: string; model: string; languageCode: string; roboticIntensity: number };
+  elevenLabs?: { apiKey: string; voiceId: string | undefined; model: string; languageCode: string; roboticIntensity: number };
 }
 
 export function voiceSettingsFromEnv(env: NodeJS.ProcessEnv): VoiceSettings {
   const intensity = Number(env.VOICE_ROBOTIC_INTENSITY ?? DEFAULT_ROBOTIC_INTENSITY);
   const voiceId = env.STUDIO_VOICE_ID || env.ELEVENLABS_VOICE_ID;
   return {
-    ...(env.ELEVENLABS_API_KEY && voiceId
+    ...(env.ELEVENLABS_API_KEY
       ? { elevenLabs: { apiKey: env.ELEVENLABS_API_KEY, voiceId, model: env.ELEVENLABS_MODEL || "eleven_flash_v2_5", languageCode: env.VOICE_LANGUAGE || "es", roboticIntensity: Number.isFinite(intensity) ? Math.min(Math.max(intensity, 0), 1) : DEFAULT_ROBOTIC_INTENSITY } }
       : {}),
   };
@@ -69,11 +69,12 @@ export class StudioVoices {
     private readonly cacheDir: string,
   ) {}
 
-  choose(voice: StudioVoice): VoiceEngine | undefined {
+  choose(voice: StudioVoice, voiceId?: string): VoiceEngine | undefined {
     const settings = this.settings.elevenLabs;
-    if (voice === "none" || !settings) return undefined;
+    const id = voiceId ?? settings?.voiceId;
+    if (voice === "none" || !settings || !id) return undefined;
     return new ElevenVoice(
-      new Narrator({ apiKey: settings.apiKey, voiceId: settings.voiceId, model: settings.model, languageCode: settings.languageCode, effectIntensity: voice === "jarvis" ? settings.roboticIntensity : 0 }, join(this.cacheDir, voice)),
+      new Narrator({ apiKey: settings.apiKey, voiceId: id, model: settings.model, languageCode: settings.languageCode, effectIntensity: voice === "jarvis" ? settings.roboticIntensity : 0 }, join(this.cacheDir, voice)),
       voice,
     );
   }

@@ -104,6 +104,7 @@ import { MemoryStore } from "./memory/memory-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { StudioStore } from "./studio/studio-store.js";
 import { registerExternalStudioRoutes } from "./studio/external-routes.js";
+import { VoiceCatalog } from "./studio/voice-catalog.js";
 import { registerStudioRoutes } from "./studio/studio-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
 import { registerEditRoutes } from "./edits/edit-routes.js";
@@ -920,7 +921,7 @@ const app = await buildApp({
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
-    if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY);
+    if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.ELEVENLABS_MODEL || "eleven_flash_v2_5", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);

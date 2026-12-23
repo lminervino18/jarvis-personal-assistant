@@ -3,13 +3,16 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { StudioRequest } from "@jarvis/contracts";
 import { z } from "zod";
 import { parsePublicUrl } from "../web/safe-fetch.js";
+import { CatalogError, MAX_SAMPLE_CHARS, type VoiceCatalog } from "./voice-catalog.js";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { StudioStore } from "./studio-store.js";
 
 const MAX_OPEN = 3;
 const SOURCE = "Ovante";
 const OPEN = new Set(["queued", "planning", "draft", "voice", "render", "mix", "verify"]);
-const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true });
+const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true, voiceId: true }).extend({ voice: z.enum(["natural", "none"]).optional() });
+const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
+const Sample = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/), text: z.string().trim().min(2).max(MAX_SAMPLE_CHARS), publicOwnerId: z.string().regex(/^[A-Za-z0-9]{10,80}$/).optional() });
 const IdParams = z.object({ id: z.uuid() });
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -20,7 +23,7 @@ function authorized(request: FastifyRequest, key: string): boolean {
 }
 
 /** The studio's videos on request of another system of the owner (Ovante's Marketing), with its own key and no access to anything else. */
-export function registerExternalStudioRoutes(app: FastifyInstance, studio: StudioStore, attachments: AttachmentStore, key: string): void {
+export function registerExternalStudioRoutes(app: FastifyInstance, studio: StudioStore, attachments: AttachmentStore, key: string, catalog?: VoiceCatalog): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 
@@ -30,10 +33,41 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     if (!order.success) return reply.code(400).send({ error: "bad_request" });
     if (order.data.apps?.some((app) => !parsePublicUrl(app.url))) return reply.code(400).send({ error: "bad_app_url" });
     if (studio.list(200).filter((item) => item.ownerName === SOURCE && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const full = StudioRequest.parse({ ...order.data, useBrand: false, reviewFirst: false });
+    const full = StudioRequest.parse({ voice: "natural", ...order.data, useBrand: false, reviewFirst: false });
     const version = studio.create({ request: full, review: false }, full.request.slice(0, 60), SOURCE, new Date());
     return reply.code(201).send({ id: version.studioId });
   });
+
+  const refuse = (reply: { code(status: number): { send(body: unknown): unknown } }, error: unknown) => {
+    if (!(error instanceof CatalogError)) throw error;
+    return reply.code(error.code === "permission" ? 403 : error.code === "not_found" ? 422 : error.code === "limit" ? 429 : 502).send({ error: error.code, message: error.message });
+  };
+
+  if (catalog) {
+    app.get("/api/external/voices", limit, async (request, reply) => {
+      if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+      const query = Search.safeParse(request.query);
+      if (!query.success) return reply.code(400).send({ error: "bad_request" });
+      try {
+        const { scope, ...filters } = query.data;
+        return scope === "cuenta" ? await catalog.mine() : await catalog.search(filters);
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    });
+
+    app.post("/api/external/voices/sample", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request, reply) => {
+      if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+      const sample = Sample.safeParse(request.body);
+      if (!sample.success) return reply.code(400).send({ error: "bad_request" });
+      try {
+        const audio = await catalog.sample({ voiceId: sample.data.voiceId, text: sample.data.text, ...(sample.data.publicOwnerId ? { publicOwnerId: sample.data.publicOwnerId } : {}) });
+        return reply.header("Content-Type", "audio/mpeg").header("Cache-Control", "private, max-age=86400").send(audio);
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    });
+  }
 
   app.get("/api/external/studio/:id", limit, async (request, reply) => {
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });

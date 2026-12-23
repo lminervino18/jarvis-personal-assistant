@@ -316,7 +316,7 @@ export class StudioPipeline {
     const wanted = plan.audio.voice !== "none" && plan.scenes.some((scene) => scene.narration);
     const audio: SceneAudio[] = plan.scenes.map(() => ({ words: [] }));
     if (!wanted) return { plan, audio };
-    const engine = this.deps.voices.choose(plan.audio.voice);
+    const engine = this.deps.voices.choose(plan.audio.voice, version.request.voiceId);
     if (!engine) {
       notes.push("No hay una voz configurada en el servidor: el video salió sin narración.");
       return { plan: { ...plan, audio: { ...plan.audio, voice: "none" } }, audio };
