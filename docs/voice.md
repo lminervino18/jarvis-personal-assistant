@@ -186,3 +186,6 @@ Run by the lead on the development machine: the device simulator streamed a Pipe
 
 Findings: both turns resumed the same Claude session; reply audio streamed with 0 dropped frames. CPU `small` transcription is the weakest link (wrong words, ~1.5–1.9 s); the 2–3 s first-audio target is not met with local STT. Next measurement: Groq `whisper-large-v3-turbo` once the owner provides a key.
 
+## WhatsApp: voice or text (owner's decision, 2026-12-23)
+
+Answers to `@jarvis` on WhatsApp go out as a voice note only when it adds something (a joke, a tease, tone, a very short warm answer); data, confirmations, places, times, numbers, links and lists go as text, and the model leans to text when in doubt. Voice notes use `ELEVENLABS_NOTE_MODEL` (default `eleven_multilingual_v2`, more natural than Flash); calls and videos keep `ELEVENLABS_MODEL`. Multilingual v2 takes no `language_code`, so the narrator only sends it to Flash, Turbo and v3. Status: *tested with fixtures*; the voice is *pending owner validation* against the real account.

@@ -11,7 +11,7 @@ import type { ToolContext } from "../tools/types.js";
 import { videoCreate, videoSend, videoStatus } from "../tools/video-tools.js";
 import { deliveryFor, sendRequestedVideos, sendVideo } from "./video-delivery.js";
 import { encodeWav } from "../voice/pcm.js";
-import { Narrator, type Narration } from "./narrator.js";
+import { Narrator, narratorFromEnv, type Narration } from "./narrator.js";
 import { WhatsAppOutbox } from "../integrations/whatsapp/outbox.js";
 import { videoPageHtml } from "./video-page.js";
 import { versionDir } from "./video-paths.js";
@@ -103,6 +103,22 @@ describe("narrator", () => {
     expect(existsSync(first.path)).toBe(true);
     expect((await narrator.narrate("Hola, Loren.")).cached).toBe(true);
     expect(calls).toHaveLength(1);
+  });
+  it("sends the language code only to models that take it, and lets a note model win over the env one", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      const characters = [..."Hola."];
+      return new Response(JSON.stringify({ audio_base64: Buffer.from(new Int16Array(240).buffer).toString("base64"), alignment: { characters, character_start_times_seconds: characters.map(() => 0), character_end_times_seconds: characters.map(() => 0.01) } }));
+    }) as typeof fetch;
+    for (const model of ["eleven_multilingual_v2", "eleven_v3", "eleven_turbo_v2_5"]) {
+      await new Narrator({ apiKey: "k", voiceId: "v", model, languageCode: "es", effectIntensity: 0, fetch: fakeFetch }, tempDir()).narrate("Hola.");
+    }
+    expect(bodies[0]).not.toHaveProperty("language_code");
+    expect(bodies[1]).toHaveProperty("language_code", "es");
+    expect(bodies[2]).toHaveProperty("language_code", "es");
+    const env = { ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v", ELEVENLABS_MODEL: "eleven_flash_v2_5" };
+    expect(narratorFromEnv(env, tempDir(), "eleven_multilingual_v2")).toBeDefined();
   });
 });
 

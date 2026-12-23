@@ -651,7 +651,7 @@ const bridgeMonitor = new BridgeMonitor(db);
 setInterval(() => bridgeMonitor.check(), 60_000).unref();
 /** The welcome sounds more robotic than calls, like the suit's JARVIS. */
 const WELCOME_ROBOTIC_INTENSITY = 0.6;
-const voiceNarrator = narratorFromEnv(process.env, join(config.dataDir, "voice-notes", "cache"));
+const voiceNarrator = narratorFromEnv(process.env, join(config.dataDir, "voice-notes", "cache"), process.env.ELEVENLABS_NOTE_MODEL || "eleven_multilingual_v2");
 const welcomeNarrator = narratorFromEnv({ ...process.env, VOICE_ROBOTIC_INTENSITY: String(WELCOME_ROBOTIC_INTENSITY) }, join(config.dataDir, "welcome", "voice"));
 const welcome = new Welcome({ dir: join(config.dataDir, "welcome"), ownerName: config.ownerDisplayName, exec: defaultExec, ...(welcomeNarrator ? { narrator: welcomeNarrator } : {}) });
 if (voiceNarrator) services.voiceNotes = new VoiceNoteMaker(voiceNarrator, defaultExec);

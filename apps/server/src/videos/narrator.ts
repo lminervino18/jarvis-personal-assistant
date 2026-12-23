@@ -34,19 +34,24 @@ export interface Narration {
 }
 
 /** JARVIS's ElevenLabs voice from the environment (same voice, model and effect as calls), or nothing when it is not configured. */
-export function narratorFromEnv(env: NodeJS.ProcessEnv, cacheDir: string): Narrator | undefined {
+export function narratorFromEnv(env: NodeJS.ProcessEnv, cacheDir: string, model?: string): Narrator | undefined {
   if (!env.ELEVENLABS_API_KEY || !env.ELEVENLABS_VOICE_ID) return undefined;
   const intensity = Number(env.VOICE_ROBOTIC_INTENSITY ?? DEFAULT_ROBOTIC_INTENSITY);
   return new Narrator(
     {
       apiKey: env.ELEVENLABS_API_KEY,
       voiceId: env.ELEVENLABS_VOICE_ID,
-      model: env.ELEVENLABS_MODEL || "eleven_flash_v2_5",
+      model: model || env.ELEVENLABS_MODEL || "eleven_flash_v2_5",
       languageCode: env.VOICE_LANGUAGE || "es",
       effectIntensity: Number.isFinite(intensity) ? Math.min(Math.max(intensity, 0), 1) : DEFAULT_ROBOTIC_INTENSITY,
     },
     cacheDir,
   );
+}
+
+/** Only Flash, Turbo and v3 take a language code; Multilingual v2 detects it and refuses the field. */
+function acceptsLanguageCode(model: string): boolean {
+  return /flash|turbo|v3/.test(model);
 }
 
 interface Alignment {
@@ -110,7 +115,7 @@ export class Narrator {
     const response = await (this.settings.fetch ?? fetch)(url, {
       method: "POST",
       headers: { "xi-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({ text, model_id: model, language_code: languageCode, seed: SEED }),
+      body: JSON.stringify({ text, model_id: model, ...(acceptsLanguageCode(model) ? { language_code: languageCode } : {}), seed: SEED }),
       signal: AbortSignal.any(signals),
     });
     if (!response.ok) throw await elevenLabsFailure(response, "elevenlabs with-timestamps failed");
