@@ -127,7 +127,7 @@ ${keyBlock("jarvis", origin)}
 ${keyBlock("reuniones", origin)}
 <h2>Clave del workspace</h2>
 <p class="muted">Para mandar reuniones al workspace se crea allá: en el workspace, sección «Reuniones», «Conectar el Grabador de reuniones de Chrome».</p>
-<p><a class="button" href="https://ovante.lminervino18.com/reuniones" target="_blank" rel="noreferrer">Abrir el workspace</a></p>`;
+<p><a class="button" href="https://workspace.ovante.com.ar/reuniones" target="_blank" rel="noreferrer">Abrir el workspace</a></p>`;
 }
 
 /** The owner's page for both extensions: the two guides and the keys, as tabs. */
