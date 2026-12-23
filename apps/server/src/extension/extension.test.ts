@@ -21,7 +21,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function setup(complete?: Complete, voice: { stt?: AudioFileTranscriber; speaker?: { make(text: string): Promise<{ data: Buffer }> } } = {}) {
+async function setup(complete?: Complete, voice: { stt?: AudioFileTranscriber; speaker?: { make(text: string): Promise<{ data: Buffer }> }; fallback?: (text: string) => Promise<Buffer> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-extension-"));
   const extensionDir = join(dir, "extensions");
   for (const kind of ["jarvis", "reuniones"]) {
@@ -46,6 +46,7 @@ async function setup(complete?: Complete, voice: { stt?: AudioFileTranscriber; s
       ...(complete ? { complete } : {}),
       ...(voice.stt ? { stt: () => voice.stt } : {}),
       ...(voice.speaker ? { speaker: () => voice.speaker } : {}),
+      ...(voice.fallback ? { fallbackVoice: voice.fallback } : {}),
       now: () => NOW,
       newId: () => ids.shift()!,
     });
@@ -389,6 +390,27 @@ describe("voice", () => {
     const token = await key("jarvis");
     expect((await call("/api/extension/transcribe", audio(token, "voz"))).status).toBe(503);
     expect((await send(token, "/api/extension/speak", { text: "hola" })).status).toBe(503);
+  });
+
+  it("speaks with the voice of calls when JARVIS's own voice has no credits, and stops asking it for a while", async () => {
+    let own = 0;
+    const speaker = {
+      make: async () => {
+        own += 1;
+        throw new Error("quota_exceeded");
+      },
+    };
+    const { key, send } = await setup(undefined, { speaker, fallback: async () => Buffer.from("RIFF") });
+    const token = await key("jarvis");
+    const first = await send(token, "/api/extension/speak", { text: "hola" });
+    expect([first.status, first.headers.get("content-type")]).toEqual([200, "audio/wav"]);
+    await send(token, "/api/extension/speak", { text: "chau" });
+    expect(own).toBe(1);
+  });
+
+  it("speaks with the voice of calls when there is no voice of its own", async () => {
+    const { key, send } = await setup(undefined, { fallback: async () => Buffer.from("RIFF") });
+    expect((await send(await key("jarvis"), "/api/extension/speak", { text: "hola" })).status).toBe(200);
   });
 
   it("speaks a reply with JARVIS's voice", async () => {

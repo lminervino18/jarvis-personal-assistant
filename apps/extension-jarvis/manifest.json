@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JARVIS",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "JARVIS en tu Chrome: Alt+J abre un chat flotante para preguntarle, hablarle y pedirle que haga cosas, y ves lo que hace.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvxkbOFGb8AIAuS/0XdYItM3kkmFnNKH38nneFHIKMHYpXsLGi7V7yIc1YRwR3rzILPCG+Re/MQ+EkfBlNfW596m9Q3HUwdNHeBHdZQRnS4CLdaMQVGKqFFJU3paxfexI5XYVWjUNIjIKNRAmcfgarlu+UpaCI0bYFdHlkubqlcsCMkblSp0yCcI7EfNbiK2nTD42Z/UI4IjPWVLfsogFG2kkcRBKaB8ajxq2EPH73j+sbhEt0hZ0jB8GegHhM8h9rKcusRyQlkoC4fYFu0whgzYNGIiZVhdpkm42kU5K14FsB6G9k+uKB5r4i45NV/tgFvu3bRCFN8eoAm6hCRWXQQIDAQAB",

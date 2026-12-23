@@ -128,7 +128,7 @@ const failure = (error) => (error instanceof Error ? error.message : "Algo fall�
 
 async function widgetPrefs() {
   const { widget } = await chrome.storage.local.get("widget");
-  return { voice: false, screen: true, talk: false, call: false, listen: true, ...(widget?.prefs ?? {}) };
+  return { call: Boolean(widget?.prefs?.call) };
 }
 
 function forward(tabId, message) {
@@ -456,19 +456,6 @@ async function startNew() {
   await chrome.storage.session.set({ thread: emptyThread() });
 }
 
-async function greet(tab) {
-  const prefs = await widgetPrefs();
-  const { thread } = await chrome.storage.session.get("thread");
-  if (!prefs.voice || thread?.messages?.length || !jarvisTarget(await loadSettings())) return;
-  const { selfName } = await loadSettings();
-  const text = selfName ? `Hola, ${selfName}. ¿Qué necesitás?` : "Hola. ¿Qué necesitás?";
-  try {
-    await speak(tab.id, text);
-  } catch {
-    return;
-  }
-}
-
 async function onMessage(message, sender) {
   const tabId = sender.tab?.id;
   switch (message.type) {
@@ -518,7 +505,7 @@ async function onMessage(message, sender) {
       try {
         await speak(tabId, selfName ? `Hola, ${selfName}. Te escucho.` : "Hola. Te escucho.");
       } catch (error) {
-        return { error: error instanceof Error && error.message.includes("voz") ? "La llamada necesita la voz de JARVIS (ElevenLabs) y ahora no está disponible." : failure(error) };
+        return { error: error instanceof Error && error.message.includes("voz") ? "La llamada necesita una voz y ahora no hay ninguna disponible en JARVIS." : failure(error) };
       }
       return { ok: true };
     }
@@ -577,22 +564,26 @@ async function toggleWidget(tab) {
   if (!tab?.id) return;
   const { widget } = await chrome.storage.local.get("widget");
   if (widget?.open) {
-    await chrome.storage.local.set({ widget: { ...widget, open: false } });
+    if (widget.prefs?.call) {
+      if (run) {
+        run.stop = true;
+        run.controller.abort();
+      }
+      await stopSound({ recording: true });
+      await status("idle");
+    }
+    await chrome.storage.local.set({ widget: { ...widget, open: false, prefs: { call: false } } });
     return;
   }
   if (!(await reachable(tab.id))) {
     await refuseWidget(tab.id);
     return;
   }
-  await chrome.storage.local.set({ widget: { ...(widget ?? {}), open: true, min: false } });
-  const prefs = await widgetPrefs();
-  if (prefs.call) return;
-  if (prefs.listen && jarvisTarget(await loadSettings())) {
-    await sleep(250);
-    await forward(tab.id, { type: "listen-now" });
-    return;
-  }
-  await greet(tab);
+  await chrome.storage.local.set({ widget: { ...(widget ?? {}), open: true } });
+  const settings = await loadSettings();
+  if ((await widgetPrefs()).call || settings.listenOnOpen === false || !jarvisTarget(settings)) return;
+  await sleep(250);
+  await forward(tab.id, { type: "listen-now" });
 }
 
 chrome.action.onClicked.addListener(toggleWidget);
@@ -622,3 +613,7 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 
 chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" }).catch(() => undefined);
+
+chrome.runtime.onStartup.addListener(() => {
+  void chrome.storage.local.get("widget").then(({ widget }) => widget?.prefs?.call && chrome.storage.local.set({ widget: { ...widget, prefs: { call: false } } }));
+});

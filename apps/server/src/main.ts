@@ -82,6 +82,7 @@ import { openMigratedDatabase, workMigrations } from "./db/database.js";
 import { registerProjectRoutes } from "./deliverables/project-routes.js";
 import { projectsView } from "./deliverables/projects-view.js";
 import { bearerToken, registerDeviceRoutes } from "./devices/device-gateway.js";
+import { callVoiceSpeaker } from "./extension/call-voice.js";
 import { MeetingStore } from "./extension/meeting-store.js";
 import { registerExtensionRoutes } from "./extension/extension-routes.js";
 import { ContactStore } from "./agenda/contacts-store.js";
@@ -938,6 +939,7 @@ const app = await buildApp({
       ...(runtime.complete ? { complete: runtime.complete.bind(runtime) } : {}),
       stt: () => (voice.stt instanceof OpenAiCompatibleStt ? voice.stt : undefined),
       speaker: () => services.voiceNotes,
+      ...(process.env.PIPER_URL ? { fallbackVoice: callVoiceSpeaker(process.env.PIPER_URL, Number(process.env.PIPER_SAMPLE_RATE) || 22050) } : {}),
     });
     setInterval(() => {
       meetings.purgeVideos(new Date());

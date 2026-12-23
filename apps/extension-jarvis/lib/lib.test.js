@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { fetchLatest, isNewer } from "./update.js";
 import { describeAction, isHttpUrl, isRepeating, pageText } from "./actions.js";
-import { DEFAULT_POSITION, LARGE_CARD, MAX_MESSAGES, clampCard, resizeFrom, emptyThread, placeWidget, positionFrom, shouldCapture, withMessage, withStatus } from "./chat.js";
+import { DEFAULT_POSITION, MAX_MESSAGES, emptyThread, placeWidget, positionFrom, shouldCapture, withMessage, withStatus } from "./chat.js";
 import { CoreAnimator, coreStyles, mixColor, palette, smoothLevel, targetLevel } from "./core.js";
 import { normalizeAddress, plainSpeech } from "./jarvis.js";
 
@@ -132,25 +132,10 @@ describe("chat widget", () => {
   });
 });
 
-describe("new actions and resizing", () => {
+describe("new actions", () => {
   it("describes select, key and hover", () => {
     expect(describeAction({ type: "select", id: 4, option: "Argentina" })).toBe("elegir «Argentina» en [4]");
     expect(describeAction({ type: "key", key: "Enter" })).toBe("apretar Enter");
     expect(describeAction({ type: "hover", id: 2 })).toBe("pasar el mouse por [2]");
-  });
-
-  it("keeps the card between a minimum and the window", () => {
-    const view = { width: 1000, height: 700 };
-    expect(clampCard({ width: 10, height: 10 }, view)).toEqual({ width: 300, height: 260 });
-    expect(clampCard(LARGE_CARD, { width: 400, height: 500 })).toEqual({ width: 376, height: 476 });
-  });
-
-  it("resizes from the corner it is dragged and keeps the opposite one still", () => {
-    const view = { width: 1000, height: 700 };
-    const start = { x: 600, y: 300, width: 360, height: 380 };
-    const grown = resizeFrom(start, { x: -100, y: -80 }, { left: true, top: true }, view);
-    expect(grown.card).toEqual({ width: 460, height: 460 });
-    expect(grown.point).toEqual({ x: 500, y: 220 });
-    expect(grown.point.x + grown.card.width).toBe(start.x + start.width);
   });
 });
