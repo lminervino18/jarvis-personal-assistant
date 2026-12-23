@@ -49,7 +49,7 @@ const db = openMigratedDatabase(join(dataDir, "jarvis.db"));
 const store = new VideoStore(db);
 const heartbeat = process.env.VIDEO_HEARTBEAT_FILE ?? "/tmp/video-heartbeat";
 
-const narrator = narratorFromEnv(process.env, join(dataDir, "videos", "cache", "tts"));
+const narrator = narratorFromEnv(process.env, join(dataDir, "videos", "cache", "tts"), process.env.ELEVENLABS_VIDEO_MODEL || "eleven_v3");
 if (!narrator) logger.error("video worker needs ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID; videos stay queued");
 
 const spend = new SpendStore(join(dataDir, SPEND_FILE), env.TIMEZONE);

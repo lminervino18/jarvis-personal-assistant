@@ -10,7 +10,7 @@ Status: *implemented*, *tested with fixtures* (timeline, store, narrator with a 
 chat → video_create(brief)                      the model writes the script; the server validates it (contracts/videos.ts)
      → videos + video_versions (status queued)  a video card appears in the chat
 video worker (own container, 1 CPU, low priority)
-     → voice   ElevenLabs /with-timestamps per scene, same voice_id, model and robotic effect as calls; cached
+     → voice   ElevenLabs /with-timestamps per scene, same voice_id and robotic effect as calls, model `ELEVENLABS_VIDEO_MODEL` (default eleven_v3); cached
      → timeline scenes laid over the real audio; captions from the real word times (packages/video/timeline.ts)
      → render  Remotion renderMedia, one browser tab, H.264 + AAC, yuv420p, CRF 20, licenseKey "free-license"
      → verify  faststart, 720p light copy, thumbnail, SRT + VTT, checks on the final file
