@@ -212,6 +212,9 @@ describe("server", () => {
       fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: "chrome-extension://abc", ...headers }, body: "{}" });
 
     expect((await post("/api/extension/meetings", { authorization: "Bearer key" })).status).toBe(404);
+    expect((await post("/api/extension/speak", { authorization: "Bearer key" })).status).toBe(404);
+    expect((await post("/api/extension/transcribe", { authorization: "Bearer key" })).status).toBe(404);
+    expect((await post("/api/extension/speak", {})).status).toBe(403);
     expect((await post("/api/extension/key", {})).status).toBe(403);
     expect((await post("/api/extension/key", { authorization: "Bearer key" })).status).toBe(403);
     const removal = await fetch(`http://127.0.0.1:${server.port}/api/extension/meetings/11111111-1111-4111-8111-111111111111`, { method: "DELETE", headers: { origin: "chrome-extension://abc", authorization: "Bearer key" } });

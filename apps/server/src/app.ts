@@ -50,7 +50,7 @@ export interface RouteHelpers {
   requireOwner(request: FastifyRequest): boolean;
 }
 
-const EXTENSION_BEARER_ROUTES = /^\/api\/extension\/(agent|meetings|meetings\/[^/?]+\/(segments|video|complete))(\?|$)/;
+const EXTENSION_BEARER_ROUTES = /^\/api\/extension\/(agent|transcribe|speak|meetings|meetings\/[^/?]+\/(segments|video|complete))(\?|$)/;
 
 function isExtensionCall(request: FastifyRequest): boolean {
   return request.method !== "DELETE" && EXTENSION_BEARER_ROUTES.test(request.url) && /^Bearer\s+\S+$/i.test(request.headers.authorization ?? "");
