@@ -41,19 +41,26 @@ it("sends the newest green build of main to the signing workflow once, with its 
   ]);
 });
 
-it("leaves running and failed builds alone", async () => {
+it("leaves builds whose archive is not ready alone", async () => {
   const { send, run, dispatches, jobs } = setup();
   run.status = "in_progress";
   run.conclusion = null;
+  jobs.archive = null;
   expect(await send()).toBeUndefined();
   run.status = "completed";
   run.conclusion = "failure";
   jobs.archive = "failure";
   expect(await send()).toBeUndefined();
-  jobs.archive = "success";
-  jobs.simulator = "failure";
-  expect(await send()).toBeUndefined();
   expect(dispatches).toEqual([]);
+});
+
+it("sends a build as soon as its archive is ready, while the simulator tests still run", async () => {
+  const { send, run, dispatches, jobs } = setup();
+  run.status = "in_progress";
+  run.conclusion = null;
+  jobs.simulator = null;
+  expect(await send()).toEqual({ build: 52, status: 204 });
+  expect(dispatches).toHaveLength(1);
 });
 
 it("tries again later when GitHub is down or the login expired, but not when it refuses for good", async () => {
@@ -81,10 +88,10 @@ it("sends a build whose archive is ready even when its simulator tests were canc
   expect(dispatches).toHaveLength(1);
 });
 
-it("does not send a cancelled run when another job failed", async () => {
+it("sends a build whose simulator tests failed, since they no longer hold the upload", async () => {
   const { send, run, jobs, dispatches } = setup();
-  run.conclusion = "cancelled";
-  jobs.simulator = "timed_out";
-  expect(await send()).toBeUndefined();
-  expect(dispatches).toEqual([]);
+  run.conclusion = "failure";
+  jobs.simulator = "failure";
+  expect(await send()).toEqual({ build: 52, status: 204 });
+  expect(dispatches).toHaveLength(1);
 });
