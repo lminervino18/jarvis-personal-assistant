@@ -167,11 +167,16 @@ export function startCore(canvas, readState, readLevels) {
   const ctx = canvas.getContext("2d");
   const animator = new CoreAnimator();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  const size = canvas.clientWidth || 88;
-  canvas.width = Math.round(size * dpr);
-  canvas.height = Math.round(size * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  let size = 0;
+  const fit = () => {
+    const shown = canvas.clientWidth || 88;
+    if (shown === size) return;
+    const dpr = Math.min(devicePixelRatio || 1, 3);
+    size = shown;
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
   let frame = 0;
   let last = 0;
   const tick = (now) => {
@@ -180,6 +185,7 @@ export function startCore(canvas, readState, readLevels) {
     last = now;
     const style = coreStyles[readState()] ?? coreStyles.idle;
     animator.step(dt, style, readLevels(), motion.matches);
+    fit();
     drawCore(ctx, size, animator, style);
   };
   frame = requestAnimationFrame(tick);

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Grabador de reuniones",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Transcribe y graba tus reuniones de Google Meet y te deja elegir adónde guardarlas.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArJ1obLhNuBrIOK9gN0aLzIWIiy1y3pRW7ndC6FlIPiLgoVsj+jpA3BTFPUTbwxPLE5tJGpnlxEKvft/LAY3497f5pNwZajfNg73AaLGypwutZS8GEgFQlGlJuRSOKdoX+MmdlV4LtfgGYUEI+dA05KaNfxXnDK5Tdr3W3dYwcKOYtstcNo3XmLOZ91YC4noAp9iHW3pd6JF6XLd6JC5D8WBqBiDQf8FCxzRQfjl4bxlULWZvn06/tQnj9DH27ughLkMRnIA9kdhTALMQeUmiq5B0Cx427U4r8iMreWOSV75mZrdrEyTq18NzqxiN6/C7AOwuT7JzpOaJ7cKuvAooHwIDAQAB",

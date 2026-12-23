@@ -1,6 +1,6 @@
 export const DESTINATIONS = {
   jarvis: { label: "JARVIS", short: "JARVIS" },
-  workspace: { label: "Lorenzo + Juan (el workspace)", short: "Lorenzo + Juan" },
+  workspace: { label: "Ovante (el workspace)", short: "Ovante" },
 };
 
 const DEFAULTS = { selfName: "", autoTranscribe: true, destinations: {} };

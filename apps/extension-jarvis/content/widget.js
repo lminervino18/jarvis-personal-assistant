@@ -12,6 +12,7 @@
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+    close: '<path d="M7 7l10 10M17 7L7 17"/>',
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
@@ -56,6 +57,9 @@ textarea::placeholder{color:#5f7690}
 .hang{display:none;width:46px;height:46px;margin:0 auto 18px;border-radius:50%;border:0;background:rgba(255,100,90,.9);color:#fff;place-items:center;cursor:pointer;transition:transform .2s}
 .hang svg{width:22px;height:22px}
 .hang:hover{transform:scale(1.08)}
+.close{position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;border:1px solid rgba(70,227,255,.3);background:rgba(10,16,26,.96);color:#9fdcf0;display:grid;place-items:center;cursor:pointer;padding:0;opacity:.75;transition:opacity .2s,transform .2s}
+.close svg{width:12px;height:12px}
+.close:hover{opacity:1;transform:scale(1.1)}
 .call .card{width:190px;border-radius:40px}
 .call .say,.call textarea,.call .mic,.call .callbtn,.call .send,.call .update{display:none}
 .call .bar{justify-content:center;margin:18px 12px 12px;padding:0;background:none;border:0;box-shadow:none}
@@ -99,6 +103,7 @@ textarea::placeholder{color:#5f7690}
     </div>
     <button class="hang" title="Colgar" type="button">${icon("hang")}</button>
   </section>
+  <button class="close" title="Cerrar (Esc)" type="button">${icon("close")}</button>
 </div>`;
     document.documentElement.append(host);
     const q = (selector) => shadow.querySelector(selector);
@@ -117,7 +122,9 @@ textarea::placeholder{color:#5f7690}
       call: q(".callbtn"),
       send: q(".send"),
       hang: q(".hang"),
+      close: q(".close"),
     };
+    ui.close.addEventListener("click", trusted(close));
     ui.send.addEventListener("click", trusted(onSend));
     ui.mic.addEventListener("click", trusted(toggleMic));
     ui.call.addEventListener("click", trusted(startCall));
@@ -137,10 +144,14 @@ textarea::placeholder{color:#5f7690}
         event.preventDefault();
         onSend();
       }
-      if (event.key === "Escape") save({ open: false });
     });
     ui.input.addEventListener("keyup", (event) => event.stopPropagation());
     ui.input.addEventListener("keypress", (event) => event.stopPropagation());
+  }
+
+  function close() {
+    localPhase = null;
+    void send({ type: "widget-close" });
   }
 
   function grow() {
@@ -164,6 +175,7 @@ textarea::placeholder{color:#5f7690}
 
   function applyLocal() {
     if (!local.open) {
+      localPhase = null;
       if (ui) {
         ui.root.classList.remove("on");
         stopCore?.();
@@ -448,6 +460,14 @@ textarea::placeholder{color:#5f7690}
     return false;
   });
 
+  addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || !event.isTrusted || !ui || !local.open) return;
+      if (inCall() || event.composedPath().includes(host)) close();
+    },
+    true,
+  );
   addEventListener("resize", () => place(true));
   void start();
 })();

@@ -110,7 +110,7 @@ function recorderTab(hasFiles: boolean): string {
 ${guideSteps(
   "el Grabador",
   "Grabador",
-  "tu <b>nombre</b>; en «JARVIS» la <b>Dirección</b> y la <b>Clave</b>, que es la de reuniones (otra distinta de la de JARVIS); y, si querés mandarlas al workspace, en «Lorenzo + Juan» la dirección del workspace, <code>https://workspace.ovante.com.ar</code>, y su clave. Tocá «Probar» en cada una.",
+  "tu <b>nombre</b>; en «JARVIS» la <b>Dirección</b> y la <b>Clave</b>, que es la de reuniones (otra distinta de la de JARVIS); y, si querés mandarlas al workspace, en «Ovante» la dirección del workspace, <code>https://workspace.ovante.com.ar</code>, y su clave. Tocá «Probar» en cada una.",
   "<b>Listo.</b> Para grabar, mirá más abajo.",
 )}
 ${RECORDER_USE}

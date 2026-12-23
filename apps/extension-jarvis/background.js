@@ -482,6 +482,11 @@ async function onMessage(message, sender) {
     case "chat-new":
       await startNew();
       return { ok: true };
+    case "widget-close": {
+      const { widget } = await chrome.storage.local.get("widget");
+      if (widget?.open) await closeWidget(widget);
+      return { ok: true };
+    }
     case "voice-start":
       return voiceStart(tabId);
     case "voice-stop":
@@ -503,19 +508,21 @@ async function onMessage(message, sender) {
     case "call-start": {
       const { selfName } = await loadSettings();
       try {
+        await status("speaking", "Hablando");
         await speak(tabId, selfName ? `Hola, ${selfName}. Te escucho.` : "Hola. Te escucho.");
       } catch (error) {
+        await status("idle");
         return { error: error instanceof Error && error.message.includes("voz") ? "La llamada necesita una voz y ahora no hay ninguna disponible en JARVIS." : failure(error) };
       }
       return { ok: true };
     }
     case "play-ended": {
-      playWaiters.shift()?.();
       const tabs = await tabsInUse();
       await useTab("play", null);
       if ((await chrome.storage.session.get("thread")).thread?.status.phase === "speaking") await status("idle");
       await forward(tabs.play, { type: "play-ended" });
       await closeOffscreenIfIdle();
+      playWaiters.shift()?.();
       return undefined;
     }
     default:
@@ -560,21 +567,23 @@ async function reachable(tabId) {
   return false;
 }
 
+async function closeWidget(widget) {
+  if (widget.prefs?.call) {
+    if (run) {
+      run.stop = true;
+      run.controller.abort();
+    }
+    await status("idle");
+  }
+  await stopSound({ recording: true });
+  if ((await chrome.storage.session.get("thread")).thread?.status.phase === "speaking") await status("idle");
+  await chrome.storage.local.set({ widget: { ...widget, open: false, prefs: { call: false } } });
+}
+
 async function toggleWidget(tab) {
   if (!tab?.id) return;
   const { widget } = await chrome.storage.local.get("widget");
-  if (widget?.open) {
-    if (widget.prefs?.call) {
-      if (run) {
-        run.stop = true;
-        run.controller.abort();
-      }
-      await stopSound({ recording: true });
-      await status("idle");
-    }
-    await chrome.storage.local.set({ widget: { ...widget, open: false, prefs: { call: false } } });
-    return;
-  }
+  if (widget?.open) return closeWidget(widget);
   if (!(await reachable(tab.id))) {
     await refuseWidget(tab.id);
     return;
