@@ -26,6 +26,17 @@ export interface TestflightDispatch {
   status: number;
 }
 
+const Jobs = z.object({ jobs: z.array(z.object({ name: z.string(), conclusion: z.string().nullable() })) });
+const BROKEN = new Set(["failure", "timed_out", "action_required"]);
+
+/** The archive is what gets signed: a run whose simulator tests were cut short (cancelled, no Mac) still has it, but one with any job that failed does not go out. */
+async function archiveBuilt(run: number, headers: Record<string, string>, request: typeof fetch): Promise<boolean> {
+  const response = await request(`${SOURCE}/actions/runs/${run}/jobs?per_page=20`, { headers, redirect: "error", signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) return false;
+  const jobs = Jobs.parse(await response.json()).jobs;
+  return jobs.some((job) => job.name === "archive" && job.conclusion === "success") && !jobs.some((job) => job.conclusion !== null && BROKEN.has(job.conclusion));
+}
+
 function retryLater(response: Response): boolean {
   const limited = response.status === 403 && (response.headers.has("retry-after") || response.headers.get("x-ratelimit-remaining") === "0");
   return response.status === 401 || response.status === 429 || response.status >= 500 || limited;
@@ -48,7 +59,8 @@ export function testflightRelease(file: string, token: () => string | undefined,
       const runs = await request(`${SOURCE}/actions/workflows/ios.yml/runs?branch=main&per_page=1`, { headers, redirect: "error", signal: AbortSignal.timeout(10_000) });
       if (!runs.ok) return undefined;
       const run = Runs.parse(await runs.json()).workflow_runs[0];
-      if (!run || run.status !== "completed" || run.conclusion !== "success") return undefined;
+      if (!run || run.status !== "completed") return undefined;
+      if (run.conclusion !== "success" && !(await archiveBuilt(run.id, headers, request))) return undefined;
       if (existsSync(file) && readFileSync(file, "utf8") === String(run.id)) return undefined;
       const sent = await request(`${SIGNING}/actions/workflows/testflight.yml/dispatches`, {
         method: "POST",

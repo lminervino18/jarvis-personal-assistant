@@ -15,8 +15,10 @@ function setup(dispatchStatus = 204) {
   const token = vi.fn((): string | undefined => "fixture-token");
   const dispatches: { url: string; body: unknown; auth: unknown }[] = [];
   const status = { dispatch: dispatchStatus };
+  const jobs = { archive: "success" as string | null, simulator: "cancelled" as string | null };
   const request: typeof fetch = async (url, init) => {
     const headers = init?.headers as Record<string, string>;
+    if (String(url).includes("/jobs")) return Response.json({ jobs: [{ name: "simulator", conclusion: jobs.simulator }, { name: "archive", conclusion: jobs.archive }] });
     expect(headers.Authorization).toBe("Bearer fixture-token");
     if (init?.method === "POST") {
       dispatches.push({ url: String(url), body: JSON.parse(String(init.body)), auth: headers.Authorization });
@@ -26,7 +28,7 @@ function setup(dispatchStatus = 204) {
     return Response.json({ workflow_runs: [run] });
   };
   const send = testflightRelease(join(dir, "state"), token, request);
-  return { send, run, token, dispatches, status, dir, request };
+  return { send, run, token, dispatches, status, dir, request, jobs };
 }
 
 it("sends the newest green build of main to the signing workflow once, with its commit", async () => {
@@ -40,12 +42,16 @@ it("sends the newest green build of main to the signing workflow once, with its 
 });
 
 it("leaves running and failed builds alone", async () => {
-  const { send, run, dispatches } = setup();
+  const { send, run, dispatches, jobs } = setup();
   run.status = "in_progress";
   run.conclusion = null;
   expect(await send()).toBeUndefined();
   run.status = "completed";
   run.conclusion = "failure";
+  jobs.archive = "failure";
+  expect(await send()).toBeUndefined();
+  jobs.archive = "success";
+  jobs.simulator = "failure";
   expect(await send()).toBeUndefined();
   expect(dispatches).toEqual([]);
 });
@@ -64,6 +70,21 @@ it("tries again later when GitHub is down or the login expired, but not when it 
 it("does nothing without the GitHub connection", async () => {
   const { send, token, dispatches } = setup();
   token.mockReturnValue(undefined);
+  expect(await send()).toBeUndefined();
+  expect(dispatches).toEqual([]);
+});
+
+it("sends a build whose archive is ready even when its simulator tests were cancelled for lack of a Mac", async () => {
+  const { send, run, dispatches } = setup();
+  run.conclusion = "cancelled";
+  expect(await send()).toEqual({ build: 52, status: 204 });
+  expect(dispatches).toHaveLength(1);
+});
+
+it("does not send a cancelled run when another job failed", async () => {
+  const { send, run, jobs, dispatches } = setup();
+  run.conclusion = "cancelled";
+  jobs.simulator = "timed_out";
   expect(await send()).toBeUndefined();
   expect(dispatches).toEqual([]);
 });

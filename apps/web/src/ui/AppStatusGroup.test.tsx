@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AppStatusGroup, ago, plainTitle, summarize, type AppStatusData, type RunView } from "./AppStatusGroup.js";
+import { AppStatusGroup, ago, attemptsLine, plainTitle, summarize, type AppStatusData, type RunView } from "./AppStatusGroup.js";
 
 const now = new Date("2026-12-21T12:00:00Z");
 const run = (over: Partial<RunView> = {}): RunView => ({
@@ -58,6 +58,18 @@ describe("summarize", () => {
     expect(summarize(data({ iphone: { runs: [run({ state: "failed" })] } }), now)).toMatchObject({ stage: "failed", title: "Las pruebas no pasaron", tone: "red", retry: true });
     const unsigned = summarize(data({ githubConnected: true, iphone: { runs: [run({ state: "passed" })] }, testflight: { runs: [run({ state: "failed", startedAt: "2026-12-21T11:50:00Z" })] } }), now);
     expect(unsigned.title).toBe("No se pudo firmar");
+  });
+
+  it("tells when another provider took over and with what it tried", () => {
+    const attempts = [
+      { provider: "github" as const, sha: "0123456", at: now.toISOString(), note: "falló" },
+      { provider: "azure" as const, sha: "0123456", at: now.toISOString(), note: "pedido a Azure Pipelines" },
+    ];
+    const status = data({ attempts, iphone: { runs: [run({ state: "failed" })] } });
+    expect(summarize(status, now)).toMatchObject({ stage: "testing", title: "Probando con Azure", tone: "cyan" });
+    expect(summarize(status, now).retry).toBeUndefined();
+    expect(attemptsLine(status)).toBe("Probé con: GitHub Actions (falló) → Azure Pipelines (pedido).");
+    expect(attemptsLine(data())).toBeUndefined();
   });
 
   it("explains when there is nothing or GitHub cannot be read", () => {

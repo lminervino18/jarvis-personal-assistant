@@ -372,6 +372,8 @@ if (workDb && buildChat && config.tasks?.publish && config.env === "production")
     void iosRelease
       .auto()
       .then((asked) => asked && logger.info({ run: asked.id }, "iOS build sent to Azure Pipelines"))
+      .then(() => iosRelease.rescue(Date.now(), (message) => !buildChat.busy() && buildChat.postNotice(message)))
+      .then(() => iosRelease.rescueAzure(Date.now(), (message) => !buildChat.busy() && buildChat.postNotice(message)))
       .then(() => iosRelease.pollPending(Date.now(), (message) => !buildChat.busy() && buildChat.postNotice(message)))
       .then(() => iosRelease.notifyReady((message) => !buildChat.busy() && buildChat.postNotice(message)))
       .catch(() => logger.warn("Azure Pipelines check failed"));
@@ -868,7 +870,7 @@ const app = await buildApp({
       ...(elevenLabsKey ? { elevenLabsPlan: () => readElevenLabsPlan(elevenLabsKey) } : {}),
       ...(process.env.STT_MODEL ? { groqModel: process.env.STT_MODEL } : {}),
     });
-    registerAppStatusRoutes(instance, helpers, new AppStatusSource(() => connections.accounts?.token("github")));
+    registerAppStatusRoutes(instance, helpers, new AppStatusSource(() => connections.accounts?.token("github"), fetch, Date.now, () => services.iosRelease?.attempts() ?? []));
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);

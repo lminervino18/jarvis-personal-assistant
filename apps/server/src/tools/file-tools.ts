@@ -43,6 +43,36 @@ export const whatsappGetFile = defineTool({
   },
 });
 
+export const chatFiles = defineTool({
+  name: "chat_files",
+  description:
+    "Los archivos que el dueño mandó por el chat o que Jarvis guardó (fotos, escaneos de papel con la cámara de la app, PDFs, audios), los más nuevos primero, con su attachmentId, nombre, tipo, tamaño y fecha. Usala siempre que diga «lo que te mandé», «el escaneo», «el último archivo» o cuando un archivo no vino en este mensaje: nunca digas que no te llegó sin mirar acá. Con attachmentId devuelve además lo que tiene adentro (las fotos para que las mires, el texto de PDFs, Word y Excel, la transcripción de audios). Con ese id podés reenviarlo (whatsapp_send, gmail_send), compartirlo (file_share_link), guardarlo en Drive o armar otro PDF (pdf_edit).",
+  async execute(ctx, input) {
+    const attachments = ctx.services.attachments;
+    if (!attachments) return fail("disabled", "Los archivos del chat no están configurados en el servidor.");
+    if (input.attachmentId) {
+      const stored = attachments.read(input.attachmentId);
+      if (!stored) return fail("not_found", "Ese archivo no existe.");
+      const analysis = ctx.services.analyzeFile ? await ctx.services.analyzeFile({ name: stored.attachment.name, mediaType: stored.attachment.mediaType, data: stored.data }) : { images: [] };
+      const { attachment } = stored;
+      return ok(FILES, [
+        {
+          attachmentId: attachment.id,
+          name: attachment.name,
+          mediaType: attachment.mediaType,
+          size: attachment.size,
+          createdAt: attachment.createdAt,
+          ...(analysis.text ? { content: analysis.text } : {}),
+          ...(analysis.note ? { note: analysis.note } : {}),
+          ...(analysis.images.length ? { images: analysis.images } : {}),
+        },
+      ]);
+    }
+    const files = attachments.recent(input.limit ?? 10, input.search);
+    return ok(FILES, files.map((file) => ({ attachmentId: file.id, name: file.name, mediaType: file.mediaType, size: file.size, createdAt: file.createdAt })));
+  },
+});
+
 export const fileShareLink = defineTool({
   name: "file_share_link",
   description: `Crea un link público, imposible de adivinar, para ver o bajar un archivo (attachmentId) en su calidad original, sin cuenta. Vence a los ${LINK_DAYS} días. Usalo cuando el dueño quiere pasarle un archivo a alguien o subirlo a un link.`,
@@ -56,4 +86,4 @@ export const fileShareLink = defineTool({
   },
 });
 
-export const fileTools = [whatsappGetFile, fileShareLink];
+export const fileTools = [whatsappGetFile, chatFiles, fileShareLink];

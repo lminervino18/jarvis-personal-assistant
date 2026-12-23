@@ -176,5 +176,50 @@ describe("IosRelease", () => {
     ready = [{ id: 31, tags: ["testflight-ready", "build-102"] }];
     expect(await ios.pollPending(now + 20 * 9 * 60_000, () => true)).toBeUndefined();
   });
+
+  describe("rescue", () => {
+    const failed = { id: 5, run_number: 61, head_sha: SHA, status: "completed", conclusion: "failure", html_url: "u", created_at: "2026-12-23T10:00:00Z" };
+    const github = (archive: string) => ({
+      "status=in_progress": () => json({ workflow_runs: [] }),
+      "status=queued": () => json({ workflow_runs: [] }),
+      "runs/5/jobs": () => json({ jobs: [{ name: "simulator", status: "completed", conclusion: "cancelled" }, { name: "archive", status: "completed", conclusion: archive }] }),
+      "workflows/ios.yml/runs": () => json({ workflow_runs: [failed] }),
+    });
+    const azureQueue = { ...azureIdle, "pipelines/3/runs": () => json({ id: 9 }), "build/builds/9?": () => json({ id: 9, status: "notStarted", tags: [] }) };
+
+    it("hands a change GitHub could not archive to Azure once, and says so", async () => {
+      const notes: string[] = [];
+      const { ios } = release({ ...head, ...github("failure"), ...azureQueue });
+      expect(await ios.rescue(Date.now(), (message) => !!notes.push(message))).toBe("azure");
+      expect(await ios.rescue(Date.now(), (message) => !!notes.push(message))).toBeUndefined();
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain("Azure Pipelines");
+      expect(ios.attempts().map((attempt) => [attempt.provider, attempt.sha])).toEqual([["github", SHA.slice(0, 7)], ["azure", SHA.slice(0, 7)]]);
+    });
+
+    it("does not ask again when the first request was refused, and ignores failed tests", async () => {
+      const notes: string[] = [];
+      const busy = release({ ...head, ...github("failure"), "pipelines/3/runs": () => json({}, 500), "statusFilter=notStarted,inProgress": () => json({ value: [{ id: 9, sourceVersion: "c".repeat(40), tags: [] }] }) });
+      await busy.ios.rescue(Date.now(), (message) => !!notes.push(message));
+      await busy.ios.rescue(Date.now(), (message) => !!notes.push(message));
+      expect(notes).toHaveLength(1);
+      expect(busy.ios.attempts()).toHaveLength(2);
+      const broken = release({ ...head, ...github("failure"), "runs/5/jobs": () => json({ jobs: [{ name: "simulator", status: "completed", conclusion: "failure" }] }), ...azureQueue });
+      expect(await broken.ios.rescue(Date.now(), () => true)).toBeUndefined();
+    });
+
+    it("leaves a change whose archive was built to the TestFlight sender", async () => {
+      const { ios } = release({ ...head, ...github("success"), ...azureQueue });
+      expect(await ios.rescue(Date.now(), () => true)).toBeUndefined();
+      expect(ios.attempts()).toEqual([]);
+    });
+
+    it("says when there is no other provider to try", async () => {
+      const notes: string[] = [];
+      const { ios } = release({ ...head, ...github("failure") }, false);
+      expect(await ios.rescue(Date.now(), (message) => !!notes.push(message))).toBeUndefined();
+      expect(notes[0]).toContain("Azure no está conectado");
+    });
+  });
 });
 

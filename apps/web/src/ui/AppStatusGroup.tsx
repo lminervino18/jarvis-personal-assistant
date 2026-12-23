@@ -25,8 +25,17 @@ export interface RunList {
   trouble?: "limit" | "auth" | "unavailable";
 }
 
+/** A provider JARVIS tried for the change when the other could not build it. */
+export interface BuildAttempt {
+  provider: "github" | "azure";
+  sha: string;
+  at: string;
+  note: string;
+}
+
 /** `GET /api/app/status`: the iPhone tests and their signing, as GitHub reports them. */
 export interface AppStatusData {
+  attempts?: BuildAttempt[];
   checkedAt: string;
   iphone: RunList;
   testflight?: RunList;
@@ -85,6 +94,16 @@ function way(position: number, failed: boolean, signing: boolean): AppSummary["s
   return labels.map((label, index) => ({ label, state: index < position ? "done" : index === position ? (failed ? "failed" : "current") : "todo" }));
 }
 
+const PROVIDERS = { github: "GitHub Actions", azure: "Azure Pipelines" } as const;
+
+/** The providers tried for the newest change, in order, with how each went: «GitHub Actions (falló) → Azure Pipelines (pedido)». */
+export function attemptsLine(status: AppStatusData): string | undefined {
+  const run = status.iphone.runs[0];
+  const tried = (status.attempts ?? []).filter((attempt) => run && attempt.sha === run.sha);
+  if (tried.length === 0) return undefined;
+  return `Probé con: ${tried.map((attempt) => `${PROVIDERS[attempt.provider]} (${attempt.note.replace(/^pedido a .*/, "pedido")})`).join(" → ")}.`;
+}
+
 /** What to tell the owner about his latest change to the app, in one sentence and the steps it is on. */
 export function summarize(status: AppStatusData, now = new Date()): AppSummary {
   const signing = status.githubConnected && Boolean(status.testflight);
@@ -101,6 +120,10 @@ export function summarize(status: AppStatusData, now = new Date()): AppSummary {
     return { ...base, stage: "searching", title: "Esperando una Mac", detail: `${again}GitHub busca una Mac libre para probar tu cambio. Espera ${ago(since, now)}.`, tone: "orange", steps: way(0, false, signing) };
   }
   if (run.state === "testing") return { ...base, stage: "testing", title: run.attempt > 1 ? "Reintentando las pruebas" : "Probando tu cambio", detail: `Una Mac está probando ${version} ahora mismo${run.attempt > 1 ? ` (intento ${run.attempt})` : ""}.`, tone: "cyan", steps: way(1, false, signing) };
+  const handedOver = (status.attempts ?? []).some((attempt) => attempt.sha === run.sha && attempt.provider === "azure" && attempt.note.startsWith("pedido"));
+  if (handedOver && (run.state === "failed" || run.state === "cancelled")) {
+    return { ...base, stage: "testing", title: "Probando con Azure", detail: `GitHub no pudo armar ${version}, así que la pedí a Azure Pipelines. Cuando termine, sube sola a TestFlight.`, tone: "cyan", steps: way(1, false, signing) };
+  }
   if (run.state === "cancelled" && !run.noMac) {
     return { ...base, stage: "failed", title: "Se cortaron las pruebas", detail: `Las pruebas de ${version} se cancelaron (${ago(run.updatedAt, now)}).`, tone: "orange", steps: way(1, true, signing), retry: true };
   }
@@ -162,6 +185,7 @@ export function AppStatusGroup({ initialStatus }: { initialStatus?: AppStatusDat
   if (status === "loading") return <p className="group-footer">Mirando cómo va tu app…</p>;
   if (status === "failed") return <p className="group-footer">No pude consultar el estado. Se reintenta solo.</p>;
   const summary = summarize(status, new Date());
+  const tried = attemptsLine(status);
   const attemptKey = `${summary.run?.id}-${summary.run?.attempt}`;
   const retrying = attempt?.key === attemptKey ? attempt.state : "idle";
   const setRetrying = (state: "busy" | "sent" | "no_github" | "failed") => setAttempt({ key: attemptKey, state });
@@ -186,6 +210,7 @@ export function AppStatusGroup({ initialStatus }: { initialStatus?: AppStatusDat
         </div>
         {summary.run && summary.stage !== "done" && <p className="app-hero-change">{plainTitle(summary.run.title)}</p>}
         {summary.steps.length > 0 && summary.stage !== "done" && <Steps steps={summary.steps} />}
+        {tried && <p className="app-hero-note">{tried}</p>}
         {summary.retry && (
           <p className="app-hero-note" role="status">
             {retrying === "sent" && "Listo, lo mandé a probar de nuevo. En unos segundos se actualiza."}

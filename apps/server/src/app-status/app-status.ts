@@ -42,7 +42,16 @@ export interface RunList {
   trouble?: Trouble;
 }
 
+/** One provider tried for the newest change, when GitHub or Azure could not build it. */
+export interface BuildAttempt {
+  provider: "github" | "azure";
+  sha: string;
+  at: string;
+  note: string;
+}
+
 export interface AppStatus {
+  attempts: BuildAttempt[];
   checkedAt: string;
   iphone: RunList;
   testflight?: RunList;
@@ -107,6 +116,7 @@ export class AppStatusSource {
     private readonly token: () => string | undefined,
     private readonly fetchFn: Fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly attempts: () => BuildAttempt[] = () => [],
   ) {}
 
   read(): Promise<AppStatus> {
@@ -151,6 +161,7 @@ export class AppStatusSource {
       this.workflow(SOURCE, "ci.yml", auth, false),
     ]);
     const value: AppStatus = {
+      attempts: this.attempts(),
       checkedAt: new Date(this.now()).toISOString(),
       iphone,
       ...(testflight ? { testflight } : {}),

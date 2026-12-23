@@ -63,6 +63,15 @@ export const PdfBlock = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pagebreak") }),
 ]);
 export type PdfBlock = z.infer<typeof PdfBlock>;
+
+/** A piece of a PDF made from files that already exist: pages of a PDF, or one photo. */
+export const PdfPart = z.object({
+  attachmentId: z.uuid(),
+  pages: z.string().trim().max(120).optional().describe("Páginas a tomar, contando desde 1: «1-3,5», «2-» (de la 2 al final), «-2» (las dos primeras), «último». Todas si falta"),
+  without: z.string().trim().max(120).optional().describe("Páginas a sacar con la misma forma («1» saca la primera, «último» la última)"),
+  rotate: z.union([z.literal(90), z.literal(180), z.literal(270)]).optional().describe("Grados a girar las páginas en sentido horario"),
+});
+export type PdfPart = z.infer<typeof PdfPart>;
 export type GmailAccountLabel = z.infer<typeof GmailAccountLabel>;
 
 /**
@@ -518,6 +527,21 @@ export const toolInputs = {
     blocks: z.array(PdfBlock).min(1).max(400),
     /** The file name without extension; the title by default. */
     fileName: z.string().trim().min(1).max(80).optional(),
+    branded: z.boolean().optional().describe("Solo true si el dueño pide la marca de Jarvis (cabecera, pie y firma). Por defecto el PDF sale sin ninguna marca"),
+    showTitle: z.boolean().optional().describe("false si el dueño no quiere título, subtítulo ni fecha arriba: el PDF empieza directo con los bloques"),
+  },
+  pdf_edit: {
+    parts: z
+      .array(PdfPart)
+      .min(1)
+      .max(60)
+      .describe("Lo que va en el PDF nuevo, en orden: páginas de PDFs que ya están en el chat o fotos (una por página). Para unir, poné varios; para recortar, usá pages; para sacar páginas, usá without"),
+    fileName: z.string().trim().min(1).max(80).optional().describe("Nombre del archivo sin extensión"),
+  },
+  chat_files: {
+    attachmentId: z.uuid().optional().describe("Un archivo puntual: devuelve lo que tiene adentro (las fotos para que las mires y el texto de PDFs, Word, Excel)"),
+    limit: z.number().int().min(1).max(30).optional().describe("Cuántos archivos recientes listar; 10 por defecto"),
+    search: z.string().trim().max(80).optional().describe("Parte del nombre («DNI», «Escaneo»)"),
   },
   transfer_suggest: {
     /** What the owner asked for, as words to search on YouTube («crimen cerati en vivo»). */
@@ -704,6 +728,7 @@ export const untrustedContentTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "whatsapp_search",
   "whatsapp_get_messages",
   "whatsapp_get_file",
+  "chat_files",
   "whatsapp_study_result",
   "youtube_search",
   "task_result",
@@ -749,6 +774,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "whatsapp_get_file",
   "whatsapp_study",
   "pdf_create",
+  "pdf_edit",
   "png_edit",
   "tricount",
   "page_create",

@@ -192,6 +192,8 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   image_create: t("images", "Generando la imagen…", "Imagen encargada"),
   ai_video_create: t("videos", "Encargando el video con IA…", "Video con IA encargado"),
   pdf_create: t("transfers", "Armando el PDF…", "PDF listo"),
+  pdf_edit: t("transfers", "Armando el PDF con tus archivos…", "PDF listo"),
+  chat_files: t("transfers", "Mirando los archivos del chat…", "Archivos vistos"),
   arca_invoice_prepare: t("arca", "Preparando la factura…", "Vista previa lista"),
   arca_invoice_issue: t("arca", "Emitiendo la factura en ARCA…", "Factura procesada"),
   arca_invoice_get: t("arca", "Buscando la factura en ARCA…", "Factura consultada"),

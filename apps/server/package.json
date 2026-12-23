@@ -48,6 +48,7 @@
     "fastify": "5.12.9",
     "fflate": "0.8.4",
     "luxon": "3.7.2",
+    "pdf-lib": "1.17.1",
     "pdfmake": "0.3.16",
     "pino": "10.4.0",
     "playwright-core": "1.60.0",

@@ -65,6 +65,15 @@ export class AttachmentStore {
     return row ? { id: row.id, name: row.name, mediaType: row.media_type, size: row.size, createdAt: row.created_at } : undefined;
   }
 
+  /** The newest files in the chat, most recent first, optionally only those whose name has the words. */
+  recent(limit: number, search?: string): Attachment[] {
+    const like = search ? `%${search.replace(/[\\%_]/g, "\\$&")}%` : "%";
+    const rows = this.db
+      .prepare("SELECT id, name, media_type, size, created_at FROM attachments WHERE name LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ?")
+      .all(like, limit) as AttachmentRow[];
+    return rows.map((row) => ({ id: row.id, name: row.name, mediaType: row.media_type, size: row.size, createdAt: row.created_at }));
+  }
+
   read(id: string): { attachment: Attachment; data: Buffer } | undefined {
     const attachment = this.get(id);
     if (!attachment || !existsSync(this.path(id))) return undefined;

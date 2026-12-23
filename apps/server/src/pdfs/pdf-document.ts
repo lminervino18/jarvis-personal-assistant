@@ -46,6 +46,10 @@ export interface PdfInput {
   /** The date written under the title, already formatted for the owner. */
   date: string;
   images: ReadonlyMap<string, PdfImage>;
+  /** Puts Jarvis's name in the header and footer and his signature at the end; off unless the owner asks. */
+  branded?: boolean;
+  /** Writes the title, subtitle and date on top; on unless the owner asks for none. */
+  showTitle?: boolean;
 }
 
 /** JARVIS's core, small and in the document's accent, for the signature. */
@@ -131,47 +135,53 @@ function blockContent(block: PdfBlock, images: PdfInput["images"]): Content {
   }
 }
 
-/** The document: a white, simple page with the content in order and Jarvis's signature at the end. */
+function signature(input: PdfInput): Content {
+  return {
+    stack: [
+      rule([0, 18, 0, 14]),
+      {
+        columns: [
+          { svg: LOGO, width: 30 },
+          {
+            stack: [
+              { text: `Hecho por Jarvis, el asistente de ${input.ownerName}`, font: "Display", fontSize: 10, color: INK },
+              { text: input.date, fontSize: 8, color: MUTED, margin: [0, 2, 0, 0] },
+            ],
+            margin: [10, 4, 0, 0],
+          },
+        ],
+      },
+    ],
+    unbreakable: true,
+  };
+}
+
+function heading(input: PdfInput): Content[] {
+  return [
+    ...(input.branded ? [{ text: "J.A.R.V.I.S", font: "Display", fontSize: 8, color: ACCENT, characterSpacing: 2.5, margin: [0, 0, 0, 10] } as Content] : []),
+    { text: input.title, font: "Display", bold: true, fontSize: 26, lineHeight: 1.05, color: INK },
+    ...(input.subtitle ? [{ text: input.subtitle, fontSize: 12, color: MUTED, margin: [0, 6, 0, 0] as [number, number, number, number] }] : []),
+    { text: input.date, fontSize: 8.5, color: MUTED, margin: [0, 8, 0, 0] },
+    rule([0, 14, 0, 16]),
+  ];
+}
+
+/** The document: a white, simple page with the content in order; Jarvis's name and signature only when asked. */
 export function pdfDefinition(input: PdfInput): DocumentDefinition {
   return {
     pageSize: "A4",
     pageMargins: [48, 52, 48, 60],
-    info: { title: input.title, author: "Jarvis", creator: "J.A.R.V.I.S" },
+    info: { title: input.title, ...(input.branded ? { author: "Jarvis", creator: "J.A.R.V.I.S" } : {}) },
     defaultStyle: { font: "Inter", fontSize: 10.5, color: INK },
     pageBreakBefore: (current, following) => current.headlineLevel === 1 && following.length === 0,
     footer: (page, pages) => ({
       columns: [
-        { text: "J.A.R.V.I.S", font: "Display", fontSize: 7.5, color: MUTED, characterSpacing: 1.5 },
+        { text: input.branded ? "J.A.R.V.I.S" : "", font: "Display", fontSize: 7.5, color: MUTED, characterSpacing: 1.5 },
         { text: `${page} / ${pages}`, alignment: "right", fontSize: 7.5, color: MUTED },
       ],
       margin: [48, 24, 48, 0],
     }),
-    content: [
-      { text: "J.A.R.V.I.S", font: "Display", fontSize: 8, color: ACCENT, characterSpacing: 2.5, margin: [0, 0, 0, 10] },
-      { text: input.title, font: "Display", bold: true, fontSize: 26, lineHeight: 1.05, color: INK },
-      ...(input.subtitle ? [{ text: input.subtitle, fontSize: 12, color: MUTED, margin: [0, 6, 0, 0] as [number, number, number, number] }] : []),
-      { text: input.date, fontSize: 8.5, color: MUTED, margin: [0, 8, 0, 0] },
-      rule([0, 14, 0, 16]),
-      ...input.blocks.map((block) => blockContent(block, input.images)),
-      {
-        stack: [
-          rule([0, 18, 0, 14]),
-          {
-            columns: [
-              { svg: LOGO, width: 30 },
-              {
-                stack: [
-                  { text: `Hecho por Jarvis, el asistente de ${input.ownerName}`, font: "Display", fontSize: 10, color: INK },
-                  { text: input.date, fontSize: 8, color: MUTED, margin: [0, 2, 0, 0] },
-                ],
-                margin: [10, 4, 0, 0],
-              },
-            ],
-          },
-        ],
-        unbreakable: true,
-      },
-    ],
+    content: [...(input.showTitle === false ? [] : heading(input)), ...input.blocks.map((block) => blockContent(block, input.images)), ...(input.branded ? [signature(input)] : [])],
   };
 }
 
