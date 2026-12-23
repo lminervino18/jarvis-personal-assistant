@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { ElevenLabsEngine, elevenLabsQuota } from "./elevenlabs-tts.js";
 import { OpenAiCompatibleStt } from "./openai-stt.js";
-import { decodeWav, encodeWav, toBytes, toSamples } from "./pcm.js";
-import { PiperEngine } from "./piper-tts.js";
+import { decodeWav, toBytes, toSamples } from "./pcm.js";
 import { createVoiceServices } from "./providers.js";
 import { recoverRecordings } from "./recording-recovery.js";
 import { RecordingVault } from "./recording-vault.js";
@@ -297,30 +296,6 @@ describe("ElevenLabs voice check", () => {
   });
 });
 
-describe("PiperEngine", () => {
-  it("posts the sentence, strips the WAV header and slices the PCM", async () => {
-    const pcm = tone(22050, 0.35);
-    let captured: { url: string; init: RequestInit } | undefined;
-    const fetcher = (async (url: string, init: RequestInit) => {
-      captured = { url, init };
-      return new Response(encodeWav(pcm, 22050));
-    }) as unknown as typeof fetch;
-    const engine = new PiperEngine({ baseUrl: "http://piper:5000", fetch: fetcher });
-    const parts = await collect(engine.synthesize("Hola Loren.", { signal: idle.signal, previousText: undefined }));
-    expect(parts.length).toBeGreaterThan(1);
-    expect(Uint8Array.from(parts.flatMap((part) => [...part]))).toEqual(pcm);
-    const request = captured as { url: string; init: RequestInit };
-    expect(request.url).toBe("http://piper:5000/synthesize");
-    expect(JSON.parse(request.init.body as string)).toEqual({ text: "Hola Loren." });
-  });
-
-  it("refuses a voice whose rate differs from the configured one", async () => {
-    const fetcher = (async () => new Response(encodeWav(tone(16000, 0.1), 16000))) as unknown as typeof fetch;
-    const engine = new PiperEngine({ baseUrl: "http://piper:5000", fetch: fetcher });
-    await expect(collect(engine.synthesize("Hola.", { signal: idle.signal, previousText: undefined }))).rejects.toThrow("16000 Hz");
-  });
-});
-
 describe("createVoiceServices", () => {
   const options = { allowFixtures: true };
 
@@ -329,18 +304,11 @@ describe("createVoiceServices", () => {
     expect([stt.available(), tts.available(), warnings]).toEqual([false, false, []]);
   });
 
-  it("builds fixture, Groq, ElevenLabs and Piper providers from the environment", () => {
+  it("builds fixture, Groq, and ElevenLabs providers from the environment", () => {
     expect(createVoiceServices({ STT_PROVIDER: "fixture", TTS_PROVIDER: "fixture" }, options)).toMatchObject({ stt: { provider: "fixture" }, tts: { provider: "fixture" } });
     expect(createVoiceServices({ STT_PROVIDER: "groq", GROQ_API_KEY: "k" }, options).stt.provider).toBe("groq");
     expect(createVoiceServices({ STT_PROVIDER: "faster-whisper", FASTER_WHISPER_URL: "http://fw:8000/v1" }, options).stt.provider).toBe("faster-whisper");
     expect(createVoiceServices({ TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v" }, options).tts.provider).toBe("elevenlabs");
-    expect(createVoiceServices({ TTS_PROVIDER: "piper", PIPER_URL: "http://piper:5000" }, options).tts.provider).toBe("piper");
-  });
-
-  it("keeps Piper only as the voice of calls beside ElevenLabs", () => {
-    const both = createVoiceServices({ TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v", PIPER_URL: "http://piper:5000" }, options);
-    expect([both.tts.provider, both.callFallback?.provider]).toEqual(["elevenlabs", "piper"]);
-    expect(createVoiceServices({ TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "k", ELEVENLABS_VOICE_ID: "v" }, options).callFallback).toBeUndefined();
   });
 
   it("falls back to unavailable with a warning when settings are missing or fixtures are forbidden", () => {

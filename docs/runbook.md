@@ -5,7 +5,7 @@ All commands run on the server in `/opt/jarvis` as the deploy user. First deploy
 ## Daily facts
 
 - Logs: `docker compose logs -f --tail=100 server worker` (also `caddy`, `backup`, `whatsapp-bridge`). Docker keeps 5 files of 10 MB per container.
-- Status: `docker compose ps`. `server`, `backup`, `piper` and `whisper` have healthchecks; the worker and the bridge do not (see "Known gaps" in `docs/security.md`). Check the worker with its log line `reminders claimed` after a reminder, or ask the assistant for the integrations status.
+- Status: `docker compose ps`. `server`, `backup` and `whisper` have healthchecks; the worker and the bridge do not (see "Known gaps" in `docs/security.md`). Check the worker with its log line `reminders claimed` after a reminder, or ask the assistant for the integrations status.
 - The backup sidecar runs daily at `BACKUP_TIME`, and once when it starts if no successful run is recorded. It is healthy while the last success is under 36 hours old. With `BACKUP_PING_URL` set, a failed or missing run alerts you by the monitor.
 
 ## Connect accounts

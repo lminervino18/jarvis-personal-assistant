@@ -5,7 +5,6 @@ import { ElevenLabsEngine, elevenLabsQuota, isElevenLabsRate } from "./elevenlab
 import { FixtureSpeechEngine, FixtureStt } from "./fixture-providers.js";
 import type { RecordingSink } from "./recording-vault.js";
 import { OpenAiCompatibleStt, type OpenAiSttOptions } from "./openai-stt.js";
-import { PiperEngine } from "./piper-tts.js";
 import { unavailableStt, unavailableTts, type SpeechToTextService, type TextToSpeechService } from "./types.js";
 
 const VoiceEnvSchema = z.object({
@@ -16,13 +15,12 @@ const VoiceEnvSchema = z.object({
   GROQ_API_KEY: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(),
   FASTER_WHISPER_URL: z.string().optional(),
-  TTS_PROVIDER: z.enum(["none", "fixture", "elevenlabs", "piper"]).default("none"),
+  TTS_PROVIDER: z.enum(["none", "fixture", "elevenlabs"]).default("none"),
   ELEVENLABS_API_KEY: z.string().optional(),
   ELEVENLABS_VOICE_ID: z.string().optional(),
   ELEVENLABS_MODEL: z.string().optional(),
+  ELEVENLABS_BASE_URL: z.string().optional(),
   ELEVENLABS_SAMPLE_RATE: z.coerce.number().int().default(24000),
-  PIPER_URL: z.string().optional(),
-  PIPER_SAMPLE_RATE: z.coerce.number().int().default(22050),
   VOICE_ROBOTIC_INTENSITY: z.coerce.number().min(0).max(1).default(DEFAULT_ROBOTIC_INTENSITY),
   VOICE_DEV_FALLBACK: z.enum(["0", "1"]).default("0"),
 });
@@ -32,8 +30,6 @@ type VoiceEnv = z.infer<typeof VoiceEnvSchema>;
 export interface VoiceServices {
   stt: SpeechToTextService;
   tts: TextToSpeechService;
-  /** Speaks calls, and only calls, when `tts` has no credits; voice notes never use it. */
-  callFallback?: TextToSpeechService;
   /** Development only: with JARVIS's voice out, clients may speak with their own system voice, labeled as a test voice. */
   testVoice: boolean;
   warnings: string[];
@@ -55,15 +51,8 @@ export function createVoiceServices(env: NodeJS.ProcessEnv, options: VoiceServic
   const warnings: string[] = [];
   const stt = buildStt(parsed, options, warnings);
   const tts = buildTts(parsed, options, warnings);
-  const callFallback = buildCallFallback(parsed);
   const testVoice = buildTestVoice(parsed, options, warnings);
-  return { stt, tts, ...(callFallback ? { callFallback } : {}), testVoice, warnings };
-}
-
-function buildCallFallback(env: VoiceEnv): TextToSpeechService | undefined {
-  if (env.TTS_PROVIDER !== "elevenlabs" || !env.PIPER_URL) return undefined;
-  const engine = new PiperEngine({ baseUrl: env.PIPER_URL, sampleRate: env.PIPER_SAMPLE_RATE });
-  return new EngineTextToSpeech({ provider: "piper", engine, effectIntensity: env.VOICE_ROBOTIC_INTENSITY });
+  return { stt, tts, testVoice, warnings };
 }
 
 function buildTestVoice(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[]): boolean {
@@ -124,14 +113,11 @@ function buildTts(env: VoiceEnv, options: VoiceServiceOptions, warnings: string[
         model: env.ELEVENLABS_MODEL,
         sampleRate: env.ELEVENLABS_SAMPLE_RATE,
         languageCode: env.VOICE_LANGUAGE,
+        baseUrl: env.ELEVENLABS_BASE_URL,
+        socketUrl: env.ELEVENLABS_BASE_URL?.replace(/^http/, "ws"),
       });
       const acks = new AckLibrary(engine, options.ackDir, [env.ELEVENLABS_VOICE_ID, env.ELEVENLABS_MODEL ?? "default", env.VOICE_LANGUAGE, env.ELEVENLABS_SAMPLE_RATE].join(":"));
-      return new EngineTextToSpeech({ provider: "elevenlabs", engine, effectIntensity, acks, probe: elevenLabsQuota({ apiKey: env.ELEVENLABS_API_KEY }) });
-    }
-    case "piper": {
-      if (!env.PIPER_URL) return refuse("TTS_PROVIDER=piper needs PIPER_URL", warnings, unavailableTts);
-      const engine = new PiperEngine({ baseUrl: env.PIPER_URL, sampleRate: env.PIPER_SAMPLE_RATE });
-      return new EngineTextToSpeech({ provider: "piper", engine, effectIntensity });
+      return new EngineTextToSpeech({ provider: "elevenlabs", engine, effectIntensity, acks, probe: elevenLabsQuota({ apiKey: env.ELEVENLABS_API_KEY, baseUrl: env.ELEVENLABS_BASE_URL }) });
     }
   }
 }

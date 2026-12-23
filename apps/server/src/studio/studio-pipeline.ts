@@ -10,7 +10,6 @@ import { saveToTransfers, type TransferSink } from "../transfers/transfer-output
 import { formatDuration } from "../videos/video-paths.js";
 import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
-import { SpeechUnavailableError } from "../voice/types.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, feedbackFor, reviewVideo } from "./review.js";
@@ -19,7 +18,7 @@ import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type Plan
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
 import { assemble, checkStudioFile, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
-import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
+import type { StudioVoices, StudioNarration } from "./voice.js";
 
 export const STUDIO_LEASE_MS = 10 * 60_000;
 const RENDER_TIMEOUT_MS = 90 * 60_000;
@@ -317,13 +316,11 @@ export class StudioPipeline {
     const wanted = plan.audio.voice !== "none" && plan.scenes.some((scene) => scene.narration);
     const audio: SceneAudio[] = plan.scenes.map(() => ({ words: [] }));
     if (!wanted) return { plan, audio };
-    const chosen = this.deps.voices.choose(plan.audio.voice);
-    if (!chosen) {
+    const engine = this.deps.voices.choose(plan.audio.voice);
+    if (!engine) {
       notes.push("No hay una voz configurada en el servidor: el video salió sin narración.");
       return { plan: { ...plan, audio: { ...plan.audio, voice: "none" } }, audio };
     }
-    if (chosen.note) notes.push(chosen.note);
-    let engine: VoiceEngine = chosen.engine;
     const scenes: Scene[] = [];
     let characters = 0;
     let cached = 0;
@@ -336,11 +333,7 @@ export class StudioPipeline {
       try {
         narration = await engine.narrate(scene.narration.text);
       } catch (error) {
-        const fallback = error instanceof SpeechUnavailableError ? this.deps.voices.fallback() : undefined;
-        if (!fallback || fallback.id === engine.id) throw new StudioError(error instanceof Error ? error.message : "No pude grabar la voz.");
-        notes.push(`${error instanceof Error ? error.message : "ElevenLabs no está disponible"}: la narración se grabó con Piper (voz mexicana gratuita).`);
-        engine = fallback;
-        narration = await engine.narrate(scene.narration.text);
+        throw new StudioError(error instanceof Error ? error.message : "No pude grabar la voz.");
       }
       characters += narration.characters;
       if (narration.cached) cached += narration.characters;
@@ -360,7 +353,6 @@ export class StudioPipeline {
     }
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
-    if (audio.some((item) => item.narration?.alignment === "estimated")) notes.push("Los tiempos de cada palabra de los subtítulos se estimaron a partir del audio (la voz usada no los entrega).");
     return { plan: { ...plan, scenes }, audio };
   }
 
@@ -493,7 +485,7 @@ export class StudioPipeline {
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {
       const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));
-      checks.push({ name: "voz y subtítulos sincronizados", ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (${audio.find((item) => item.narration)?.narration?.alignment === "provider" ? "medidos por la voz" : "estimados del audio"})` });
+      checks.push({ name: "voz y subtítulos sincronizados", ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (medidos por la voz)` });
     }
     return checks;
   }

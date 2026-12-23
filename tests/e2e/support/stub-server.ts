@@ -32,33 +32,33 @@ export async function startStub(handler: Handler): Promise<StubServer> {
   };
 }
 
-/** A mono 16-bit WAV holding a quiet sine tone, standing in for a Piper sentence. */
-export function toneWav(durationMs: number, sampleRate = 22050): Buffer {
+/** Mono 16-bit PCM holding a quiet sine tone, standing in for a spoken sentence. */
+export function tonePcm(durationMs: number, sampleRate = 24000): Buffer {
   const samples = Math.round((durationMs * sampleRate) / 1000);
-  const wav = Buffer.alloc(44 + samples * 2);
-  wav.write("RIFF", 0);
-  wav.writeUInt32LE(36 + samples * 2, 4);
-  wav.write("WAVEfmt ", 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(sampleRate, 24);
-  wav.writeUInt32LE(sampleRate * 2, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write("data", 36);
-  wav.writeUInt32LE(samples * 2, 40);
-  for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(3000 * Math.sin((2 * Math.PI * 220 * i) / sampleRate)), 44 + i * 2);
-  return wav;
+  const pcm = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) pcm.writeInt16LE(Math.round(3000 * Math.sin((2 * Math.PI * 220 * i) / sampleRate)), i * 2);
+  return pcm;
 }
 
-export function slowPiper(delayMs: number): Handler {
+export function slowSpeech(delayMs: number): Handler {
   return (_request, response) => {
     setTimeout(() => {
-      response.writeHead(200, { "content-type": "audio/wav" });
-      response.end(toneWav(400));
+      response.writeHead(200, { "content-type": "application/octet-stream" });
+      response.end(tonePcm(400));
     }, delayMs);
   };
+}
+
+/** Stands in for ElevenLabs without its stream socket or subscription, so every sentence is one POST answered by `synthesis`. */
+export function elevenLabs(synthesis: Handler): Handler {
+  return (request, response, body) => {
+    if (request.method === "POST") return synthesis(request, response, body);
+    response.writeHead(404).end();
+  };
+}
+
+export function elevenLabsEnv(stub: StubServer): Record<string, string> {
+  return { TTS_PROVIDER: "elevenlabs", ELEVENLABS_API_KEY: "synthetic-key", ELEVENLABS_VOICE_ID: "synthetic-voice", ELEVENLABS_BASE_URL: stub.url };
 }
 
 export const failing: Handler = (_request, response) => {

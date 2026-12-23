@@ -119,16 +119,21 @@ function toStudio(row: StudioRow): Studio {
   return { id: row.id, title: row.title, ownerName: row.owner_name, currentVersion: row.current_version, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
+/** Parses a stored request or plan; rows saved while the Piper voice existed read as the natural voice. */
+function parseStored(json: string): unknown {
+  return JSON.parse(json, (key, value: unknown) => (key === "voice" && value === "piper" ? "natural" : value));
+}
+
 function toVersion(row: VersionRow): StudioVersion {
   return {
     studioId: row.studio_id,
     version: row.version,
-    request: StudioRequest.parse(JSON.parse(row.request_json)),
+    request: StudioRequest.parse(parseStored(row.request_json)),
     ...(row.instruction ? { instruction: row.instruction } : {}),
     ...(row.parent_version !== null ? { parentVersion: row.parent_version } : {}),
     ...(row.keep_json ? { keep: JSON.parse(row.keep_json) as string[] } : {}),
     review: row.review === 1,
-    ...(row.plan_json ? { plan: StudioPlan.parse(JSON.parse(row.plan_json)) } : {}),
+    ...(row.plan_json ? { plan: StudioPlan.parse(parseStored(row.plan_json)) } : {}),
     status: row.status,
     stage: row.stage,
     progress: row.progress,

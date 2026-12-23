@@ -16,7 +16,7 @@ Assumptions: 30 days per month, 8 s of owner speech and 12 s of reply per turn.
 | 30 | 900 | 120 | 180 | 162,000 |
 | 60 | 1,800 | 240 | 360 | 324,000 |
 
-180 characters per reply comes from `docs/voice.md`: Spanish speech from Piper ran at 15 characters per second, so 12 s is 180 characters. A second check with eight Spanish sample replies of about 28 words each (written for this document, synthetic) measured 153 to 162 characters, mean 157. The budget keeps 180 so it errs high.
+180 characters per reply comes from `docs/voice.md`: Spanish speech from the Piper voice used then ran at 15 characters per second, so 12 s is 180 characters. A second check with eight Spanish sample replies of about 28 words each (written for this document, synthetic) measured 153 to 162 characters, mean 157. The budget keeps 180 so it errs high.
 
 ## Claude (separate, not a per-query price)
 
@@ -83,7 +83,7 @@ Rates for the external providers (all USD, API pay-as-you-go):
 | cut.pro (AI videos) | Free 15 credits a month with watermark; Inicial $9.90 (100 credits), Plus $19.90 (1,000), Pro $29.90 (2,500); one credit about $0.018. A 4 s Veo 3.1 Lite video is 15 credits. | [cut.pro/es/pricing](https://cut.pro/es/pricing), quotes from the API on 2026-12-01 |
 | ElevenLabs plans | Free $0 (10,000 characters), Starter $6, Creator $22, Pro $99, Scale $299 per month | same. The page lists included characters (10,000 / 75,000 / 275,000 / 1,238,000 / 3,738,000) without labeling each row, so the plan mapping is inferred; the characters are for the newest model and other models may count differently. Plans are shown for reference. The totals use the per-character API rate. |
 | OpenAI `tts-1` | $15 per 1M characters | developers.openai.com pricing page above |
-| Piper, faster-whisper on the VPS | no usage fee | see "Voice on the VPS" |
+| faster-whisper on the VPS | no usage fee | see "Voice on the VPS" |
 
 Monthly voice cost by scenario (USD):
 
@@ -97,7 +97,7 @@ Groq bills a minimum of 10 s per request, and an 8 s utterance is billed as 10 s
 
 ### Voice on the VPS
 
-Piper (about 770 MB limit in compose) and faster-whisper `small` int8 (about 2 GB limit) run CPU-only with no per-use fee. They make the 2 vCPU / 4 GB machine tight once the server is counted, and STT latency on 2 vCPU is slow. Practical sizing for the `voice` profile is 4 vCPU / 8 GB: Hetzner CX33 EUR 8.99 + 0.50 IPv4, or Lightsail 8 GB at $44 (2 vCPU only, so a poor fit). Measured latencies for both sidecars are in `docs/voice.md`.
+faster-whisper `small` int8 (about 2 GB limit) runs CPU-only with no per-use fee. It makes the 2 vCPU / 4 GB machine tight once the server is counted, and STT latency on 2 vCPU is slow. Practical sizing for the `voice` profile is 4 vCPU / 8 GB: Hetzner CX33 EUR 8.99 + 0.50 IPv4, or Lightsail 8 GB at $44 (2 vCPU only, so a poor fit). Measured latencies are in `docs/voice.md`.
 
 ## Other services
 

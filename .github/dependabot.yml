@@ -17,7 +17,7 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directories: [/, /infra/backup, /infra/voice/piper, /infra/voice/faster-whisper]
+    directories: [/, /infra/backup, /infra/voice/faster-whisper]
     schedule:
       interval: weekly
     ignore:

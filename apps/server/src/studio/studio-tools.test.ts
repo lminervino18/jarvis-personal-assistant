@@ -79,6 +79,14 @@ describe("studio tools", () => {
     expect((await studioStatus.execute(ctx, { studioId: created.studioId, includePlan: true })).ok).toBe(true);
   });
 
+  it("reads a version saved with the removed Piper voice as the natural voice", () => {
+    const { ctx, store } = setup();
+    const { studioId } = store.create({ request: request("un reel narrado"), plan: logoPlan(), review: false }, "Reel", "Loren", NOW);
+    ctx.services.db.prepare("UPDATE studio_versions SET request_json = json_set(request_json, '$.voice', 'piper'), plan_json = json_set(plan_json, '$.audio.voice', 'piper') WHERE studio_id = ?").run(studioId);
+    const version = store.version(studioId)!;
+    expect([version.request.voice, version.plan?.audio.voice]).toEqual(["natural", "natural"]);
+  });
+
   it("keeps the brand and merges what is set later", async () => {
     const { ctx } = setup();
     await studioBrand.execute(ctx, { action: "set", brand: { name: "Lorenzo+Juan", facts: ["Estudio de dos"], palette: { accent: "#ff7a3d" } } });

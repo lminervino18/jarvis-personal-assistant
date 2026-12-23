@@ -1004,7 +1004,6 @@ const app = await buildApp({
       : undefined,
   stt: voice.stt,
   tts: voice.tts,
-  ...(voice.callFallback ? { callFallbackTts: voice.callFallback } : {}),
   pushPublicKey: vapid?.publicKey ?? null,
   onPushSubscribe: async (subscription, userAgent) => pushSubscriptions.save(subscription, userAgent),
   onDeviceRegister: (device) => apnsDevices.save(device),

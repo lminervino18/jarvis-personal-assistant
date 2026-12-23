@@ -47,9 +47,9 @@ describe("studio plan", () => {
   });
 
   it("applies the owner's explicit choices", () => {
-    const p = applyRequest(plan(), { request: "x", format: "horizontal", voice: "piper", captions: true, music: "pulse", reviewFirst: false, attachmentIds: [], useBrand: true });
+    const p = applyRequest(plan(), { request: "x", format: "horizontal", voice: "jarvis", captions: true, music: "pulse", reviewFirst: false, attachmentIds: [], useBrand: true });
     expect(p.format).toBe("horizontal");
-    expect(p.audio.voice).toBe("piper");
+    expect(p.audio.voice).toBe("jarvis");
     expect(p.audio.music.kind).toBe("pulse");
     expect(p.captions.enabled).toBe(true);
   });

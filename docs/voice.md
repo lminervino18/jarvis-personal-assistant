@@ -19,7 +19,7 @@ Code lives in `apps/server/src/voice/`:
 | `voice-health.ts` | Whether the voice can speak: the last refusal only the owner can fix plus the provider's own check, cached |
 | `pcm.ts` | WAV encode/decode, exact streaming linear resampler, sample aligner |
 | `robotic-effect.ts` | The character effect, applied once on the server |
-| `openai-stt.ts`, `elevenlabs-tts.ts`, `piper-tts.ts`, `fixture-providers.ts` | Providers |
+| `openai-stt.ts`, `elevenlabs-tts.ts`, `fixture-providers.ts` | Providers |
 | `providers.ts` | Environment-driven selection; anything unconfigured stays `unavailableStt` / `unavailableTts` and the app is text-only |
 
 ### Conversation flow
@@ -40,15 +40,15 @@ Only assistant text deltas reach the speaker. Tool payloads, JSON and reasoning 
 | `STT_PROVIDER` | `none` (default), `groq`, `openai`, `faster-whisper`, `fixture` (refused in production) |
 | `STT_MODEL`, `STT_BASE_URL`, `VOICE_LANGUAGE` | Model override (defaults: Groq `whisper-large-v3-turbo`, OpenAI `gpt-4o-mini-transcribe`), endpoint override, language (`es`) |
 | `GROQ_API_KEY`, `OPENAI_API_KEY`, `FASTER_WHISPER_URL` | Credentials and sidecar URL for the chosen STT provider |
-| `TTS_PROVIDER` | `none` (default), `elevenlabs`, `piper`, `fixture` (refused in production) |
+| `TTS_PROVIDER` | `none` (default), `elevenlabs`, `fixture` (refused in production) |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_MODEL`, `ELEVENLABS_SAMPLE_RATE` | ElevenLabs (defaults: `eleven_flash_v2_5`, 24000 Hz PCM) |
-| `PIPER_URL`, `PIPER_SAMPLE_RATE` | Piper sidecar (default rate 22050) |
+| `ELEVENLABS_BASE_URL` | Endpoint override (the socket uses the same origin over `ws`); the end-to-end tests point it at a local stub |
 | `VOICE_ROBOTIC_INTENSITY` | 0 to 1, default 0.15 |
 | `VOICE_DEV_FALLBACK` | `1` lets a call go on with the device's own voice, shown as «voz de prueba», when JARVIS's voice is out. Development only: production refuses it with a warning |
 
 A provider that is selected but misses a setting does not stop the server: it logs a warning and the channel stays unavailable.
 
-When ElevenLabs runs out of credits (`quota_exceeded`, by request or over the stream socket) or rejects the key, the engine throws `SpeechUnavailableError` with «ElevenLabs se quedó sin créditos» or «ElevenLabs rechazó la clave de la API». A WhatsApp voice note fails with the same reason and no retry. The owner decided on 2026-12-14 to add credits when it happens rather than pay for a second provider. On 2026-12-20 he decided that only a call goes on in another voice: Piper (`es_MX-ald-medium`, Mexican, about 0.2 s to first audio, generic and not JARVIS's own voice), which runs as the `piper` service and is reached through `PIPER_URL` next to `TTS_PROVIDER=elevenlabs`. `voice.check` then answers that the voice is available and the server speaks that call with Piper, also when the credits run out in the middle of a call (that reply stays written, the next ones are spoken). Outside a call JARVIS does not speak without credits, and WhatsApp voice notes only exist with ElevenLabs credits: they fail with the same reason and no retry.
+When ElevenLabs runs out of credits (`quota_exceeded`, by request or over the stream socket) or rejects the key, the engine throws `SpeechUnavailableError` with «ElevenLabs se quedó sin créditos» or «ElevenLabs rechazó la clave de la API». A WhatsApp voice note fails with the same reason and no retry. The owner decided on 2026-12-14 to add credits when it happens rather than pay for a second provider. From 2026-12-20 to 2026-12-23 a call went on in a local Piper voice; on 2026-12-23 he removed it. ElevenLabs is the only voice: without credits JARVIS does not speak anywhere and answers in text.
 
 A call asks first (`voice.check`). When the voice cannot speak, the call does not start and the app says why, for instance «No puedo empezar la llamada: ElevenLabs se quedó sin créditos. El chat por escrito sigue funcionando.». The server knows from the last refusal and from ElevenLabs' subscription endpoint (characters left), checked at most once a minute. When the voice is lost in the middle of a call, the phone hears it at once (`voice.status`), the call ends and the reason stays on screen. The iPhone app leaves it as a notification when it is in the background. Details in `docs/voice-call.md`, «Whether the voice can speak».
 
@@ -56,7 +56,7 @@ A call asks first (`voice.check`). When the voice cannot speak, the call does no
 
 `RoboticEffect` mixes a 2.2 ms feed-forward comb with a faint 80 Hz ring modulation and normalizes the level (tested on noise: level stays within 15%). It is applied once, in the speaker, after resampling; when intensity is above zero the server announces `processed: true` in `audio.begin` so clients never add their own processing. Intensity 0 returns the samples untouched and reports `processed: false`.
 
-Defaults: 0.15 for natural voices (Piper, ElevenLabs stock voices). Set `VOICE_ROBOTIC_INTENSITY=0` for a cloned voice built from the film audio, which is already processed in the mix; stacking a second effect makes it metallic and hurts intelligibility.
+Defaults: 0.15 for natural voices (ElevenLabs stock voices). Set `VOICE_ROBOTIC_INTENSITY=0` for a cloned voice built from the film audio, which is already processed in the mix; stacking a second effect makes it metallic and hurts intelligibility.
 
 ## Providers
 
@@ -83,13 +83,12 @@ Implemented now: `OpenAiCompatibleStt` (Groq, OpenAI, the sidecar). It uploads t
 | OpenAI `gpt-4o-mini-tts` | Streams audio | $12 per 1M audio output tokens; no per-minute figure on the page, so the cost table uses a $0.015 per minute figure I recall from the model launch; it was not retrieved today and is only an estimate | [pricing](https://developers.openai.com/api/docs/pricing) |
 | OpenAI `tts-1` | Streams audio | $15 per 1M characters | same |
 | Deepgram Aura-2 | Streams audio | $0.03 per 1,000 characters | [deepgram.com/pricing](https://deepgram.com/pricing) |
-| Piper sidecar (this repo) | Whole WAV per sentence, then sliced | VPS time only | `infra/voice/piper` |
 
 ElevenLabs runs over its `stream-input` WebSocket since 2026-11-23: one socket per reply, opened before the first sentence exists, one flushed message per sentence (`docs/voice-call.md`, «Speech synthesis»). If the socket fails before any audio, the reply goes on with one HTTP request per sentence over a pooled keep-alive connection, with `previous_text` for continuity. `language_code=es` is sent (Flash accepts it, Multilingual v2 would not).
 
 ## Latency
 
-Measured on this development machine (Intel i7-1165G7, 8 threads, Docker CPU, no GPU), with the sidecars from `infra/voice` and `apps/server/scripts/voice-bench.ts`. Nothing here includes network, Claude or the browser.
+Measured on this development machine (Intel i7-1165G7, 8 threads, Docker CPU, no GPU), with the sidecars from `infra/voice` and `apps/server/scripts/voice-bench.ts`. The Piper sidecar measured here was removed on 2026-12-23; its figures stay as a record. Nothing here includes network, Claude or the browser.
 
 | Measurement | Result | Kind |
 | --- | --- | --- |
@@ -113,7 +112,7 @@ Quality finding from the same run: `small` int8 misheard a clean Piper sentence 
 
 ```bash
 pnpm --filter @jarvis/server bench:voice --runs 9
-TTS_PROVIDER=piper PIPER_URL=http://127.0.0.1:5000 pnpm --filter @jarvis/server bench:voice --db data/jarvis.db
+pnpm --filter @jarvis/server bench:voice --db data/jarvis.db
 ```
 
 ## Monthly cost
@@ -139,15 +138,13 @@ Assumptions: 30 days, 8 s of owner speech and 12 s of reply per turn. Spanish sp
 | TTS Deepgram Aura-2 | 1.62 | 4.86 | 9.72 |
 | TTS OpenAI tts-1 | 0.81 | 2.43 | 4.86 |
 | TTS OpenAI gpt-4o-mini-tts (estimate) | 0.90 | 2.70 | 5.40 |
-| TTS Piper sidecar | 0 | 0 | 0 |
 
 ElevenLabs also sells monthly plans (Starter $6, Creator $22, Pro $99) with included usage; the pricing page does not map allowances to plans clearly enough to model, and instant cloning needs a paid plan. Treat the per-character API rate as an upper bound for light use and re-check the plan allowance when subscribing.
 
 ## Recommendation
 
 - STT: Groq `whisper-large-v3-turbo`. About $0.03 to $0.20 per month, Whisper-class Spanish accuracy, simple file upload that matches the end-of-turn VAD design. Keep the faster-whisper sidecar only as an offline fallback; on a CPU VPS it is either wrong (`small`) or slower than real time (`large-v3-turbo`). Real latency pending the owner's key.
-- TTS now: Piper with the temporary voice below, zero marginal cost and 0.2 s to first audio measured locally.
-- TTS for quality or a clone: ElevenLabs Flash v2.5 with an Instant Voice Clone, about $2 to $13 per month at the character rates above plus a paid plan.
+- TTS: ElevenLabs Flash v2.5 with an Instant Voice Clone, about $2 to $13 per month at the character rates above plus a paid plan. It is the only voice since 2026-12-23.
 
 ## Authorized voice (private use)
 
@@ -163,7 +160,7 @@ The owner chose the Latin American Spanish dub. The film's Latin American dub is
 | --- | --- | --- |
 | ElevenLabs Instant Voice Cloning | 1 to 2 minutes of good audio (each file at least 5 s, at least 10 s in total), no training, served by the same streaming endpoint and voice id | Fastest path. Quality depends on how clean the reference is; film audio with music and effects needs the source-separated and speaker-filtered segments from the dataset tooling. A paid plan is required; the docs I read do not name the tier. Voice id goes in `ELEVENLABS_VOICE_ID`. |
 | ElevenLabs Professional Voice Cloning | 30 to 180 minutes, Creator plan or above | Does not fit. The docs say a professional clone can only be made of your own voice and requires a verification step by the voice owner ([voice cloning docs](https://elevenlabs.io/docs/creative-platform/voices/voice-cloning)). The owner is not the actor, so that verification cannot be passed honestly and must never be faked or worked around. Only the actor could create and verify one and share it. |
-| Piper fine-tune (one-off GPU job) | CSV of `wav|text` pairs, a medium-quality checkpoint such as `es_MX-ald-medium`, `python -m piper.train fit --ckpt_path ...`, then `export_onnx` ([TRAINING.md](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md)) | Cheap and fully private, runs on the existing CPU sidecar afterwards. The training guide gives neither a dataset size nor a duration. Estimate (mine, not the vendor's): 12 to 24 hours on one RTX 4090, which is $4 to $8 on RunPod community cloud ($0.34 per hour) or $11 to $21 on secure cloud ($0.89 per hour) ([runpod.io/pricing](https://www.runpod.io/pricing)); budget $25 including a failed first attempt. The result is a single-speaker voice with Piper's quality ceiling (flat prosody) and it only reproduces the clean segments it saw. |
+| Piper fine-tune (one-off GPU job) | CSV of `wav|text` pairs, a medium-quality checkpoint such as `es_MX-ald-medium`, `python -m piper.train fit --ckpt_path ...`, then `export_onnx` ([TRAINING.md](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md)) | Cheap and fully private, but it would need a CPU sidecar again (the Piper one was removed on 2026-12-23). The training guide gives neither a dataset size nor a duration. Estimate (mine, not the vendor's): 12 to 24 hours on one RTX 4090, which is $4 to $8 on RunPod community cloud ($0.34 per hour) or $11 to $21 on secure cloud ($0.89 per hour) ([runpod.io/pricing](https://www.runpod.io/pricing)); budget $25 including a failed first attempt. The result is a single-speaker voice with Piper's quality ceiling (flat prosody) and it only reproduces the clean segments it saw. |
 | XTTS-v2 | Zero-shot cloning from a few seconds of audio | Weights under the Coqui Public Model License, which restricts commercial use ([license](https://coqui.ai/cpml)); private personal use is the only safe reading. The Python package `coqui-tts` is MPL-2.0. |
 | F5-TTS | Zero-shot cloning; a Spanish fine-tune exists | Code is MIT (`f5-tts` 1.1.22), but the base weights and the `F5-Spanish` weights are CC-BY-NC-4.0, so private non-commercial use only. |
 | Chatterbox multilingual | Zero-shot cloning, 23 languages including Spanish | MIT code and weights (`chatterbox-tts` 0.1.7); outputs carry Resemble's imperceptible watermark. Needs a GPU for comfortable latency. |
@@ -177,17 +174,6 @@ Film dialogue for J.A.R.V.I.S. already carries filtering and reverb. A model clo
 ### Dataset tooling
 
 See `voice/README.md` for the procedure, the evaluation protocol and the results of the run on the owner's private clips (counts and durations only).
-
-## Temporary original voice
-
-**This is a temporary stand-in, not the clone.** It is an original synthetic voice that does not imitate any actor: Piper `es_MX-ald-medium` (Mexican Spanish, male, dataset under the Unlicense) with `VOICE_ROBOTIC_INTENSITY=0.15`. Use it until a cloned voice is approved.
-
-```bash
-docker build -t jarvis-piper infra/voice/piper && docker run -d -p 127.0.0.1:5000:5000 jarvis-piper
-TTS_PROVIDER=piper PIPER_URL=http://127.0.0.1:5000 PIPER_SAMPLE_RATE=22050 VOICE_ROBOTIC_INTENSITY=0.15
-```
-
-Licenses of the engine and the voice are recorded in `infra/voice/README.md`.
 
 ## End-to-end voice turn with real services (2026-10-25)
 

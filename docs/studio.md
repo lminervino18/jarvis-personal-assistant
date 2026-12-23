@@ -6,7 +6,7 @@ Genera y edita videos a partir de un pedido en lenguaje natural. Vive en `apps/s
 
 1. `studio_create` guarda el pedido (formato, duración, voz, subtítulos, música, adjuntos). El worker lo toma y un modelo escribe un **plan JSON declarativo** (guion + línea de tiempo: escenas, capas, cámara, transiciones, texto, narración, audio). El modelo nunca escribe código: usa un vocabulario cerrado, así lo que se ejecuta está aislado por construcción (sin secretos, sin archivos, con límites de tiempo y recursos del contenedor).
 2. El plan se valida antes de renderizar (`planIssues`: tamaños legibles en celular, contraste, bordes, narración que no entra, adjuntos que existen). Con `reviewFirst` el video queda en borrador hasta `studio_approve`.
-3. Voz: ElevenLabs (tiempos exactos de palabra) y, sin créditos, Piper (tiempos estimados del audio). Si una escena queda corta para su narración se alarga y se avisa.
+3. Voz: ElevenLabs (tiempos exactos de palabra), natural o con el efecto de JARVIS. Sin ElevenLabs configurado el video sale sin narración y se avisa; si falla en medio de un video (por ejemplo sin créditos), esa versión falla con el motivo. Si una escena queda corta para su narración se alarga y se avisa.
 4. Cada escena se renderiza sola a un MP4 mudo. Su clave es un hash de la escena, el formato, la paleta, las fuentes, los subtítulos y los archivos usados: la misma clave se reutiliza. Por eso un cambio («cambiá el cierre») solo vuelve a renderizar lo que cambió y el inicio queda idéntico (se verifica cuadro por cuadro).
 5. Se concatena, se mezcla el sonido (voz, música y efectos sintetizados por código, con ducking y limitador) y se exporta MP4 H.264 + AAC con `faststart`. Control de calidad: compatibilidad iPhone, resolución, fluidez, duración, cuadros negros, saturación, sonido y legibilidad.
 6. Se guarda en Creaciones (transferencias), se avisa en el chat y aparece en Proyectos. Cada cambio es una versión nueva; las anteriores se conservan.
@@ -39,7 +39,7 @@ Pendiente: material real de canchas y negocios (bancos de imágenes con licencia
 
 `studio_samples` (o `pnpm --filter @jarvis/server studio:samples`) genera las cuatro con material propio y sin costo: Lorenzo+Juan vertical 12 s, eclipse horizontal 30 s con voz, auriculares 3D vertical 10 s y la edición «Próximamente» de la primera.
 
-Medido en un sandbox de 2 núcleos (no en el VPS), voz Piper:
+Medido en un sandbox de 2 núcleos (no en el VPS), con la voz Piper que se quitó el 2026-12-23 (por eso el costo 0):
 
 | Prueba | Duración | Render | Total | Tamaño | Costo |
 |---|---|---|---|---|---|
@@ -52,7 +52,7 @@ El 3D es lento (unos 4,6 s por cuadro). Con ElevenLabs el costo estimado (no med
 
 ## Límites
 
-Estado: tested with fixtures. El planificador no se probó con un modelo real; las pruebas usan planes escritos a mano. Sin ElevenLabs la voz es Piper.
+Estado: tested with fixtures. El planificador no se probó con un modelo real; las pruebas usan planes escritos a mano. Sin ElevenLabs no hay narración.
 
 ## Videos for Ovante's Marketing (2026-12-22)
 

@@ -1,6 +1,6 @@
 # Deploy
 
-One small Linux VPS runs everything with Docker Compose: the server (API, WebSocket, web app), the reminders worker, Caddy (HTTPS), a backup sidecar, and optionally the WhatsApp bridge and the local voice sidecars. Nothing is deployed from this repository by automation: the owner approves the spending and runs these steps. What a first month costs is in `docs/costs.md`.
+One small Linux VPS runs everything with Docker Compose: the server (API, WebSocket, web app), the reminders worker, Caddy (HTTPS), a backup sidecar, and optionally the WhatsApp bridge and the local speech-to-text sidecar. Nothing is deployed from this repository by automation: the owner approves the spending and runs these steps. What a first month costs is in `docs/costs.md`.
 
 ## What runs
 
@@ -11,7 +11,6 @@ One small Linux VPS runs everything with Docker Compose: the server (API, WebSoc
 | `caddy` | `caddy:2.11.7-alpine` (pinned by digest) | 80, 443 tcp, 443 udp | always |
 | `backup` | `jarvis-backup:<tag>` (`infra/backup`) | none | always |
 | `whatsapp-bridge` | same image, `node dist/whatsapp-bridge.js` | none | `whatsapp` |
-| `piper` | `jarvis-piper:<tag>` (`infra/voice/piper`), not built by CI: `docker compose up` builds it on the server when the tag has no image yet (a small image, its layers stay cached) | none, private network without internet | always |
 | `whisper` | `infra/voice/faster-whisper` | none, private network without internet | `voice` |
 | `agent-runner` | `jarvis-agent-runner:<tag>` (`Dockerfile` target `agent-runner`: adds git, bubblewrap, socat) | none, own network `agents` | `agents` |
 
@@ -127,11 +126,11 @@ infra/scripts/deploy.sh "$(git rev-parse --short HEAD)"
 The script pulls the images CI built and checked for that commit (`ghcr.io/<owner>/<name>:<commit>`, see "Images from CI" below) and names them `jarvis:<tag>`, `jarvis-backup:<tag>` and so on. When they are missing (CI still running, or the host not logged in to the registry) it builds them on the server instead. Before switching it waits while any Construir session is in the middle of a turn (`build_sessions` in `work.db`; the single `build_state` row before work migration 011), because the switch restarts the agent runner; after `JARVIS_BUILD_WAIT_MINUTES` (30 by default, under the publisher's 45-minute deploy limit) it goes ahead and Construir resumes the turn on restart. It then waits while JARVIS is still answering in the chat (a turn in `jarvis.db` with no end, started after the running server), because a chat turn cut by the restart is never answered; after `JARVIS_CHAT_WAIT_SECONDS` (300 by default) it goes ahead. It records the tag and the previous one in `/opt/jarvis/.env`, and runs `docker compose up -d --wait`. When a previous deployment exists it first runs a backup (`backup.sh`) and refuses to continue if that fails. Optional profiles:
 
 ```bash
-echo 'COMPOSE_PROFILES=voice' >> .env        # local Piper and faster-whisper (needs 4 vCPU / 8 GB)
+echo 'COMPOSE_PROFILES=voice' >> .env        # local faster-whisper (needs 4 vCPU / 8 GB)
 echo 'COMPOSE_PROFILES=whatsapp' >> .env    # comma-separate to enable both
 ```
 
-Local voice also needs `STT_PROVIDER=faster-whisper`, `FASTER_WHISPER_URL=http://whisper:8000/v1`, `TTS_PROVIDER=piper`, `PIPER_URL=http://piper:5000` in `jarvis.env`. The WhatsApp bridge is a single container sharing `/data` with the server and holds a lock file there; never scale it. It stays idle unless `WHATSAPP_ENABLED=true`.
+Local speech-to-text also needs `STT_PROVIDER=faster-whisper`, `FASTER_WHISPER_URL=http://whisper:8000/v1` in `jarvis.env`. The WhatsApp bridge is a single container sharing `/data` with the server and holds a lock file there; never scale it. It stays idle unless `WHATSAPP_ENABLED=true`.
 
 ### Images from CI
 

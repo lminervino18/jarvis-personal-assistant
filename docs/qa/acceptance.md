@@ -33,7 +33,7 @@ Status vocabulary (from `CLAUDE.md`): implemented, tested with fixtures, validat
 
 `tests/e2e` is a pnpm workspace package (`@jarvis/e2e`) wired into `pnpm test`. Its vitest global setup rebuilds the server with esbuild, so it works before `pnpm build` runs. Each test file starts its own stack in a temp directory: random port, `NODE_ENV=test`, `RUNTIME=scripted`, `STT_PROVIDER=fixture`, `TTS_PROVIDER=fixture`, a synthetic scrypt hash with the production parameters, a throwaway `HOME`, and a clean environment (no inherited tokens). Message validation uses the shared contract: every JSON message the server sends is parsed with `ServerMessage`.
 
-Where the fixture TTS cannot do the job, the stack uses a real provider configuration pointing at a local stub: `TTS_PROVIDER=piper` with a stub that answers slowly (deterministic mid-speech interruption) or with 503 (provider failure), and `STT_PROVIDER=faster-whisper` with a stub that answers 500. The fixture providers themselves have no failure switch reachable from the environment.
+Where the fixture TTS cannot do the job, the stack uses a real provider configuration pointing at a local stub: `TTS_PROVIDER=elevenlabs` with `ELEVENLABS_BASE_URL` (Piper until 2026-12-23) set to a stub that answers slowly (deterministic mid-speech interruption) or with 503 (provider failure), and `STT_PROVIDER=faster-whisper` with a stub that answers 500. The fixture providers themselves have no failure switch reachable from the environment.
 
 Run: `pnpm --filter @jarvis/e2e test` (26 tests, about 12 s). Repeated full `pnpm test` runs and three concurrent runs of the e2e package passed without a flake.
 
@@ -107,7 +107,7 @@ Run: `pnpm --filter @jarvis/e2e test` (26 tests, about 12 s). Repeated full `pnp
 
 ### 10. Interruption without old audio or duplicate writes
 
-- `tests/e2e/interruption.test.ts` (TTS through a slow Piper-protocol stub so cancellation lands mid-speech):
+- `tests/e2e/interruption.test.ts` (TTS through a slow stub of the ElevenLabs HTTP endpoint so cancellation lands mid-speech):
   - "stops synthesis and audio after turn.cancel and writes the turn exactly once": `audio.end` reason `cancelled`, `turn.end` cancelled, no synthesis request after the cancel, no frame after `audio.end`, less than half the audio of an uninterrupted run, exactly one user and one assistant message, one turns row.
   - "drops the old audio when the owner speaks again over it": the superseded turn ends `cancelled`, its `audio.end` precedes the next turn's `audio.begin`, no old frame after it, both turns written once.
 - `apps/server/src/voice/voice-websocket.test.ts`: "stops speaking right away when the owner interrupts". `apps/server/src/app.test.ts`: "cancels a running turn, keeps the partial text and lets a new turn supersede an old one". `apps/web/src/audio/voice-loop.test.ts`: "cancel drops the utterance without reporting an end". `tools/device-sim/src/simulator.test.ts`: "discards the reply and drops late frames of a cancelled turn".

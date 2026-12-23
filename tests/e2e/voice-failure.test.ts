@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Stack } from "./support/stack.js";
-import { failing, startStub, type StubServer } from "./support/stub-server.js";
+import { elevenLabs, elevenLabsEnv, failing, startStub, type StubServer } from "./support/stub-server.js";
 
 const OUTPUT = { encoding: "pcm_s16le", sampleRate: 22050, channels: 1 } as const;
 
@@ -22,15 +22,15 @@ describe("voice providers failing on the real server", () => {
     return { stack, client, conversationId: ready.conversationId, ready };
   }
 
-  async function failingProvider(): Promise<StubServer> {
-    const stub = await startStub(failing);
+  async function failingProvider(handler = failing): Promise<StubServer> {
+    const stub = await startStub(handler);
     stubs.push(stub);
     return stub;
   }
 
   it("keeps the written answer when text-to-speech breaks", async () => {
-    const piper = await failingProvider();
-    const { stack, client, conversationId } = await start({ TTS_PROVIDER: "piper", PIPER_URL: piper.url });
+    const speech = await failingProvider(elevenLabs(failing));
+    const { stack, client, conversationId } = await start(elevenLabsEnv(speech));
     const turnId = crypto.randomUUID();
     client.sendText(conversationId, turnId, "Decime la hora.", "voice");
 
@@ -41,7 +41,7 @@ describe("voice providers failing on the real server", () => {
     expect(error.message).toContain("quedó por escrito");
     expect(client.of("audio.begin")).toHaveLength(0);
     expect(client.audioBytes(turnId)).toBe(0);
-    expect(piper.requests.length).toBeGreaterThan(0);
+    expect(speech.requests.some((request) => request.startsWith("POST"))).toBe(true);
 
     const messages = stack.rows<{ role: string; content: string }>("SELECT role, content FROM messages WHERE turn_id = ? ORDER BY rid", turnId);
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);

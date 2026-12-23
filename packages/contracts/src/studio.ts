@@ -255,7 +255,7 @@ export type StudioStyle = z.infer<typeof StudioStyle>;
 export const MusicKind = z.enum(["none", "pulse", "ambient", "tension", "bright", "minimal"]);
 export type MusicKind = z.infer<typeof MusicKind>;
 
-export const StudioVoice = z.enum(["natural", "jarvis", "piper", "none"]);
+export const StudioVoice = z.enum(["natural", "jarvis", "none"]);
 export type StudioVoice = z.infer<typeof StudioVoice>;
 
 export const CaptionStyle = z.enum(["bold", "clean", "karaoke"]);

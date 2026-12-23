@@ -37,7 +37,7 @@ Es una sola conversación, un solo backend y un solo box. El diseño técnico es
 | Fase 3: Instagram con la API oficial (y la cuenta de Meta for Developers) | Se posterga | Igual que arriba. |
 | Firmware ATOM Echo | Se reemplaza | El terminal de voz es la ReSpeaker XVF3800 en la carcasa ARC (rama `feat/arc-enclosure`). El firmware nuevo espera al hardware. |
 | Terminal de voz ReSpeaker + carcasa ARC | Se posterga | Se integra sobre este mismo backend. No es requisito para probar. |
-| Perfil de voz local (Whisper/Piper) en el box | Se posterga | Con agentes en el mismo box pediría la clase de 8 GB. |
+| Perfil de voz local (Whisper) en el box | Se posterga | Con agentes en el mismo box pediría la clase de 8 GB. |
 | Conector con la app de la empresa | Se posterga | No se inventa una API. Queda la interfaz `source`/`external_ref`, idempotente. |
 | Se elimina | Nada del código | Se descartaron alternativas: un LLM orquestador intermedio, una sesión eterna, la API key con los créditos de Max (decisión tuya: nada de API), OpenRouter, Managed Agents (por ahora) y MCPs de terceros para los agentes. |
 

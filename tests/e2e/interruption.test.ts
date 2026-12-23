@@ -1,15 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Stack } from "./support/stack.js";
-import { slowPiper, startStub, type StubServer } from "./support/stub-server.js";
+import { elevenLabs, elevenLabsEnv, slowSpeech, startStub, type StubServer } from "./support/stub-server.js";
 import type { E2eClient } from "./support/ws-client.js";
 
-const OUTPUT = { encoding: "pcm_s16le", sampleRate: 22050, channels: 1 } as const;
+const OUTPUT = { encoding: "pcm_s16le", sampleRate: 24000, channels: 1 } as const;
 const SENTENCES = 12;
-const LONG_ANSWER = Array.from({ length: SENTENCES }, (_, i) => `Esta es la frase de prueba número ${i + 1}.`).join(" ");
+const MARK = "frase de prueba";
+const LONG_ANSWER = Array.from({ length: SENTENCES }, (_, i) => `Esta es la ${MARK} número ${i + 1}.`).join(" ");
 const pause = (ms: number) => new Promise((resolveTick) => setTimeout(resolveTick, ms));
 
 describe("interrupting a spoken reply on the real server", () => {
-  let piper: StubServer;
+  let speech: StubServer;
+  const spoken: string[] = [];
   let stack: Stack;
   let client: E2eClient;
   let conversationId: string;
@@ -18,7 +20,7 @@ describe("interrupting a spoken reply on the real server", () => {
   const writes = (turnId: string) =>
     stack.rows<{ role: string }>("SELECT role FROM messages WHERE turn_id = ? ORDER BY rid", turnId).map((message) => message.role);
 
-  const synthesisRequests = () => piper.requests.length;
+  const synthesisRequests = () => spoken.length;
 
   async function startSpeech(turnId: string, text = LONG_ANSWER): Promise<void> {
     client.sendText(conversationId, turnId, text, "voice");
@@ -26,8 +28,14 @@ describe("interrupting a spoken reply on the real server", () => {
   }
 
   beforeAll(async () => {
-    piper = await startStub(slowPiper(250));
-    stack = await Stack.create({ serverEnv: { TTS_PROVIDER: "piper", PIPER_URL: piper.url, PIPER_SAMPLE_RATE: "22050" } });
+    const slow = slowSpeech(250);
+    speech = await startStub(
+      elevenLabs((request, response, body) => {
+        if (body.includes(MARK)) spoken.push(body);
+        slow(request, response, body);
+      }),
+    );
+    stack = await Stack.create({ serverEnv: elevenLabsEnv(speech) });
     await stack.startServer();
     client = await stack.connect();
     conversationId = (await client.hello([OUTPUT])).conversationId;
@@ -36,13 +44,13 @@ describe("interrupting a spoken reply on the real server", () => {
     client.sendText(conversationId, reference, LONG_ANSWER, "voice");
     await client.waitFor("turn.end", (event) => event.turnId === reference);
     fullAudioBytes = client.audioBytes(reference);
-    expect(piper.requests).toHaveLength(SENTENCES);
+    expect(spoken).toHaveLength(SENTENCES);
   });
 
   afterAll(async () => {
     client.close();
     await stack.cleanup();
-    await piper.stop();
+    await speech.stop();
   });
 
   it("stops synthesis and audio after turn.cancel and writes the turn exactly once", async () => {

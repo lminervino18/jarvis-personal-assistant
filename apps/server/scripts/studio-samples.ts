@@ -12,7 +12,7 @@ import { StudioVoices, voiceSettingsFromEnv } from "../src/studio/voice.js";
 /**
  * Runs the studio's acceptance samples through the same store and pipeline the worker uses, on this machine,
  * and leaves the MP4s, the light copies and a measurement report in STUDIO_OUT.
- * Usage: PIPER_URL=… VIDEO_BUNDLE_DIR=… STUDIO_OUT=… tsx scripts/studio-samples.ts [logo eclipse product edit]
+ * Usage: ELEVENLABS_API_KEY=… ELEVENLABS_VOICE_ID=… VIDEO_BUNDLE_DIR=… STUDIO_OUT=… tsx scripts/studio-samples.ts [logo eclipse product edit]
  */
 async function main(): Promise<void> {
   const out = resolve(process.env.STUDIO_OUT ?? "studio-out");

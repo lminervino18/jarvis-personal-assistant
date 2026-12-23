@@ -44,7 +44,6 @@ services:
       WORK_DIR: /work
       PAGES_BASE_URL: ${PAGES_BASE_URL:-}
       YTDLP_WARP_CONTROL: ${YTDLP_WARP_CONTROL:-http://warp:40001}
-      PIPER_URL: http://piper:5000
     networks: [default, voice]
     expose: ["8080", "8081"]
     deploy:
@@ -127,9 +126,6 @@ services:
       - /home/jarvis:size=128m,uid=10001,gid=10001,mode=0700
     shm_size: 256m
     cpu_shares: 256
-    environment:
-      PIPER_URL: http://piper:5000
-    networks: [default, voice]
     depends_on:
       server:
         condition: service_healthy
@@ -287,23 +283,6 @@ services:
           cpus: "2"
           memory: 2g
           pids: 256
-
-  piper:
-    <<: *hardening
-    image: jarvis-piper:${JARVIS_TAG:-local}
-    pull_policy: never
-    build:
-      context: infra/voice/piper
-    networks: [voice]
-    tmpfs:
-      - /tmp:size=64m,mode=1777
-      - /home/piper:size=64m,uid=10001,gid=10001,mode=0700
-    deploy:
-      resources:
-        limits:
-          cpus: "1"
-          memory: 768m
-          pids: 128
 
 networks:
   voice:
