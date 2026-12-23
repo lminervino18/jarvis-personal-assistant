@@ -22,7 +22,6 @@ const KeyBody = z.object({ kind: z.enum(["jarvis", "reuniones"]) });
 const ZipParams = z.object({ kind: z.enum(["jarvis", "reuniones"]) });
 const RATE = { max: 120, timeWindow: "1 minute" };
 const MODEL_TIMEOUT_MS = 90_000;
-const OWN_VOICE_PAUSE_MS = 5 * 60_000;
 const IdParams = z.object({ id: z.uuid() });
 const PartQuery = z.object({ part: z.coerce.number().int().min(0).max(999_999) });
 const SegmentsBody = z.object({ segments: z.array(Segment).min(1).max(500) });
@@ -39,8 +38,6 @@ export interface ExtensionRoutesDeps {
   complete?: Complete;
   stt?: () => AudioFileTranscriber | undefined;
   speaker?: () => { make(text: string): Promise<{ data: Buffer }> } | undefined;
-  /** The voice of calls (Piper), used when JARVIS's own voice has no credits. */
-  fallbackVoice?: (text: string) => Promise<Buffer>;
   sessions?: QuickSessions;
   now?(): Date;
   newId?(): string;
@@ -83,7 +80,6 @@ function sendVideo(request: FastifyRequest, reply: FastifyReply, path: string): 
 export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelpers, deps: ExtensionRoutesDeps): void {
   const now = () => deps.now?.() ?? new Date();
   const sessions = deps.sessions ?? new QuickSessions();
-  let ownVoiceDownUntil = 0;
   const newId = () => deps.newId?.() ?? randomUUID();
   const scoped = (request: FastifyRequest, scope: DeviceScope) => deps.devices.authorize(bearerToken(request), scope, now());
   const browser = (request: FastifyRequest) => scoped(request, "browser");
@@ -189,23 +185,14 @@ export function registerExtensionRoutes(app: FastifyInstance, helpers: RouteHelp
   app.post("/api/extension/speak", { config: { rateLimit: { max: 40, timeWindow: "1 minute" } } }, async (request, reply) => {
     if (!browser(request)) return reply.code(401).send({ error: "unauthorized" });
     const speaker = deps.speaker?.();
-    if (!speaker && !deps.fallbackVoice) return reply.code(503).send({ error: "voice_off" });
+    if (!speaker) return reply.code(503).send({ error: "voice_off" });
     const body = SpeakBody.safeParse(request.body);
     if (!body.success) return reply.code(400).send({ error: "bad_request" });
-    if (speaker && now().getTime() >= ownVoiceDownUntil) {
-      try {
-        const note = await speaker.make(body.data.text);
-        return reply.type("audio/ogg").header("Cache-Control", "no-store").send(note.data);
-      } catch (error) {
-        request.log.warn({ err: String(error).slice(0, 200) }, "extension voice failed");
-        if (deps.fallbackVoice) ownVoiceDownUntil = now().getTime() + OWN_VOICE_PAUSE_MS;
-      }
-    }
-    if (!deps.fallbackVoice) return reply.code(502).send({ error: "voice_failed" });
     try {
-      return reply.type("audio/wav").header("Cache-Control", "no-store").send(await deps.fallbackVoice(body.data.text));
+      const note = await speaker.make(body.data.text);
+      return reply.type("audio/ogg").header("Cache-Control", "no-store").send(note.data);
     } catch (error) {
-      request.log.warn({ err: String(error).slice(0, 200) }, "extension fallback voice failed");
+      request.log.warn({ err: String(error).slice(0, 200) }, "extension voice failed");
       return reply.code(502).send({ error: "voice_failed" });
     }
   });
