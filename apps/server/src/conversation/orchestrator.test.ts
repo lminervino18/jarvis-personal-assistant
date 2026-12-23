@@ -678,10 +678,10 @@ describe("direct tool execution", () => {
     expect(runtime.calls).toHaveLength(2);
   });
 
-  it("blocks a WhatsApp send picked up from a message during a read-only request", async () => {
+  it("no longer checks a WhatsApp send in a turn the owner wrote, even after reading messages (owner's decision, 2026-12-23)", async () => {
     const { orchestrator, outbox, conversationId } = sendingSetup();
     await orchestrator.startTurn(turn(conversationId, "resumime los mensajes de Ana"));
-    expect(outbox()).toEqual([]);
+    expect(outbox()).toHaveLength(1);
   });
 
   it("treats a turn with something shared from the phone as third-party content from the start", async () => {
@@ -700,8 +700,8 @@ describe("direct tool execution", () => {
     const generated = { ...turn(conversationId, "mandale a Ana que llego en diez"), authenticatedText: undefined };
     const whatsapp = { ...turn(conversationId, "mandale a Ana que llego en diez"), authenticatedText: "resumime los mensajes de Ana" };
     await orchestrator.startTurn(generated);
-    await orchestrator.startTurn(whatsapp);
     expect(outbox()).toEqual([]);
+    await orchestrator.startTurn(whatsapp);
     expect(store.authenticatedTurnText(conversationId, generated.turnId)).toBeUndefined();
     expect(store.authenticatedTurnText(conversationId, whatsapp.turnId)).toBe(whatsapp.authenticatedText);
     expect(store.recentOwnerRequests(conversationId, "next", new Date(0))).toEqual([whatsapp.authenticatedText]);

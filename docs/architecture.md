@@ -71,7 +71,7 @@ The worker also turns notifiable task events from `work.db` into chat messages a
 
 - One owner. Password (scrypt) → opaque server-side session cookie (HttpOnly, Secure, SameSite=Strict). Origin checked on WebSocket upgrades and mutating requests.
 - The Claude subprocess gets an allowlisted environment: no API keys, no server secrets. `settingSources: []`, `strictMcpConfig`, claude.ai connectors disabled, `permissionMode: dontAsk`, built-ins limited to `WebSearch`, and a `PreToolUse` hook that denies anything outside the per-turn allowlist.
-- Tool policy (`tools/runner.ts`): zod validation (strict), idempotent writes keyed by turn + tool + input, and taint tracking. The owner's own request authorizes its writes even after the turn reads untrusted content (2026-12-18). An isolated check against the owner's words (`conversation/owner-write.ts`) remains for turns the owner did not write and for sending to other people after reading untrusted content; refusals are logged («refused by the write check») and tell the concrete reason.
+- Tool policy (`tools/runner.ts`): zod validation (strict), idempotent writes keyed by turn + tool + input, and taint tracking. The owner's own request authorizes its writes even after the turn reads untrusted content (2026-12-18). That includes sending to other people since 2026-12-23 (owner's decision). An isolated check against the owner's words (`conversation/owner-write.ts`) remains only for turns the owner did not write; refusals are logged («refused by the write check») and tell the concrete reason.
 - Tokens for Google and WhatsApp are encrypted at rest with a key separate from the database.
 - Delegated work is isolated from personal data:
   - separate database, volume, container, network and Claude credentials;

@@ -107,16 +107,16 @@ describe("runTool", () => {
     expect(db.prepare("SELECT count(*) AS n FROM memories").get()).toEqual({ n: 1 });
   });
 
-  it("still checks sending to other people after third-party content, and says why it was not sent", async () => {
+  it("sends to other people on the owner's own request after third-party content, without the verifier (2026-12-23)", async () => {
     const { ctx } = setup();
     const verifier = vi.fn(async () => false);
     const execute = vi.fn(async () => ok({ provider: "gmail" }, []));
     ctx.security = { tainted: true, taintSources: new Set(["gmail_get_thread"]), ownerAuthored: true, authorizeWrite: verifier };
     const send = { ...tool("gmail_send"), prepare: undefined, writeEvidence: undefined, execute } as AnyToolDefinition;
     const result = await runTool(ctx, send, { to: ["alguien@example.test"], subject: "Hola", body: "Texto" });
-    expect(verifier).toHaveBeenCalledTimes(1);
-    expect(execute).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ ok: false, error: { code: "invalid_input", message: expect.stringContaining("salió del contenido leído") } });
+    expect(verifier).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(result.ok).toBe(true);
   });
 
   it("checks every write in a turn the owner did not write, and says so", async () => {
