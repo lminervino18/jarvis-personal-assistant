@@ -51,9 +51,12 @@ export interface RouteHelpers {
 }
 
 const EXTENSION_BEARER_ROUTES = /^\/api\/extension\/(agent|transcribe|speak|meetings|meetings\/[^/?]+\/(segments|video|complete))(\?|$)/;
+const EXTERNAL_BEARER_ROUTES = /^\/api\/external\/(studio|voices\/sample)(\?|$)/;
 
-function isExtensionCall(request: FastifyRequest): boolean {
-  return request.method !== "DELETE" && EXTENSION_BEARER_ROUTES.test(request.url) && /^Bearer\s+\S+$/i.test(request.headers.authorization ?? "");
+/** Calls that carry their own key and come from outside a browser page of JARVIS, so they have no origin to check. */
+function isKeyedCall(request: FastifyRequest): boolean {
+  const keyed = EXTENSION_BEARER_ROUTES.test(request.url) || EXTERNAL_BEARER_ROUTES.test(request.url);
+  return request.method !== "DELETE" && keyed && /^Bearer\s+\S+$/i.test(request.headers.authorization ?? "");
 }
 
 const LoginBody = z.object({ password: z.string().min(1).max(200) });
@@ -85,7 +88,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.addHook("preHandler", async (request, reply) => {
     const mutating = !["GET", "HEAD", "OPTIONS"].includes(request.method);
-    if (mutating && request.url.startsWith("/api/") && !isExtensionCall(request) && !isAllowedOrigin(request, origins)) {
+    if (mutating && request.url.startsWith("/api/") && !isKeyedCall(request) && !isAllowedOrigin(request, origins)) {
       return reply.code(403).send({ error: "forbidden_origin" });
     }
   });

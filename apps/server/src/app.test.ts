@@ -222,6 +222,17 @@ describe("server", () => {
     expect((await post("/api/auth/login", { authorization: "Bearer key" })).status).toBe(403);
   });
 
+  it("lets Ovante's keyed calls to the studio and the voice samples skip the origin check", async () => {
+    const server = await startServer(tempDir(), new ScriptedRuntime());
+    cleanups.push(server.stop);
+    const post = (path: string, headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
+
+    expect((await post("/api/external/studio", { authorization: "Bearer key" })).status).not.toBe(403);
+    expect((await post("/api/external/voices/sample", { authorization: "Bearer key" })).status).not.toBe(403);
+    expect((await post("/api/external/voices/sample", {})).status).toBe(403);
+    expect((await post("/api/external/other", { authorization: "Bearer key" })).status).toBe(403);
+  });
+
   it("streams a turn, resumes the same session for follow-ups and survives a restart", async () => {
     const dataDir = tempDir();
     const runtime = new ScriptedRuntime((input) => ({ text: input.text.includes("mañana") ? "Mañana tenés dentista." : "Hoy nada." }));
