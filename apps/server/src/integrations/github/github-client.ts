@@ -3,8 +3,8 @@ import { z } from "zod";
 const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
 const API = "https://api.github.com";
-/** Create, read and push to the owner's repositories, public and private. */
-const SCOPE = "repo";
+/** Create, read and push to the owner's repositories, public and private, workflow files included. */
+const SCOPES = ["repo", "workflow"];
 const REQUEST_TIMEOUT_MS = 20_000;
 
 export interface GitHubOAuthConfig {
@@ -60,7 +60,7 @@ export class GitHubClient {
     const params = new URLSearchParams({
       client_id: this.config.clientId,
       redirect_uri: this.config.redirectUri,
-      scope: SCOPE,
+      scope: SCOPES.join(" "),
       state,
       allow_signup: "false",
       code_challenge: challenge,
@@ -83,7 +83,8 @@ export class GitHubClient {
     });
     const parsed = TokenResponse.safeParse(await response.json().catch(() => undefined));
     if (!response.ok || !parsed.success) throw new GitHubError("rejected", response.status);
-    if (!parsed.data.scope.split(",").includes(SCOPE)) throw new GitHubError("rejected");
+    const granted = parsed.data.scope.split(",");
+    if (!SCOPES.every((scope) => granted.includes(scope))) throw new GitHubError("rejected");
     return parsed.data.access_token;
   }
 

@@ -15,7 +15,7 @@ interface Call {
   init?: RequestInit;
 }
 
-function fakeFetch(scope = "repo") {
+function fakeFetch(scope = "repo,workflow") {
   const calls: Call[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetchFn = (async (input: string | URL, init?: RequestInit) => {
@@ -54,7 +54,7 @@ describe("GitHub connection", () => {
     const { start, target, state } = await authorize(app);
     expect(start.statusCode).toBe(302);
     expect(target.origin + target.pathname).toBe("https://github.com/login/oauth/authorize");
-    expect(Object.fromEntries(target.searchParams)).toMatchObject({ client_id: "client-id", scope: "repo", redirect_uri: `${ORIGIN}/api/integrations/github/callback`, code_challenge_method: "S256" });
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({ client_id: "client-id", scope: "repo workflow", redirect_uri: `${ORIGIN}/api/integrations/github/callback`, code_challenge_method: "S256" });
 
     const callback = await app.inject({ method: "GET", url: `/api/integrations/github/callback?code=abc&state=${state}` });
     expect(callback.headers.location).toBe(`${ORIGIN}/?integration=github&status=connected&label=owner-login`);
