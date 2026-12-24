@@ -1,5 +1,6 @@
 import { chromium, type Page } from "playwright-core";
 import { browserPath } from "../studio/capture.js";
+import { FONT_NAMES } from "./assets.js";
 
 export class PageReviewError extends Error {}
 
@@ -25,7 +26,7 @@ export interface PageReport {
   problems: string[];
 }
 
-const AUDIT = `(() => {
+const AUDIT = `(async () => {
   const out = [];
   const root = document.documentElement;
   if (root.scrollWidth > root.clientWidth + 2) out.push("Hay scroll horizontal: algo es más ancho que la pantalla (" + root.scrollWidth + " px contra " + root.clientWidth + " px).");
@@ -39,6 +40,19 @@ const AUDIT = `(() => {
     if ((style.overflow === "hidden" || style.textOverflow === "ellipsis") && el.scrollWidth > el.clientWidth + 2 && (el.textContent || "").trim()) cut += 1;
   }
   if (cut) out.push(cut + " elemento(s) con texto cortado o fuera de la pantalla.");
+  const width = (font) => { const context = document.createElement("canvas").getContext("2d"); context.font = font; return context.measureText("mmmmmmmmmmlliWÑ¿").width; };
+  const present = (name) => width('72px "' + name + '", monospace') !== width("72px monospace") || width('72px "' + name + '", serif') !== width("72px serif");
+  const missing = new Set();
+  const mine = new Set(__LIB__.map((name) => name.toLowerCase()));
+  const used = new Set();
+  for (const el of document.querySelectorAll('body *')) { if (el.children.length === 0 && (el.textContent || '').trim()) used.add(getComputedStyle(el).fontFamily.split(',')[0].trim().replace(/^["']|["']$/g, '')); }
+  await Promise.all([...used].map((name) => document.fonts.load('72px "' + name + '"').catch(() => [])));
+  for (const el of document.querySelectorAll("body *")) {
+    if (el.children.length > 0 || !(el.textContent || "").trim()) continue;
+    const family = getComputedStyle(el).fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "");
+    if (family && !/^(serif|sans-serif|monospace|system-ui|cursive|fantasy)$/i.test(family) && mine.has(family.toLowerCase()) && !present(family)) missing.add(family);
+  }
+  if (missing.size) out.push('Tipografía(s) que no cargaron y se ven con una genérica: ' + [...missing].join(", ") + '. Embebelas con <fuentes usar="Familia:400,700"/>.');
   const broken = [...document.images].filter((img) => img.complete && img.naturalWidth === 0).length;
   if (broken) out.push(broken + " imagen(es) que no cargaron.");
   let tiny = 0;
@@ -53,7 +67,8 @@ const AUDIT = `(() => {
 })()`;
 
 async function audit(page: Page): Promise<string[]> {
-  const found: unknown = await page.evaluate(AUDIT).catch(() => []);
+  await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined);
+  const found: unknown = await page.evaluate(AUDIT.replace('__LIB__', JSON.stringify(FONT_NAMES()))).catch(() => []);
   return Array.isArray(found) ? found.filter((item): item is string => typeof item === "string") : [];
 }
 

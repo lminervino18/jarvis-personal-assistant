@@ -7,7 +7,7 @@ Se escriben vos mismo como un HTML autocontenido (sin recursos externos ni libre
 - **Experiencia vertical** (`mode: scroll`): secciones de pantalla completa con aparición progresiva (`IntersectionObserver` agrega una clase que anima `opacity` y `transform`). Un dispositivo `position: sticky` puede cambiar de pantalla según la sección.
 
 ## Reglas
-- Identidad: variables CSS con los colores de la marca. En la página no hay archivos de fuente: declará `font-family` con fallback (`Georgia, serif`, `system-ui`). Si necesitás una tipografía exacta, embebela en base64 con `@font-face` (solo las que hay: ver `design_guide` de dirección de arte).
+- Identidad: variables CSS con los colores de la marca. Para tipografías de `design_fonts` poné al principio del `<head>` la etiqueta `<fuentes usar="Sora:400,800;Newsreader:400,400i"/>` (familia:pesos, la `i` marca la itálica): el servidor la cambia por las fuentes embebidas, así que la página se ve igual en cualquier lado. Declará siempre un `font-family` de respaldo (`Georgia, serif`, `system-ui`). `page_review` avisa si una tipografía no cargó.
 - Fotos del dueño: no hay `attach:` en HTML; si hace falta una foto, pedila embebida como `data:` (poco frecuente) o dibujá la escena con SVG y CSS.
 - Responsive de verdad: probalo a 390 px de ancho; `clamp()` para tipografías; una columna en el celular.
 - Animar para explicar: aparecer en el orden en que se cuenta, mover la cámara para mostrar el detalle, nunca animar por animar. Respetá `prefers-reduced-motion`.

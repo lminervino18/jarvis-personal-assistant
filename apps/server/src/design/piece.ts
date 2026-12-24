@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
-import { brandFonts, brandPalette, NEUTRAL_HEX, type DesignBrand } from "./brand.js";
-import { FONT_FILES, FONT_NAMES, fontsDir, isFontFamily } from "./assets.js";
+import type { DesignBrand } from "./brand.js";
+import { FONT_FILES, fontsDir } from "./assets.js";
+import { lint, type Canvas, type TextLine } from "./lint.js";
 import { expandDevices } from "./devices.js";
 
 export const FORMATS = {
@@ -20,11 +21,6 @@ const MAX_PIXELS = 16_000_000;
 const PREVIEW_WIDTH = 900;
 
 export class PieceError extends Error {}
-
-export interface Canvas {
-  width: number;
-  height: number;
-}
 
 export function canvasOf(format: FormatName, width?: number, height?: number): Canvas {
   if (format !== "personalizado") return FORMATS[format];
@@ -46,44 +42,6 @@ export function assertSafe(svg: string): void {
   }
 }
 
-interface Bounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-function lint(svg: string, canvas: Canvas, brand: DesignBrand | undefined, bounds: Bounds | undefined): string[] {
-  const warnings: string[] = [];
-  const box = /viewBox\s*=\s*["']\s*[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(svg);
-  if (!box) warnings.push(`El <svg> no tiene viewBox; usá viewBox="0 0 ${canvas.width} ${canvas.height}".`);
-  else if (Math.abs(Number(box[1]) / Number(box[2]) - canvas.width / canvas.height) > 0.01) warnings.push(`El viewBox ${box[1]}×${box[2]} no tiene la proporción del formato (${canvas.width}×${canvas.height}).`);
-  if (bounds && (bounds.x < -2 || bounds.y < -2 || bounds.x + bounds.width > canvas.width + 2 || bounds.y + bounds.height > canvas.height + 2) && box && Number(box[1]) === canvas.width) {
-    warnings.push("Hay contenido que sale del lienzo (texto o formas cortadas por el borde); si no es intencional, reacomodalo.");
-  }
-  if (!/<text\b/i.test(svg)) warnings.push("No hay texto real: el texto va como <text>, nunca como imagen ni curvas.");
-  const sizes = [...svg.matchAll(/font-size\s*[=:]\s*["']?\s*(\d+(?:\.\d+)?)/gi)].map((match) => Number(match[1]));
-  if (sizes.length > 0) {
-    const smallest = Math.min(...sizes);
-    if (smallest < canvas.width * 0.018) warnings.push(`Hay texto de ${smallest}px: en un lienzo de ${canvas.width}px se vuelve ilegible en el celular (mínimo ${Math.round(canvas.width * 0.018)}px).`);
-  }
-  const families = new Set([...svg.matchAll(/font-family\s*[=:]\s*["']?\s*([^;"'>]+)/gi)].flatMap((match) => match[1]!.split(",").map((name) => name.trim().replace(/^['"]|['"]$/g, "")).slice(0, 1)));
-  const missing = [...families].filter((family) => family && !isFontFamily(family) && !/^(sans-serif|serif)$/i.test(family));
-  if (missing.length) warnings.push(`Tipografías que no tengo: ${missing.join(", ")}. Las que hay son ${FONT_NAMES.join(", ")}.`);
-  const palette = brandPalette(brand);
-  if (palette) {
-    const colors = new Set([...svg.matchAll(/#[0-9a-f]{6}\b/gi)].map((match) => match[0].toUpperCase()));
-    const off = [...colors].filter((hex) => !palette.has(hex) && !NEUTRAL_HEX.has(hex));
-    if (off.length) warnings.push(`Colores fuera de la paleta pedida: ${off.join(", ")}. Usá los de la marca (o sus mezclas con opacidad).`);
-  }
-  const fonts = brandFonts(brand);
-  if (fonts) {
-    const other = [...families].filter((family) => family && !fonts.has(family.toLowerCase()) && !/^(sans-serif|serif)$/i.test(family));
-    if (other.length) warnings.push(`Tipografías fuera de la marca: ${other.join(", ")}.`);
-  }
-  return warnings;
-}
-
 export interface PieceRender {
   canvas: Canvas;
   warnings: string[];
@@ -96,8 +54,19 @@ function resvg(svg: string, width: number): Resvg {
   const dir = fontsDir();
   return new Resvg(svg, {
     fitTo: { mode: "width", value: width },
-    font: { fontFiles: FONT_FILES.map((file) => join(dir, file)), loadSystemFonts: false, defaultFontFamily: "Inter", sansSerifFamily: "Inter", serifFamily: "Fraunces" },
+    font: { fontFiles: FONT_FILES().map((file) => join(dir, file)), loadSystemFonts: false, defaultFontFamily: "Inter", sansSerifFamily: "Inter", serifFamily: "Fraunces" },
   });
+}
+
+const escapeText = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+
+function measureLine(line: TextLine): number | undefined {
+  try {
+    const probe = `<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000"><text x="0" y="600" font-family="${line.family}" font-weight="${line.weight}" font-size="${line.size}" letter-spacing="${line.letterSpacing}">${escapeText(line.text)}</text></svg>`;
+    return resvg(probe, 4000).getBBox()?.width;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Draws the piece once for a quick look and keeps what is needed to export it at full size. */
@@ -114,10 +83,13 @@ export function renderPiece(input: { svg: string; canvas: Canvas; brand?: Design
     throw new PieceError(`El SVG no se pudo leer: ${error instanceof Error ? error.message : "formato inválido"}`);
   }
   const bounds = preview.getBBox() ?? undefined;
+  const drawn = preview.render();
+  const previewWidth = Math.min(canvas.width, PREVIEW_WIDTH);
+  const withoutText = resvg(normalized.replace(/<text\b[\s\S]*?<\/text>/gi, ""), previewWidth).render();
   return {
     canvas,
-    warnings: lint(input.svg, canvas, input.brand, bounds),
-    preview: preview.render().asPng(),
+    warnings: lint({ svg: input.svg, canvas, brand: input.brand, bounds, measure: measureLine, background: { pixels: { width: withoutText.width, height: withoutText.height, data: withoutText.pixels }, scale: previewWidth / canvas.width } }),
+    preview: drawn.asPng(),
     export: () => resvg(normalized, canvas.width * input.scale).render().asPng(),
     source: normalized,
   };

@@ -15,7 +15,7 @@ const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
 /** What this turn already saved, so repeating the same final call does not duplicate the file or the card. */
 const saved = new Map<string, { attachmentId: string; name: string; size: number }>();
 
-async function toRaster(file: { name: string; mediaType: string; data: Buffer }, exec: Exec): Promise<Raster> {
+export async function toRaster(file: { name: string; mediaType: string; data: Buffer }, exec: Exec): Promise<Raster> {
   let raster: Raster | undefined;
   if (file.mediaType === "image/png") {
     try {

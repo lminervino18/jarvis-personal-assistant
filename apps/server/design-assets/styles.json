@@ -1,0 +1,2565 @@
+{
+ "styles": [
+  {
+   "id": "minimalista",
+   "name": "Minimalista",
+   "aka": [
+    "sobrio",
+    "limpio",
+    "simple",
+    "pocas cosas",
+    "aire"
+   ],
+   "when": [
+    "marcas de producto",
+    "portfolios",
+    "piezas premium sin ruido",
+    "presentaciones de pocas palabras"
+   ],
+   "vibe": "Una sola cosa, bien puesta, con mucho aire alrededor.",
+   "fonts": [
+    {
+     "display": "Manrope",
+     "body": "Manrope",
+     "note": "una sola familia en dos pesos"
+    },
+    {
+     "display": "Inter",
+     "body": "Inter",
+     "note": "700 para el titular y 400 para el resto"
+    },
+    {
+     "display": "Geist",
+     "body": "Geist",
+     "note": "más técnica y precisa"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Papel y tinta",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4F3EF"
+      },
+      {
+       "role": "texto",
+       "hex": "#141414"
+      },
+      {
+       "role": "acento",
+       "hex": "#2D5BFF"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E3E1DA"
+      }
+     ]
+    },
+    {
+     "name": "Negro total",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0F0F10"
+      },
+      {
+       "role": "texto",
+       "hex": "#F2F2EF"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF5A36"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#2A2A2C"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "un solo protagonista (foto, cifra o palabra)",
+    "grilla de una o dos columnas con el texto alineado a la izquierda",
+    "el contenido ocupa menos del 40% del lienzo"
+   ],
+   "hierarchy": [
+    "titular 8 a 12% del ancho",
+    "apoyo de 3%",
+    "un solo dato de contacto, chico"
+   ],
+   "spacing": "márgenes de 10% o más; el espacio vacío es parte del diseño",
+   "resources": [
+    "una línea fina",
+    "un punto de color",
+    "una foto de producto recortada"
+   ],
+   "imagery": "un solo objeto sobre fondo liso, luz suave",
+   "iconography": "ninguna o de una sola línea muy fina",
+   "textures": "ninguna",
+   "motion": "entradas lentas por opacidad, sin rebotes",
+   "mistakes": [
+    "confundir minimalismo con vacío sin jerarquía",
+    "texto diminuto flotando en el aire",
+    "agregar un degradé 'para que no quede pelado'"
+   ],
+   "mixWith": [
+    "swiss",
+    "premium",
+    "fotografica"
+   ],
+   "example": "Un reloj centrado en 60% del alto, una línea de texto abajo a la izquierda y la hora de apertura."
+  },
+  {
+   "id": "editorial",
+   "name": "Editorial",
+   "aka": [
+    "revista",
+    "periodístico",
+    "columnas",
+    "notas",
+    "libro"
+   ],
+   "when": [
+    "catálogos",
+    "informes de marca",
+    "portfolios",
+    "comunicación cultural",
+    "presentaciones con mucho contenido"
+   ],
+   "vibe": "Se lee como una revista: titulares con carácter, columnas y detalles de impresión.",
+   "fonts": [
+    {
+     "display": "Playfair Display",
+     "body": "Source Sans 3",
+     "note": "titular de contraste alto sobre cuerpo neutro"
+    },
+    {
+     "display": "Instrument Serif",
+     "body": "Instrument Sans",
+     "note": "contemporáneo y sobrio"
+    },
+    {
+     "display": "Newsreader",
+     "body": "Inter",
+     "note": "periodístico, buena lectura larga"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Papel crema",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5F1EA"
+      },
+      {
+       "role": "texto",
+       "hex": "#1A1A1A"
+      },
+      {
+       "role": "acento",
+       "hex": "#C84B31"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E3DCCD"
+      }
+     ]
+    },
+    {
+     "name": "Tinta y azul",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F7F6F2"
+      },
+      {
+       "role": "texto",
+       "hex": "#1E2A32"
+      },
+      {
+       "role": "acento",
+       "hex": "#2B6CB0"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DAD7CD"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "grilla de 2 a 4 columnas con texto de medida controlada (45 a 75 caracteres)",
+    "titular enorme que corta la grilla",
+    "imagen a sangre con pie de foto"
+   ],
+   "hierarchy": [
+    "titular 7 a 11% del ancho en serif",
+    "bajada en sans a 2,5 veces el cuerpo",
+    "pie de foto y créditos chicos pero legibles"
+   ],
+   "spacing": "escala de 8; entre secciones 64 a 128 px",
+   "resources": "filetes finos, números de sección, citas destacadas, capitulares",
+   "imagery": "fotografía con carácter, recortes rectos, un solo tratamiento de color",
+   "iconography": "casi nada; si hay, trazo fino uniforme",
+   "textures": "papel suave muy sutil",
+   "motion": "fundidos y desplazamientos lentos, tipografía que aparece por líneas",
+   "mistakes": [
+    "titular y cuerpo casi del mismo tamaño",
+    "columnas desparejas sin motivo",
+    "demasiados filetes y ornamentos"
+   ],
+   "mixWith": [
+    "elegante",
+    "fotografica",
+    "academica"
+   ],
+   "example": "Portada de informe: titular Playfair a 10% del ancho, bajada en Source Sans, foto a sangre a la derecha y número de edición en una esquina."
+  },
+  {
+   "id": "corporativa",
+   "name": "Corporativa",
+   "aka": [
+    "empresa",
+    "b2b",
+    "consultora",
+    "negocios",
+    "formal"
+   ],
+   "when": [
+    "propuestas comerciales",
+    "presentaciones a clientes",
+    "informes anuales",
+    "piezas de empresa"
+   ],
+   "vibe": "Ordenada, confiable y clara, con un acento que la distinga de cualquier otra.",
+   "fonts": [
+    {
+     "display": "IBM Plex Sans",
+     "body": "IBM Plex Sans",
+     "note": "200 a 700 en la misma familia"
+    },
+    {
+     "display": "Source Sans 3",
+     "body": "Source Sans 3",
+     "note": "humanista y legible"
+    },
+    {
+     "display": "Instrument Sans",
+     "body": "Inter",
+     "note": "más contemporánea"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Azul profundo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4F6F8"
+      },
+      {
+       "role": "texto",
+       "hex": "#0F2A44"
+      },
+      {
+       "role": "acento",
+       "hex": "#C9A227"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DCE3EA"
+      }
+     ]
+    },
+    {
+     "name": "Verde sobrio",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5F7F4"
+      },
+      {
+       "role": "texto",
+       "hex": "#16302B"
+      },
+      {
+       "role": "acento",
+       "hex": "#D9822B"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DDE5DF"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "bloques alineados a una grilla visible de 12 columnas",
+    "datos en tablas o gráficos sobrios",
+    "barra de color en un borde como firma"
+   ],
+   "hierarchy": [
+    "titular 5 a 7% del ancho en peso 600 o 700",
+    "cifras destacadas en el acento",
+    "cuerpo a 2,4% mínimo"
+   ],
+   "spacing": "módulos de 24 y 48 px; aire parejo",
+   "resources": "iconos de línea consistentes, fotografías de personas reales, gráficos simples",
+   "imagery": "personas trabajando, espacios reales; evitá stock sonriente",
+   "iconography": "un solo set de iconos de línea",
+   "textures": "ninguna",
+   "motion": "transiciones cortas y funcionales, barras que crecen",
+   "mistakes": [
+    "exceso de azul sin acento",
+    "plantilla indistinguible de cualquier empresa",
+    "iconos de librería genéricos"
+   ],
+   "mixWith": [
+    "swiss",
+    "institucional",
+    "tecnologica"
+   ],
+   "example": "Propuesta: portada con nombre del cliente grande, página de alcance en 3 columnas y una tabla de inversión con la cifra total en el acento."
+  },
+  {
+   "id": "institucional",
+   "name": "Institucional",
+   "aka": [
+    "gobierno",
+    "universidad",
+    "fundación",
+    "ong",
+    "comunicación pública"
+   ],
+   "when": [
+    "comunicados",
+    "convocatorias",
+    "informes de fundaciones",
+    "campañas públicas"
+   ],
+   "vibe": "Seria, accesible y legible para todo público.",
+   "fonts": [
+    {
+     "display": "Libre Baskerville",
+     "body": "Lato",
+     "note": "clásica y formal"
+    },
+    {
+     "display": "Source Sans 3",
+     "body": "Source Sans 3",
+     "note": "muy legible, una sola familia"
+    },
+    {
+     "display": "Lora",
+     "body": "Work Sans",
+     "note": "cálida pero seria"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Azul y verde",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F2F4F7"
+      },
+      {
+       "role": "texto",
+       "hex": "#1B3A5C"
+      },
+      {
+       "role": "acento",
+       "hex": "#2E7D5B"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DDE4EC"
+      }
+     ]
+    },
+    {
+     "name": "Granate sobrio",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F6F3EF"
+      },
+      {
+       "role": "texto",
+       "hex": "#2B2B2B"
+      },
+      {
+       "role": "acento",
+       "hex": "#8A1C1C"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E3DDD2"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "jerarquía estricta, títulos claros, texto en una o dos columnas",
+    "logo institucional con su área de respeto",
+    "datos de contacto y fechas siempre visibles"
+   ],
+   "hierarchy": [
+    "titular 6% del ancho",
+    "fecha y lugar con peso alto",
+    "texto de 2,6% mínimo para público amplio"
+   ],
+   "spacing": "márgenes generosos de 8% y bloques bien separados",
+   "resources": "escudo o logo, íconos simples, fotos de comunidad real",
+   "imagery": "personas reales y lugares reconocibles",
+   "iconography": "íconos simples de trazo grueso",
+   "textures": "ninguna",
+   "motion": "casi ninguna",
+   "mistakes": [
+    "texto demasiado chico",
+    "colores de bandera sin criterio",
+    "exceso de logos de auspiciantes al mismo tamaño"
+   ],
+   "mixWith": [
+    "corporativa",
+    "academica"
+   ],
+   "example": "Convocatoria: logo arriba, titular claro, tres datos (fecha, lugar, inscripción) en una fila y el pie con los auspicios."
+  },
+  {
+   "id": "premium",
+   "name": "Premium",
+   "aka": [
+    "lujo",
+    "exclusivo",
+    "alta gama",
+    "boutique",
+    "caro"
+   ],
+   "when": [
+    "joyería",
+    "relojería",
+    "hotelería",
+    "productos de alta gama",
+    "eventos exclusivos"
+   ],
+   "vibe": "Silencio visual, materiales nobles y detalles mínimos.",
+   "fonts": [
+    {
+     "display": "Bodoni Moda",
+     "body": "Jost",
+     "note": "moda y lujo, contraste altísimo"
+    },
+    {
+     "display": "Cormorant Garamond",
+     "body": "Montserrat",
+     "note": "delicada sobre geométrica fina"
+    },
+    {
+     "display": "Cinzel",
+     "body": "Lato",
+     "note": "solemne, para nombres y títulos cortos"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Negro y oro",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0E0E0E"
+      },
+      {
+       "role": "texto",
+       "hex": "#F5F1EA"
+      },
+      {
+       "role": "acento",
+       "hex": "#C8A96A"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#2A2A2A"
+      }
+     ]
+    },
+    {
+     "name": "Marfil y bordó",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5F1EA"
+      },
+      {
+       "role": "texto",
+       "hex": "#1A1A1A"
+      },
+      {
+       "role": "acento",
+       "hex": "#6E1E2E"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E5DDCF"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "producto o foto grande con mucho espacio",
+    "texto mínimo, alineado a un eje central o a un borde",
+    "un detalle dorado y nada más"
+   ],
+   "hierarchy": [
+    "titular 5 a 8% del ancho en serif fina con espaciado amplio",
+    "datos en mayúsculas chicas con tracking de 10%",
+    "un solo nivel de apoyo"
+   ],
+   "spacing": "márgenes de 10% y respiros enormes entre bloques",
+   "resources": "filetes finos dorados, monograma, sombras suaves y largas",
+   "imagery": "luz controlada, fondos lisos oscuros o crema, un solo objeto",
+   "iconography": "ninguna; si hay, líneas finísimas",
+   "textures": "papel de algodón o tela, muy sutil",
+   "motion": "movimientos lentos y suaves, fundidos",
+   "mistakes": [
+    "dorado en exceso",
+    "tipografía decorativa",
+    "fotos de stock de baja calidad"
+   ],
+   "mixWith": [
+    "elegante",
+    "minimalista",
+    "fotografica"
+   ],
+   "example": "Invitación a una cata: fondo negro, nombre del evento en Bodoni a 6% del ancho, fecha en mayúsculas finas y un filete dorado."
+  },
+  {
+   "id": "elegante",
+   "name": "Elegante",
+   "aka": [
+    "fino",
+    "refinado",
+    "boda",
+    "delicado",
+    "clásico"
+   ],
+   "when": [
+    "bodas",
+    "eventos sociales",
+    "perfumería",
+    "gastronomía fina",
+    "interiorismo"
+   ],
+   "vibe": "Refinada y calma, con simetría y detalles delicados.",
+   "fonts": [
+    {
+     "display": "Cormorant Garamond",
+     "body": "Montserrat",
+     "note": "la combinación clásica de lo fino"
+    },
+    {
+     "display": "EB Garamond",
+     "body": "Work Sans",
+     "note": "libresca y cálida"
+    },
+    {
+     "display": "Josefin Sans",
+     "body": "Lora",
+     "note": "vintage elegante"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Marfil y bronce",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F7F3EC"
+      },
+      {
+       "role": "texto",
+       "hex": "#3B3129"
+      },
+      {
+       "role": "acento",
+       "hex": "#B08D57"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E8DED0"
+      }
+     ]
+    },
+    {
+     "name": "Rosa antiguo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F8F1EE"
+      },
+      {
+       "role": "texto",
+       "hex": "#3A2B2B"
+      },
+      {
+       "role": "acento",
+       "hex": "#9C5A5A"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#EBDDD6"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "eje central y simetría",
+    "marco fino o filete doble",
+    "texto en pocas líneas muy cuidadas"
+   ],
+   "hierarchy": [
+    "nombre o titular en serif de 6 a 9% del ancho",
+    "fecha y lugar en mayúsculas chicas",
+    "pie discreto"
+   ],
+   "spacing": "márgenes de 9 a 12%; espacio parejo entre líneas",
+   "resources": "filetes, ornamentos mínimos, caligrafía solo como acento corto",
+   "imagery": "luz natural, tonos cálidos, encuadres amplios",
+   "iconography": "ramas o flores de trazo fino, una sola",
+   "textures": "papel texturado suave",
+   "motion": "fundidos y desplazamientos muy lentos",
+   "mistakes": [
+    "demasiadas tipografías",
+    "caligrafía en párrafos",
+    "ornamentos sobrecargados"
+   ],
+   "mixWith": [
+    "premium",
+    "vintage",
+    "editorial"
+   ],
+   "example": "Invitación de casamiento: nombres en Cormorant a 8%, fecha en Montserrat con tracking, un marco fino y la dirección abajo."
+  },
+  {
+   "id": "tecnologica",
+   "name": "Tecnológica",
+   "aka": [
+    "tech",
+    "software",
+    "startup",
+    "digital",
+    "producto"
+   ],
+   "when": [
+    "software y apps",
+    "startups",
+    "servicios digitales",
+    "presentaciones de producto"
+   ],
+   "vibe": "Precisa y moderna, con la interfaz como protagonista.",
+   "fonts": [
+    {
+     "display": "Space Grotesk",
+     "body": "IBM Plex Sans",
+     "note": "grotesca con carácter y sans técnica"
+    },
+    {
+     "display": "Sora",
+     "body": "Inter",
+     "note": "moderna y ancha"
+    },
+    {
+     "display": "Geist",
+     "body": "JetBrains Mono",
+     "note": "precisión suiza con datos en mono"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Noche y azul",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0B1020"
+      },
+      {
+       "role": "texto",
+       "hex": "#E6EAF2"
+      },
+      {
+       "role": "acento",
+       "hex": "#4D7CFE"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1C2540"
+      }
+     ]
+    },
+    {
+     "name": "Claro y verde",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4F6FA"
+      },
+      {
+       "role": "texto",
+       "hex": "#0B1B2B"
+      },
+      {
+       "role": "acento",
+       "hex": "#16A34A"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E1E7F0"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "grilla modular con bloques de datos",
+    "la interfaz real dentro de un dispositivo, recortada por el borde",
+    "un número grande como gancho"
+   ],
+   "hierarchy": [
+    "titular 6 a 9% del ancho",
+    "etiquetas en mono chico",
+    "un acento para lo accionable"
+   ],
+   "spacing": "módulos de 16 y 32 px, alineación estricta",
+   "resources": "mockups reales, diagramas simples, datos como elemento gráfico",
+   "imagery": "capturas de pantalla reales; si no hay, pantallas armadas con datos de ejemplo",
+   "iconography": "íconos de línea de un solo trazo",
+   "textures": "grilla de puntos o líneas muy tenue",
+   "motion": "cursor que escribe, números que cuentan, paneles que se arman",
+   "mistakes": [
+    "degradé índigo-violeta y glassmorphism",
+    "fondo oscuro sin contraste",
+    "métricas inventadas"
+   ],
+   "mixWith": [
+    "minimalista",
+    "swiss",
+    "brutalista"
+   ],
+   "example": "Lanzamiento: fondo claro, titular en Space Grotesk, un iPhone con la pantalla real saliendo por el borde y una cifra en el acento."
+  },
+  {
+   "id": "deportiva",
+   "name": "Deportiva",
+   "aka": [
+    "deporte",
+    "gimnasio",
+    "equipo",
+    "carrera",
+    "fútbol",
+    "entrenamiento"
+   ],
+   "when": [
+    "equipos y clubes",
+    "gimnasios",
+    "eventos deportivos",
+    "indumentaria",
+    "publicaciones de partidos"
+   ],
+   "vibe": "Movimiento, fuerza y energía con letra enorme.",
+   "fonts": [
+    {
+     "display": "Barlow Condensed",
+     "body": "Inter",
+     "note": "condensada y enérgica"
+    },
+    {
+     "display": "Bebas Neue",
+     "body": "Work Sans",
+     "note": "cartel de partido"
+    },
+    {
+     "display": "Big Shoulders Display",
+     "body": "Lato",
+     "note": "industrial y potente"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Negro y rojo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0A0A0A"
+      },
+      {
+       "role": "texto",
+       "hex": "#F5F5F0"
+      },
+      {
+       "role": "acento",
+       "hex": "#E63946"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1D1D1F"
+      }
+     ]
+    },
+    {
+     "name": "Azul y amarillo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0D2240"
+      },
+      {
+       "role": "texto",
+       "hex": "#F4F4F0"
+      },
+      {
+       "role": "acento",
+       "hex": "#FFB703"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1B3A63"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "diagonales y recortes dinámicos",
+    "titular enorme pegado a un borde",
+    "foto de acción con el sujeto saliendo del recorte",
+    "números (fecha, resultado, dorsal) como protagonista"
+   ],
+   "hierarchy": [
+    "titular 10 a 16% del ancho en mayúsculas",
+    "datos en negrita condensada",
+    "un bloque de color para la información práctica"
+   ],
+   "spacing": "cortes duros y poco aire alrededor del titular, pero márgenes seguros de 6%",
+   "resources": "trazos de velocidad, números de camiseta, marcadores, bandas diagonales",
+   "imagery": "contraste alto, recortes del jugador, blanco y negro con un color",
+   "iconography": "íconos gruesos y simples",
+   "textures": "textura de césped, red o asfalto muy tenue",
+   "motion": "cortes rápidos, texto que entra con golpe, números que suben",
+   "mistakes": [
+    "texto sobre foto sin contraste",
+    "diagonales en exceso",
+    "titular tan grande que tapa la foto"
+   ],
+   "mixWith": [
+    "urbana",
+    "cinematografica",
+    "juvenil"
+   ],
+   "example": "Partido: fondo negro, 'SÁBADO 18 HS' en Bebas a 14%, foto del equipo recortada en diagonal y escudos chicos abajo."
+  },
+  {
+   "id": "juvenil",
+   "name": "Juvenil",
+   "aka": [
+    "joven",
+    "fresco",
+    "música",
+    "streetwear",
+    "estudiantes",
+    "divertido"
+   ],
+   "when": [
+    "marcas de consumo joven",
+    "música",
+    "eventos de estudiantes",
+    "cuentas de redes"
+   ],
+   "vibe": "Atrevida, colorida y con humor, pero ordenada.",
+   "fonts": [
+    {
+     "display": "Bricolage Grotesque",
+     "body": "Figtree",
+     "note": "titular con carácter y cuerpo amable"
+    },
+    {
+     "display": "Unbounded",
+     "body": "Work Sans",
+     "note": "ancha y futurista"
+    },
+    {
+     "display": "Syne",
+     "body": "Manrope",
+     "note": "rara y artística"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Naranja y menta",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F7F4EF"
+      },
+      {
+       "role": "texto",
+       "hex": "#1B1B1B"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF5A36"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#FFD166"
+      }
+     ]
+    },
+    {
+     "name": "Violeta y lima",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#1B1236"
+      },
+      {
+       "role": "texto",
+       "hex": "#F6F2FF"
+      },
+      {
+       "role": "acento",
+       "hex": "#C8FF3D"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#3A2A6E"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "bloques de color grandes y formas recortadas",
+    "collage de fotos con stickers",
+    "textos que rotan un poco, con intención"
+   ],
+   "hierarchy": [
+    "titular 9 a 13% del ancho muy pesado",
+    "una frase con onda de 3%",
+    "un solo sello o sticker de acento"
+   ],
+   "spacing": "poco aire entre piezas pero grupos claros",
+   "resources": "stickers, cintas, sellos, formas orgánicas simples",
+   "imagery": "fotos con onda, recortes con borde blanco, color plano detrás",
+   "iconography": "íconos dibujados a mano o formas simples",
+   "textures": "grano de ruido fino",
+   "motion": "rebotes y rotaciones cortas, cortes al ritmo",
+   "mistakes": [
+    "demasiados colores y tipografías",
+    "usar lo 'joven' como excusa del desorden",
+    "copy forzado con modismos"
+   ],
+   "mixWith": [
+    "urbana",
+    "disruptiva",
+    "festiva"
+   ],
+   "example": "Fecha de un evento: fondo naranja, titular Bricolage 800 a 12%, tres stickers de colores con día, lugar y precio."
+  },
+  {
+   "id": "disruptiva",
+   "name": "Disruptiva",
+   "aka": [
+    "rompedora",
+    "provocadora",
+    "contracultura",
+    "lanzamiento",
+    "bold"
+   ],
+   "when": [
+    "marcas que rompen la categoría",
+    "lanzamientos",
+    "campañas de confrontación"
+   ],
+   "vibe": "Escala extrema y reglas rotas con puntería.",
+   "fonts": [
+    {
+     "display": "Archivo Black",
+     "body": "Archivo",
+     "note": "comercial y directa"
+    },
+    {
+     "display": "Anton",
+     "body": "Inter",
+     "note": "gigante y apretada"
+    },
+    {
+     "display": "Space Grotesk",
+     "body": "Space Mono",
+     "note": "experimental con datos en mono"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Negro y rosa",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#111111"
+      },
+      {
+       "role": "texto",
+       "hex": "#F5F5F0"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF2E63"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#08D9D6"
+      }
+     ]
+    },
+    {
+     "name": "Crudo y amarillo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F2EFE8"
+      },
+      {
+       "role": "texto",
+       "hex": "#111111"
+      },
+      {
+       "role": "acento",
+       "hex": "#FFD400"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#D9D4C7"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "una palabra gigante que domina la pieza",
+    "texto que rompe la grilla a propósito",
+    "recortes bruscos y saltos de escala"
+   ],
+   "hierarchy": [
+    "titular 15 a 30% del ancho",
+    "apoyo mínimo de 3% pero muy legible",
+    "contraste blanco y negro"
+   ],
+   "spacing": "cero aire en el titular, aire total alrededor del resto",
+   "resources": "tachaduras, texto rotado, sellos, marcas de corrección",
+   "imagery": "fotos en blanco y negro con recortes duros",
+   "iconography": "ninguna",
+   "textures": "papel fotocopiado, grano grueso",
+   "motion": "cortes secos, textos que se tachan, cambios de escala",
+   "mistakes": [
+    "romper la grilla sin motivo",
+    "que la disrupción sea solo de color",
+    "copy ambiguo"
+   ],
+   "mixWith": [
+    "brutalista",
+    "urbana",
+    "experimental"
+   ],
+   "example": "Anuncio de lanzamiento: la palabra 'AHORA' en Anton ocupando 80% del ancho, tachada en rojo, y una línea chica con la fecha."
+  },
+  {
+   "id": "gastronomica",
+   "name": "Gastronómica",
+   "aka": [
+    "comida",
+    "restaurante",
+    "menú",
+    "café",
+    "panadería",
+    "bar",
+    "promoción gastronómica"
+   ],
+   "when": [
+    "restaurantes y bares",
+    "promociones de comida",
+    "menús",
+    "cafeterías y panaderías"
+   ],
+   "vibe": "Apetitosa, cálida y clara con los precios.",
+   "fonts": [
+    {
+     "display": "Fraunces",
+     "body": "DM Sans",
+     "note": "cálida y con personalidad"
+    },
+    {
+     "display": "Alfa Slab One",
+     "body": "Karla",
+     "note": "barrial y robusta"
+    },
+    {
+     "display": "Playfair Display",
+     "body": "Lato",
+     "note": "clásica de restaurante"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Tierra y salsa",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5EBDD"
+      },
+      {
+       "role": "texto",
+       "hex": "#3B2A1E"
+      },
+      {
+       "role": "acento",
+       "hex": "#B5532A"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E8B86D"
+      }
+     ]
+    },
+    {
+     "name": "Verde fresco",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F6F2E8"
+      },
+      {
+       "role": "texto",
+       "hex": "#1F3A2E"
+      },
+      {
+       "role": "acento",
+       "hex": "#E4572E"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#CFE0B5"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "foto del plato grande en primer plano, con luz cálida",
+    "precios con jerarquía clara (nombre, descripción, precio)",
+    "un sello o aclaración de origen"
+   ],
+   "hierarchy": [
+    "titular 8 a 11% del ancho",
+    "precio en el acento y peso alto",
+    "descripciones de 2,5% mínimo"
+   ],
+   "spacing": "aire en el menú: 24 a 40 px entre platos",
+   "resources": "sellos, ilustraciones simples de ingredientes, subrayados a pincel",
+   "imagery": "luz de lado cálida, plano cenital de mesa, vapor y texturas reales",
+   "iconography": "ilustraciones simples de ingredientes",
+   "textures": "papel kraft o madera muy sutil",
+   "motion": "vapor, ingredientes que caen, precio que aparece",
+   "mistakes": [
+    "foto oscura o fría",
+    "menú con demasiadas tipografías",
+    "precios sin jerarquía"
+   ],
+   "mixWith": [
+    "retro",
+    "vintage",
+    "comercial"
+   ],
+   "example": "Promo: foto cenital de una pizza a sangre, panel crema con 'Martes 2x1' en Fraunces y el precio en terracota."
+  },
+  {
+   "id": "comercial",
+   "name": "Comercial",
+   "aka": [
+    "oferta",
+    "promoción",
+    "venta",
+    "descuento",
+    "catálogo",
+    "precio"
+   ],
+   "when": [
+    "promociones",
+    "ofertas",
+    "catálogos de venta",
+    "anuncios de producto"
+   ],
+   "vibe": "Vende rápido: producto, precio y llamada a la acción.",
+   "fonts": [
+    {
+     "display": "Archivo Black",
+     "body": "Archivo",
+     "note": "oferta y precio"
+    },
+    {
+     "display": "Montserrat",
+     "body": "Lato",
+     "note": "versátil y legible"
+    },
+    {
+     "display": "Oswald",
+     "body": "Work Sans",
+     "note": "condensada y fuerte"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Rojo y amarillo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#FFFFFF"
+      },
+      {
+       "role": "texto",
+       "hex": "#111111"
+      },
+      {
+       "role": "acento",
+       "hex": "#E63946"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#FFD400"
+      }
+     ]
+    },
+    {
+     "name": "Azul y naranja",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4F7FB"
+      },
+      {
+       "role": "texto",
+       "hex": "#0B2545"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF7A00"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DCE6F2"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "el precio o la oferta como protagonista",
+    "producto grande, recortado",
+    "un solo llamado a la acción claro"
+   ],
+   "hierarchy": [
+    "oferta 12 a 18% del ancho",
+    "producto y nombre al lado",
+    "condiciones en 2,2% pero legibles"
+   ],
+   "spacing": "bloques compactos pero con respiro en el CTA",
+   "resources": "sellos de oferta, números de descuento, flechas y marcas de énfasis",
+   "imagery": "producto en fondo liso, buena luz, recorte limpio",
+   "iconography": "íconos simples para beneficios",
+   "textures": "ninguna",
+   "motion": "precio que pulsa, sello que entra con rebote corto",
+   "mistakes": [
+    "muchos precios compitiendo",
+    "letra chica del precio",
+    "más de cuatro colores de oferta"
+   ],
+   "mixWith": [
+    "urbana",
+    "gastronomica",
+    "juvenil"
+   ],
+   "example": "Oferta: producto a la derecha, '40% OFF' en Archivo Black a 16% en rojo y un botón 'Comprá hoy' en amarillo."
+  },
+  {
+   "id": "retro",
+   "name": "Retro",
+   "aka": [
+    "setentas",
+    "ochentas",
+    "nostalgia",
+    "cafetería de barrio",
+    "cervecería"
+   ],
+   "when": [
+    "marcas con historia",
+    "cafeterías",
+    "eventos de época",
+    "merchandising"
+   ],
+   "vibe": "Nostalgia reinterpretada con colores cálidos y formas redondeadas.",
+   "fonts": [
+    {
+     "display": "Alfa Slab One",
+     "body": "Karla",
+     "note": "slab robusta de barrio"
+    },
+    {
+     "display": "Righteous",
+     "body": "Nunito",
+     "note": "setentas redondeada"
+    },
+    {
+     "display": "Abril Fatface",
+     "body": "Lato",
+     "note": "cartelería clásica"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Ladrillo y mostaza",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4E7CF"
+      },
+      {
+       "role": "texto",
+       "hex": "#2B2B2B"
+      },
+      {
+       "role": "acento",
+       "hex": "#C84B31"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#F2A541"
+      }
+     ]
+    },
+    {
+     "name": "Verde y crema",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F1E8D4"
+      },
+      {
+       "role": "texto",
+       "hex": "#1F3A2F"
+      },
+      {
+       "role": "acento",
+       "hex": "#D9622B"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#2E6F5E"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "bandas horizontales y arcos",
+    "bordes gruesos y formas redondeadas",
+    "sol, olas o círculos concéntricos como fondo"
+   ],
+   "hierarchy": [
+    "titular 9 a 13% del ancho",
+    "texto de apoyo en mayúsculas con tracking",
+    "sello circular como acento"
+   ],
+   "spacing": "bloques anchos y bordes gruesos de 6 a 12 px",
+   "resources": "trama de semitono, sellos, bandas, iconografía de época reinterpretada",
+   "imagery": "fotos con tinte cálido o dos tintas, recortes con borde",
+   "iconography": "íconos gruesos redondeados",
+   "textures": "grano y desgaste leve de impresión",
+   "motion": "entradas con rebote, bandas que se deslizan",
+   "mistakes": [
+    "caer en el kitsch",
+    "scripts en bloques de texto",
+    "mezclar épocas sin criterio"
+   ],
+   "mixWith": [
+    "vintage",
+    "gastronomica",
+    "festiva"
+   ],
+   "example": "Cartel de café: bandas mostaza y ladrillo, 'CAFÉ DE BARRIO' en Alfa Slab a 11% y un sello redondo con el año."
+  },
+  {
+   "id": "vintage",
+   "name": "Vintage",
+   "aka": [
+    "antiguo",
+    "artesanal",
+    "papelería",
+    "tradición",
+    "clásico impreso"
+   ],
+   "when": [
+    "marcas artesanales",
+    "papelería",
+    "productos de tradición",
+    "museos"
+   ],
+   "vibe": "Papel viejo, tipografía de imprenta y marcos de época.",
+   "fonts": [
+    {
+     "display": "Libre Baskerville",
+     "body": "Lato",
+     "note": "impresa clásica"
+    },
+    {
+     "display": "Josefin Sans",
+     "body": "Lora",
+     "note": "vintage elegante"
+    },
+    {
+     "display": "Abril Fatface",
+     "body": "Karla",
+     "note": "cartel de época"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Papel y tinta verde",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4EEDF"
+      },
+      {
+       "role": "texto",
+       "hex": "#2F3B2A"
+      },
+      {
+       "role": "acento",
+       "hex": "#B9582E"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E8D9B5"
+      }
+     ]
+    },
+    {
+     "name": "Sepia",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#EFE4CC"
+      },
+      {
+       "role": "texto",
+       "hex": "#3E2F22"
+      },
+      {
+       "role": "acento",
+       "hex": "#8C3B2A"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#D9C8A3"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "marco o filete doble",
+    "escudo o emblema centrado",
+    "composición simétrica con ornamento moderado"
+   ],
+   "hierarchy": [
+    "nombre en serif de 7 a 10% del ancho",
+    "línea de 'desde 19xx' en mayúsculas chicas",
+    "texto corrido en serif chica"
+   ],
+   "spacing": "márgenes de 8% y marcos de 3 a 6 px",
+   "resources": "sellos, cintas, viñetas, ornamentos de imprenta",
+   "imagery": "fotos sepia o en tinta única, recorte ovalado",
+   "iconography": "grabados simples",
+   "textures": "textura de papel con grano y manchas leves",
+   "motion": "fundidos lentos y marcos que se dibujan",
+   "mistakes": [
+    "envejecer con filtros baratos",
+    "exceso de ornamentos",
+    "desgaste digital de mala calidad"
+   ],
+   "mixWith": [
+    "retro",
+    "elegante",
+    "editorial"
+   ],
+   "example": "Etiqueta de cerveza: marco doble, nombre en Libre Baskerville Bold, 'desde 1987' en mayúsculas y un emblema central."
+  },
+  {
+   "id": "cinematografica",
+   "name": "Cinematográfica",
+   "aka": [
+    "película",
+    "póster",
+    "festival",
+    "estreno",
+    "dramática"
+   ],
+   "when": [
+    "estrenos",
+    "cortos",
+    "festivales",
+    "eventos culturales",
+    "portadas audiovisuales"
+   ],
+   "vibe": "Póster de cine: imagen dramática y título contundente.",
+   "fonts": [
+    {
+     "display": "Bebas Neue",
+     "body": "Montserrat",
+     "note": "título de póster"
+    },
+    {
+     "display": "Oswald",
+     "body": "Lato",
+     "note": "dramática y periodística"
+    },
+    {
+     "display": "Anton",
+     "body": "Inter",
+     "note": "imponente"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Noche y ámbar",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0B0B0F"
+      },
+      {
+       "role": "texto",
+       "hex": "#E6E1D6"
+      },
+      {
+       "role": "acento",
+       "hex": "#F0B429"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1E2A38"
+      }
+     ]
+    },
+    {
+     "name": "Teal y naranja",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0E1B24"
+      },
+      {
+       "role": "texto",
+       "hex": "#EDE7DA"
+      },
+      {
+       "role": "acento",
+       "hex": "#E0612B"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1D3A47"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "imagen principal a sangre con título abajo",
+    "franjas de letterbox arriba y abajo",
+    "créditos chicos en el pie"
+   ],
+   "hierarchy": [
+    "título 10 a 16% del ancho en mayúsculas",
+    "fecha de estreno en mayúsculas con tracking",
+    "créditos de 1,8% al pie"
+   ],
+   "spacing": "mucho espacio negativo oscuro y bloque de créditos al pie",
+   "resources": "barras de letterbox, créditos, laureles de festival, grano de película",
+   "imagery": "imagen de bajo contraste o contraluz, viraje de color",
+   "iconography": "ninguna",
+   "textures": "grano de película, viñeteado leve",
+   "motion": "zoom lento, fundido a negro, títulos que aparecen con un golpe",
+   "mistakes": [
+    "créditos ilegibles",
+    "sobreuso del naranja-azul",
+    "texto sobre escena oscura sin overlay"
+   ],
+   "mixWith": [
+    "fotografica",
+    "deportiva",
+    "premium"
+   ],
+   "example": "Estreno: foto de calle de noche, franja negra, 'NOCHE ABIERTA' en Bebas a 13% y la fecha en ámbar."
+  },
+  {
+   "id": "festiva",
+   "name": "Festiva",
+   "aka": [
+    "fiesta",
+    "cumpleaños",
+    "celebración",
+    "evento social",
+    "feria",
+    "brindis"
+   ],
+   "when": [
+    "cumpleaños",
+    "fiestas",
+    "ferias",
+    "aniversarios",
+    "eventos de temporada"
+   ],
+   "vibe": "Alegre y celebratoria, con color y formas sueltas.",
+   "fonts": [
+    {
+     "display": "Abril Fatface",
+     "body": "Karla",
+     "note": "festiva y gruesa"
+    },
+    {
+     "display": "Lilita One",
+     "body": "Nunito",
+     "note": "amable y redonda"
+    },
+    {
+     "display": "Fraunces",
+     "body": "Figtree",
+     "note": "festiva con carácter"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Fiesta violeta",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#FFF7EC"
+      },
+      {
+       "role": "texto",
+       "hex": "#2A0E61"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF4D6D"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#FFD166"
+      }
+     ]
+    },
+    {
+     "name": "Verano",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#FFF4D6"
+      },
+      {
+       "role": "texto",
+       "hex": "#102A43"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF6B35"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#2EC4B6"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "bloques de color grandes con el titular enorme",
+    "formas irregulares y confeti como elemento secundario",
+    "la información (quién, cuándo, dónde) en tres líneas muy claras"
+   ],
+   "hierarchy": [
+    "titular 10 a 14% del ancho",
+    "día y hora en peso alto y acento",
+    "dirección y confirmación abajo"
+   ],
+   "spacing": "aire en la información y desorden controlado en la decoración",
+   "resources": "guirnaldas, globos, confeti, pinceladas de acento",
+   "imagery": "fotos reales de gente, recortes redondeados",
+   "iconography": "íconos simples de globos, copas, regalos en trazo grueso",
+   "textures": "papel picado, confeti, serpentinas en un solo sector",
+   "motion": "confeti que cae, textos que saltan, globos que suben",
+   "mistakes": [
+    "caos de elementos",
+    "texto sobre confeti",
+    "demasiados colores vivos sin jerarquía"
+   ],
+   "mixWith": [
+    "juvenil",
+    "informal",
+    "retro"
+   ],
+   "example": "Cumpleaños: fondo violeta, 'SOFI CUMPLE 30' en Abril Fatface a 13%, confeti rosa y amarillo solo en las esquinas y los datos en crema."
+  },
+  {
+   "id": "urbana",
+   "name": "Urbana",
+   "aka": [
+    "street",
+    "skate",
+    "barrio",
+    "grafiti",
+    "calle",
+    "hip hop"
+   ],
+   "when": [
+    "eventos al aire libre",
+    "música",
+    "skate",
+    "comida callejera",
+    "marcas de barrio"
+   ],
+   "vibe": "Cruda y callejera: collage, pegatinas y carteles pegados.",
+   "fonts": [
+    {
+     "display": "Archivo Black",
+     "body": "Archivo",
+     "note": "cartelería"
+    },
+    {
+     "display": "Space Mono",
+     "body": "Inter",
+     "note": "etiquetas de calle"
+    },
+    {
+     "display": "Bungee",
+     "body": "Karla",
+     "note": "cartel luminoso"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Hormigón y rojo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#E9E5DD"
+      },
+      {
+       "role": "texto",
+       "hex": "#111111"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF3B30"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#FFCC00"
+      }
+     ]
+    },
+    {
+     "name": "Negro y amarillo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#111111"
+      },
+      {
+       "role": "texto",
+       "hex": "#F4F1EA"
+      },
+      {
+       "role": "acento",
+       "hex": "#FFCC00"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#3A7CA5"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "collage con piezas pegadas y superpuestas",
+    "grilla rota con fotos en bruto",
+    "carteles encimados con textos de distinto tamaño"
+   ],
+   "hierarchy": [
+    "titular 12 a 20% del ancho",
+    "datos en mono chico",
+    "un bloque de color para el dato clave"
+   ],
+   "spacing": "poco aire, mucho solapado, pero con un centro de lectura claro",
+   "resources": "stickers, marcas de aerosol, cinta, tipografía de cartel",
+   "imagery": "fotos en bruto, alto contraste, fotocopia",
+   "iconography": "íconos de sticker",
+   "textures": "hormigón, papel fotocopiado, pared",
+   "motion": "cortes secos de collage, stickers que se pegan",
+   "mistakes": [
+    "imitar grafiti sin autenticidad",
+    "exceso de texturas",
+    "mensaje poco legible"
+   ],
+   "mixWith": [
+    "disruptiva",
+    "juvenil",
+    "brutalista"
+   ],
+   "example": "Fecha de música: fondo de hormigón, nombre de la banda en Archivo Black pegado como cartel, cinta amarilla con la fecha."
+  },
+  {
+   "id": "brutalista",
+   "name": "Brutalista",
+   "aka": [
+    "crudo",
+    "anti-diseño",
+    "bordes duros",
+    "web cruda"
+   ],
+   "when": [
+    "estudios de diseño",
+    "arte",
+    "marcas experimentales",
+    "portfolios crudos"
+   ],
+   "vibe": "Sin maquillaje: bordes duros, texto crudo y grilla expuesta.",
+   "fonts": [
+    {
+     "display": "Space Mono",
+     "body": "Space Grotesk",
+     "note": "crudeza técnica"
+    },
+    {
+     "display": "Archivo Black",
+     "body": "Work Sans",
+     "note": "peso bruto"
+    },
+    {
+     "display": "JetBrains Mono",
+     "body": "Inter",
+     "note": "datos como estética"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Blanco y negro",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#FFFFFF"
+      },
+      {
+       "role": "texto",
+       "hex": "#000000"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF0000"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E0E0E0"
+      }
+     ]
+    },
+    {
+     "name": "Papel y azul",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F4F4F0"
+      },
+      {
+       "role": "texto",
+       "hex": "#111111"
+      },
+      {
+       "role": "acento",
+       "hex": "#1F3BFF"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#D9D9D2"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "bloques de tamaño desigual con bordes de 2 a 4 px",
+    "grilla expuesta con líneas visibles",
+    "texto alineado a la izquierda sin adornos"
+   ],
+   "hierarchy": [
+    "titular enorme pero plano",
+    "metadatos (fecha, número, coordenadas) como elemento gráfico",
+    "contraste duro"
+   ],
+   "spacing": "espaciado seco y parejo, sin respiros decorativos",
+   "resources": "líneas gruesas, marcos, códigos, números de índice",
+   "imagery": "imágenes en blanco y negro sin retoque",
+   "iconography": "ninguna",
+   "textures": "ninguna",
+   "motion": "cortes sin transición, texto que se escribe de golpe",
+   "mistakes": [
+    "desorden sin intención",
+    "perder legibilidad",
+    "usar brutalismo para no diseñar"
+   ],
+   "mixWith": [
+    "swiss",
+    "experimental",
+    "disruptiva"
+   ],
+   "example": "Cartel de muestra: página blanca, texto negro en Space Mono, un bloque rojo con la fecha y tabla de horarios con líneas gruesas."
+  },
+  {
+   "id": "swiss",
+   "name": "Swiss Design",
+   "aka": [
+    "suizo",
+    "internacional",
+    "grilla",
+    "tipográfico",
+    "rigor"
+   ],
+   "when": [
+    "instituciones culturales",
+    "carteles de eventos",
+    "comunicación técnica",
+    "identidades de precisión"
+   ],
+   "vibe": "Orden, asimetría y tipografía como imagen.",
+   "fonts": [
+    {
+     "display": "Inter",
+     "body": "Inter",
+     "note": "grotesca neutra en dos pesos"
+    },
+    {
+     "display": "Archivo",
+     "body": "Archivo",
+     "note": "más ancha"
+    },
+    {
+     "display": "Instrument Sans",
+     "body": "Instrument Serif",
+     "note": "con un contrapunto serif"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Blanco, negro y rojo",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#FFFFFF"
+      },
+      {
+       "role": "texto",
+       "hex": "#111111"
+      },
+      {
+       "role": "acento",
+       "hex": "#E4002B"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#F0F0F0"
+      }
+     ]
+    },
+    {
+     "name": "Gris y azul",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F2F2F0"
+      },
+      {
+       "role": "texto",
+       "hex": "#101820"
+      },
+      {
+       "role": "acento",
+       "hex": "#0050A0"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DADAD6"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "grilla modular visible",
+    "texto alineado a la izquierda (bandera a la izquierda)",
+    "asimetría: un bloque grande y un bloque vacío",
+    "tipografía muy grande como imagen"
+   ],
+   "hierarchy": [
+    "titular 8 a 14% del ancho en peso 700",
+    "dos tamaños de apoyo bien separados",
+    "datos en columna alineados al mismo eje"
+   ],
+   "spacing": "módulos exactos: todo se mide en múltiplos de la grilla",
+   "resources": "un solo acento geométrico (círculo, barra), números de página",
+   "imagery": "fotos en blanco y negro o recortadas a la grilla",
+   "iconography": "ninguna o geométrica",
+   "textures": "ninguna",
+   "motion": "desplazamientos precisos sobre la grilla, sin rebotes",
+   "mistakes": [
+    "centrar todo",
+    "grilla sin lógica visible",
+    "muchos colores"
+   ],
+   "mixWith": [
+    "minimalista",
+    "editorial",
+    "corporativa"
+   ],
+   "example": "Cartel de ciclo de cine: texto negro alineado a la izquierda, un círculo rojo, fecha en 14% y programa en una columna estrecha."
+  },
+  {
+   "id": "artistica",
+   "name": "Artística",
+   "aka": [
+    "arte",
+    "galería",
+    "cultural",
+    "autoral",
+    "creativa"
+   ],
+   "when": [
+    "galerías",
+    "eventos culturales",
+    "estudios creativos",
+    "portfolios"
+   ],
+   "vibe": "Con tensión controlada: una regla se rompe a propósito.",
+   "fonts": [
+    {
+     "display": "Syne",
+     "body": "Manrope",
+     "note": "artística y rara"
+    },
+    {
+     "display": "Instrument Serif",
+     "body": "Instrument Sans",
+     "note": "galería contemporánea"
+    },
+    {
+     "display": "Fraunces",
+     "body": "Inter",
+     "note": "con carácter humano"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Crudo y naranja",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F0E6D2"
+      },
+      {
+       "role": "texto",
+       "hex": "#111111"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF5A36"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#3A86FF"
+      }
+     ]
+    },
+    {
+     "name": "Negro y turquesa",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#111111"
+      },
+      {
+       "role": "texto",
+       "hex": "#F3EFE7"
+      },
+      {
+       "role": "acento",
+       "hex": "#00C2A8"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#B8A9FF"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "composición libre con un elemento que rompe",
+    "tipografía como imagen o ilustración",
+    "obra o fragmento de obra como protagonista"
+   ],
+   "hierarchy": [
+    "titular 8 a 15% del ancho con peso extremo",
+    "información práctica en tamaño chico pero impecable"
+   ],
+   "spacing": "mucho aire con un punto de tensión",
+   "resources": "recortes, collage, trazo manual, tipografía rotada",
+   "imagery": "obra del propio artista o fotografía con tratamiento único",
+   "iconography": "ninguna",
+   "textures": "papel, tela, óleo, según la obra",
+   "motion": "movimientos suaves y raros, tipografía que se deforma",
+   "mistakes": [
+    "libertad sin propósito",
+    "que no se entienda la fecha ni el lugar",
+    "imitar a otro artista"
+   ],
+   "mixWith": [
+    "editorial",
+    "experimental",
+    "fotografica"
+   ],
+   "example": "Muestra: título 'Cuerpos de agua' en Syne a 14% cortado por una forma azul, y fecha y sala en una línea al pie."
+  },
+  {
+   "id": "academica",
+   "name": "Académica",
+   "aka": [
+    "universidad",
+    "congreso",
+    "tesis",
+    "investigación",
+    "informe académico"
+   ],
+   "when": [
+    "informes",
+    "congresos",
+    "cursos",
+    "presentaciones de investigación",
+    "tesis"
+   ],
+   "vibe": "Sobria y rigurosa: legibilidad y estructura.",
+   "fonts": [
+    {
+     "display": "Libre Baskerville",
+     "body": "Lato",
+     "note": "tradición universitaria"
+    },
+    {
+     "display": "EB Garamond",
+     "body": "Work Sans",
+     "note": "libresca"
+    },
+    {
+     "display": "Source Sans 3",
+     "body": "Source Sans 3",
+     "note": "legible en lectura larga"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Papel y azul tinta",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F7F5F0"
+      },
+      {
+       "role": "texto",
+       "hex": "#1B2A41"
+      },
+      {
+       "role": "acento",
+       "hex": "#8A1C1C"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E6E1D3"
+      }
+     ]
+    },
+    {
+     "name": "Verde universitario",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5F6F2"
+      },
+      {
+       "role": "texto",
+       "hex": "#1E2D26"
+      },
+      {
+       "role": "acento",
+       "hex": "#8C6D1F"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E0E5DA"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "columnas de texto amplias",
+    "figuras y tablas numeradas con epígrafe",
+    "encabezados claros con jerarquía numerada"
+   ],
+   "hierarchy": [
+    "títulos 18 a 26 pt en serif",
+    "cuerpo 10 a 11 pt con interlineado 1,45",
+    "epígrafes en 8,5 pt"
+   ],
+   "spacing": "márgenes de 22 a 25 mm, interlineado holgado",
+   "resources": "gráficos sobrios, referencias numeradas, logos institucionales",
+   "imagery": "figuras y diagramas limpios, fotos documentales",
+   "iconography": "íconos mínimos",
+   "textures": "ninguna",
+   "motion": "casi ninguna, solo fundidos",
+   "mistakes": [
+    "tipografía decorativa",
+    "gráficos sin leyenda",
+    "color en exceso en las tablas"
+   ],
+   "mixWith": [
+    "editorial",
+    "institucional",
+    "corporativa"
+   ],
+   "example": "Informe: portada con título en Libre Baskerville, línea fina, autor y fecha; páginas con texto en una columna y figuras numeradas."
+  },
+  {
+   "id": "informal",
+   "name": "Informal",
+   "aka": [
+    "amigos",
+    "cercana",
+    "casual",
+    "simple",
+    "personal"
+   ],
+   "when": [
+    "invitaciones entre amigos",
+    "comunidades",
+    "marcas personales",
+    "cuentas en primera persona"
+   ],
+   "vibe": "Cercana, de voz propia, como hecha a mano por alguien que te quiere.",
+   "fonts": [
+    {
+     "display": "Caveat",
+     "body": "Nunito",
+     "note": "manuscrita como acento y redonda de apoyo"
+    },
+    {
+     "display": "Nunito",
+     "body": "Nunito",
+     "note": "una sola familia amable"
+    },
+    {
+     "display": "Figtree",
+     "body": "Caveat",
+     "note": "moderna con firma manual"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Crema y durazno",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#FFF8F0"
+      },
+      {
+       "role": "texto",
+       "hex": "#2D2D2D"
+      },
+      {
+       "role": "acento",
+       "hex": "#F4A261"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E9C46A"
+      }
+     ]
+    },
+    {
+     "name": "Cielo y coral",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#EAF4F4"
+      },
+      {
+       "role": "texto",
+       "hex": "#1F2F3A"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF6F59"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#FFD97D"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "alineación clara con un gesto personal (subrayado, flecha, garabato)",
+    "foto real, a veces ligeramente girada",
+    "poco texto, con voz de persona"
+   ],
+   "hierarchy": [
+    "titular 8 a 11% del ancho",
+    "apoyo cálido de 3%",
+    "la información práctica en un recuadro limpio"
+   ],
+   "spacing": "aire parejo y bloques simples",
+   "resources": "subrayados a mano, flechas, estrellitas, stickers",
+   "imagery": "fotos reales de celular, bien encuadradas",
+   "iconography": "dibujos simples a mano",
+   "textures": "papel cuadriculado o cuaderno muy sutil",
+   "motion": "rebotes suaves, textos que se escriben",
+   "mistakes": [
+    "informal sin jerarquía",
+    "caligrafía en párrafos",
+    "falsa espontaneidad"
+   ],
+   "mixWith": [
+    "festiva",
+    "juvenil",
+    "minimalista"
+   ],
+   "example": "Invitación a un asado: fondo crema, 'Asado en casa' en Caveat a 12%, foto de la parrilla, hora y dirección en Nunito."
+  },
+  {
+   "id": "fotografica",
+   "name": "Fotográfica",
+   "aka": [
+    "foto",
+    "imagen protagonista",
+    "reportaje",
+    "viajes",
+    "moda editorial"
+   ],
+   "when": [
+    "estudios de fotografía",
+    "viajes",
+    "gastronomía",
+    "moda",
+    "eventos con reportaje"
+   ],
+   "vibe": "La foto manda y el texto acompaña.",
+   "fonts": [
+    {
+     "display": "Montserrat",
+     "body": "Lora",
+     "note": "fina sobre imagen"
+    },
+    {
+     "display": "Inter",
+     "body": "Instrument Serif",
+     "note": "moderna con detalle editorial"
+    },
+    {
+     "display": "Jost",
+     "body": "Cormorant Garamond",
+     "note": "fina y elegante"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Neutros y acento de la foto",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5F5F0"
+      },
+      {
+       "role": "texto",
+       "hex": "#1A1A1A"
+      },
+      {
+       "role": "acento",
+       "hex": "#B8B2A7"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#E4E0D8"
+      }
+     ]
+    },
+    {
+     "name": "Noche",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#101010"
+      },
+      {
+       "role": "texto",
+       "hex": "#F2EEE6"
+      },
+      {
+       "role": "acento",
+       "hex": "#C9A06B"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1E1E1E"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "foto a sangre con una zona lisa para el texto",
+    "marco fino con pie de foto",
+    "secuencia de fotos con ritmo (grande, chica, grande)"
+   ],
+   "hierarchy": [
+    "titular 5 a 9% del ancho en peso liviano",
+    "fecha o número de serie como detalle",
+    "créditos chicos"
+   ],
+   "spacing": "márgenes amplios y texto en zonas calmas de la imagen",
+   "resources": "marco fino, numeración, créditos, pie de foto",
+   "imagery": "tratamiento único de color en todas las fotos, buen encuadre y recorte",
+   "iconography": "ninguna",
+   "textures": "grano fotográfico muy leve",
+   "motion": "movimiento de cámara lento (zoom, paneo)",
+   "mistakes": [
+    "texto sobre zonas con detalle sin overlay",
+    "fotos sin unidad de color",
+    "demasiados filtros"
+   ],
+   "mixWith": [
+    "editorial",
+    "minimalista",
+    "cinematografica"
+   ],
+   "example": "Portada de viaje: foto a sangre, 'PATAGONIA' en Montserrat 300 con tracking amplio sobre el cielo y una línea con coordenadas."
+  },
+  {
+   "id": "experimental",
+   "name": "Experimental",
+   "aka": [
+    "vanguardia",
+    "glitch",
+    "generativo",
+    "laboratorio",
+    "raro"
+   ],
+   "when": [
+    "eventos de vanguardia",
+    "arte digital",
+    "marcas de tecnología creativa",
+    "festivales"
+   ],
+   "vibe": "Un sistema con reglas claras que se permite ser raro.",
+   "fonts": [
+    {
+     "display": "Space Mono",
+     "body": "Space Grotesk",
+     "note": "técnica y rara"
+    },
+    {
+     "display": "Syne",
+     "body": "Manrope",
+     "note": "artística"
+    },
+    {
+     "display": "Unbounded",
+     "body": "Space Mono",
+     "note": "ancha y retrofuturista"
+    }
+   ],
+   "palettes": [
+    {
+     "name": "Negro y verde ácido",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#0E0E0E"
+      },
+      {
+       "role": "texto",
+       "hex": "#F5F5F0"
+      },
+      {
+       "role": "acento",
+       "hex": "#00FF99"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#1E1E1E"
+      }
+     ]
+    },
+    {
+     "name": "Blanco y naranja",
+     "colors": [
+      {
+       "role": "fondo",
+       "hex": "#F5F5F0"
+      },
+      {
+       "role": "texto",
+       "hex": "#0E0E0E"
+      },
+      {
+       "role": "acento",
+       "hex": "#FF3D00"
+      },
+      {
+       "role": "apoyo",
+       "hex": "#DADAD4"
+      }
+     ]
+    }
+   ],
+   "composition": [
+    "sistema generativo o grilla rota con reglas visibles",
+    "tipografía como forma",
+    "capas superpuestas con un orden de lectura claro"
+   ],
+   "hierarchy": [
+    "un elemento enorme y un texto chico impecable",
+    "datos en mono como textura"
+   ],
+   "spacing": "espaciado tenso con un gran vacío",
+   "resources": "glitch con propósito, tipografía variable, patrones algorítmicos",
+   "imagery": "imágenes procesadas con una sola regla",
+   "iconography": "ninguna",
+   "textures": "ruido digital controlado",
+   "motion": "animación procedural, tipografía que se deforma",
+   "mistakes": [
+    "experimentar sin mensaje",
+    "legibilidad nula",
+    "el efecto por el efecto"
+   ],
+   "mixWith": [
+    "brutalista",
+    "artistica",
+    "tecnologica"
+   ],
+   "example": "Cartel de festival: letras gigantes de Syne deformadas por una grilla, fecha en Space Mono en verde ácido."
+  }
+ ]
+}

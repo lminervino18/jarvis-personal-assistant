@@ -44,7 +44,7 @@ The check compares content words, ignoring accents, short words and common words
 
 The reference is the "Estilos de páginas JARVIS" artifact, style B "Pulso", which the pages already use (`pages/design-guide.ts`). The video tokens live in `packages/video/src/tokens.ts`:
 - white background, ink `#0b0a12`, ultraviolet `#5b2bff` / `#3a12d6`, mist `#f1ecff`;
-- Space Grotesk 500/700 and Inter 400/500/600 (fontsource, bundled, no network at render);
+- Space Grotesk 500/700 and Inter 400/500/600 for the base look (bundled, no network at render); studio videos load any family of the font library (`docs/design.md`), only the ones a scene uses;
 - glass cards with a 28 px radius (×1.6 at 1080 px) and a soft ultraviolet shadow;
 - pills, the segmented choices and the gradient button;
 - the docs' "rise" entrance (cubic-bezier 0.2, 0.7, 0.2, 1).

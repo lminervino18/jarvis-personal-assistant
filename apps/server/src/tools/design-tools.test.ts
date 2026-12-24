@@ -173,11 +173,78 @@ describe("design_edit", () => {
 describe("design_guide and design_devices", () => {
   it("serves every guide without a fixed brand", async () => {
     const { call } = setup();
-    for (const topic of ["direccion-de-arte", "flyers", "pdf-comercial", "presentacion-interactiva", "dispositivos", "control-visual"]) {
+    for (const topic of ["creative-direction", "color", "tipografia", "formatos", "anti-generico", "referencias", "identidades", "motion", "flyers", "pdf-comercial", "presentacion-interactiva", "dispositivos", "control-visual"]) {
       const result = await call("design_guide", { topic });
       expect(result).toMatchObject({ ok: true });
-      expect(JSON.stringify(result)).not.toMatch(/Ovante|#8C6A4F/);
+      expect(JSON.stringify(result)).not.toMatch(/#8C6A4F|#EFE7DB/i);
     }
     expect(await call("design_devices", {})).toMatchObject({ ok: true, items: [{ fonts: expect.arrayContaining(["Fraunces", "Poppins"]) }] });
+  });
+});
+
+describe("design_fonts and design_style", () => {
+  it("lists, filters and checks fonts against Spanish text", async () => {
+    const { call } = setup();
+    expect(await call("design_fonts", {})).toMatchObject({ ok: true });
+    expect(await call("design_fonts", { family: "Sora", text: "Ñandú, canción — ¿qué?" })).toMatchObject({ ok: true, items: [{ text: "Puede escribir todo el texto" }] });
+    expect(await call("design_fonts", { family: "Comic Sans" })).toMatchObject({ ok: false });
+    const sport = await call("design_fonts", { use: "deporte" });
+    expect(sport).toMatchObject({ ok: true });
+  });
+
+  it("gives the 24 styles and the full card of the ones asked for", async () => {
+    const { call } = setup();
+    const index = (await call("design_style", {})) as { items: unknown[] };
+    expect(index.items).toHaveLength(24);
+    expect(await call("design_style", { ids: ["brutalista", "swiss"] })).toMatchObject({ ok: true, items: [{ id: "brutalista" }, { id: "swiss" }] });
+    expect(await call("design_style", { search: "cumpleaños festejo" })).toMatchObject({ ok: true });
+  });
+});
+
+describe("design_identity", () => {
+  it("keeps Ovante apart, saves, merges and forgets preferences", async () => {
+    const { call } = setup();
+    const { DesignIdentityStore } = await import("../design/identity-store.js");
+    const { db, ctx } = setup();
+    ctx.services.designIdentities = new DesignIdentityStore(db);
+    const run = (input: object) => runTool(ctx, toolsByName.get("design_identity" as never) as AnyToolDefinition, input);
+    expect(await run({ action: "get", id: "ovante" })).toMatchObject({ ok: true, items: [{ fonts: { display: "Fraunces" } }] });
+    expect(await run({ action: "save", id: "ana", name: "Panadería Ana", kind: "cliente", fonts: { display: "Fraunces" }, likes: ["fondos cálidos"] })).toMatchObject({ ok: true });
+    await run({ action: "save", id: "ana", likes: ["sin degradés"], avoid: ["negro"] });
+    const saved = (await run({ action: "get", id: "ana" })) as { items: { likes: string[]; avoid: string[] }[] };
+    expect(saved.items[0]!.likes).toEqual(["fondos cálidos", "sin degradés"]);
+    await run({ action: "save", id: "ana", forget: ["negro"] });
+    expect(((await run({ action: "get", id: "ana" })) as { items: { avoid?: string[] }[] }).items[0]!.avoid ?? []).toEqual([]);
+    expect(await run({ action: "save", id: "ana", fonts: { display: "Inventada" } })).toMatchObject({ ok: false });
+    expect(await run({ action: "remove", id: "ana" })).toMatchObject({ ok: true });
+    expect(await call("design_identity", { action: "list" })).toMatchObject({ ok: false });
+  });
+});
+
+describe("design_reference", () => {
+  it("measures the colors of a reference image", async () => {
+    const { call, attachments } = setup();
+    const width = 40;
+    const height = 40;
+    const data = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i += 1) {
+      const left = i % width < 28;
+      data.set(left ? [239, 231, 219, 255] : [140, 106, 79, 255], i * 4);
+    }
+    const saved = attachments.save({ name: "ref.png", mediaType: "image/png", data: encodePng({ width, height, data }) }, new Date())!;
+    const result = (await call("design_reference", { attachmentId: saved.id })) as { ok: boolean; items: { palette?: { hex: string }[] }[] };
+    expect(result.ok).toBe(true);
+    expect(JSON.stringify(result.items[0]).toLowerCase()).toContain("#efe7db");
+  });
+});
+
+describe("academic report", () => {
+  it.skipIf(!hasTypst)("sets a serious report in a serif and a humanist sans without fallbacks", async () => {
+    process.env.TYPST_BIN = typst;
+    const { call } = setup();
+    const source = '#import "estudio.typ": *\n#show: estudio\n#portada("Impacto de la sequía en la cosecha", subtitulo: "Informe de cátedra · Ñandú, año 2026")\n= Introducción\nLa producción de soja cayó un 18 % según el relevamiento. ¿Qué pasó en la región pampeana?\n= Método\nSe compararon campañas entre 2019 y 2025.';
+    const result = (await call("document_render", { name: "informe", typst: source, brand: { displayFont: "Libre Baskerville", bodyFont: "Lato", accent: "#7A1F2B", background: "#FFFFFF" }, final: false })) as { ok: boolean; items: { problems?: string[]; images: { data: string }[] }[]; note?: string };
+    expect(result.ok).toBe(true);
+    expect(JSON.stringify(result)).not.toMatch(/unknown font family/i);
   });
 });

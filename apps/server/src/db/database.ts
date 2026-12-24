@@ -53,6 +53,7 @@ import { sql as shareRequestsSql } from "./migrations/049-share-requests.js";
 import { sql as mediaConversationSql } from "./migrations/050-media-conversation.js";
 import { sql as studioSql } from "./migrations/051-studio.js";
 import { sql as designReviewsSql } from "./migrations/052-design-reviews.js";
+import { sql as designIdentitiesSql } from "./migrations/053-design-identities.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -130,6 +131,7 @@ export const migrations: Migration[] = [
   { version: 50, name: "media-conversation", sql: mediaConversationSql },
   { version: 51, name: "studio", sql: studioSql },
   { version: 52, name: "design-reviews", sql: designReviewsSql },
+  { version: 53, name: "design-identities", sql: designIdentitiesSql },
 ];
 
 /**

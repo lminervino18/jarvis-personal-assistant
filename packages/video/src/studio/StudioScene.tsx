@@ -148,11 +148,11 @@ function renderLayer(layer: Layer, stage: Stage, tMs: number, durationMs: number
 /** One scene of a studio video: background, 3D product, layers, camera, transitions and captions at the current frame. */
 export function StudioScene(props: StudioSceneProps) {
   const frame = useCurrentFrame();
+  const { scene, style, width, height, fps } = props;
   const [handle] = useState(() => delayRender("studio fonts"));
   useEffect(() => {
-    loadStudioFonts().then(() => continueRender(handle), (error: unknown) => cancelRender(error));
-  }, [handle]);
-  const { scene, style, width, height, fps } = props;
+    loadStudioFonts([style.fonts.display, style.fonts.body]).then(() => continueRender(handle), (error: unknown) => cancelRender(error));
+  }, [handle, style.fonts.display, style.fonts.body]);
   const tMs = (frame / fps) * 1000;
   const durationMs = (props.durationInFrames / fps) * 1000;
   const stage: Stage = { width, height, vmin: Math.min(width, height), style, assetBase: props.assetBase, assets: props.assets, fps };

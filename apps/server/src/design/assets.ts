@@ -1,8 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The folder with the fonts and the guides: next to `dist` in the image, next to `src` while developing. */
+/** The folder with the fonts, the guides and the styles: next to `dist` in the image, next to `src` while developing. */
 export function designAssetsDir(): string {
   let here = dirname(fileURLToPath(import.meta.url));
   for (let depth = 0; depth < 6; depth += 1) {
@@ -15,18 +15,35 @@ export function designAssetsDir(): string {
 
 export const fontsDir = (): string => join(designAssetsDir(), "fonts");
 
-export const FONT_FAMILIES = {
-  Fraunces: { files: ["Fraunces-400.ttf", "Fraunces-600.ttf"], kind: "serif" },
-  Inter: { files: ["Inter-400.ttf", "Inter-500.ttf", "Inter-700.ttf"], kind: "sans" },
-  Poppins: { files: ["Poppins-Regular.ttf", "Poppins-SemiBold.ttf", "Poppins-Bold.ttf"], kind: "sans" },
-  "Bebas Neue": { files: ["BebasNeue-Regular.ttf"], kind: "display" },
-  "DM Serif Display": { files: ["DMSerifDisplay-Regular.ttf"], kind: "serif" },
-} as const;
+export interface FontEntry {
+  name: string;
+  category: string;
+  tags: string[];
+  uses: string[];
+  pairWith: string[];
+  avoid: string;
+  weights: number[];
+  italic: boolean;
+  license: string;
+  source: string;
+  spanish: boolean;
+  files: string[];
+}
 
-export type FontFamily = keyof typeof FONT_FAMILIES;
+let catalog: FontEntry[] | undefined;
 
-export const FONT_NAMES = Object.keys(FONT_FAMILIES) as FontFamily[];
+export function fontCatalog(): FontEntry[] {
+  catalog ??= (JSON.parse(readFileSync(join(fontsDir(), "catalog.json"), "utf8")) as { families: FontEntry[] }).families;
+  return catalog;
+}
 
-export const FONT_FILES: string[] = Object.values(FONT_FAMILIES).flatMap((family) => [...family.files]);
+export const FONT_NAMES = (): string[] => fontCatalog().map((font) => font.name);
 
-export const isFontFamily = (value: string): value is FontFamily => value in FONT_FAMILIES;
+export const FONT_FILES = (): string[] => fontCatalog().flatMap((font) => font.files);
+
+export function fontEntry(name: string): FontEntry | undefined {
+  const wanted = name.trim().toLowerCase();
+  return fontCatalog().find((font) => font.name.toLowerCase() === wanted);
+}
+
+export const isFontFamily = (value: string): boolean => fontEntry(value) !== undefined;

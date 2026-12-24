@@ -1,0 +1,1718 @@
+{
+ "families": [
+  {
+   "name": "Abril Fatface",
+   "category": "serif-didone",
+   "tags": [
+    "festiva",
+    "vintage",
+    "gruesa"
+   ],
+   "uses": [
+    "vintage",
+    "festiva",
+    "carteles de feria",
+    "gastronomía"
+   ],
+   "pairWith": [
+    "Karla",
+    "Lato",
+    "Nunito"
+   ],
+   "avoid": "Solo títulos.",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "AbrilFatface-400.ttf"
+   ]
+  },
+  {
+   "name": "Alfa Slab One",
+   "category": "slab",
+   "tags": [
+    "retro",
+    "robusta",
+    "barrial"
+   ],
+   "uses": [
+    "retro",
+    "gastronomía de barrio",
+    "parrilla",
+    "cafetería"
+   ],
+   "pairWith": [
+    "Karla",
+    "Nunito",
+    "Lato"
+   ],
+   "avoid": "Solo títulos.",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "AlfaSlabOne-400.ttf"
+   ]
+  },
+  {
+   "name": "Anton",
+   "category": "display-impact",
+   "tags": [
+    "impacto",
+    "cartel",
+    "contundente"
+   ],
+   "uses": [
+    "afiches",
+    "títulos enormes",
+    "cinematográfica",
+    "disruptiva"
+   ],
+   "pairWith": [
+    "Inter",
+    "Work Sans",
+    "Lato"
+   ],
+   "avoid": "Solo mayúsculas y títulos cortos.",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Anton-400.ttf"
+   ]
+  },
+  {
+   "name": "Archivo",
+   "category": "sans-grotesk",
+   "tags": [
+    "comercial",
+    "versátil",
+    "sólida"
+   ],
+   "uses": [
+    "cuerpo comercial",
+    "ofertas",
+    "urbana"
+   ],
+   "pairWith": [
+    "Archivo Black",
+    "Anton",
+    "Instrument Serif"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Archivo-400.ttf",
+    "Archivo-600.ttf",
+    "Archivo-800.ttf"
+   ]
+  },
+  {
+   "name": "Archivo Black",
+   "category": "display-impact",
+   "tags": [
+    "comercial",
+    "contundente",
+    "directa"
+   ],
+   "uses": [
+    "ofertas",
+    "precios",
+    "promociones",
+    "disruptiva"
+   ],
+   "pairWith": [
+    "Archivo",
+    "Karla",
+    "Inter"
+   ],
+   "avoid": "",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "ArchivoBlack-400.ttf"
+   ]
+  },
+  {
+   "name": "Barlow Condensed",
+   "category": "condensed",
+   "tags": [
+    "deportiva",
+    "urbana",
+    "enérgica"
+   ],
+   "uses": [
+    "deporte",
+    "afiches",
+    "títulos compactos"
+   ],
+   "pairWith": [
+    "Inter",
+    "Work Sans",
+    "Lato"
+   ],
+   "avoid": "No la uses para texto largo.",
+   "weights": [
+    400,
+    600,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "BarlowCondensed-400.ttf",
+    "BarlowCondensed-600.ttf",
+    "BarlowCondensed-700.ttf",
+    "BarlowCondensed-800.ttf"
+   ]
+  },
+  {
+   "name": "Bebas Neue",
+   "category": "display-impact",
+   "tags": [
+    "cinematográfica",
+    "cartel",
+    "deportiva"
+   ],
+   "uses": [
+    "afiches",
+    "títulos cortos en mayúsculas",
+    "eventos"
+   ],
+   "pairWith": [
+    "Inter",
+    "Montserrat",
+    "Lato"
+   ],
+   "avoid": "Solo mayúsculas: no funciona en cuerpos de texto.",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "BebasNeue-Regular.ttf"
+   ]
+  },
+  {
+   "name": "Big Shoulders Display",
+   "category": "condensed",
+   "tags": [
+    "industrial",
+    "deportiva",
+    "urbana"
+   ],
+   "uses": [
+    "deporte",
+    "industrial",
+    "afiches",
+    "números grandes"
+   ],
+   "pairWith": [
+    "Inter",
+    "Work Sans"
+   ],
+   "avoid": "",
+   "weights": [
+    700,
+    900
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "BigShouldersDisplay-700.ttf",
+    "BigShouldersDisplay-900.ttf"
+   ]
+  },
+  {
+   "name": "Bodoni Moda",
+   "category": "serif-didone",
+   "tags": [
+    "lujo",
+    "moda",
+    "dramática"
+   ],
+   "uses": [
+    "moda",
+    "premium",
+    "portadas",
+    "perfumería"
+   ],
+   "pairWith": [
+    "Jost",
+    "Inter",
+    "Montserrat"
+   ],
+   "avoid": "No la uses por debajo de 28 px.",
+   "weights": [
+    400,
+    600,
+    700,
+    900
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "BodoniModa-400.ttf",
+    "BodoniModa-600.ttf",
+    "BodoniModa-700.ttf",
+    "BodoniModa-900.ttf"
+   ]
+  },
+  {
+   "name": "Bricolage Grotesque",
+   "category": "sans-grotesk",
+   "tags": [
+    "con personalidad",
+    "juvenil",
+    "expresiva"
+   ],
+   "uses": [
+    "marcas jóvenes",
+    "títulos creativos",
+    "redes"
+   ],
+   "pairWith": [
+    "Figtree",
+    "Inter",
+    "Instrument Sans"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "BricolageGrotesque-400.ttf",
+    "BricolageGrotesque-600.ttf",
+    "BricolageGrotesque-800.ttf"
+   ]
+  },
+  {
+   "name": "Bungee",
+   "category": "display-impact",
+   "tags": [
+    "urbana",
+    "señalética",
+    "cartelería"
+   ],
+   "uses": [
+    "urbana",
+    "cartelería",
+    "comercial de barrio"
+   ],
+   "pairWith": [
+    "Inter",
+    "Karla"
+   ],
+   "avoid": "Solo para una o dos palabras.",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Bungee-400.ttf"
+   ]
+  },
+  {
+   "name": "Caveat",
+   "category": "handwritten",
+   "tags": [
+    "manuscrita",
+    "informal",
+    "personal"
+   ],
+   "uses": [
+    "notas",
+    "invitaciones informales",
+    "acentos cortos"
+   ],
+   "pairWith": [
+    "Nunito",
+    "Figtree"
+   ],
+   "avoid": "Solo para palabras sueltas o líneas cortas: nunca párrafos.",
+   "weights": [
+    400,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Caveat-400.ttf",
+    "Caveat-700.ttf"
+   ]
+  },
+  {
+   "name": "Cinzel",
+   "category": "serif-classic",
+   "tags": [
+    "clásica",
+    "romana",
+    "solemne"
+   ],
+   "uses": [
+    "eventos formales",
+    "vinos",
+    "institucional clásica"
+   ],
+   "pairWith": [
+    "Lato",
+    "Karla"
+   ],
+   "avoid": "Solo mayúsculas y títulos.",
+   "weights": [
+    400,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Cinzel-400.ttf",
+    "Cinzel-700.ttf"
+   ]
+  },
+  {
+   "name": "Cormorant Garamond",
+   "category": "serif-classic",
+   "tags": [
+    "delicada",
+    "elegante",
+    "romántica"
+   ],
+   "uses": [
+    "bodas",
+    "moda",
+    "perfumería",
+    "invitaciones"
+   ],
+   "pairWith": [
+    "Montserrat",
+    "Jost",
+    "Lato",
+    "Work Sans"
+   ],
+   "avoid": "En tamaños chicos es frágil: usala de 40 px para arriba.",
+   "weights": [
+    300,
+    400,
+    600,
+    700
+   ],
+   "italic": true,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "CormorantGaramond-300.ttf",
+    "CormorantGaramond-400-Italic.ttf",
+    "CormorantGaramond-400.ttf",
+    "CormorantGaramond-600.ttf",
+    "CormorantGaramond-700.ttf"
+   ]
+  },
+  {
+   "name": "DM Sans",
+   "category": "sans-geometric",
+   "tags": [
+    "cálida",
+    "geométrica",
+    "limpia"
+   ],
+   "uses": [
+    "cuerpo de texto",
+    "marcas cercanas",
+    "editorial moderno"
+   ],
+   "pairWith": [
+    "DM Serif Display",
+    "Fraunces",
+    "Playfair Display"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "DMSans-400.ttf",
+    "DMSans-500.ttf",
+    "DMSans-700.ttf"
+   ]
+  },
+  {
+   "name": "DM Serif Display",
+   "category": "serif-didone",
+   "tags": [
+    "cálida",
+    "editorial",
+    "suave"
+   ],
+   "uses": [
+    "editorial moderno",
+    "gastronomía fina",
+    "títulos"
+   ],
+   "pairWith": [
+    "DM Sans",
+    "Inter",
+    "Figtree"
+   ],
+   "avoid": "Solo para títulos.",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "DMSerifDisplay-Regular.ttf"
+   ]
+  },
+  {
+   "name": "EB Garamond",
+   "category": "serif-classic",
+   "tags": [
+    "clásica",
+    "académica",
+    "humanista"
+   ],
+   "uses": [
+    "libros",
+    "académica",
+    "invitaciones formales"
+   ],
+   "pairWith": [
+    "Work Sans",
+    "Lato",
+    "Inter"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": true,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "EBGaramond-400-Italic.ttf",
+    "EBGaramond-400.ttf",
+    "EBGaramond-500.ttf",
+    "EBGaramond-700.ttf"
+   ]
+  },
+  {
+   "name": "Figtree",
+   "category": "sans-geometric",
+   "tags": [
+    "amable",
+    "moderna",
+    "clara"
+   ],
+   "uses": [
+    "cuerpo de texto",
+    "marcas jóvenes",
+    "apps"
+   ],
+   "pairWith": [
+    "Bricolage Grotesque",
+    "Fraunces",
+    "Instrument Serif"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Figtree-400.ttf",
+    "Figtree-500.ttf",
+    "Figtree-700.ttf",
+    "Figtree-800.ttf"
+   ]
+  },
+  {
+   "name": "Fraunces",
+   "category": "serif-editorial",
+   "tags": [
+    "cálida",
+    "editorial",
+    "con carácter"
+   ],
+   "uses": [
+    "editorial",
+    "marcas con personalidad",
+    "gastronomía",
+    "educación"
+   ],
+   "pairWith": [
+    "Inter",
+    "DM Sans",
+    "Manrope",
+    "Figtree"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Fraunces-400.ttf",
+    "Fraunces-600.ttf"
+   ]
+  },
+  {
+   "name": "Geist",
+   "category": "sans-grotesk",
+   "tags": [
+    "tecnológica",
+    "precisa",
+    "suiza"
+   ],
+   "uses": [
+    "producto",
+    "tecnología",
+    "presentaciones sobrias"
+   ],
+   "pairWith": [
+    "JetBrains Mono",
+    "Instrument Serif",
+    "Newsreader"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Geist-400.ttf",
+    "Geist-500.ttf",
+    "Geist-700.ttf",
+    "Geist-800.ttf"
+   ]
+  },
+  {
+   "name": "IBM Plex Sans",
+   "category": "sans-grotesk",
+   "tags": [
+    "técnica",
+    "corporativa",
+    "seria"
+   ],
+   "uses": [
+    "corporativo",
+    "tecnología",
+    "informes"
+   ],
+   "pairWith": [
+    "Space Grotesk",
+    "Newsreader"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "IBMPlexSans-400.ttf",
+    "IBMPlexSans-500.ttf",
+    "IBMPlexSans-700.ttf"
+   ]
+  },
+  {
+   "name": "Instrument Sans",
+   "category": "sans-grotesk",
+   "tags": [
+    "contemporánea",
+    "sobria",
+    "editorial"
+   ],
+   "uses": [
+    "editorial moderno",
+    "agencias",
+    "cuerpo de texto"
+   ],
+   "pairWith": [
+    "Instrument Serif",
+    "Bricolage Grotesque"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "InstrumentSans-400.ttf",
+    "InstrumentSans-500.ttf",
+    "InstrumentSans-700.ttf"
+   ]
+  },
+  {
+   "name": "Instrument Serif",
+   "category": "serif-editorial",
+   "tags": [
+    "contemporánea",
+    "condensada",
+    "elegante"
+   ],
+   "uses": [
+    "editorial",
+    "agencias",
+    "portfolios",
+    "títulos"
+   ],
+   "pairWith": [
+    "Instrument Sans",
+    "Inter",
+    "Geist"
+   ],
+   "avoid": "Solo para títulos grandes; tiene itálica propia.",
+   "weights": [
+    400
+   ],
+   "italic": true,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "InstrumentSerif-400-Italic.ttf",
+    "InstrumentSerif-400.ttf"
+   ]
+  },
+  {
+   "name": "Inter",
+   "category": "sans-neutral",
+   "tags": [
+    "neutra",
+    "interfaz",
+    "legible"
+   ],
+   "uses": [
+    "cuerpo de texto",
+    "tablas",
+    "datos",
+    "documentos"
+   ],
+   "pairWith": [
+    "Fraunces",
+    "Playfair Display",
+    "DM Serif Display",
+    "Bebas Neue",
+    "Instrument Serif"
+   ],
+   "avoid": "Es el valor por defecto de todo: no la uses de titular si el pedido pide personalidad.",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Inter-400.ttf",
+    "Inter-500.ttf",
+    "Inter-700.ttf"
+   ]
+  },
+  {
+   "name": "JetBrains Mono",
+   "category": "mono",
+   "tags": [
+    "técnica",
+    "código",
+    "datos"
+   ],
+   "uses": [
+    "datos",
+    "código",
+    "tecnología",
+    "etiquetas"
+   ],
+   "pairWith": [
+    "Inter",
+    "Geist",
+    "Space Grotesk"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "JetBrainsMono-400.ttf",
+    "JetBrainsMono-700.ttf"
+   ]
+  },
+  {
+   "name": "Josefin Sans",
+   "category": "sans-geometric",
+   "tags": [
+    "vintage",
+    "elegante",
+    "fina"
+   ],
+   "uses": [
+    "vintage",
+    "boutique",
+    "papelería",
+    "títulos finos"
+   ],
+   "pairWith": [
+    "Lora",
+    "Libre Baskerville"
+   ],
+   "avoid": "",
+   "weights": [
+    300,
+    400,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "JosefinSans-300.ttf",
+    "JosefinSans-400.ttf",
+    "JosefinSans-700.ttf"
+   ]
+  },
+  {
+   "name": "Jost",
+   "category": "sans-geometric",
+   "tags": [
+    "futura",
+    "elegante",
+    "fina"
+   ],
+   "uses": [
+    "moda",
+    "lujo",
+    "bodas",
+    "títulos finos"
+   ],
+   "pairWith": [
+    "Bodoni Moda",
+    "Playfair Display",
+    "Cormorant Garamond"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Jost-400.ttf",
+    "Jost-500.ttf",
+    "Jost-700.ttf"
+   ]
+  },
+  {
+   "name": "Karla",
+   "category": "sans-grotesk",
+   "tags": [
+    "cálida",
+    "artesanal",
+    "neutra"
+   ],
+   "uses": [
+    "cuerpo gastronómico",
+    "vintage",
+    "retro"
+   ],
+   "pairWith": [
+    "Abril Fatface",
+    "Alfa Slab One",
+    "Playfair Display"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Karla-400.ttf",
+    "Karla-500.ttf",
+    "Karla-700.ttf"
+   ]
+  },
+  {
+   "name": "Lato",
+   "category": "sans-humanist",
+   "tags": [
+    "cálida",
+    "clásica",
+    "neutra"
+   ],
+   "uses": [
+    "cuerpo académico",
+    "institucional",
+    "gastronomía"
+   ],
+   "pairWith": [
+    "Libre Baskerville",
+    "Playfair Display",
+    "Cinzel"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    700,
+    900
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Lato-400.ttf",
+    "Lato-700.ttf",
+    "Lato-900.ttf"
+   ]
+  },
+  {
+   "name": "Libre Baskerville",
+   "category": "serif-classic",
+   "tags": [
+    "clásica",
+    "institucional",
+    "sobria"
+   ],
+   "uses": [
+    "académica",
+    "informes",
+    "institucional"
+   ],
+   "pairWith": [
+    "Lato",
+    "Source Sans 3",
+    "Work Sans"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "LibreBaskerville-400.ttf",
+    "LibreBaskerville-700.ttf"
+   ]
+  },
+  {
+   "name": "Lilita One",
+   "category": "display-impact",
+   "tags": [
+    "festiva",
+    "gruesa",
+    "amable"
+   ],
+   "uses": [
+    "festiva",
+    "infantil",
+    "promociones alegres"
+   ],
+   "pairWith": [
+    "Nunito",
+    "Karla"
+   ],
+   "avoid": "",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "LilitaOne-400.ttf"
+   ]
+  },
+  {
+   "name": "Lora",
+   "category": "serif-classic",
+   "tags": [
+    "cálida",
+    "legible",
+    "contemporánea"
+   ],
+   "uses": [
+    "cuerpo de texto",
+    "vintage",
+    "artesanal"
+   ],
+   "pairWith": [
+    "Josefin Sans",
+    "Montserrat",
+    "Plus Jakarta Sans"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Lora-400.ttf",
+    "Lora-600.ttf",
+    "Lora-700.ttf"
+   ]
+  },
+  {
+   "name": "Manrope",
+   "category": "sans-geometric",
+   "tags": [
+    "moderna",
+    "amable",
+    "limpia"
+   ],
+   "uses": [
+    "marcas modernas",
+    "cuerpo de texto",
+    "minimalista"
+   ],
+   "pairWith": [
+    "Syne",
+    "Fraunces",
+    "Instrument Serif"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Manrope-400.ttf",
+    "Manrope-500.ttf",
+    "Manrope-700.ttf",
+    "Manrope-800.ttf"
+   ]
+  },
+  {
+   "name": "Montserrat",
+   "category": "sans-geometric",
+   "tags": [
+    "geométrica",
+    "comercial",
+    "versátil"
+   ],
+   "uses": [
+    "cuerpo en piezas comerciales",
+    "títulos en negrita",
+    "carteles"
+   ],
+   "pairWith": [
+    "Cormorant Garamond",
+    "Lora",
+    "Playfair Display"
+   ],
+   "avoid": "Muy vista: reservala para cuando el pedido la pida o para contrastar con una serif fina.",
+   "weights": [
+    400,
+    500,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Montserrat-400.ttf",
+    "Montserrat-500.ttf",
+    "Montserrat-700.ttf",
+    "Montserrat-800.ttf"
+   ]
+  },
+  {
+   "name": "Newsreader",
+   "category": "serif-editorial",
+   "tags": [
+    "periodística",
+    "legible",
+    "contemporánea"
+   ],
+   "uses": [
+    "editorial",
+    "informes",
+    "lectura larga"
+   ],
+   "pairWith": [
+    "Inter",
+    "Instrument Sans",
+    "Plus Jakarta Sans",
+    "Geist"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    700
+   ],
+   "italic": true,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Newsreader-400-Italic.ttf",
+    "Newsreader-400.ttf",
+    "Newsreader-600.ttf",
+    "Newsreader-700.ttf"
+   ]
+  },
+  {
+   "name": "Nunito",
+   "category": "sans-rounded",
+   "tags": [
+    "redondeada",
+    "amable",
+    "informal"
+   ],
+   "uses": [
+    "informal",
+    "educación",
+    "invitaciones cálidas"
+   ],
+   "pairWith": [
+    "Caveat",
+    "Fraunces",
+    "Lora"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Nunito-400.ttf",
+    "Nunito-700.ttf",
+    "Nunito-800.ttf"
+   ]
+  },
+  {
+   "name": "Oswald",
+   "category": "condensed",
+   "tags": [
+    "noticiosa",
+    "fuerte",
+    "urbana"
+   ],
+   "uses": [
+    "deporte",
+    "noticias",
+    "títulos"
+   ],
+   "pairWith": [
+    "Lato",
+    "Work Sans",
+    "Source Sans 3"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Oswald-400.ttf",
+    "Oswald-500.ttf",
+    "Oswald-700.ttf"
+   ]
+  },
+  {
+   "name": "Outfit",
+   "category": "sans-geometric",
+   "tags": [
+    "geométrica",
+    "limpia",
+    "moderna"
+   ],
+   "uses": [
+    "marcas jóvenes",
+    "títulos",
+    "piezas simples"
+   ],
+   "pairWith": [
+    "Inter",
+    "DM Sans"
+   ],
+   "avoid": "Se parece a muchas otras geométricas: no la combines con Poppins o Montserrat.",
+   "weights": [
+    400,
+    500,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Outfit-400.ttf",
+    "Outfit-500.ttf",
+    "Outfit-700.ttf",
+    "Outfit-800.ttf"
+   ]
+  },
+  {
+   "name": "Playfair Display",
+   "category": "serif-didone",
+   "tags": [
+    "elegante",
+    "editorial",
+    "contraste alto"
+   ],
+   "uses": [
+    "revistas",
+    "lujo",
+    "elegante",
+    "títulos"
+   ],
+   "pairWith": [
+    "Source Sans 3",
+    "Lato",
+    "Montserrat",
+    "Jost"
+   ],
+   "avoid": "En cuerpos chicos el trazo fino se pierde.",
+   "weights": [
+    400,
+    700,
+    900
+   ],
+   "italic": true,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "PlayfairDisplay-400-Italic.ttf",
+    "PlayfairDisplay-400.ttf",
+    "PlayfairDisplay-700.ttf",
+    "PlayfairDisplay-900.ttf"
+   ]
+  },
+  {
+   "name": "Plus Jakarta Sans",
+   "category": "sans-geometric",
+   "tags": [
+    "amable",
+    "contemporánea",
+    "premium suave"
+   ],
+   "uses": [
+    "startups",
+    "salud",
+    "marcas de consumo"
+   ],
+   "pairWith": [
+    "Newsreader",
+    "Lora",
+    "Instrument Serif"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "PlusJakartaSans-400.ttf",
+    "PlusJakartaSans-500.ttf",
+    "PlusJakartaSans-700.ttf",
+    "PlusJakartaSans-800.ttf"
+   ]
+  },
+  {
+   "name": "Poppins",
+   "category": "sans-geometric",
+   "tags": [
+    "redondeada",
+    "amable",
+    "comercial"
+   ],
+   "uses": [
+    "piezas comerciales",
+    "títulos en negrita",
+    "infantil y familiar"
+   ],
+   "pairWith": [
+    "Lora",
+    "Playfair Display"
+   ],
+   "avoid": "No la combines con otra geométrica parecida.",
+   "weights": [
+    400,
+    600,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Poppins-Bold.ttf",
+    "Poppins-Regular.ttf",
+    "Poppins-SemiBold.ttf"
+   ]
+  },
+  {
+   "name": "Righteous",
+   "category": "display-geometric",
+   "tags": [
+    "retro",
+    "redondeada",
+    "setentera"
+   ],
+   "uses": [
+    "retro",
+    "música",
+    "eventos"
+   ],
+   "pairWith": [
+    "Nunito",
+    "Karla"
+   ],
+   "avoid": "",
+   "weights": [
+    400
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Righteous-400.ttf"
+   ]
+  },
+  {
+   "name": "Rubik",
+   "category": "sans-rounded",
+   "tags": [
+    "redondeada",
+    "juvenil",
+    "directa"
+   ],
+   "uses": [
+    "apps",
+    "juvenil",
+    "señalética"
+   ],
+   "pairWith": [
+    "Lora",
+    "Bebas Neue"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Rubik-400.ttf",
+    "Rubik-500.ttf",
+    "Rubik-700.ttf"
+   ]
+  },
+  {
+   "name": "Sora",
+   "category": "sans-geometric",
+   "tags": [
+    "tecnológica",
+    "futurista suave",
+    "ancha"
+   ],
+   "uses": [
+    "tecnología",
+    "fintech",
+    "títulos"
+   ],
+   "pairWith": [
+    "Inter",
+    "IBM Plex Sans",
+    "Source Sans 3"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Sora-400.ttf",
+    "Sora-600.ttf",
+    "Sora-800.ttf"
+   ]
+  },
+  {
+   "name": "Source Sans 3",
+   "category": "sans-humanist",
+   "tags": [
+    "humanista",
+    "legible",
+    "sobria"
+   ],
+   "uses": [
+    "cuerpo de documentos",
+    "académico",
+    "editorial"
+   ],
+   "pairWith": [
+    "Playfair Display",
+    "Newsreader",
+    "Libre Baskerville"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "SourceSans3-400.ttf",
+    "SourceSans3-600.ttf",
+    "SourceSans3-700.ttf"
+   ]
+  },
+  {
+   "name": "Space Grotesk",
+   "category": "sans-grotesk",
+   "tags": [
+    "tecnológica",
+    "con carácter",
+    "experimental"
+   ],
+   "uses": [
+    "tecnología",
+    "títulos grandes",
+    "eventos de código"
+   ],
+   "pairWith": [
+    "IBM Plex Sans",
+    "Space Mono",
+    "Inter"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "SpaceGrotesk-400.ttf",
+    "SpaceGrotesk-500.ttf",
+    "SpaceGrotesk-700.ttf"
+   ]
+  },
+  {
+   "name": "Space Mono",
+   "category": "mono",
+   "tags": [
+    "retrofuturista",
+    "experimental",
+    "técnica"
+   ],
+   "uses": [
+    "experimental",
+    "brutalista",
+    "etiquetas",
+    "datos"
+   ],
+   "pairWith": [
+    "Space Grotesk",
+    "Inter",
+    "Syne"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "SpaceMono-400.ttf",
+    "SpaceMono-700.ttf"
+   ]
+  },
+  {
+   "name": "Syne",
+   "category": "display-geometric",
+   "tags": [
+    "artística",
+    "experimental",
+    "rara"
+   ],
+   "uses": [
+    "arte",
+    "cultura",
+    "estudios creativos",
+    "experimental"
+   ],
+   "pairWith": [
+    "Manrope",
+    "Inter",
+    "Instrument Sans"
+   ],
+   "avoid": "Funciona en tamaños grandes; en chico pierde.",
+   "weights": [
+    400,
+    700,
+    800
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Syne-400.ttf",
+    "Syne-700.ttf",
+    "Syne-800.ttf"
+   ]
+  },
+  {
+   "name": "Teko",
+   "category": "condensed",
+   "tags": [
+    "deportiva",
+    "tecnológica",
+    "angular"
+   ],
+   "uses": [
+    "gaming",
+    "deporte",
+    "marcadores",
+    "números"
+   ],
+   "pairWith": [
+    "Inter",
+    "Rubik"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    600,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Teko-400.ttf",
+    "Teko-600.ttf",
+    "Teko-700.ttf"
+   ]
+  },
+  {
+   "name": "Unbounded",
+   "category": "display-geometric",
+   "tags": [
+    "ancha",
+    "juvenil",
+    "futurista"
+   ],
+   "uses": [
+    "música",
+    "eventos urbanos",
+    "tech joven",
+    "títulos"
+   ],
+   "pairWith": [
+    "Work Sans",
+    "Inter",
+    "Figtree"
+   ],
+   "avoid": "Ocupa mucho ancho: títulos de pocas palabras.",
+   "weights": [
+    400,
+    700,
+    900
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "Unbounded-400.ttf",
+    "Unbounded-700.ttf",
+    "Unbounded-900.ttf"
+   ]
+  },
+  {
+   "name": "Work Sans",
+   "category": "sans-grotesk",
+   "tags": [
+    "neutra",
+    "versátil",
+    "sobria"
+   ],
+   "uses": [
+    "cuerpo de texto",
+    "académico",
+    "editorial"
+   ],
+   "pairWith": [
+    "EB Garamond",
+    "Unbounded",
+    "Libre Baskerville"
+   ],
+   "avoid": "",
+   "weights": [
+    400,
+    500,
+    700
+   ],
+   "italic": false,
+   "license": "OFL-1.1",
+   "source": "Google Fonts",
+   "spanish": true,
+   "files": [
+    "WorkSans-400.ttf",
+    "WorkSans-500.ttf",
+    "WorkSans-700.ttf"
+   ]
+  }
+ ]
+}

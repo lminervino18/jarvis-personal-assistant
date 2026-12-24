@@ -1,7 +1,7 @@
 # Flyers y piezas para redes
 
 ## Ciclo
-1. Leé la guía de dirección de arte y definí la marca (o ninguna).
+1. Leé `creative-direction` y fijá la dirección: identidad guardada si la hay (`design_identity`), si no estilo, tipografías (`design_fonts`) y paleta elegidos por vos, y el formato (`formatos`).
 2. Elegí formato: `post-4x5` (1080×1350, el de Instagram), `cuadrado` (1080×1080), `historia` (1080×1920), `a4` (1240×1754, para imprimir), `horizontal` (1920×1080) o `personalizado`.
 3. Escribí el SVG con `viewBox` igual al lienzo (por ejemplo `0 0 1080 1350`), texto real con `<text>` (nunca curvas ni imágenes de texto) y `font-family` de las que hay.
 4. Llamá `flyer_render` sin `final`, MIRÁ la imagen, corregí. Hasta 3 vueltas; con `final: true` guardás el PNG a doble resolución y el SVG editable.
@@ -12,7 +12,7 @@ Una foto del chat va como `<image href="attach:ID" x y width height preserveAspe
 Para sacarle el fondo a un producto o un logo antes, usá `png_edit`.
 
 ## Reglas de composición
-- Márgenes de al menos 7 % del ancho. Todo texto adentro.
+- Márgenes de al menos 7 % del ancho (la herramienta avisa por debajo de 4 %). Todo texto adentro.
 - Titular entre 8 % y 14 % del ancho en tamaño, interlineado 1.05 a 1.15, máximo 3 líneas. Cortá las líneas vos a mano (el SVG no ajusta solo): un `<text>` o un `<tspan x dy>` por línea.
 - Texto de apoyo de 3 % a 3.5 % del ancho; nada menor a 2.2 % (se lee en el celular).
 - Anchos de texto: serif ocupa más o menos 0.5 × tamaño por letra; sans 0.55 ×; Bebas Neue 0.4 ×. Estimá antes de dibujar para no cortar en el borde.

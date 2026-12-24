@@ -20,4 +20,4 @@
 - Si dos dispositivos se superponen, dejá `sombra="si"` solo en el de adelante.
 
 ## Reutilizar
-El mismo bloque `<device>` sirve en un flyer (`flyer_render`) y en una página HTML (`page_review`). Para un video con la aplicación funcionando dentro de un celular, `studio_create`.
+El mismo bloque `<device>` sirve en un flyer (`flyer_render`) y en una página HTML (`page_review`). Para un video con la aplicación funcionando dentro de un celular, `studio_create`. Los tonos y colores de los dispositivos acompañan la paleta de la pieza.

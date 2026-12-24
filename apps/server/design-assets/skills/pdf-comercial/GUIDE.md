@@ -8,7 +8,7 @@ Siempre arrancá con:
 #import "estudio.typ": *
 #show: estudio.with(pie: [Nombre · Propuesta para …])
 ```
-Trae los colores de la marca (`fondo`, `tinta`, `acento`, `apoyo`), las fuentes (`titulos`, `textos`) y: `kicker("texto")`, `portada(titulo, subtitulo:, para:, fecha:)`, `tarjeta(titulo, cuerpo)`, `cifra(valor, etiqueta)`, `precio(concepto, monto, detalle:)`. Los encabezados `= …` y `== …` salen en la tipografía de títulos. Sin `brand`, usa una paleta neutra (blanco, tinta oscura, azul): pasá `brand` para cualquier cosa con identidad.
+Trae los colores de la marca pedida (`fondo`, `tinta`, `acento`, `apoyo`), las fuentes (`titulos`, `textos`) y: `kicker("texto")`, `portada(titulo, subtitulo:, para:, fecha:)`, `tarjeta(titulo, cuerpo)`, `cifra(valor, etiqueta)`, `precio(concepto, monto, detalle:)`. Los encabezados `= …` y `== …` salen en la tipografía de títulos. Sin `brand`, usa una paleta neutra (blanco, tinta oscura, azul): pasá `brand` para cualquier cosa con identidad.
 
 ## Fotos
 `attachmentIds` y `transferIds` entran al documento como `imagen-1.png` o `imagen-1.jpg` (en ese orden; la herramienta te dice los nombres). Se usan con `#image("imagen-1.jpg", width: 100%)`. Para un logo, igual.

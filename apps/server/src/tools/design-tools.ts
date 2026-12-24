@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolInput } from "./tool-inputs.js";
-import { designAssetsDir, FONT_NAMES } from "../design/assets.js";
+import { designAssetsDir, fontCatalog, fontEntry } from "../design/assets.js";
+import { missingGlyphs } from "../design/cmap.js";
+import { expandFonts } from "../design/html-fonts.js";
+import { analyzeReference } from "../design/reference.js";
+import { matchStyles, styleCards } from "../design/styles.js";
+import { encodePng } from "../images/png-codec.js";
+import { resize } from "../images/png-edit.js";
+import { DESIGN_TOPICS } from "@jarvis/contracts";
 import type { DesignBrand } from "../design/brand.js";
 import { DocumentError, renderDocument } from "../design/document.js";
 import { DEVICE_KINDS, DEVICE_TONES, deviceSpec } from "../design/devices.js";
@@ -12,7 +19,7 @@ import { safeFileName } from "../tasks/workspace.js";
 import { saveToTransfers } from "../transfers/transfer-output.js";
 import { defaultExec } from "../videos/video-qa.js";
 import { fail, ok } from "./envelope.js";
-import { imageSource } from "./png-tools.js";
+import { imageSource, toRaster } from "./png-tools.js";
 import { defineTool, type ToolContext } from "./types.js";
 
 const SOURCE = { provider: "design" };
@@ -20,7 +27,7 @@ const MAX_REVIEWS = 8;
 const REVIEW_WAIT_MS = 90_000;
 const REVIEW_POLL_MS = 400;
 const MAX_TEXT_BYTES = 6 * 1024 * 1024;
-const GUIDE_FOLDERS = ["direccion-de-arte", "flyers", "pdf-comercial", "presentacion-interactiva", "dispositivos", "control-visual"] as const;
+const GUIDE_FOLDERS = DESIGN_TOPICS;
 const typstBin = (): string => process.env.TYPST_BIN ?? "typst";
 
 const turns = new Map<string, number>();
@@ -71,7 +78,7 @@ function guideText(topic: (typeof GUIDE_FOLDERS)[number]): string {
 
 export const designGuide = defineTool({
   name: "design_guide",
-  description: `Guía de producción para leer ANTES de diseñar un flyer, un PDF, una presentación o una página: ${GUIDE_FOLDERS.join(", ")}. Empezá por direccion-de-arte. No hay marca fija: la identidad la define el pedido, el logo y los colores que pase el dueño, o el perfil de studio_brand.`,
+  description: `Guía de producción para leer ANTES de diseñar un flyer, un PDF, una presentación o una página: ${GUIDE_FOLDERS.join(", ")}. Empezá siempre por creative-direction. No hay marca fija: la identidad la define el pedido, una identidad guardada (design_identity) o tu propia dirección.`,
   async execute(_ctx, input) {
     return ok(SOURCE, [{ topic: input.topic, guide: guideText(input.topic) }]);
   },
@@ -85,7 +92,7 @@ export const designDevices = defineTool({
       {
         devices: DEVICE_KINDS.map(deviceSpec),
         tones: [...DEVICE_TONES, "o un color hexadecimal como #8C6A4F"],
-        fonts: FONT_NAMES,
+        fonts: fontCatalog().map((font) => font.name),
         use: '<device tipo="iphone" x="560" y="300" ancho="360" tono="negro" giro="0" sombra="si" barra="si">…pantalla en unidades del dispositivo…</device>',
       },
     ]);
@@ -94,7 +101,7 @@ export const designDevices = defineTool({
 
 export const flyerRender = defineTool({
   name: "flyer_render",
-  description: `Dibuja un flyer o pieza gráfica en SVG y te la devuelve como imagen para que la MIRES y la corrijas; con final: true guarda el PNG en alta resolución y el SVG editable (en el chat y en Creaciones). Es para texto exacto y diseño prolijo: tipografías y colores reales, fotos del dueño, su logo, dispositivos. Si pasó una foto, ponela en el SVG con href="attach:ID" (attachmentId del chat) o href="transfer:ID" (Archivos o Creaciones). No hay marca fija: usá la que pida el dueño o la de studio_brand y pasala en brand para que te avise si te salís; sin marca, elegí una con criterio. Leé design_guide (direccion-de-arte y flyers) antes. Formatos: ${Object.entries(FORMATS).map(([name, size]) => `${name} ${size.width}×${size.height}`).join(", ")} o personalizado. Máximo ${MAX_REVIEWS} revisiones por pedido; mirá la imagen y corregí, no entregues a ciegas.`,
+  description: `Dibuja un flyer o pieza gráfica en SVG y te la devuelve como imagen para que la MIRES y la corrijas; con final: true guarda el PNG en alta resolución y el SVG editable (en el chat y en Creaciones). Es para texto exacto y diseño prolijo: tipografías y colores reales, fotos del dueño, su logo, dispositivos. Si pasó una foto, ponela en el SVG con href="attach:ID" (attachmentId del chat) o href="transfer:ID" (Archivos o Creaciones). No hay marca fija: usá la que pida el dueño o la de studio_brand y pasala en brand para que te avise si te salís; sin marca, elegí una con criterio. Leé design_guide (creative-direction y flyers) antes. Formatos: ${Object.entries(FORMATS).map(([name, size]) => `${name} ${size.width}×${size.height}`).join(", ")} o personalizado. Máximo ${MAX_REVIEWS} revisiones por pedido; mirá la imagen y corregí, no entregues a ciegas.`,
   changesState: (input) => input.final === true,
   prepare(ctx, input) {
     if (!ctx.services.attachments) return { refused: fail("disabled", NO_ATTACHMENTS) };
@@ -126,7 +133,7 @@ const extension = (mediaType: string): string => (mediaType === "image/png" ? "p
 
 export const documentRender = defineTool({
   name: "document_render",
-  description: `Arma un PDF de calidad editorial (propuesta, presupuesto, catálogo, menú, informe) desde código Typst y te devuelve las primeras páginas como imagen para que las MIRES; con final: true guarda el PDF. Texto real y seleccionable. Arrancá con #import "estudio.typ": * y #show: estudio: trae los colores y las fuentes de brand, portada, tarjeta, cifra, precio y kicker (sin brand usa una paleta neutra). Las fotos del dueño entran como imagen-1, imagen-2… con attachmentIds y transferIds. Leé design_guide (direccion-de-arte y pdf-comercial) antes. Máximo ${MAX_REVIEWS} revisiones por pedido. Para un PDF simple de texto y tablas alcanza pdf_create.`,
+  description: `Arma un PDF de calidad editorial (propuesta, presupuesto, catálogo, menú, informe) desde código Typst y te devuelve las primeras páginas como imagen para que las MIRES; con final: true guarda el PDF. Texto real y seleccionable. Arrancá con #import "estudio.typ": * y #show: estudio: trae los colores y las fuentes de brand, portada, tarjeta, cifra, precio y kicker (sin brand usa una paleta neutra). Las fotos del dueño entran como imagen-1, imagen-2… con attachmentIds y transferIds. Leé design_guide (creative-direction y pdf-comercial) antes. Máximo ${MAX_REVIEWS} revisiones por pedido. Para un PDF simple de texto y tablas alcanza pdf_create.`,
   changesState: (input) => input.final === true,
   prepare(ctx, input) {
     if (!ctx.services.attachments) return { refused: fail("disabled", NO_ATTACHMENTS) };
@@ -181,7 +188,7 @@ async function waitForReview(ctx: ToolContext, id: string): Promise<ReviewOutcom
 
 export const pageReview = defineTool({
   name: "page_review",
-  description: `Abre tu página o presentación HTML en un navegador de verdad y te devuelve capturas para que las MIRES: la primera pantalla y después cada diapositiva (mode slides, avanza con la flecha derecha) o cada tramo de scroll (mode scroll), en celular y/o computadora, más los problemas que detectó solo (scroll horizontal, texto cortado, imágenes rotas, texto minúsculo, errores de JavaScript, recursos de afuera). Escribí el HTML vos, autocontenido (CSS y JavaScript propios, sin CDN; acepta <device>), y revisalo siempre antes de entregar. Con final: true además guarda el HTML en el chat y en Creaciones. Leé design_guide (direccion-de-arte y presentacion-interactiva) antes. Máximo ${MAX_REVIEWS} revisiones por pedido; la revisión tarda unos segundos y, si hay un video en proceso, un poco más.`,
+  description: `Abre tu página o presentación HTML en un navegador de verdad y te devuelve capturas para que las MIRES: la primera pantalla y después cada diapositiva (mode slides, avanza con la flecha derecha) o cada tramo de scroll (mode scroll), en celular y/o computadora, más los problemas que detectó solo (scroll horizontal, texto cortado, imágenes rotas, texto minúsculo, errores de JavaScript, recursos de afuera). Escribí el HTML vos, autocontenido (CSS y JavaScript propios, sin CDN; acepta <device> y <fuentes usar="Sora:400,800;Newsreader:400,400i"/> para embeber tipografías de design_fonts), y revisalo siempre antes de entregar. Con final: true además guarda el HTML en el chat y en Creaciones. Leé design_guide (creative-direction y presentacion-interactiva) antes. Máximo ${MAX_REVIEWS} revisiones por pedido; la revisión tarda unos segundos y, si hay un video en proceso, un poco más.`,
   changesState: (input) => input.final === true,
   prepare(ctx, input) {
     if (!ctx.services.designReviews) return { refused: fail("disabled", "La revisión de páginas no está configurada en el servidor.") };
@@ -194,7 +201,8 @@ export const pageReview = defineTool({
     if (!queue) return fail("disabled", "La revisión de páginas no está configurada en el servidor.");
     if (!countReview(ctx)) return tooMany();
     const viewports = input.screen === "ambas" ? (["celular", "computadora"] as const) : ([input.screen] as const);
-    const id = queue.enqueue({ html: input.html, viewports: [...viewports], mode: input.mode }, ctx.now());
+    const fonts = expandFonts(input.html);
+    const id = queue.enqueue({ html: fonts.html, viewports: [...viewports], mode: input.mode }, ctx.now());
     const outcome = await waitForReview(ctx, id);
     if (!outcome || outcome.status === "pending") {
       queue.discard(id);
@@ -208,13 +216,13 @@ export const pageReview = defineTool({
     const views = outcome.views.map((view) => ({
       screen: view.viewport,
       shots: view.shots.map((shot) => shot.label),
-      problems: view.problems.length ? view.problems : ["sin problemas automáticos (igual revisá las imágenes)"],
+      problems: [...fonts.notes, ...view.problems].length ? [...fonts.notes, ...view.problems] : ["sin problemas automáticos (igual revisá las imágenes)"],
     }));
     queue.discard(id);
     if (!input.final) {
       return ok(SOURCE, [{ views, final: false, images }], { note: "Las imágenes siguen el orden de las capturas listadas, primero un tipo de pantalla y después el otro. Es un borrador: el dueño no lo ve. Corregí y volvé a llamar; cuando esté, repetí el mismo HTML con final: true." });
     }
-    const html = deliver(ctx, { name: `${safeFileName(input.name ?? "pagina")}.html`, mediaType: "text/html", data: Buffer.from(input.html, "utf8"), sender: "Página de Jarvis" });
+    const html = deliver(ctx, { name: `${safeFileName(input.name ?? "pagina")}.html`, mediaType: "text/html", data: Buffer.from(fonts.html, "utf8"), sender: "Página de Jarvis" });
     if (!html) return fail("invalid_input", TOO_HEAVY);
     return ok(SOURCE, [{ views, final: true, html }], { note: "El HTML ya está en el chat y en Creaciones. Para compartir un link usá transfer_share_link; para cambios chicos, design_edit." });
   },
@@ -284,4 +292,111 @@ export const designEdit = defineTool({
   },
 });
 
-export const designTools = [designGuide, designDevices, flyerRender, documentRender, pageReview, designEdit] as const;
+function fontCard(font: ReturnType<typeof fontCatalog>[number]) {
+  return { family: font.name, category: font.category, tags: font.tags, weights: font.weights, italic: font.italic, uses: font.uses, pairWith: font.pairWith, ...(font.avoid ? { avoid: font.avoid } : {}), spanish: font.spanish, license: font.license };
+}
+
+export const designFonts = defineTool({
+  name: "design_fonts",
+  description:
+    "La biblioteca de tipografías instaladas (51 familias libres de Google Fonts, todas con acentos, ñ y signos del español, listas en flyers, PDFs, páginas y videos). Elegí de acá y no uses otras: una que no esté se vería con otra letra sin avisarte. Sin parámetros devuelve el índice por categoría; con category o use (por ejemplo «bodas», «deporte», «cuerpo de texto») filtra; con family da el detalle de una (pesos, para qué sirve, con quién combina, qué evitar); con text comprueba que la tipografía pueda escribir ese texto.",
+  async execute(_ctx, input) {
+    const catalog = fontCatalog();
+    if (input.family) {
+      const font = fontEntry(input.family);
+      if (!font) return fail("not_found", `No tengo «${input.family}». Probá con ${catalog.slice(0, 8).map((item) => item.name).join(", ")}… (design_fonts sin parámetros lista todas).`);
+      const missing = input.text ? missingGlyphs(font.name, input.text) : [];
+      return ok(SOURCE, [{ ...fontCard(font), ...(input.text ? { text: missing.length ? `No puede escribir: ${missing.join(" ")}` : "Puede escribir todo el texto" } : {}) }]);
+    }
+    if (input.text) {
+      const lacking = catalog.filter((font) => missingGlyphs(font.name, input.text!).length > 0).map((font) => font.name);
+      return ok(SOURCE, [{ checkedText: input.text.slice(0, 80), cannotWrite: lacking, others: "Todas las demás pueden escribirlo." }]);
+    }
+    const category = input.category?.toLowerCase();
+    const use = input.use?.toLowerCase();
+    const found = catalog.filter((font) => (!category || font.category.includes(category)) && (!use || [...font.uses, ...font.tags, font.category].some((word) => word.toLowerCase().includes(use))));
+    if (found.length === 0) return fail("not_found", "Ninguna tipografía encaja con ese filtro: probá otra palabra o pedí el índice sin parámetros.");
+    if (!category && !use) {
+      const byCategory = new Map<string, string[]>();
+      for (const font of catalog) byCategory.set(font.category, [...(byCategory.get(font.category) ?? []), font.name]);
+      return ok(SOURCE, [{ categories: Object.fromEntries(byCategory), note: "Pedí el detalle de una con family, o filtrá con category o use." }]);
+    }
+    return ok(SOURCE, found.map(fontCard));
+  },
+});
+
+const styleSummary = (card: ReturnType<typeof styleCards>[number]) => ({ id: card.id, name: card.name, vibe: card.vibe, when: card.when.slice(0, 3), mixWith: card.mixWith });
+
+export const designStyle = defineTool({
+  name: "design_style",
+  description:
+    "La biblioteca de 24 direcciones artísticas combinables: minimalista, editorial, corporativa, institucional, premium, elegante, tecnológica, deportiva, juvenil, disruptiva, gastronómica, comercial, retro, vintage, cinematográfica, festiva, urbana, brutalista, swiss, artística, académica, informal, fotográfica y experimental. Sin parámetros da el índice; con search (palabras del pedido) te dice cuáles encajan; con ids (hasta 4) devuelve las fichas completas: cuándo usarla, pares tipográficos, paletas, composición, jerarquía, espaciado, recursos, tratamiento de imágenes, íconos, texturas, movimiento, errores frecuentes y cómo combinarla. Son punto de partida: mezclalas y adaptalas, no las copies.",
+  async execute(_ctx, input) {
+    if (input.ids && input.ids.length > 0) {
+      const wanted = new Set<string>(input.ids);
+      return ok(SOURCE, styleCards().filter((card) => wanted.has(card.id)));
+    }
+    if (input.search) {
+      const matches = matchStyles(input.search);
+      return ok(SOURCE, matches.length > 0 ? matches.slice(0, 6).map(styleSummary) : styleCards().map(styleSummary), { note: matches.length > 0 ? "Los que más encajan, primero. Pedí las fichas con ids." : "Ninguno coincide con esas palabras: va el índice completo. Elegí por el contexto y el público." });
+    }
+    return ok(SOURCE, styleCards().map(styleSummary), { note: "Pedí las fichas completas con ids (hasta 4)." });
+  },
+});
+
+const NO_IDENTITIES = "Las identidades de diseño no están configuradas en el servidor.";
+
+export const designIdentity = defineTool({
+  name: "design_identity",
+  description:
+    "Identidades visuales independientes y preferencias del dueño: una marca (Ovante tiene la suya y es solo para piezas de Ovante), una persona, un cliente, un proyecto o los gustos generales (id general). Cada una guarda colores, tipografías, estilos, un tono en palabras, cosas para mantener (likes), cosas para evitar (avoid), logo y ejemplos aprobados. list y get para usarlas antes de diseñar para un nombre conocido; save cuando el dueño pide guardar o aprueba un estilo («guardá este estilo», «usá esto para mis flyers personales», «no vuelvas a usar este recurso»); remove para borrar. No guardes por tu cuenta ni conviertas una corrección puntual en regla, y lo que pide ahora pesa más que lo guardado. save mezcla con lo que había: likes y avoid se suman, forget quita reglas, styles y examples reemplazan.",
+  changesState: (input) => input.action === "save" || input.action === "remove",
+  prepare(ctx, input) {
+    if (!ctx.services.designIdentities) return { refused: fail("disabled", NO_IDENTITIES) };
+    if ((input.action === "get" || input.action === "save" || input.action === "remove") && !input.id) return { refused: fail("invalid_input", "Falta el id de la identidad (por ejemplo ovante o general).") };
+    for (const family of [input.fonts?.display, input.fonts?.body]) {
+      if (family && !fontEntry(family)) return { refused: fail("invalid_input", `No tengo la tipografía «${family}»: elegí de design_fonts.`) };
+    }
+    return { input };
+  },
+  async execute(ctx, input) {
+    const store = ctx.services.designIdentities;
+    if (!store) return fail("disabled", NO_IDENTITIES);
+    if (input.action === "list") return ok(SOURCE, store.list().map((item) => ({ id: item.id, name: item.name, kind: item.kind, styles: item.styles, colors: item.colors?.accent, fonts: item.fonts })));
+    const id = input.id!;
+    if (input.action === "get") {
+      const found = store.get(id);
+      return found ? ok(SOURCE, [found]) : fail("not_found", `No hay una identidad «${id}». Con design_identity list ves las guardadas.`);
+    }
+    if (input.action === "remove") {
+      return store.remove(id) ? ok(SOURCE, [{ removed: id }]) : fail("not_found", `No hay una identidad «${id}».`);
+    }
+    const { action: _action, id: _id, ...change } = input;
+    return ok(SOURCE, [store.save(id, Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)), ctx.now())], { note: "Guardado. Decile al dueño en una línea qué quedó guardado y para qué." });
+  },
+});
+
+export const designReference = defineTool({
+  name: "design_reference",
+  description:
+    "Mide una imagen de referencia que el dueño te pasó («seguí esta estética», «usá esta combinación de colores», «hacelo parecido a esto»): los colores dominantes en hex con cuánto ocupa cada uno, qué rol cumple cada uno (fondo, texto, acento), el brillo, el contraste, la saturación y la temperatura. Lo demás (tipografía, composición, grilla, márgenes, jerarquía, tratamiento de fotos) lo ves vos en la imagen: leé la guía referencias. Nunca digas que identificaste una tipografía exacta; elegí la más cercana de design_fonts y avisá que es una aproximación.",
+  prepare(ctx, input) {
+    if (!input.attachmentId === !input.transferId) return { refused: fail("invalid_input", "Pasá la imagen en attachmentId o en transferId (uno solo).") };
+    if (!ctx.services.attachments && input.attachmentId) return { refused: fail("disabled", NO_ATTACHMENTS) };
+    return { input };
+  },
+  async execute(ctx, input) {
+    const file = imageSource(ctx, input);
+    if (typeof file === "string") return fail("not_found", file);
+    try {
+      const raster = await toRaster(file, ctx.services.exec ?? defaultExec);
+      const small = raster.width > 400 ? resize(raster, 400, Math.max(1, Math.round((raster.height * 400) / raster.width))) : raster;
+      const report = analyzeReference(small, input.colors);
+      return ok(SOURCE, [{ ...report, width: raster.width, height: raster.height, images: [toBase64(encodePng(small))] }], { note: "Los hex y las proporciones están medidos; la tipografía, la composición y el estilo los estimás vos mirando la imagen." });
+    } catch {
+      return fail("invalid_input", `No pude leer «${file.name}» como imagen.`);
+    }
+  },
+});
+
+export const designTools = [designGuide, designDevices, designFonts, designStyle, designIdentity, designReference, flyerRender, documentRender, pageReview, designEdit] as const;

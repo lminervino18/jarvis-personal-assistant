@@ -240,7 +240,7 @@ export type Scene = z.infer<typeof Scene>;
 export const StudioPalette = z.object({ bg: Hex, ink: Hex, accent: Hex, accent2: Hex, paper: Hex });
 export type StudioPalette = z.infer<typeof StudioPalette>;
 
-export const StudioFont = z.enum(["Space Grotesk", "Inter", "Montserrat"]);
+export const StudioFont = z.enum(["Abril Fatface", "Alfa Slab One", "Anton", "Archivo", "Archivo Black", "Barlow Condensed", "Bebas Neue", "Big Shoulders Display", "Bodoni Moda", "Bricolage Grotesque", "Bungee", "Caveat", "Cinzel", "Cormorant Garamond", "DM Sans", "DM Serif Display", "EB Garamond", "Figtree", "Fraunces", "Geist", "IBM Plex Sans", "Instrument Sans", "Instrument Serif", "Inter", "JetBrains Mono", "Josefin Sans", "Jost", "Karla", "Lato", "Libre Baskerville", "Lilita One", "Lora", "Manrope", "Montserrat", "Newsreader", "Nunito", "Oswald", "Outfit", "Playfair Display", "Plus Jakarta Sans", "Poppins", "Righteous", "Rubik", "Sora", "Source Sans 3", "Space Grotesk", "Space Mono", "Syne", "Teko", "Unbounded", "Work Sans"]);
 export type StudioFont = z.infer<typeof StudioFont>;
 
 export const StudioStyle = z.object({

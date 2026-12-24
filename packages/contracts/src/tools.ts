@@ -104,9 +104,34 @@ export const PngOp = z.discriminatedUnion("op", [
 ]);
 export type PngOp = z.infer<typeof PngOp>;
 
-export const DESIGN_TOPICS = ["direccion-de-arte", "flyers", "pdf-comercial", "presentacion-interactiva", "dispositivos", "control-visual"] as const;
+export const DESIGN_TOPICS = ["creative-direction", "color", "tipografia", "formatos", "anti-generico", "referencias", "identidades", "motion", "flyers", "pdf-comercial", "presentacion-interactiva", "dispositivos", "control-visual"] as const;
 
-export const DESIGN_FONTS = ["Fraunces", "Inter", "Poppins", "Bebas Neue", "DM Serif Display"] as const;
+export const DESIGN_STYLE_IDS = [
+  "minimalista",
+  "editorial",
+  "corporativa",
+  "institucional",
+  "premium",
+  "elegante",
+  "tecnologica",
+  "deportiva",
+  "juvenil",
+  "disruptiva",
+  "gastronomica",
+  "comercial",
+  "retro",
+  "vintage",
+  "cinematografica",
+  "festiva",
+  "urbana",
+  "brutalista",
+  "swiss",
+  "artistica",
+  "academica",
+  "informal",
+  "fotografica",
+  "experimental",
+] as const;
 
 const DesignHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -117,8 +142,8 @@ const DesignBrandInput = z.object({
   accent: DesignHex.optional(),
   support: DesignHex.optional().describe("Color de apoyo para tarjetas y fondos suaves"),
   extra: z.array(DesignHex).max(8).optional(),
-  displayFont: z.enum(DESIGN_FONTS).optional().describe("Tipografía de los títulos"),
-  bodyFont: z.enum(DESIGN_FONTS).optional().describe("Tipografía de los textos"),
+  displayFont: z.string().trim().min(2).max(40).optional().describe("Tipografía de los títulos, de design_fonts"),
+  bodyFont: z.string().trim().min(2).max(40).optional().describe("Tipografía de los textos, de design_fonts"),
 });
 
 export const toolInputs = {
@@ -604,6 +629,36 @@ export const toolInputs = {
     topic: z.enum(DESIGN_TOPICS).describe("La guía de producción a leer antes de diseñar"),
   },
   design_devices: {},
+  design_style: {
+    ids: z.array(z.enum(DESIGN_STYLE_IDS)).max(4).optional().describe("Los estilos a leer completos; sin ids devuelve el índice de los 24 con cuándo sirve cada uno"),
+    search: z.string().trim().max(80).optional().describe("Palabras del pedido (por ejemplo «cumpleaños», «deporte») para ver qué estilos encajan"),
+  },
+  design_fonts: {
+    family: z.string().trim().max(40).optional().describe("Una tipografía: sus pesos, usos y con qué combina"),
+    category: z.string().trim().max(30).optional().describe("sans-neutral, sans-geometric, sans-grotesk, sans-humanist, sans-rounded, condensed, display-impact, display-geometric, serif-editorial, serif-didone, serif-classic, slab, mono, handwritten"),
+    use: z.string().trim().max(60).optional().describe("Para qué se necesita: «bodas», «deporte», «tecnología», «cuerpo de texto»…"),
+    text: z.string().max(300).optional().describe("Un texto para comprobar que la tipografía lo puede escribir (acentos, ñ, signos)"),
+  },
+  design_identity: {
+    action: z.enum(["list", "get", "save", "remove"]),
+    id: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{1,40}$/).optional().describe("Identificador en minúsculas con guiones (ovante, general, panaderia-ana)"),
+    name: z.string().trim().min(1).max(60).optional(),
+    kind: z.enum(["marca", "persona", "cliente", "proyecto", "general"]).optional(),
+    colors: z.object({ background: DesignHex.optional(), ink: DesignHex.optional(), accent: DesignHex.optional(), support: DesignHex.optional(), extra: z.array(DesignHex).max(8).optional() }).optional(),
+    fonts: z.object({ display: z.string().trim().min(2).max(40).optional(), body: z.string().trim().min(2).max(40).optional() }).optional(),
+    styles: z.array(z.enum(DESIGN_STYLE_IDS)).max(4).optional().describe("Estilos de design_style que la definen; reemplaza los guardados"),
+    notes: z.string().trim().max(800).optional().describe("El tono y la idea de la identidad en palabras"),
+    likes: z.array(z.string().trim().min(2).max(160)).max(12).optional().describe("Cosas a mantener; se suman a las guardadas"),
+    avoid: z.array(z.string().trim().min(2).max(160)).max(12).optional().describe("Cosas a evitar; se suman a las guardadas"),
+    forget: z.array(z.string().trim().min(2).max(160)).max(12).optional().describe("Reglas de likes o avoid a quitar, con el mismo texto"),
+    logoAttachmentId: z.uuid().optional(),
+    examples: z.array(z.object({ title: z.string().trim().min(1).max(80), attachmentId: z.uuid().optional(), note: z.string().trim().max(300).optional() })).max(8).optional().describe("Piezas aprobadas como ejemplo; reemplaza las guardadas"),
+  },
+  design_reference: {
+    attachmentId: z.uuid().optional().describe("La imagen de referencia en el chat"),
+    transferId: z.uuid().optional().describe("O una imagen de Archivos o Creaciones"),
+    colors: z.number().int().min(3).max(10).default(6),
+  },
   flyer_render: {
     name: z.string().trim().min(2).max(60).describe("Nombre del archivo, sin extensión"),
     format: z.enum(["post-4x5", "cuadrado", "historia", "a4", "horizontal", "personalizado"]).default("post-4x5"),
@@ -832,6 +887,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "document_render",
   "page_review",
   "design_edit",
+  "design_identity",
   "tricount",
   "page_create",
   "page_update",
