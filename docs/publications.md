@@ -27,12 +27,12 @@ Archivos links are not here: they live in Archivos and last 24 hours.
 
 Creaciones also shows what is being built, first in the list, and refreshes every 3 seconds while anything is in progress:
 - **Apps** that never got online: *Iniciando*, *Construyendo*, *Revisada, por publicar*, *Publicando*, with the builder's current activity and a bar of steps done. No link until it is live.
-- **Projects** (tasks with a repository or new-project target): *Iniciando*, *Planeando*, *Construyendo*, *Revisando*, *Esperando tu respuesta*, *Listo para publicar*, *Publicando*; once shipped they show their link (pull request, repository or site). Cancelled and failed tasks are not listed. They are cancelled from the chat or Construir, not deleted here.
+- **Projects** (tasks with a repository or new-project target): *Iniciando*, *Planeando*, *Construyendo*, *Revisando*, *Esperando tu respuesta*, *Listo para publicar*, *Publicando*; once shipped they leave the list (owner's decision, 2026-12-24: code projects are not kept in Creaciones, their code lives in the repository). Cancelled and failed tasks are not listed. They are cancelled from the chat or Construir, not deleted here.
 - An app that failed before ever being online shows the error for an hour and then `Publications.sweep` deletes it. One the owner stopped before it went online is already gone.
 
 ## Links
 
-Every tile lists all its links, each with its label (apps: public, admin and whatever the builder declared; projects: pull request, repository or site) and a **Copiar** button.
+Every tile lists all its links, each with its label (public, admin and whatever the builder declared) and a **Copiar** button.
 
 ## What the owner can do
 

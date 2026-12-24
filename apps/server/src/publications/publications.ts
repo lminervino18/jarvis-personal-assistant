@@ -75,7 +75,6 @@ const APP_STAGES: Partial<Record<App["status"], string>> = {
 };
 
 const TASK_PHASES = { plan: "Planeando", execute: "Construyendo", review: "Revisando" } as const;
-const SHIP_LABELS = { jarvis: "JARVIS", pr: "Pull request", main: "Repositorio", new: "Sitio" } as const;
 
 function neverLive(app: App): boolean {
   return app.version === 0 && app.status !== "stopped" && app.status !== "stopping";
@@ -182,28 +181,26 @@ export class Publications {
     });
   }
 
-  /** Projects in the works, and the ones already shipped with their links; failed and cancelled ones are not shown. */
+  /** Projects still in the works; once shipped they leave the list, their code lives in the repository. */
   private taskItems(): Publication[] {
     const store = this.deps.tasks;
     if (!store) return [];
     const items: Publication[] = [];
-    for (const task of [...store.list("active", 100), ...store.list("finished", 100).filter((item) => item.status === "accepted")]) {
+    for (const task of store.list("active", 100)) {
       if (!task.target || task.archivedAt) continue;
       const shipped = store.publication(task.id);
-      const published = shipped?.status === "published" && shipped.url;
+      if (shipped?.status === "published") continue;
       const publishing = shipped?.status === "queued" || shipped?.status === "running";
-      if (task.status === "accepted" && !published) continue;
-      const url = published ? shipped.url! : "";
       items.push({
         kind: "task",
         id: task.id,
         title: task.title,
-        url,
-        links: published ? [{ label: SHIP_LABELS[shipped.kind], url }] : [],
-        state: published ? "live" : "working",
+        url: "",
+        links: [],
+        state: "working",
         removable: false,
-        ...(published ? {} : { stage: taskStage(task, publishing) }),
-        ...(!published && publishing && shipped?.step ? { activity: shipped.step } : {}),
+        stage: taskStage(task, publishing),
+        ...(publishing && shipped?.step ? { activity: shipped.step } : {}),
         createdAt: task.createdAt,
         expiresAt: null,
         keepable: false,

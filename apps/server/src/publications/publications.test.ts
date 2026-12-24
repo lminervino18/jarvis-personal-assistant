@@ -92,7 +92,7 @@ describe("publications", () => {
     expect(publications.list(new Date(START.getTime() + 61 * 60_000)).map((item) => item.title)).toEqual(["Viejo"]);
   });
 
-  it("lists projects in the works with their stage and shipped ones with their link, never failed or cancelled, and cannot delete them", () => {
+  it("lists only projects in the works with their stage, never shipped, failed or cancelled ones, and cannot delete them", () => {
     const { fileLinks, pages } = setup();
     const task = (id: string, status: string, extra: object = {}) => ({ id, title: id, status, phase: "execute", target: { kind: "new", name: "x" }, createdAt: START.toISOString(), ...extra });
     const all = [task("armando", "running"), task("revisando", "running", { phase: "review" }), task("fallo", "failed"), task("listo", "accepted"), task("sin-publicar", "accepted"), task("archivada", "running", { archivedAt: "x" }), { ...task("sin-destino", "running"), target: undefined }];
@@ -103,8 +103,7 @@ describe("publications", () => {
     };
     const publications = new Publications({ baseUrl: "https://p.example.test/", pages, tasks: tasks as never, fileLinks, outbox: new Outbox(openMigratedDatabase(":memory:")) });
     const items = publications.list(START);
-    expect(items.map((item) => [item.id, item.state, item.stage])).toEqual([["armando", "working", "Construyendo"], ["revisando", "working", "Revisando"], ["listo", "live", undefined]]);
-    expect(items[2]).toMatchObject({ links: [{ label: "Sitio", url: "https://x.example.test" }], removable: false });
+    expect(items.map((item) => [item.id, item.state, item.stage])).toEqual([["armando", "working", "Construyendo"], ["revisando", "working", "Revisando"]]);
     expect(publications.remove("task", "listo", START)).toBe(false);
     expect(publications.keep("task", "listo", true, START)).toBe(false);
   });
