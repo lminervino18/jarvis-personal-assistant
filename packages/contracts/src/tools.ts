@@ -104,6 +104,23 @@ export const PngOp = z.discriminatedUnion("op", [
 ]);
 export type PngOp = z.infer<typeof PngOp>;
 
+export const DESIGN_TOPICS = ["direccion-de-arte", "flyers", "pdf-comercial", "presentacion-interactiva", "dispositivos", "control-visual"] as const;
+
+export const DESIGN_FONTS = ["Fraunces", "Inter", "Poppins", "Bebas Neue", "DM Serif Display"] as const;
+
+const DesignHex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** The look a piece must keep, only when the request or a saved profile brings one; without it the piece is free. */
+const DesignBrandInput = z.object({
+  background: DesignHex.optional(),
+  ink: DesignHex.optional().describe("Color del texto"),
+  accent: DesignHex.optional(),
+  support: DesignHex.optional().describe("Color de apoyo para tarjetas y fondos suaves"),
+  extra: z.array(DesignHex).max(8).optional(),
+  displayFont: z.enum(DESIGN_FONTS).optional().describe("Tipografía de los títulos"),
+  bodyFont: z.enum(DESIGN_FONTS).optional().describe("Tipografía de los textos"),
+});
+
 export const toolInputs = {
   memory_search: {
     query: z.string().min(1).max(200),
@@ -583,6 +600,41 @@ export const toolInputs = {
     transferId: z.uuid(),
     ...SendFileTo.shape,
   },
+  design_guide: {
+    topic: z.enum(DESIGN_TOPICS).describe("La guía de producción a leer antes de diseñar"),
+  },
+  design_devices: {},
+  flyer_render: {
+    name: z.string().trim().min(2).max(60).describe("Nombre del archivo, sin extensión"),
+    format: z.enum(["post-4x5", "cuadrado", "historia", "a4", "horizontal", "personalizado"]).default("post-4x5"),
+    width: z.number().int().min(200).max(4000).optional().describe("Solo con format personalizado"),
+    height: z.number().int().min(200).max(4000).optional().describe("Solo con format personalizado"),
+    svg: z.string().min(20).max(300_000).describe("El SVG de la pieza: texto real en <text>, fotos con href=\"attach:ID\" (foto del chat) o href=\"transfer:ID\" (Archivos o Creaciones), dispositivos con <device>"),
+    brand: DesignBrandInput.optional(),
+    scale: z.union([z.literal(1), z.literal(2)]).default(2),
+    final: z.boolean().default(false).describe("false: borrador que solo ves vos. true: guarda el PNG en alta y el SVG editable"),
+  },
+  document_render: {
+    name: z.string().trim().min(2).max(60).describe("Nombre del archivo, sin extensión"),
+    typst: z.string().min(10).max(400_000).describe("El documento en Typst; empieza con #import \"estudio.typ\": * y #show: estudio"),
+    brand: DesignBrandInput.optional(),
+    attachmentIds: z.array(z.uuid()).max(8).optional().describe("Fotos del chat para el documento: entran como imagen-1, imagen-2… (con su extensión) en el orden que las pases"),
+    transferIds: z.array(z.uuid()).max(8).optional().describe("Fotos de Archivos o Creaciones: siguen la numeración de attachmentIds"),
+    final: z.boolean().default(false).describe("false: borrador que solo ves vos. true: guarda el PDF"),
+  },
+  page_review: {
+    html: z.string().min(50).max(2_000_000).describe("El HTML autocontenido de la página o presentación, tal como se va a entregar (acepta <device>)"),
+    screen: z.enum(["celular", "computadora", "ambas"]).default("ambas"),
+    mode: z.enum(["slides", "scroll"]).default("scroll").describe("slides avanza con la flecha derecha; scroll baja por la página"),
+    name: z.string().trim().min(2).max(60).optional().describe("Nombre del archivo al entregar, sin extensión"),
+    final: z.boolean().default(false).describe("false: solo revisa. true: además guarda el HTML y lo deja en el chat y en Creaciones"),
+  },
+  design_edit: {
+    attachmentId: z.uuid().optional().describe("El .svg o .html del chat a retocar"),
+    transferId: z.uuid().optional().describe("O un .svg o .html de Archivos o Creaciones"),
+    changes: z.array(z.object({ find: z.string().min(1).max(4000), replace: z.string().max(4000) })).min(1).max(30).describe("Fragmentos a cambiar; cada find tiene que aparecer una sola vez"),
+    name: z.string().trim().min(2).max(60).optional().describe("Nombre del archivo nuevo, sin extensión"),
+  },
   png_edit: {
     attachmentId: z.uuid().optional().describe("La imagen en el chat (foto que mandó el dueño o imagen generada)"),
     transferId: z.uuid().optional().describe("O una imagen de Archivos o Creaciones (transfer_list)"),
@@ -776,6 +828,10 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "pdf_create",
   "pdf_edit",
   "png_edit",
+  "flyer_render",
+  "document_render",
+  "page_review",
+  "design_edit",
   "tricount",
   "page_create",
   "page_update",

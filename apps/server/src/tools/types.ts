@@ -25,6 +25,7 @@ import type { PhoneActions } from "../phone/phone-actions.js";
 import type { WebServices } from "./web-tools.js";
 import type { Invoicing } from "../arca/arca-setup.js";
 import type { IosRelease } from "../build-chat/ios-release.js";
+import type { DesignReviewQueue } from "../design/review-queue.js";
 
 /** Per-turn security state: records whether third-party sources were read in the turn. */
 export interface TurnSecurityState {
@@ -98,6 +99,7 @@ export interface ToolServices {
   invoicing?: Invoicing;
   /** Builds the iPhone app on Azure Pipelines or GitHub Actions and sends it to TestFlight. */
   iosRelease?: IosRelease;
+  designReviews?: Pick<DesignReviewQueue, "enqueue" | "outcome" | "discard">;
 }
 
 export interface PlayerCommand {

@@ -1,5 +1,7 @@
 # Estudio de video
 
+Flyers, PDFs con diseño, presentaciones y páginas están en `docs/design.md`.
+
 Genera y edita videos a partir de un pedido en lenguaje natural. Vive en `apps/server/src/studio`, el motor de escenas en `packages/video/src/studio` y corre en el contenedor `video` (mismo worker que los videos narrados y las ediciones).
 
 ## Flujo

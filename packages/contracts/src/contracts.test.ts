@@ -118,6 +118,7 @@ describe("tool contracts", () => {
     ]);
     expect(stateChangingTools.has("pdf_create")).toBe(true);
     expect(stateChangingTools.has("png_edit")).toBe(true);
+    for (const name of ["flyer_render", "document_render", "page_review", "design_edit"] as const) expect(stateChangingTools.has(name)).toBe(true);
   });
 });
 

@@ -32,6 +32,15 @@ ADD --checksum=sha256:e88c1d090740373fc606c1bafd81d9a5eadc642cce5667616e20e9d7a4
   https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_amd64.tar.gz /tmp/wireproxy.tar.gz
 RUN mkdir -p /opt/wireproxy && tar -xzf /tmp/wireproxy.tar.gz -C /opt/wireproxy wireproxy && chmod 755 /opt/wireproxy/wireproxy
 
+FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS typst
+ADD --checksum=sha256:a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c \
+  https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz /tmp/typst.tar.xz
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xz-utils \
+ && mkdir -p /opt/typst \
+ && tar -xJf /tmp/typst.tar.xz --strip-components=1 -C /opt/typst typst-x86_64-unknown-linux-musl/typst \
+ && chmod 755 /opt/typst/typst
+
 FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS antigravity-cli
 ADD --checksum=sha256:65bbc9ed7e880eece4a7ff8a81c16fd7f469010384080708a531cf3f1fe1520e \
   https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.24-5270640559783936/linux-x64/cli_linux_x64.tar.gz /tmp/agy.tar.gz
@@ -67,9 +76,11 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=media-tools /opt/yt-dlp /opt/yt-dlp
 COPY --from=antigravity-cli /opt/agy/agy /usr/local/bin/agy
+COPY --from=typst /opt/typst/typst /usr/local/bin/typst
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /src/apps/server/dist ./dist
+COPY --from=build /src/apps/server/design-assets ./design-assets
 COPY --from=build /src/apps/web/dist ./web
 COPY --from=build /src/apps/extension-jarvis ./extensions/jarvis
 COPY --from=build /src/apps/extension-reuniones ./extensions/reuniones

@@ -102,6 +102,7 @@ import { CalendarStore } from "./agenda/calendar-store.js";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { MemoryStore } from "./memory/memory-store.js";
 import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
+import { DesignReviewQueue } from "./design/review-queue.js";
 import { StudioStore } from "./studio/studio-store.js";
 import { registerExternalStudioRoutes } from "./studio/external-routes.js";
 import { VoiceCatalog } from "./studio/voice-catalog.js";
@@ -557,6 +558,7 @@ const studio = new StudioStore(db);
 services.studio = studio;
 const edits = new EditStore(db);
 services.edits = edits;
+services.designReviews = new DesignReviewQueue(db, join(config.dataDir, "design", "reviews"));
 /** Set once the orchestrator exists: a turn of the main chat that carries on when background work ends. */
 const followUpTurn: { start?: (text: string) => Promise<void> } = {};
 {

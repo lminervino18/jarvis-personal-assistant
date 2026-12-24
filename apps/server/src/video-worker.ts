@@ -22,6 +22,8 @@ import { narratorFromEnv } from "./videos/narrator.js";
 import { LEASE_MS, VideoPipeline } from "./videos/video-pipeline.js";
 import { defaultExec } from "./videos/video-qa.js";
 import { VideoStore } from "./videos/video-store.js";
+import { DesignReviewQueue } from "./design/review-queue.js";
+import { runReview } from "./design/review-run.js";
 import { OpenAiCompatibleStt } from "./voice/openai-stt.js";
 import { createVoiceServices } from "./voice/providers.js";
 import { SPEND_FILE, SpendStore } from "./spend/spend-store.js";
@@ -159,9 +161,28 @@ const studio = new StudioPipeline({
   log: logger,
 });
 
+const reviews = new DesignReviewQueue(db, join(dataDir, "design", "reviews"));
 let stopping = false;
 let timer: NodeJS.Timeout | undefined;
+let reviewTimer: NodeJS.Timeout | undefined;
 let cycle: Promise<void> = Promise.resolve();
+let reviewCycle: Promise<void> = Promise.resolve();
+
+async function runReviewCycle(): Promise<void> {
+  try {
+    const job = reviews.claimNext(new Date());
+    if (job) await runReview(reviews, job);
+  } catch (error) {
+    logger.error({ err: error instanceof Error ? error.message : "unknown" }, "design review cycle failed");
+  }
+}
+
+function scheduleReviews(): void {
+  if (stopping) return;
+  reviewTimer = setTimeout(() => {
+    reviewCycle = runReviewCycle().then(scheduleReviews);
+  }, 1000);
+}
 
 async function runCycle(): Promise<void> {
   try {
@@ -202,7 +223,9 @@ const shutdown = async (signal: string) => {
   logger.info({ signal }, "video worker shutting down");
   stopping = true;
   clearTimeout(timer);
+  clearTimeout(reviewTimer);
   await cycle;
+  await reviewCycle;
   db.close();
   process.exit(0);
 };
@@ -211,3 +234,4 @@ process.on("SIGINT", () => void shutdown("SIGINT"));
 
 logger.info({ bundle: env.VIDEO_BUNDLE_DIR }, "video worker started");
 cycle = runCycle().then(schedule);
+reviewCycle = runReviewCycle().then(scheduleReviews);
