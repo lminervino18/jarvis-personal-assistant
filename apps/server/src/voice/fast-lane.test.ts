@@ -44,6 +44,7 @@ function build(respond: Respond, context: () => string | undefined = () => "", e
     apiKey: "k",
     model: "m",
     ownerName: "Lorenzo",
+    timezone: "America/Argentina/Buenos_Aires",
     context,
     ...(enabled ? { enabled } : {}),
     firstTokenTimeoutMs: 200,
@@ -195,6 +196,17 @@ describe("fast lane switch", () => {
     on = true;
     await collect(lane.runTurn(input({ turnId: "t2" })));
     expect(bodies).toHaveLength(1);
+    expect(inner.turns).toHaveLength(1);
+  });
+});
+
+describe("fast lane prompt", () => {
+  it("gives the date in the system prompt, never asks for a header, and hands over an answer that starts with one", async () => {
+    const { lane, inner, bodies } = build(() => sse(["[contexto: martes] Hola"]));
+    await collect(lane.runTurn(input()));
+    const system = String((bodies[0]!.messages as { content: string }[])[0]!.content);
+    expect(system).toContain("Ahora:");
+    expect(system).toContain("Nunca escribas encabezados");
     expect(inner.turns).toHaveLength(1);
   });
 });

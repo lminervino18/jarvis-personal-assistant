@@ -523,6 +523,7 @@ const runtime: ModelRuntime = fastLane.available
       apiKey: fastLane.apiKey,
       model: fastLane.model,
       ownerName: config.ownerDisplayName,
+      timezone: config.timezone,
       context: fastLaneContext(db, store, config.ownerDisplayName),
       enabled: () => fastLaneSetting?.enabled ?? false,
       log: (event) => logger.info(event, "fast lane"),

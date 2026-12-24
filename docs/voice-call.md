@@ -28,7 +28,7 @@ The bottleneck is the main engine's first text, not ElevenLabs and not Whisper. 
 
 ### The fast lane
 
-`voice/fast-lane.ts` wraps the model runtime. Only a voice turn without attachments goes through it; text, WhatsApp, pages and agents never do.
+`voice/fast-lane.ts` wraps the model runtime. Only a turn spoken and answered by voice (a call) goes through it; typed messages read aloud, WhatsApp, pages and agents never do. The date reaches it in its system prompt, not as a header.
 
 1. A small hosted model (Groq, `openai/gpt-oss-120b`, `reasoning_effort: low`, the key that already transcribes) gets a short prompt with JARVIS's voice and the last six messages of earlier turns without tools or third-party content (messages with no turn, such as notices, never go), and answers in a few hundred milliseconds.
 2. If the request needs data of the owner, an action, a current fact or the model doubts, it writes `@@` and nothing else. The wrapper then runs the main engine exactly as before, with nothing spoken in between. That costs about 250 ms.
