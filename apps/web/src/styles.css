@@ -7933,3 +7933,34 @@ a.pill-button {
   background: color-mix(in srgb, var(--green) 16%, transparent);
   color: var(--green);
 }
+
+.voice-diag {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-diag th,
+.voice-diag td {
+  padding: 6px 4px;
+  text-align: right;
+  border-top: 0.5px solid var(--surface-edge);
+}
+
+.voice-diag thead th {
+  color: var(--secondary);
+  font-size: 12.5px;
+  font-weight: 650;
+  border-top: 0;
+}
+
+.voice-diag th[scope="row"],
+.voice-diag thead th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+
+.voice-diag small {
+  color: var(--secondary);
+}

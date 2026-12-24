@@ -7,6 +7,60 @@ Status:
 - *validated with real service*: prepared Claude process (server, 2026-11-23) and Silero inference in Chrome and Node;
 - *pending owner validation*: the acoustic behaviour on the iPhone (echo, noise, pauses) and the 2026-12-18 changes in a real call; nothing of 2026-12-18 ran on a real iPhone, and the Swift part only compiles in the macOS CI.
 
+## Voice Engine 2.0: audit and fast lane (2026-12-24)
+
+Status: the audit and the Groq measurements are *validated with real service*; the fast lane is *tested with fixtures* and its routing and first-token time *validated with real service* (Groq, from the server); *pending owner validation* in a real call (it ships off: `VOICE_FAST_LANE=1`); everything under «Not done» is *pending*.
+
+### Where the time goes (real data)
+
+The 16 voice turns recorded since 2026-12-18 (`turns`, server side, milliseconds from the end of the owner's input), plus the 450 ms the phone waits before reporting the pause:
+
+| Stage | Measured | Share of what the owner waits |
+| --- | --- | --- |
+| End of turn: server wait after the pause | 500 (`short`, 12 of 16 turns), 1500 (`silence`) | about 10 % |
+| Transcription (Groq Whisper) | 37–444, median about 100 | about 3 % |
+| First text from the model (Codex or Claude, with the prepared process) | 848–4542, median about 3500 | **about 70 %** |
+| First sentence to audio generated (chunker plus ElevenLabs) | +400–1000 after the first text | about 15 % |
+| Audio generated to heard on the phone | +550–600 | about 10 % |
+| Heard on the phone | 2260–5588, median about 4800 | |
+
+The bottleneck is the main engine's first text, not ElevenLabs and not Whisper. No setting of the endpointing or the voice can bring 4 s down to 0.8 s; the engine that answers has to change for the turns that do not need it. The engine is an agent with tools, memory and a 20 kB system prompt: right for «mirá mi agenda», wasteful for «gracias» or «¿cuánto es doce por quince?».
+
+### The fast lane
+
+`voice/fast-lane.ts` wraps the model runtime. Only a voice turn without attachments goes through it; text, WhatsApp, pages and agents never do.
+
+1. A small hosted model (Groq, `openai/gpt-oss-120b`, `reasoning_effort: low`, the key that already transcribes) gets a short prompt with JARVIS's voice and the last six messages of earlier turns without tools or third-party content (messages with no turn, such as notices, never go), and answers in a few hundred milliseconds.
+2. If the request needs data of the owner, an action, a current fact or the model doubts, it writes `@@` and nothing else. The wrapper then runs the main engine exactly as before, with nothing spoken in between. That costs about 250 ms.
+3. The main engine keeps the memory, the tools, the permissions, the failover and the sessions. The fast lane never gets tools, and its text is never an action.
+4. It also stays out when one of the last three turns used a tool or read third-party content (the follow-up depends on data the main engine has, and that data does not go to the fast model's provider), and when Groq fails or is silent for 2.5 s: the turn falls back to the main engine.
+5. The fast lane has no native session. Turns it answers are stored as normal messages and come back to the main engine as context: when it resumes its own session, the exchanges it missed travel in front of the request.
+6. A turn it answers is stored with an empty session id (that is how the diagnostics tell the lanes apart; a fast turn that was cut or failed has no session id and counts under the main engine) and the log line `fast lane` says `fast`, `escalated`, `fallback` or `ineligible`, with the first token time.
+
+Measured on 2026-12-24 from the server against Groq, 16 Spanish requests (8 simple, 8 that need the main engine), with the real prompt: **16 of 16 routed right**; first token 203–376 ms (median 330 ms) against a median of 3500 ms. Other Groq models: `gpt-oss-20b` 208–316 ms, `qwen3.6-27b` thinks aloud (not usable). The Llama models of the earlier catalog no longer exist in this account. Eight questions per class do not prove the router: a wrongly answered personal question is the failure to watch, and the prompt tells the model to hand over whenever it doubts.
+
+Expected, not measured in a call: at 0.95 s of end of turn plus about 0.7 s to the first audio, a simple question should be heard about 1.7 s after the owner stops, against 4–5 s. Reaching 400–800 ms needs the endpoint wait lowered as well, which the measurement of 2026-12-18 argued against for pauses inside a sentence.
+
+Turn it on: `VOICE_FAST_LANE=1` in `/etc/jarvis/jarvis.env` (optionally `VOICE_FAST_MODEL`), then restart the server. Turn it off by removing the line: nothing else changes. Cost: Groq bills by token; a reply is about 400 prompt tokens and 40 of output.
+
+### Diagnostics
+
+Settings → «Diagnóstico de voz» (`GET /api/voice/diagnostics?days=7`) shows P50, P95 and P99 per stage and per lane, the turns cut and why, and the calls of the period, from the same `turns` columns as `voice-report.mjs`. It is a separate section, so the call screen is untouched, and it stores nothing new and no audio.
+
+### Evaluated by documentation only, not run
+
+- **LiveKit Agents (Node)**: its adaptive interruption and turn detection are what the phone and the server already do (see above); it adds a media server, a WebRTC transport and its own agent loop around an engine whose first text is the bottleneck. Not adopted; revisit for the physical device.
+- **OpenAI Realtime**: speech to speech would remove STT, the first-text wait and TTS, but replaces JARVIS's voice and engine with OpenAI's, so it cannot keep the cloned ElevenLabs voice, the tools policy or the memory. Not prototyped (no key, and it would break the voice identity).
+- **Pipecat Smart Turn, Krisp, ai-coustics, Scribe Realtime, Eleven v4 Turbo**: no account or key for them here and no labelled Spanish audio, so nothing was measured. The earlier decision on Smart Turn stands (shadow mode first).
+- **Acoustics**: the web call already asks the browser for echo cancellation, noise suppression and gain control, and the iPhone call runs Voice Processing I/O; this was not changed, and the 2026-12-18 note about the owner's voiceprint (removed) still holds.
+
+### Not done
+
+- A real call with the fast lane on, and its P50/P95 against the table above.
+- Sessions of 60 minutes, noise, television, Bluetooth and unstable connections.
+- Speculative generation, streaming transcription, and interruptions faster than 600 ms.
+- Cost per minute: only estimable from the Groq token counts, which the fast lane records in the turn's usage.
+
 ## Two circuits
 
 - Conversation: microphone → Silero VAD (phone) → PCM over the WebSocket → Groq Whisper at pauses and at the end → orchestrator → Claude (streaming) → sentence chunker → one ElevenLabs socket per reply → phone player.

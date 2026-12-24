@@ -7,8 +7,8 @@ const props = { speech: true, speakerOn: false, online: true, onToggleSpeaker: (
 describe("Configuración", () => {
   it("groups everything in titled sections that share one look", () => {
     const html = renderToStaticMarkup(<Settings {...props} />);
-    for (const title of ["Voz", "Motores", "Notificaciones", "Conexiones", "App", "Gastos", "Extensión de Chrome", "Dispositivos", "Cuenta"]) expect(html).toContain(`<span class="set-title"><span>${title}</span>`);
-    expect(html.match(/class="set-section"/g)).toHaveLength(9);
+    for (const title of ["Voz", "Motores", "Notificaciones", "Conexiones", "App", "Gastos", "Diagnóstico de voz", "Extensión de Chrome", "Dispositivos", "Cuenta"]) expect(html).toContain(`<span class="set-title"><span>${title}</span>`);
+    expect(html.match(/class="set-section"/g)).toHaveLength(10);
     expect(html).toContain("Leer respuestas en voz alta");
     expect(html).toContain("Cerrar sesión");
   });
@@ -32,7 +32,7 @@ describe("Configuración", () => {
 
   it("starts with every section closed and out of reach until its header opens it", () => {
     const html = renderToStaticMarkup(<Settings {...props} />);
-    expect(html.match(/class="set-toggle" aria-expanded="false"/g)).toHaveLength(9);
-    expect(html.match(/class="set-body" role="region" aria-labelledby="[^"]+" inert=""/g)).toHaveLength(9);
+    expect(html.match(/class="set-toggle" aria-expanded="false"/g)).toHaveLength(10);
+    expect(html.match(/class="set-body" role="region" aria-labelledby="[^"]+" inert=""/g)).toHaveLength(10);
   });
 });

@@ -8,6 +8,7 @@ import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { AppStatusGroup } from "./AppStatusGroup.js";
 import { SpendGroup } from "./SpendGroup.js";
+import { VoiceDiagnosticsGroup } from "./VoiceDiagnosticsGroup.js";
 import { AzureGroup } from "./AzureGroup.js";
 import { ChromeExtensionGroup } from "./ChromeExtensionGroup.js";
 import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
@@ -175,6 +176,12 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
         <SettingsSection id="spend" title="Gastos" caption="Servidor, ElevenLabs, Groq y Azure: lo pagado y lo que falta" glyph="pin" tone="orange">
           <SpendGroup />
           <AzureGroup />
+        </SettingsSection>
+      )}
+
+      {!demo && (
+        <SettingsSection id="voice-diagnostics" title="Diagnóstico de voz" caption="Qué tan rápido responden las llamadas, por etapa" glyph="mic" tone="violet">
+          <VoiceDiagnosticsGroup />
         </SettingsSection>
       )}
 

@@ -35,6 +35,9 @@ import { IosRelease } from "./build-chat/ios-release.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildWatch } from "./build-chat/build-watch.js";
 import { CallLog } from "./voice/call-log.js";
+import { FastLaneRuntime, loadFastLaneConfig } from "./voice/fast-lane.js";
+import { fastLaneContext } from "./voice/fast-lane-context.js";
+import { registerVoiceDiagnosticsRoutes } from "./voice/voice-diagnostics.js";
 import { GoogleCalendarSync } from "./agenda/google-calendar-sync.js";
 import { ImageService } from "./images/image-service.js";
 import { CodexImages } from "./images/codex-image.js";
@@ -509,7 +512,19 @@ if (claudeLinker && config.claude.usageConfigDir) {
     .then((status) => status.loggedIn && claudeAccounts.describe(ORIGINAL_ACCOUNT, { email: status.email, plan: status.plan, org: status.org }))
     .catch(() => undefined);
 }
-const runtime: ModelRuntime = config.runtime === "scripted" ? claudeRuntime : providerRouter;
+const mainRuntime: ModelRuntime = config.runtime === "scripted" ? claudeRuntime : providerRouter;
+const fastLane = loadFastLaneConfig(process.env);
+if (fastLane.warning) logger.warn(fastLane.warning);
+const runtime: ModelRuntime = fastLane.enabled
+  ? new FastLaneRuntime({
+      inner: mainRuntime,
+      apiKey: fastLane.apiKey,
+      model: fastLane.model,
+      ownerName: config.ownerDisplayName,
+      context: fastLaneContext(db, store, config.ownerDisplayName),
+      log: (event) => logger.info(event, "fast lane"),
+    })
+  : mainRuntime;
 
 const pageStore = new PageStore(db);
 const pages = config.pages
@@ -780,6 +795,7 @@ const app = await buildApp({
     const vultrKey = tokenCipher ? new SpendSecret(join(config.dataDir, "spend-vultr.key"), tokenCipher) : undefined;
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
+    registerVoiceDiagnosticsRoutes(instance, helpers, db);
     registerAzureRoutes(instance, helpers, azureLink);
     if (buildChat) {
       registerSecretRoutes(instance, helpers, {
