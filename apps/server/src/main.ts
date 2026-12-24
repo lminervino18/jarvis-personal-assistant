@@ -37,6 +37,7 @@ import { BuildWatch } from "./build-chat/build-watch.js";
 import { CallLog } from "./voice/call-log.js";
 import { FastLaneRuntime, loadFastLaneConfig } from "./voice/fast-lane.js";
 import { fastLaneContext } from "./voice/fast-lane-context.js";
+import { FastLaneSetting, registerFastLaneRoutes } from "./voice/fast-lane-setting.js";
 import { registerVoiceDiagnosticsRoutes } from "./voice/voice-diagnostics.js";
 import { GoogleCalendarSync } from "./agenda/google-calendar-sync.js";
 import { ImageService } from "./images/image-service.js";
@@ -514,14 +515,15 @@ if (claudeLinker && config.claude.usageConfigDir) {
 }
 const mainRuntime: ModelRuntime = config.runtime === "scripted" ? claudeRuntime : providerRouter;
 const fastLane = loadFastLaneConfig(process.env);
-if (fastLane.warning) logger.warn(fastLane.warning);
-const runtime: ModelRuntime = fastLane.enabled
+const fastLaneSetting = fastLane.available ? new FastLaneSetting(join(config.dataDir, "voice-fast-lane.json"), fastLane.defaultOn) : undefined;
+const runtime: ModelRuntime = fastLane.available
   ? new FastLaneRuntime({
       inner: mainRuntime,
       apiKey: fastLane.apiKey,
       model: fastLane.model,
       ownerName: config.ownerDisplayName,
       context: fastLaneContext(db, store, config.ownerDisplayName),
+      enabled: () => fastLaneSetting?.enabled ?? false,
       log: (event) => logger.info(event, "fast lane"),
     })
   : mainRuntime;
@@ -796,6 +798,7 @@ const app = await buildApp({
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
     registerVoiceDiagnosticsRoutes(instance, helpers, db);
+    registerFastLaneRoutes(instance, helpers, fastLaneSetting);
     registerAzureRoutes(instance, helpers, azureLink);
     if (buildChat) {
       registerSecretRoutes(instance, helpers, {

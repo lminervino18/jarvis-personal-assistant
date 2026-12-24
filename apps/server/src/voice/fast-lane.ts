@@ -28,6 +28,8 @@ export interface FastLaneOptions {
   ownerName: string;
   /** The recent conversation as text, or undefined when this turn must go to the main engine (tools or third-party data came before). */
   context: (conversationId: string, turnId: string) => string | undefined;
+  /** Checked at every turn, so the owner can switch the lane without a restart. */
+  enabled?: () => boolean;
   baseUrl?: string;
   firstTokenTimeoutMs?: number;
   fetch?: typeof fetch;
@@ -82,7 +84,7 @@ export class FastLaneRuntime implements ModelRuntime {
 
   async *runTurn(input: RuntimeTurnInput): AsyncIterable<RuntimeEvent> {
     const { inner, log } = this.options;
-    const history = input.replyMode === "voice" && !input.files?.length ? this.options.context(input.conversationId, input.turnId) : undefined;
+    const history = input.replyMode === "voice" && !input.files?.length && (this.options.enabled?.() ?? true) ? this.options.context(input.conversationId, input.turnId) : undefined;
     if (history === undefined) {
       if (input.replyMode === "voice") log?.({ turnId: input.turnId, lane: "ineligible" });
       yield* inner.runTurn(this.withNotes(input));
@@ -225,11 +227,10 @@ interface GroqUsage {
 
 export const DEFAULT_FAST_MODEL = "openai/gpt-oss-120b";
 
-export type FastLaneConfig = { enabled: false; warning?: string } | { enabled: true; apiKey: string; model: string; warning?: undefined };
+export type FastLaneConfig = { available: false } | { available: true; apiKey: string; model: string; defaultOn: boolean };
 
-/** The lane is off unless `VOICE_FAST_LANE=1`; it reuses the Groq key that already transcribes. */
+/** The lane exists whenever the Groq key that already transcribes is there; `VOICE_FAST_LANE=1` only makes it start switched on. */
 export function loadFastLaneConfig(env: NodeJS.ProcessEnv): FastLaneConfig {
-  if (env.VOICE_FAST_LANE !== "1") return { enabled: false };
-  if (!env.GROQ_API_KEY) return { enabled: false, warning: "VOICE_FAST_LANE=1 needs GROQ_API_KEY; calls keep using the main engine" };
-  return { enabled: true, apiKey: env.GROQ_API_KEY, model: env.VOICE_FAST_MODEL || DEFAULT_FAST_MODEL };
+  if (!env.GROQ_API_KEY) return { available: false };
+  return { available: true, apiKey: env.GROQ_API_KEY, model: env.VOICE_FAST_MODEL || DEFAULT_FAST_MODEL, defaultOn: env.VOICE_FAST_LANE === "1" };
 }

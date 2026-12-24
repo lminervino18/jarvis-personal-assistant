@@ -35,7 +35,7 @@ function hang(signal: AbortSignal | null | undefined): Promise<Response> {
   });
 }
 
-function build(respond: Respond, context: () => string | undefined = () => "") {
+function build(respond: Respond, context: () => string | undefined = () => "", enabled?: () => boolean) {
   const inner = new InnerRuntime();
   const bodies: Record<string, unknown>[] = [];
   const logs: FastLaneLog[] = [];
@@ -45,6 +45,7 @@ function build(respond: Respond, context: () => string | undefined = () => "") {
     model: "m",
     ownerName: "Lorenzo",
     context,
+    ...(enabled ? { enabled } : {}),
     firstTokenTimeoutMs: 200,
     log: (event) => logs.push(event),
     fetch: (async (_url: unknown, init: RequestInit) => {
@@ -152,10 +153,11 @@ describe("fast lane", () => {
     expect(events).toEqual([{ type: "error", code: "cancelled", message: "cancelled" }]);
   });
 
-  it("is off unless the flag and the key are there", () => {
-    expect(loadFastLaneConfig({})).toEqual({ enabled: false });
-    expect(loadFastLaneConfig({ VOICE_FAST_LANE: "1" })).toMatchObject({ enabled: false, warning: expect.stringContaining("GROQ_API_KEY") });
-    expect(loadFastLaneConfig({ VOICE_FAST_LANE: "1", GROQ_API_KEY: "k" })).toMatchObject({ enabled: true, model: "openai/gpt-oss-120b" });
+  it("needs the key, and starts off unless the flag says otherwise", () => {
+    expect(loadFastLaneConfig({})).toEqual({ available: false });
+    expect(loadFastLaneConfig({ VOICE_FAST_LANE: "1" })).toEqual({ available: false });
+    expect(loadFastLaneConfig({ GROQ_API_KEY: "k" })).toMatchObject({ available: true, defaultOn: false, model: "openai/gpt-oss-120b" });
+    expect(loadFastLaneConfig({ GROQ_API_KEY: "k", VOICE_FAST_LANE: "1" })).toMatchObject({ defaultOn: true });
   });
 });
 
@@ -180,5 +182,19 @@ describe("fast lane edge cases", () => {
     const { lane } = build(() => sse(["x"]));
     expect(lane.complete).toBeUndefined();
     expect(lane.summarize).toBeUndefined();
+  });
+});
+
+describe("fast lane switch", () => {
+  it("sends every turn to the main engine while switched off, and answers again when switched on", async () => {
+    let on = false;
+    const { lane, inner, bodies } = build(() => sse(["Hola."]), () => "", () => on);
+    await collect(lane.runTurn(input()));
+    expect(bodies).toHaveLength(0);
+    expect(inner.turns).toHaveLength(1);
+    on = true;
+    await collect(lane.runTurn(input({ turnId: "t2" })));
+    expect(bodies).toHaveLength(1);
+    expect(inner.turns).toHaveLength(1);
   });
 });

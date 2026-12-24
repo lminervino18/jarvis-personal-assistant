@@ -8,7 +8,7 @@ import { NotificationLevelsGroup } from "./NotificationLevelsGroup.js";
 import { AIGroup } from "./AIGroup.js";
 import { AppStatusGroup } from "./AppStatusGroup.js";
 import { SpendGroup } from "./SpendGroup.js";
-import { VoiceDiagnosticsGroup } from "./VoiceDiagnosticsGroup.js";
+import { FastLaneSwitch, VoiceDiagnosticsGroup } from "./VoiceDiagnosticsGroup.js";
 import { AzureGroup } from "./AzureGroup.js";
 import { ChromeExtensionGroup } from "./ChromeExtensionGroup.js";
 import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
@@ -180,7 +180,8 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
       )}
 
       {!demo && (
-        <SettingsSection id="voice-diagnostics" title="Diagnóstico de voz" caption="Qué tan rápido responden las llamadas, por etapa" glyph="mic" tone="violet">
+        <SettingsSection id="voice-diagnostics" title="Diagnóstico de voz" caption="Carril rápido y cuánto tardan las llamadas" glyph="mic" tone="violet">
+          <FastLaneSwitch />
           <VoiceDiagnosticsGroup />
         </SettingsSection>
       )}

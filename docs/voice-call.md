@@ -9,7 +9,7 @@ Status:
 
 ## Voice Engine 2.0: audit and fast lane (2026-12-24)
 
-Status: the audit and the Groq measurements are *validated with real service*; the fast lane is *tested with fixtures* and its routing and first-token time *validated with real service* (Groq, from the server); *pending owner validation* in a real call (it ships off: `VOICE_FAST_LANE=1`); everything under «Not done» is *pending*.
+Status: the audit and the Groq measurements are *validated with real service*; the fast lane is *tested with fixtures* and its routing and first-token time *validated with real service* (Groq, from the server); *pending owner validation* in a real call (it ships off and the owner switches it in Settings); everything under «Not done» is *pending*.
 
 ### Where the time goes (real data)
 
@@ -41,7 +41,7 @@ Measured on 2026-12-24 from the server against Groq, 16 Spanish requests (8 simp
 
 Expected, not measured in a call: at 0.95 s of end of turn plus about 0.7 s to the first audio, a simple question should be heard about 1.7 s after the owner stops, against 4–5 s. Reaching 400–800 ms needs the endpoint wait lowered as well, which the measurement of 2026-12-18 argued against for pauses inside a sentence.
 
-Turn it on: `VOICE_FAST_LANE=1` in `/etc/jarvis/jarvis.env` (optionally `VOICE_FAST_MODEL`), then restart the server. Turn it off by removing the line: nothing else changes. Cost: Groq bills by token; a reply is about 400 prompt tokens and 40 of output.
+Turn it on or off in Settings → «Diagnóstico de voz» (switch «Carril rápido»; `GET`/`PUT /api/voice/fast-lane`). The choice lives in `DATA_DIR/voice-fast-lane.json` and applies at the next turn, with no restart. It is available whenever `GROQ_API_KEY` is set and starts off unless `VOICE_FAST_LANE=1`; `VOICE_FAST_MODEL` changes the model. Cost: Groq bills by token; a reply is about 400 prompt tokens and 40 of output.
 
 ### Diagnostics
 
