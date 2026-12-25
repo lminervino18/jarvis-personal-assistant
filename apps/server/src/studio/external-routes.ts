@@ -5,10 +5,10 @@ import { z } from "zod";
 import { parsePublicUrl } from "../web/safe-fetch.js";
 import { CatalogError, MAX_SAMPLE_CHARS, type VoiceCatalog } from "./voice-catalog.js";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
-import type { StudioStore } from "./studio-store.js";
+import { EXTERNAL_SOURCE, type StudioStore } from "./studio-store.js";
 
 const MAX_OPEN = 3;
-const SOURCE = "Ovante";
+const SOURCE = EXTERNAL_SOURCE;
 const OPEN = new Set(["queued", "planning", "draft", "voice", "render", "mix", "verify"]);
 const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true, voiceId: true }).extend({ voice: z.enum(["natural", "none"]).optional() });
 const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
@@ -32,7 +32,7 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     const order = Order.safeParse(request.body);
     if (!order.success) return reply.code(400).send({ error: "bad_request" });
     if (order.data.apps?.some((app) => !parsePublicUrl(app.url))) return reply.code(400).send({ error: "bad_app_url" });
-    if (studio.list(200).filter((item) => item.ownerName === SOURCE && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
+    if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
     const full = StudioRequest.parse({ voice: "natural", ...order.data, useBrand: false, reviewFirst: false });
     const version = studio.create({ request: full, review: false }, full.request.slice(0, 60), SOURCE, new Date());
     return reply.code(201).send({ id: version.studioId });

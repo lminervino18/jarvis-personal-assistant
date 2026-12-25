@@ -159,6 +159,9 @@ export interface NewVersion {
   keep?: string[];
 }
 
+/** The owner name of videos asked from Ovante's workspace: they stay out of JARVIS's chat, Creaciones and lists. */
+export const EXTERNAL_SOURCE = "Ovante";
+
 /** Studio projects and their versions: every change is a new version, and a ready one is never overwritten. */
 export class StudioStore {
   constructor(private readonly db: Db) {}
@@ -208,14 +211,14 @@ export class StudioStore {
     return row ? toVersion(row) : undefined;
   }
 
-  list(limit: number): (Studio & { status: StudioStatus; durationMs?: number })[] {
+  list(limit: number, includeExternal = false): (Studio & { status: StudioStatus; durationMs?: number })[] {
     const rows = this.db
       .prepare(
         `SELECT s.*, v.status AS status, v.duration_ms AS duration_ms FROM studios s
          JOIN studio_versions v ON v.studio_id = s.id AND v.version = s.current_version
-         ORDER BY s.updated_at DESC LIMIT ?`,
+         ${includeExternal ? "" : "WHERE s.owner_name <> ?"} ORDER BY s.updated_at DESC LIMIT ?`,
       )
-      .all(limit) as (StudioRow & { status: StudioStatus; duration_ms: number | null })[];
+      .all(...(includeExternal ? [limit] : [EXTERNAL_SOURCE, limit])) as (StudioRow & { status: StudioStatus; duration_ms: number | null })[];
     return rows.map((row) => ({ ...toStudio(row), status: row.status, ...(row.duration_ms !== null ? { durationMs: row.duration_ms } : {}) }));
   }
 

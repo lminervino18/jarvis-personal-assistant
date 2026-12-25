@@ -66,6 +66,13 @@ describe("external studio routes", () => {
     expect((await call("GET", "/api/external/studio/no-es-un-id/video")).statusCode).toBe(404);
   });
 
+  it("keeps Ovante's videos out of JARVIS's own list", async () => {
+    const { call, studio } = await setup();
+    const { id } = (await call("POST", "/api/external/studio", { request: "video del estudio" })).json() as { id: string };
+    expect(studio.list(10).map((item) => item.id)).not.toContain(id);
+    expect(studio.list(10, true).map((item) => item.id)).toContain(id);
+  });
+
   it("does not start with a key too short to be used", async () => {
     const app = Fastify();
     const dir = mkdtempSync(join(tmpdir(), "jarvis-external-"));

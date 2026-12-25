@@ -17,7 +17,7 @@ import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, tot
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
 import { assemble, checkStudioFile, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
-import { STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
+import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration } from "./voice.js";
 
 export const STUDIO_LEASE_MS = 10 * 60_000;
@@ -513,7 +513,7 @@ export class StudioPipeline {
       return saved;
     };
     const full = save(final, `${name}-v${version.version}.mp4`, "video/mp4");
-    saveToTransfers(this.deps.transfers, { sender: "Estudio de video", name: `${name}-v${version.version}.mp4`, mediaType: "video/mp4", sourcePath: final }, now);
+    if (this.deps.store.get(version.studioId)?.ownerName !== EXTERNAL_SOURCE) saveToTransfers(this.deps.transfers, { sender: "Estudio de video", name: `${name}-v${version.version}.mp4`, mediaType: "video/mp4", sourcePath: final }, now);
     return {
       full: full.id,
       light: save(light, `${name}-v${version.version}-liviano.mp4`, "video/mp4").id,
@@ -542,6 +542,7 @@ export class StudioPipeline {
   }
 
   private notify(version: StudioVersion, outcome: string, text: string, cards: NonNullable<ReturnType<StudioStore["card"]>>[], body: string): void {
+    if (this.deps.store.get(version.studioId)?.ownerName === EXTERNAL_SOURCE) return;
     const outbox = new Outbox(this.deps.db);
     const key = `studio:${version.studioId}:${version.version}:${outcome}`;
     const now = this.now();
