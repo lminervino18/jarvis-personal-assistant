@@ -29,6 +29,25 @@ export interface Publication {
   responses?: number;
   /** An owner-only picture of what a download link gives, when it is a photo. */
   thumbnail?: string;
+  /** The editable SVG that goes with this PNG, folded in so the two are one piece. */
+  vector?: Publication;
+}
+
+const stem = (title: string) => title.replace(/\.[^.]+$/, "");
+
+/** An SVG file next to the PNG made from it (same name) is part of that PNG, not a second piece. */
+export function foldVectors(items: Publication[]): Publication[] {
+  const vectors = new Map<string, Publication>();
+  for (const item of items) if (item.kind === "file" && item.mediaType === "image/svg+xml" && !vectors.has(stem(item.title))) vectors.set(stem(item.title), item);
+  const folded = new Set<Publication>();
+  const result = items.flatMap((item) => {
+    if (item.kind !== "file" || item.mediaType !== "image/png") return [item];
+    const vector = vectors.get(stem(item.title));
+    if (!vector || folded.has(vector)) return [item];
+    folded.add(vector);
+    return [{ ...item, vector }];
+  });
+  return result.filter((item) => !folded.has(item));
 }
 
 const path = (item: Pick<Publication, "kind" | "id">) => `/api/publications/${item.kind}/${encodeURIComponent(item.id)}`;
@@ -40,7 +59,7 @@ async function request(url: string, init: RequestInit = {}): Promise<Response | 
 
 export async function fetchPublications(): Promise<Publication[] | null> {
   const response = await request("/api/publications");
-  return response ? ((await response.json()) as { items: Publication[] }).items : null;
+  return response ? foldVectors(((await response.json()) as { items: Publication[] }).items) : null;
 }
 
 export async function keepPublication(item: Publication, keep: boolean): Promise<boolean> {

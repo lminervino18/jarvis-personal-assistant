@@ -4,6 +4,7 @@ import { GlyphIcon, glyphPath } from "../activity/glyphs.js";
 import { projectActionPresentations, projectKinds, projectStates, projectStepWords, type GlyphName } from "../activity/registry.js";
 import { safeHref } from "../format.js";
 import { useDialogFocus } from "../hooks.js";
+import { SaveLink } from "../transfers/SaveLink.js";
 import { fetchProjects, sendProjectAction, sendProjectAnswer, type ActionOutcome } from "../projects/api.js";
 import { anyMoving, groupProjects, isActive, metaLine, retryLine, stateChanges } from "../projects/view.js";
 
@@ -43,9 +44,17 @@ function Steps({ steps }: { steps: ProjectStep[] }) {
 function ResultLink({ result, title }: { result: ProjectResult; title: string }) {
   const href = safeHref(result.url);
   if (!href) return null;
+  if (result.download) {
+    return (
+      <SaveLink className="tone-pill" tone="cyan" url={href} name={title} label={`${result.label}: ${title}`}>
+        <Glyph name="download" size={15} />
+        {result.label}
+      </SaveLink>
+    );
+  }
   return (
-    <a className="tone-pill" data-tone="cyan" href={href} aria-label={`${result.label}: ${title}`} {...(result.download ? { download: "" } : { target: "_blank", rel: "noopener noreferrer" })}>
-      <Glyph name={result.download ? "download" : "open"} size={15} />
+    <a className="tone-pill" data-tone="cyan" href={href} aria-label={`${result.label}: ${title}`} target="_blank" rel="noopener noreferrer">
+      <Glyph name="open" size={15} />
       {result.label}
     </a>
   );

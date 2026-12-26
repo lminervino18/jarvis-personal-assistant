@@ -94,7 +94,8 @@ describe("Proyectos", () => {
     const finished = html.slice(html.indexOf("Terminados"));
     expect(finished).not.toContain("project-steps");
     expect(finished).toContain('href="https://p.example.test/cena" aria-label="Abrir página: Cena del viernes" target="_blank" rel="noopener noreferrer"');
-    expect(finished).toContain('href="/api/attachments/11111111-1111-4111-8111-111111111111" aria-label="Descargar: Torneo del sábado" download=""');
+    expect(finished).toContain('aria-label="Descargar: Torneo del sábado"');
+    expect(finished).not.toContain('download=""');
     expect(finished).toContain("Página · terminado hoy 13:00");
   });
 

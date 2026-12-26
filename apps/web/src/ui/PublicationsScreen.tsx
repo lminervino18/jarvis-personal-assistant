@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useDialogFocus } from "../hooks.js";
 import { categoryOf, deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, tabsFor, type Category, type Publication } from "../publications/api.js";
 import { deleteTransfer, previewUrl, shareTransfer } from "../transfers/api.js";
+import { SaveLink } from "../transfers/SaveLink.js";
 import { LoadProblem } from "./LoadProblem.js";
 
 const REFRESH_MS = 30_000;
@@ -102,7 +103,7 @@ function Tile({ item, now, onChange }: TileProps) {
   const remove = () => {
     if (!armed) return setArmed(true);
     setArmed(false);
-    void act(() => (item.kind === "file" ? deleteTransfer(item.id) : deletePublication(item)));
+    void act(async () => (item.kind === "file" ? (await deleteTransfer(item.id)) && (!item.vector || (await deleteTransfer(item.vector.id))) : deletePublication(item)));
   };
 
   const copyShare = async () => {
@@ -125,9 +126,14 @@ function Tile({ item, now, onChange }: TileProps) {
       {item.kind === "file" && !item.removing && (
         <ul className="publication-links" aria-label={`Opciones de ${item.title}`}>
           <li>
-            <a href={item.url} download={item.title}>
-              Descargar
-            </a>
+            <SaveLink url={item.url} name={item.title}>
+              {item.vector ? "Descargar PNG" : "Descargar"}
+            </SaveLink>
+            {item.vector && (
+              <SaveLink url={item.vector.url} name={item.vector.title}>
+                Descargar SVG
+              </SaveLink>
+            )}
             <button type="button" className="publication-copy" data-on={copied === SHARED} aria-label={`Copiar un link para compartir ${item.title}`} onClick={() => void copyShare()}>
               <Glyph d={copied === SHARED ? GLYPHS.check : GLYPHS.link} size={16} />
               {copied === SHARED ? "Copiado" : "Copiar link"}

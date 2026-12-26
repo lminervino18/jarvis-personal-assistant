@@ -18,6 +18,8 @@ import { formatSize } from "../transfers/api.js";
 import { InvoiceCard } from "./InvoiceCard.js";
 import { PlaceCard } from "./PlaceCard.js";
 import { ProductCard } from "./ProductCard.js";
+import { ImageAttachment } from "./ImageAttachment.js";
+import { SaveLink } from "../transfers/SaveLink.js";
 
 type Of<K extends Card["kind"]> = Extract<Card, { kind: K }>;
 
@@ -341,9 +343,9 @@ function FileActions({ url, name }: { url: string; name: string }) {
       <a className="tone-pill block-action" href={url} target="_blank" rel="noopener noreferrer">
         Abrir
       </a>
-      <a className="tone-pill block-action" href={url} download={name}>
+      <SaveLink className="tone-pill block-action" url={url} name={name}>
         Descargar
-      </a>
+      </SaveLink>
     </span>
   );
 }
@@ -361,15 +363,9 @@ function FileCaption({ card, url }: { card: Of<"attachment">; url: string }) {
 }
 
 /** A file in the chat: images and videos show themselves, audio gets a player that never starts alone, and every other file says what it is and how big. */
-function AttachmentView({ card }: { card: Of<"attachment"> }) {
+function AttachmentView({ card, vector }: { card: Of<"attachment">; vector?: Of<"attachment"> }) {
   const url = `/api/attachments/${card.attachmentId}`;
-  if (card.mediaType.startsWith("image/")) {
-    return (
-      <a className="card-attachment" href={url} target="_blank" rel="noopener noreferrer" aria-label={`Ver ${card.name}`}>
-        <img src={url} alt={card.name} loading="lazy" />
-      </a>
-    );
-  }
+  if (card.mediaType.startsWith("image/")) return <ImageAttachment card={card} vector={vector} />;
   if (card.mediaType.startsWith("video/")) {
     return (
       <figure className="file-card surface">
@@ -444,7 +440,7 @@ function TableCard({ card }: { card: Extract<Card, { kind: "table" }> }) {
   );
 }
 
-export function CardView({ card, actions }: { card: Card; actions: CardActions }) {
+export function CardView({ card, actions, vector }: { card: Card; actions: CardActions; vector?: Of<"attachment"> }) {
   switch (card.kind) {
     case "youtube":
       return <YoutubeCard card={card} actions={actions} />;
@@ -471,7 +467,7 @@ export function CardView({ card, actions }: { card: Card; actions: CardActions }
     case "document":
       return <DocumentCard card={card} />;
     case "attachment":
-      return <AttachmentView card={card} />;
+      return <AttachmentView card={card} vector={vector} />;
     case "video":
       return <VideoCard card={card} />;
     case "edit":

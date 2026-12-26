@@ -1,6 +1,7 @@
 import { memo, useDeferredValue, useEffect, useState } from "react";
 import type { CardActions } from "../cards/actions.js";
 import { CardView } from "../cards/Cards.js";
+import { foldVectors } from "../cards/ImageAttachment.js";
 import type { ThreadMessage } from "../conversation/thread.js";
 import { LinkPreviews } from "../conversation/link-previews.js";
 import { Markdown, plainText } from "../conversation/markdown.js";
@@ -43,8 +44,8 @@ export const MessageView = memo(function MessageView({ message, actions }: { mes
           </div>
         )}
         {message.role === "assistant" && message.text && !message.streaming && <LinkPreviews text={message.text} />}
-        {message.cards.map((card, index) => (
-          <CardView key={`${card.kind}:${index}`} card={card} actions={actions} />
+        {foldVectors(message.cards).map(({ card, vector }, index) => (
+          <CardView key={`${card.kind}:${index}`} card={card} vector={vector} actions={actions} />
         ))}
         <footer className="message-meta">
           <time dateTime={message.at}>{formatTime(message.at)}</time>

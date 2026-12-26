@@ -241,3 +241,43 @@ export function useSaveMany() {
 
   return { state, save, reset };
 }
+
+/**
+ * Saves a file from a link of this server without leaving the page: on a phone it opens the share
+ * sheet (Guardar imagen, Guardar en Archivos), elsewhere it downloads it. Resolves false when it failed.
+ */
+function headerName(response: Response): string | undefined {
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  if (encoded) return decodeURIComponent(encoded);
+  return /filename="?([^";]+)"?/i.exec(disposition)?.[1];
+}
+
+export async function saveFromUrl(url: string, wanted: string, mediaType?: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { credentials: "same-origin" });
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    const type = mediaType ?? (blob.type || "application/octet-stream");
+    const name = /\.[A-Za-z0-9]{2,5}$/.test(wanted) ? wanted : (headerName(response) ?? wanted);
+    if (savesBySharing()) {
+      try {
+        await navigator.share({ files: [new File([blob], name, { type })] });
+        return true;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return true;
+      }
+    }
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
