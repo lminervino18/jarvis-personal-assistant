@@ -138,7 +138,7 @@ By the owner's decision (2026-11-28) agents have no brakes of their own: no budg
 | Database | `jarvis.db` on `jarvis-data` | `work.db` on `work-data` |
 | Process and container | server, worker, bridge | `agent-runner`, on its own Docker network |
 | Claude credentials | owner subscription (`CLAUDE_CODE_OAUTH_TOKEN`) | a second subscription token for agents only (`AGENT_CLAUDE_CODE_OAUTH_TOKEN`) |
-| Secrets in reach | Google tokens, VAPID, voice keys | only the agent token; `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` strips it from tool subprocesses (not in Construir, see `docs/build-mode.md`) |
+| Secrets in reach | Google tokens, VAPID, voice keys | only the agent token, which the agent's commands can read: `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` would strip it, but since Claude Code 2.1 it also leaves `package.json` and the lockfiles at the root read-only, so no project could declare its dependencies; tasks run without it since 2026-12-26 (owner's decision), inside their sandbox and with the network limited to the package registries and GitHub; only the app builder keeps it (for Construir see `docs/build-mode.md`) |
 | Context | profile, memories, integrations | the request, its attachments, the project's `CONTEXT.md` and its repository |
 
 JARVIS is told not to copy personal data into a task request unless the owner asks. Task results that come back to the chat are third-party content: `task_status` and `task_result` taint the turn, so a state change in the same turn waits for the owner's OK in the chat. `task_create`, `task_feedback` and `task_control` are state-changing tools, so a turn that read an email cannot spawn work silently.

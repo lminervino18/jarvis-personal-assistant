@@ -81,7 +81,9 @@ const STOP_ERRORS: Record<StopReason, { code: AgentErrorCode; message: string }>
 /**
  * The environment a Claude Code process gets: a few inherited variables, no autoupdates, and the subscription token.
  * `scrubSubprocesses` keeps that token out of the commands the agent runs; Claude Code then also confines them to the
- * session's folder whatever the sandbox and permission options say, so a session meant to run unconfined turns it off.
+ * session's folder whatever the sandbox and permission options say, and leaves the manifests at its root (`package.json`,
+ * lockfiles) read-only, so a project could not declare its dependencies. Construir turns it off to run unconfined, and
+ * delegated tasks do too (owner's decision, 2026-12-26): they keep their own sandbox and network list.
  */
 export function agentEnvironment(config: Pick<ClaudeAgentConfig, "baseEnv" | "subagentModel" | "configDir" | "oauthToken">, scrubSubprocesses = true): Record<string, string> {
   const base = config.baseEnv ?? process.env;
@@ -218,7 +220,7 @@ export class ClaudeAgentBackend implements AgentBackend {
       abortController: controller,
       cwd: dirs.cwd,
       additionalDirectories: dirs.readable,
-      env: accountEnv(agentEnvironment(config), config.accounts?.configDir(account)),
+      env: accountEnv(agentEnvironment(config, false), config.accounts?.configDir(account)),
       model: config.models[role],
       effort: config.effort[role],
       maxTurns: config.maxTurns[role],
