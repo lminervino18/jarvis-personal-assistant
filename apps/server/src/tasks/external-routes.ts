@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { designLibraryFiles } from "../design/library-files.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import type { TaskService } from "./task-service.js";
 import type { Publication, Task } from "./task-store.js";
@@ -13,6 +14,7 @@ const Order = z.object({
   ref: z.string().min(8).max(80),
   title: z.string().trim().min(3).max(120),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
+  domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,5}[a-z]{2,24}$/).optional(),
   request: z.string().trim().min(20).max(120_000),
   attachmentIds: z.array(z.uuid()).max(60).default([]),
 });
@@ -21,7 +23,8 @@ const Feedback = z.object({ message: z.string().trim().min(1).max(4000) });
 const IdParams = z.object({ id: z.uuid() });
 
 export interface ProductState {
-  status: "working" | "question" | "failed" | "done";
+  /** `review`: a version waits at `url` for Ovante's approval. `done`: `url` is the published site. */
+  status: "working" | "question" | "review" | "failed" | "done";
   stage: string;
   /** From 0 to 1, by the step the work is on: nothing is estimated inside a step. */
   progress: number;
@@ -29,6 +32,9 @@ export interface ProductState {
   error?: string;
   summary?: string;
   url?: string;
+  /** The site in production, also while a later change is being built or reviewed. */
+  liveUrl?: string;
+  repo?: string;
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -40,28 +46,46 @@ function authorized(request: FastifyRequest, key: string): boolean {
 
 function working(task: Task): Pick<ProductState, "stage" | "progress"> {
   const fixing = task.iteration > 0;
-  if (task.status === "ready" || task.status === "accepted") return { stage: "Publicando", progress: 0.9 };
+  if (task.status === "ready") return { stage: "Preparando la versión de revisión", progress: 0.88 };
   if (task.phase === "review") return fixing && task.iteration > 1 ? { stage: "Revisando las correcciones", progress: 0.85 } : { stage: "Revisando", progress: 0.7 };
   if (task.phase === "execute") return fixing ? { stage: "Corrigiendo", progress: 0.75 } : { stage: "Construyendo", progress: 0.3 };
   return task.status === "running" ? { stage: "Planeando", progress: 0.1 } : { stage: "En cola", progress: 0.03 };
 }
 
-/** What Ovante shows of a product being built, from the stored state of its task. */
-export function productState(task: Task, publication?: Publication): ProductState {
+function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "progress" | "url" | "error"> {
+  const preview = last.stage === "preview";
+  const url = last.url ? { url: last.url } : {};
+  if (last.status === "failed") return { status: "failed", stage: "No se pudo publicar", progress: preview ? 0.88 : 0.95, error: last.message ?? "No se pudo publicar." };
+  if (last.status !== "published") return { status: "working", ...(preview ? { stage: "Preparando la versión de revisión", progress: 0.88 } : { stage: "Publicando", progress: 0.95 }) };
+  return preview ? { status: "review", stage: "Lista para revisar", progress: 0.9, ...url } : { status: "done", stage: "Publicado", progress: 1, ...url };
+}
+
+/** What Ovante shows of a product, from the stored state of its task and of its publications (oldest first). */
+export function productState(task: Task, publications: readonly Publication[] = []): ProductState {
   const step = working(task);
-  const summary = task.report?.summary ? { summary: task.report.summary.slice(0, 2000) } : {};
-  if (publication?.status === "published") return { status: "done", stage: "Listo", progress: 1, ...summary, ...(publication.url ? { url: publication.url } : {}) };
-  if (publication?.status === "failed") return { status: "failed", ...step, ...summary, error: publication.message ?? "No se pudo publicar." };
-  if (task.status === "failed" || task.status === "cancelled") return { status: "failed", ...step, error: task.blocker?.message ?? (task.status === "cancelled" ? "Se canceló." : "No se pudo terminar.") };
+  const live = publications.findLast((publication) => publication.status === "published" && publication.stage !== "preview");
+  const repo = publications.findLast((publication) => publication.repo)?.repo;
+  const known = {
+    ...(task.report?.summary ? { summary: task.report.summary.slice(0, 2000) } : {}),
+    ...(live?.url ? { liveUrl: live.url } : {}),
+    ...(repo ? { repo } : {}),
+  };
+  const last = publications.at(-1);
+  if (task.status === "accepted" && last) return { ...shipping(last), ...known };
+  if (task.status === "failed" || task.status === "cancelled") return { status: "failed", ...step, ...known, error: task.blocker?.message ?? (task.status === "cancelled" ? "Se canceló." : "No se pudo terminar.") };
   if (task.status === "awaiting_owner" && task.blocker && task.blocker.kind !== "usage_limit") {
-    return task.blocker.kind === "question" || task.blocker.kind === "approval" ? { status: "question", ...step, question: task.blocker.message.slice(0, 2000) } : { status: "failed", ...step, error: task.blocker.message.slice(0, 2000) };
+    const message = task.blocker.message.slice(0, 2000);
+    return task.blocker.kind === "question" || task.blocker.kind === "approval" ? { status: "question", ...step, ...known, question: message } : { status: "failed", ...step, ...known, error: message };
   }
-  return { status: "working", ...step, ...summary };
+  return { status: "working", ...step, ...known };
 }
 
 /**
  * Products the owner's studio (Ovante) orders for its customers, with the key it already holds for
- * the video studio: a new project that the agents build and the server publishes as any reviewed task.
+ * the video studio: a new project that the agents build and the server leaves as a review version.
+ * It reaches production, at the host the order named, when Ovante approves it; a change asked later
+ * is built on the same repository and waits for approval again while production stays as it was.
+ * Every order also carries JARVIS's art direction library, so the product is designed with it.
  */
 export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, maxUploadBytes: number): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
@@ -92,10 +116,12 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const order = Order.safeParse(request.body);
     if (!order.success) return reply.code(400).send({ error: "bad_request" });
     if (tasks.list("active", 200).filter((task) => task.source === OVANTE_SOURCE).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const { ref, name, ...fields } = order.data;
+    const { ref, name, domain, attachmentIds, ...fields } = order.data;
     try {
-      const target = await projects.newProject(name);
-      const outcome = tasks.create({ ...fields, target, kind: "internal", source: OVANTE_SOURCE, externalRef: ref }, new Date());
+      const target = { ...(await projects.newProject(name)), ...(domain ? { domain } : {}) };
+      const now = new Date();
+      const library = designLibraryFiles().flatMap((file) => tasks.saveAttachment({ name: file.name, mediaType: file.name.endsWith(".json") ? "application/json" : "text/markdown", data: file.data }, now)?.id ?? []);
+      const outcome = tasks.create({ ...fields, attachmentIds: [...attachmentIds, ...library], target, kind: "internal", source: OVANTE_SOURCE, externalRef: ref }, now);
       if (!outcome.ok) return reply.code(400).send({ error: outcome.code, message: outcome.message });
       return reply.code(201).send({ id: outcome.task.id });
     } catch (error) {
@@ -108,7 +134,15 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
     const task = owned(request);
     if (!task) return reply.code(404).send({ error: "not_found" });
-    return productState(task, tasks.publication(task));
+    return productState(task, tasks.publications(task));
+  });
+
+  app.post("/api/external/products/:id/approve", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    if (!task) return reply.code(404).send({ error: "not_found" });
+    const outcome = tasks.shipStage(task.id, "production", new Date());
+    return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 
   app.post("/api/external/products/:id/feedback", limit, async (request, reply) => {
@@ -117,7 +151,9 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const feedback = Feedback.safeParse(request.body);
     if (!task || !feedback.success) return reply.code(task ? 400 : 404).send({ error: task ? "bad_request" : "not_found" });
     const now = new Date();
-    const outcome = tasks.publication(task)?.status === "failed" ? tasks.decide(task.id, "ship_new", undefined, now) : tasks.feedback(task.ref, feedback.data.message, now);
+    const last = tasks.publication(task);
+    const retry = task.status === "accepted" && last?.status === "failed";
+    const outcome = retry ? tasks.shipStage(task.id, last.stage ?? "production", now) : tasks.feedback(task.ref, feedback.data.message, now);
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 }

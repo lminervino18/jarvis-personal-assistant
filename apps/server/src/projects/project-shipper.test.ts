@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
-import type { DeployFile, VercelClient } from "../integrations/vercel/vercel-client.js";
+import type { DeployFile, DeployOptions, VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
 import { ProjectShipper, shipKind, type ProjectShipperDeps } from "./project-shipper.js";
 import { parseRepo, projectSlug } from "./repo-projects.js";
@@ -72,7 +72,17 @@ function task(target: Task["target"]): Task {
 function shipper(
   patch: string | (() => string),
   remote: (repo: string) => string,
-  options: { vercel?: boolean; deployed?: DeployFile[]; projects?: ProjectShipperDeps["projects"]; protected?: boolean; mergeFails?: boolean; openPull?: number } = {},
+  options: {
+    vercel?: boolean;
+    deployed?: DeployFile[];
+    deploys?: DeployOptions[];
+    projects?: ProjectShipperDeps["projects"];
+    protected?: boolean;
+    mergeFails?: boolean;
+    openPull?: number;
+    silent?: boolean;
+    created?: string[];
+  } = {},
 ) {
   const merged: number[] = [];
   const pulls: { repo: string; input: { head: string } }[] = [];
@@ -89,13 +99,23 @@ function shipper(
       if (options.mergeFails) throw new GitHubError("rejected", 405);
       merged.push(number);
     },
-    createRepo: async (_token: string, input: { name: string }) => ({ full_name: `owner/${input.name}`, html_url: `https://github.com/owner/${input.name}` }),
+    createRepo: async (_token: string, input: { name: string }) => {
+      if (options.created?.includes(input.name)) throw new GitHubError("rejected", 422);
+      options.created?.push(input.name);
+      return { full_name: `owner/${input.name}`, html_url: `https://github.com/owner/${input.name}` };
+    },
+    repo: async (_token: string, fullName: string) => {
+      if (!options.created?.includes(fullName.split("/")[1] ?? "")) throw new GitHubError("not_found", 404);
+      return { full_name: fullName, html_url: `https://github.com/${fullName}` };
+    },
   } as unknown as GitHubClient;
   const vercel = {
-    deploy: async (_token: string, _team: string | undefined, name: string, files: DeployFile[], domain?: string) => {
+    deploy: async (_token: string, _team: string | undefined, name: string, files: DeployFile[], deploy: DeployOptions) => {
       options.deployed?.push(...files);
-      return { url: `https://${name}.${domain}` };
+      options.deploys?.push(deploy);
+      return { id: `dpl_${options.deploys?.length ?? 1}`, url: `https://${deploy.host ?? `${name}-review.vercel.test`}` };
     },
+    answers: async () => !options.silent,
   } as unknown as VercelClient;
   const accounts = {
     token: (provider: string) => (provider === "github" ? "token" : options.vercel ? "vercel-token" : undefined),
@@ -200,6 +220,49 @@ describe("ProjectShipper", () => {
     expect(run(fresh, "ls-tree", "--name-only", "main").split("\n").filter(Boolean).sort()).toEqual(["app.js", "index.html"]);
     expect(authorOf(fresh, "main")).toBe("owner <7+owner@users.noreply.github.com>|feat: create mi-app|");
     expect(deployed.map((file) => file.file).sort()).toEqual(["app.js", "index.html"]);
+  });
+
+  it("leaves a review version first, then publishes the approved one on its host without creating the repository again", async () => {
+    const { root } = setup();
+    const fresh = join(root, "fresh.git");
+    mkdirSync(fresh);
+    run(fresh, "init", "--quiet", "--bare", "--initial-branch=main");
+    const deploys: DeployOptions[] = [];
+    const created: string[] = [];
+    const { shipper: ship } = shipper(freshPatch(root), () => fresh, { vercel: true, deploys, created });
+    const product = task({ kind: "new", name: "landing-sol", domain: "sol.example.test" });
+
+    const review = await ship.ship(product, "new", "feat: create the landing", () => {}, undefined, false, { stage: "preview" });
+    expect(review).toMatchObject({ url: "https://landing-sol-review.vercel.test", repo: "owner/landing-sol", deployment: "dpl_1" });
+    const steps: string[] = [];
+    const live = await ship.ship(product, "new", "feat: create the landing", (step) => steps.push(step), undefined, false, { stage: "production", resume: true });
+
+    expect(live).toMatchObject({ url: "https://sol.example.test", commit: review.commit });
+    expect(deploys).toEqual([{ production: false }, { production: true, host: "sol.example.test" }]);
+    expect(created).toEqual(["landing-sol"]);
+    expect(run(fresh, "rev-list", "--count", "main").trim()).toBe("1");
+    expect(steps).toEqual(["repository", "apply", "deploy", "domain"]);
+  });
+
+  it("puts a later change on top of what the repository has, and says so when the host does not answer", async () => {
+    const { root } = setup();
+    const fresh = join(root, "fresh.git");
+    mkdirSync(fresh);
+    run(fresh, "init", "--quiet", "--bare", "--initial-branch=main");
+    const created: string[] = [];
+    let patch = freshPatch(root);
+    const { shipper: ship } = shipper(() => patch, () => fresh, { vercel: true, created, silent: true });
+    const product = task({ kind: "new", name: "landing-sol", domain: "sol.example.test" });
+    await ship.ship(product, "new", "feat: create the landing", () => {}, undefined, false, { stage: "preview" });
+
+    writeFileSync(join(root, "new-work", "horarios.html"), "<p>De 7 a 20</p>\n");
+    run(join(root, "new-work"), "add", "-A");
+    patch = run(join(root, "new-work"), "diff", "--binary", "--cached");
+    await ship.ship(product, "new", "feat: add the opening hours", () => {}, undefined, false, { stage: "preview", resume: true });
+
+    expect(run(fresh, "log", "--format=%s", "main").trim().split("\n")).toEqual(["feat: add the opening hours", "feat: create the landing"]);
+    expect(run(fresh, "ls-tree", "--name-only", "main")).toContain("horarios.html");
+    await expect(ship.ship(product, "new", "feat: add the opening hours", () => {}, undefined, false, { stage: "production", resume: true })).rejects.toMatchObject({ step: "domain" });
   });
 
   it("opens the pull request from the branch the target names, and updates the agents' copy whether or not it shipped", async () => {

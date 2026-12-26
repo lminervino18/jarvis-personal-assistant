@@ -79,13 +79,18 @@ export interface Task {
 
 /** `jarvis` publishes a build task to production; the others ship a task to GitHub (and Vercel for a new project). */
 export type PublicationKind = "jarvis" | "pr" | "main" | "new";
+/** A new project ships a review version first when someone has to approve it before it goes to production. */
+export type PublicationStage = "preview" | "production";
 
 /** A task's way out after the owner tapped Publish or one of the ship buttons. */
 export interface Publication {
   id: string;
   taskId: string;
   kind: PublicationKind;
+  stage?: PublicationStage;
   url?: string;
+  repo?: string;
+  deployment?: string;
   status: PublicationStatus;
   commitTitle: string;
   step?: string;
@@ -103,13 +108,18 @@ export interface PublicationPatch {
   commitSha?: string;
   message?: string;
   url?: string;
+  repo?: string;
+  deployment?: string;
 }
 
 interface PublicationRow {
   id: string;
   task_id: string;
   kind: PublicationKind;
+  stage: PublicationStage | null;
   url: string | null;
+  repo: string | null;
+  deployment: string | null;
   status: PublicationStatus;
   commit_title: string;
   step: string | null;
@@ -124,7 +134,10 @@ function toPublication(row: PublicationRow): Publication {
     id: row.id,
     taskId: row.task_id,
     kind: row.kind,
+    ...(row.stage ? { stage: row.stage } : {}),
     ...(row.url ? { url: row.url } : {}),
+    ...(row.repo ? { repo: row.repo } : {}),
+    ...(row.deployment ? { deployment: row.deployment } : {}),
     status: row.status,
     commitTitle: row.commit_title,
     ...(row.step ? { step: row.step } : {}),
@@ -608,15 +621,15 @@ export class TaskStore {
   }
 
   /** Queues a publication unless another one of the same family (JARVIS or projects) is still queued or running. */
-  createPublication(taskId: string, commitTitle: string, now: Date, kind: PublicationKind = "jarvis"): Publication | undefined {
+  createPublication(taskId: string, commitTitle: string, now: Date, kind: PublicationKind = "jarvis", stage?: PublicationStage): Publication | undefined {
     const family = kind === "jarvis" ? "kind = 'jarvis'" : "kind != 'jarvis'";
     const insert = this.db.transaction(() => {
       if (this.db.prepare(`SELECT 1 FROM task_publications WHERE status IN ('queued', 'running') AND ${family}`).get()) return undefined;
       const id = randomUUID();
       const at = now.toISOString();
       this.db
-        .prepare("INSERT INTO task_publications (id, task_id, kind, status, commit_title, requested_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)")
-        .run(id, taskId, kind, commitTitle, at, at);
+        .prepare("INSERT INTO task_publications (id, task_id, kind, stage, status, commit_title, requested_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)")
+        .run(id, taskId, kind, stage ?? null, commitTitle, at, at);
       return id;
     });
     const id = insert.immediate();
@@ -636,20 +649,23 @@ export class TaskStore {
 
   /** The latest publication of a task, if the owner ever tapped Publish. */
   publication(taskId: string): Publication | undefined {
-    const row = this.db.prepare("SELECT * FROM task_publications WHERE task_id = ? ORDER BY requested_at DESC LIMIT 1").get(taskId) as
+    const row = this.db.prepare("SELECT * FROM task_publications WHERE task_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").get(taskId) as
       | PublicationRow
       | undefined;
     return row ? toPublication(row) : undefined;
   }
 
-  /** Reviewed tasks that were never published, oldest first. */
-  readyToPublish(): Task[] {
+  /**
+   * Reviewed tasks that were never published, oldest first. A task from one of `again` (sources whose
+   * work is published every time it is reviewed) also counts after it was published and changed.
+   */
+  readyToPublish(again: readonly string[] = []): Task[] {
     const rows = this.db
       .prepare(
         `SELECT * FROM tasks WHERE status = 'ready' AND archived_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM task_publications WHERE task_publications.task_id = tasks.id) ORDER BY updated_at`,
+         AND (source IN (SELECT value FROM json_each(?)) OR NOT EXISTS (SELECT 1 FROM task_publications WHERE task_publications.task_id = tasks.id)) ORDER BY updated_at`,
       )
-      .all() as TaskRow[];
+      .all(JSON.stringify(again)) as TaskRow[];
     return rows.map(toTask);
   }
 
@@ -684,10 +700,11 @@ export class TaskStore {
   updatePublication(id: string, patch: PublicationPatch, now: Date): boolean {
     const result = this.db
       .prepare(
-        `UPDATE task_publications SET status = ?, kind = COALESCE(?, kind), step = ?, commit_sha = COALESCE(?, commit_sha), message = ?, url = COALESCE(?, url), updated_at = ?
+        `UPDATE task_publications SET status = ?, kind = COALESCE(?, kind), step = ?, commit_sha = COALESCE(?, commit_sha), message = ?, url = COALESCE(?, url),
+         repo = COALESCE(?, repo), deployment = COALESCE(?, deployment), updated_at = ?
          WHERE id = ? AND status IN ('queued', 'running')`,
       )
-      .run(patch.status, patch.kind ?? null, patch.step ?? null, patch.commitSha ?? null, patch.message ?? null, patch.url ?? null, now.toISOString(), id);
+      .run(patch.status, patch.kind ?? null, patch.step ?? null, patch.commitSha ?? null, patch.message ?? null, patch.url ?? null, patch.repo ?? null, patch.deployment ?? null, now.toISOString(), id);
     return result.changes > 0;
   }
 }

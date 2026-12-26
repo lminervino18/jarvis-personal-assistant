@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
-import type { Attachment, Publication, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
+import { OVANTE_SOURCE } from "./external-routes.js";
+import type { Attachment, Publication, PublicationStage, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
 import { safeFileName } from "./workspace.js";
 
@@ -213,6 +214,21 @@ export class TaskService {
     return this.store.publication(task.id);
   }
 
+  /** Every publication of a task, oldest first. */
+  publications(task: Task): Publication[] {
+    return this.store.publications(task.id);
+  }
+
+  /**
+   * Ships a new project at `stage` because whoever follows it asked: to production once its review
+   * version was approved, or again after a publication that failed.
+   */
+  shipStage(taskId: string, stage: PublicationStage, now: Date): TaskOutcome {
+    const task = this.store.get(taskId);
+    if (!task) return { ok: false, code: "not_found", message: "La tarea no existe." };
+    return this.ship(task, "new", now, stage);
+  }
+
   card(task: Task): TaskCard {
     return taskCard(task, this.store.publication(task.id));
   }
@@ -252,14 +268,16 @@ export class TaskService {
    * The owner's tap on a ship button: the reviewed change goes to GitHub (and Vercel for a new
    * project) in the background; the card follows the publication and the chat hears when it ends.
    */
-  private ship(task: Task, kind: ShipKind, now: Date): TaskOutcome {
+  private ship(task: Task, kind: ShipKind, now: Date, stage?: PublicationStage): TaskOutcome {
     if (!this.shipper) return this.invalid("La publicación de proyectos no está configurada en el servidor.");
     if (!task.target || (kind === "new") !== (task.target.kind === "new")) return this.invalid("Esta tarea no se publica de esa forma.");
-    const retry = task.status === "accepted" && this.store.publication(task.id)?.status === "failed";
-    if ((task.status !== "ready" && !retry) || !task.evidence) return this.invalid("Se publica una entrega lista y revisada.");
+    const last = this.store.publication(task.id);
+    const retry = task.status === "accepted" && last?.status === "failed";
+    const approved = task.status === "accepted" && stage === "production" && last?.stage === "preview" && last.status === "published";
+    if ((task.status !== "ready" && !retry && !approved) || !task.evidence) return this.invalid("Se publica una entrega lista y revisada.");
     const proposed = task.report?.commitTitle?.trim();
     const commitTitle = proposed && isCommitTitle(proposed) ? proposed : `feat: apply task ${task.ref}`;
-    const publication = this.store.createPublication(task.id, commitTitle, now, kind);
+    const publication = this.store.createPublication(task.id, commitTitle, now, kind, stage);
     if (!publication) return this.invalid("Ya hay una publicación de proyecto en curso; esperá a que termine.");
     if (!this.store.update(task.id, { status: "accepted", blocker: null, finishedAt: now.toISOString() }, now, ["ready", "accepted"])) {
       this.store.updatePublication(publication.id, { status: "failed", step: "request", message: "La tarea cambió de estado antes de publicar." }, now);
@@ -280,8 +298,10 @@ export class TaskService {
     const target = task.target;
     const previous = target?.kind === "github" && target.branch ? this.store.lastShipped(target.repo, target.branch) : undefined;
     try {
-      const result = await shipper.ship(task, publication.kind as ShipKind, publication.commitTitle, onStep, previous);
-      this.finishPublication(publication, task, { status: "published", kind: result.kind, step: "done", commitSha: result.commit, url: result.url, message: result.message }, new Date());
+      const options = { ...(publication.stage ? { stage: publication.stage } : {}), resume: this.store.publications(task.id).length > 1 };
+      const result = await shipper.ship(task, publication.kind as ShipKind, publication.commitTitle, onStep, previous, false, options);
+      const made = { ...(result.repo ? { repo: result.repo } : {}), ...(result.deployment ? { deployment: result.deployment } : {}) };
+      this.finishPublication(publication, task, { status: "published", kind: result.kind, step: "done", commitSha: result.commit, url: result.url, message: result.message, ...made }, new Date());
     } catch (error) {
       const message = error instanceof ShipError ? error.message : "Falló la publicación.";
       this.finishPublication(publication, task, { status: "failed", step: error instanceof ShipError ? error.step : step, message }, new Date());
@@ -292,16 +312,18 @@ export class TaskService {
    * Publishes what the reviewer approved without waiting for a tap, by the owner's decision: build
    * tasks go to production, new projects get a repository and a site, and repository work goes onto
    * the base branch when the repository's own instructions ask for it, or as a pull request (owner's
-   * decision, 2026-12-18). One at a time per family; the rest wait for the next call.
+   * decision, 2026-12-18). One at a time per family; the rest wait for the next call. A product Ovante
+   * ordered gets a review version instead, every time it is reviewed, and reaches production only
+   * when Ovante approves it (owner's decision, 2026-12-26).
    */
   autoPublish(now: Date): void {
-    for (const task of this.store.readyToPublish()) {
+    for (const task of this.store.readyToPublish([OVANTE_SOURCE])) {
       if (task.project === BUILD_PROJECT) {
         if (this.spool?.available()) this.publish(task.id, now);
         continue;
       }
       if (!task.target || !this.shipper) continue;
-      this.ship(task, shipKind(task), now);
+      this.ship(task, shipKind(task), now, task.source === OVANTE_SOURCE && task.target.kind === "new" ? "preview" : undefined);
     }
   }
 
@@ -339,7 +361,7 @@ export class TaskService {
   private finishPublication(
     publication: Publication,
     task: Task | undefined,
-    patch: { status: "published" | "failed"; kind?: ShipKind; step?: string; commitSha?: string; message?: string; url?: string },
+    patch: { status: "published" | "failed"; kind?: ShipKind; step?: string; commitSha?: string; message?: string; url?: string; repo?: string; deployment?: string },
     now: Date,
   ): void {
     if (!this.store.updatePublication(publication.id, patch, now) || !task) return;

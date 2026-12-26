@@ -37,7 +37,7 @@ describe("shipping a project task", () => {
     expect(service.decide(taskId, "ship_new", undefined, now)).toMatchObject({ ok: false });
     expect(service.decide(taskId, "ship_pr", undefined, now)).toMatchObject({ ok: true, message: expect.stringContaining("abriendo el PR") });
     await vi.waitFor(() => expect(service.cardFor(taskId)?.publication).toMatchObject({ status: "published", url: "https://github.com/owner/app/pull/3" }));
-    expect(ship).toHaveBeenCalledWith(expect.objectContaining({ id: taskId }), "pr", "feat(auth): add GitHub login", expect.any(Function), undefined);
+    expect(ship).toHaveBeenCalledWith(expect.objectContaining({ id: taskId }), "pr", "feat(auth): add GitHub login", expect.any(Function), undefined, false, { resume: false });
     expect(store.events(taskId, 3).at(-1)).toMatchObject({ kind: "published", notify: true, message: expect.stringContaining("pull/3") });
     expect(store.activePublications()).toEqual([]);
   });
@@ -107,5 +107,40 @@ describe("shipping a project task", () => {
     service.autoPublish(now);
     await vi.waitFor(() => expect(service.cardFor(other.task.id)?.publication?.status).toBe("published"));
     expect(ship).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a product Ovante ordered a review version each time it is reviewed, and production only when approved", async () => {
+    const ship = vi.fn<ProjectShipper["ship"]>(async (_task, kind, _title, _onStep, _previous, _refused, options) => ({
+      kind,
+      commit: "abc1234",
+      url: options?.stage === "preview" ? "https://landing-review.vercel.test" : "https://sol.example.test",
+      repo: "owner/landing-sol",
+      message: "Listo.",
+    }));
+    const { service, store, now, taskId } = setup(ship);
+    const created = service.create({ title: "Landing", request: "Una landing sintética", target: { kind: "new", name: "landing-sol", domain: "sol.example.test" }, kind: "internal", source: "ovante" }, now);
+    if (!created.ok) throw new Error(created.message);
+    const id = created.task.id;
+    const reviewed = () => store.update(id, { status: "ready", phase: null, iteration: 1, evidence: store.require(taskId).evidence, report: store.require(taskId).report }, now);
+    const stages = () => store.publications(id).map((publication) => `${publication.stage}:${publication.status}`);
+    store.update(taskId, { status: "cancelled" }, now);
+
+    expect(service.shipStage(id, "production", now)).toMatchObject({ ok: false });
+    reviewed();
+    service.autoPublish(now);
+    await vi.waitFor(() => expect(stages()).toEqual(["preview:published"]));
+    service.autoPublish(now);
+    expect(ship).toHaveBeenCalledTimes(1);
+    expect(store.events(id, 5).every((event) => event.kind !== "published" || event.notify)).toBe(true);
+
+    expect(service.feedback(created.task.ref, "Cambiá el horario", now)).toMatchObject({ ok: true });
+    reviewed();
+    service.autoPublish(new Date(now.getTime() + 1000));
+    await vi.waitFor(() => expect(stages()).toEqual(["preview:published", "preview:published"]));
+    expect(ship.mock.calls[1]?.[6]).toEqual({ stage: "preview", resume: true });
+
+    expect(service.shipStage(id, "production", new Date(now.getTime() + 2000))).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(stages().at(-1)).toBe("production:published"));
+    expect(store.publication(id)).toMatchObject({ url: "https://sol.example.test", repo: "owner/landing-sol" });
   });
 });

@@ -34,13 +34,22 @@ export interface DeployFile {
   data: Buffer;
 }
 
+export interface DeployOptions {
+  /** Production serves the project's domains; without it Vercel makes a review deployment with an address of its own. */
+  production: boolean;
+  /** The host to point at the project, for production only. */
+  host?: string;
+}
+
 export interface DeployResult {
+  id: string;
   url: string;
   inspectorUrl?: string;
 }
 
-const POLL_MS = 5_000;
+const POLL_MS = process.env.VITEST ? 0 : 5_000;
 const DEPLOY_TIMEOUT_MS = 12 * 60_000;
+const ANSWER_TRIES = process.env.VITEST ? 2 : 36;
 const Teams = z.object({ teams: z.array(z.object({ id: z.string(), slug: z.string() })) });
 
 function failure(status: number): VercelFailure {
@@ -74,10 +83,11 @@ export class VercelClient {
   }
 
   /**
-   * Uploads the files, deploys them to production as project `name` (Vercel detects the framework),
-   * points `<name>.<domain>` at it when a domain is given, and waits until it is ready.
+   * Uploads the files and deploys them as project `name` (Vercel detects the framework), then waits
+   * until the deployment is ready. Production points `host` at the project when one is given; a
+   * review deployment keeps Vercel's own address, opened to anyone who has the link.
    */
-  async deploy(token: string, teamId: string | undefined, name: string, files: readonly DeployFile[], domain?: string): Promise<DeployResult> {
+  async deploy(token: string, teamId: string | undefined, name: string, files: readonly DeployFile[], options: DeployOptions): Promise<DeployResult> {
     const scope = teamId ? `teamId=${encodeURIComponent(teamId)}` : "";
     const entries = [];
     for (const { file, data } of files) {
@@ -85,24 +95,47 @@ export class VercelClient {
       await this.api(token, "POST", `/v2/files?${scope}`, new Uint8Array(data), { "x-vercel-digest": sha, "content-type": "application/octet-stream" });
       entries.push({ file, sha, size: data.length });
     }
-    const created = Deployment.parse(
-      await this.api(token, "POST", `/v13/deployments?${scope}&skipAutoDetectionConfirmation=1`, { name, project: name, target: "production", files: entries }),
-    );
-    if (domain) {
-      try {
-        await this.api(token, "POST", `/v10/projects/${encodeURIComponent(name)}/domains?${scope}`, { name: `${name}.${domain}` });
-      } catch (error) {
-        if (!(error instanceof VercelError) || error.reason !== "conflict") throw error;
-      }
-    }
+    const target = options.production ? { target: "production" } : {};
+    const created = Deployment.parse(await this.api(token, "POST", `/v13/deployments?${scope}&skipAutoDetectionConfirmation=1`, { name, project: name, ...target, files: entries }));
+    const project = `/v9/projects/${encodeURIComponent(name)}`;
+    if (!options.production) await this.api(token, "PATCH", `${project}?${scope}`, { ssoProtection: null });
+    const host = options.production ? options.host : undefined;
+    if (host) await this.attach(token, scope, name, host);
     const started = Date.now();
     for (;;) {
       const current = Deployment.parse(await this.api(token, "GET", `/v13/deployments/${created.id}?${scope}`));
       const inspectorUrl = current.inspectorUrl ?? undefined;
-      if (current.readyState === "READY") return { url: domain ? `https://${name}.${domain}` : `https://${current.url}`, ...(inspectorUrl ? { inspectorUrl } : {}) };
+      if (current.readyState === "READY") return { id: created.id, url: `https://${host ?? current.url}`, ...(inspectorUrl ? { inspectorUrl } : {}) };
       if (current.readyState === "ERROR" || current.readyState === "CANCELED") throw new VercelBuildError(inspectorUrl);
       if (Date.now() - started > DEPLOY_TIMEOUT_MS) throw new VercelBuildError(inspectorUrl, "timeout");
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    }
+  }
+
+  /** Whether `url` serves a page to anyone on the Internet, waiting up to three minutes for its DNS and certificate. */
+  async answers(url: string): Promise<boolean> {
+    for (let attempt = 0; attempt < ANSWER_TRIES; attempt += 1) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      try {
+        const response = await this.fetchFn(url, { redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        if (response.status < 400) return true;
+      } catch {
+        continue;
+      }
+    }
+    return false;
+  }
+
+  /** Points `host` at the project; a host that another project already holds is a conflict. */
+  private async attach(token: string, scope: string, name: string, host: string): Promise<void> {
+    const domains = `/v10/projects/${encodeURIComponent(name)}/domains`;
+    try {
+      await this.api(token, "POST", `${domains}?${scope}`, { name: host });
+    } catch (error) {
+      if (!(error instanceof VercelError) || error.reason !== "conflict") throw error;
+      await this.api(token, "GET", `/v9/projects/${encodeURIComponent(name)}/domains/${encodeURIComponent(host)}?${scope}`).catch(() => {
+        throw new VercelError("conflict", 409);
+      });
     }
   }
 

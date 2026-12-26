@@ -20,7 +20,7 @@ async function setup() {
   const workDir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
   dirs.push(workDir);
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
-  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 });
+  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 });
   const projects = {
     newProject: async (name: string) => {
       if (name === "tomado") throw new ProjectError("invalid_input", "Ya existe el repositorio");
@@ -52,7 +52,8 @@ describe("products ordered by Ovante", () => {
     expect(created.statusCode).toBe(201);
     const task = store.require(created.json().id);
     expect(task).toMatchObject({ source: OVANTE_SOURCE, externalRef: ORDER.ref, kind: "internal", target: { kind: "new", name: ORDER.name } });
-    expect(store.attachments(task.id)).toHaveLength(1);
+    const names = store.attachments(task.id).map((attachment) => attachment.name);
+    expect(names).toEqual(expect.arrayContaining(["logo.png", "direccion-artistica-estilos.json", "direccion-artistica-tipografias.json", "direccion-artistica-anti-generico.md"]));
     const state = await app.inject({ method: "GET", url: `/api/external/products/${task.id}`, headers: auth });
     expect(state.json()).toEqual({ status: "working", stage: "En cola", progress: 0.03 });
   });
@@ -80,16 +81,31 @@ describe("products ordered by Ovante", () => {
     const id = (await order(ORDER)).json().id as string;
     const at = (patch: Parameters<TaskStore["update"]>[1]) => {
       store.update(id, patch, new Date());
-      return productState(store.require(id), store.publication(id));
+      return productState(store.require(id), store.publications(id));
     };
     expect(at({ status: "running", phase: "plan" })).toMatchObject({ stage: "Planeando", progress: 0.1 });
     expect(at({ status: "running", phase: "execute" })).toMatchObject({ stage: "Construyendo", progress: 0.3 });
     expect(at({ status: "running", phase: "review", iteration: 1 })).toMatchObject({ stage: "Revisando", progress: 0.7 });
     expect(at({ status: "running", phase: "execute", iteration: 1 })).toMatchObject({ stage: "Corrigiendo", progress: 0.75 });
-    expect(at({ status: "ready" })).toMatchObject({ status: "working", stage: "Publicando", progress: 0.9 });
-    const publication = store.createPublication(id, "feat: add the landing", new Date(), "new");
-    if (!publication) throw new Error("no publication");
-    store.updatePublication(publication.id, { status: "published", url: "https://panaderia-prueba.example.com" }, new Date());
-    expect(at({ status: "accepted" })).toMatchObject({ status: "done", progress: 1, url: "https://panaderia-prueba.example.com" });
+    expect(at({ status: "ready" })).toMatchObject({ status: "working", stage: "Preparando la versión de revisión", progress: 0.88 });
+    const review = store.createPublication(id, "feat: add the landing", new Date("2026-12-26T10:00:00Z"), "new", "preview");
+    if (!review) throw new Error("no publication");
+    store.updatePublication(review.id, { status: "published", url: "https://panaderia-prueba-abc.vercel.test", repo: "owner/panaderia-prueba" }, new Date());
+    expect(at({ status: "accepted" })).toEqual({ status: "review", stage: "Lista para revisar", progress: 0.9, url: "https://panaderia-prueba-abc.vercel.test", repo: "owner/panaderia-prueba" });
+    const live = store.createPublication(id, "feat: add the landing", new Date("2026-12-26T11:00:00Z"), "new", "production");
+    if (!live) throw new Error("no publication");
+    expect(at({ status: "accepted" })).toMatchObject({ status: "working", stage: "Publicando", progress: 0.95 });
+    store.updatePublication(live.id, { status: "published", url: "https://sol.example.com" }, new Date());
+    expect(at({ status: "accepted" })).toMatchObject({ status: "done", progress: 1, url: "https://sol.example.com", liveUrl: "https://sol.example.com" });
+    expect(at({ status: "running", phase: "execute", iteration: 2 })).toMatchObject({ status: "working", stage: "Corrigiendo", liveUrl: "https://sol.example.com" });
+  });
+
+  it("publishes the review version only when Ovante approves it, and keeps the host the order named", async () => {
+    const { app, store, auth, order } = await setup();
+    const id = (await order({ ...ORDER, domain: "sol.ovante.example" })).json().id as string;
+    expect(store.require(id).target).toEqual({ kind: "new", name: ORDER.name, domain: "sol.ovante.example" });
+    const approve = () => app.inject({ method: "POST", url: `/api/external/products/${id}/approve`, headers: auth });
+    expect((await approve()).statusCode).toBe(409);
+    expect((await order({ ...ORDER, name: "otra", domain: "no es un host" })).statusCode).toBe(400);
   });
 });

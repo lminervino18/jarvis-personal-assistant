@@ -36,6 +36,7 @@ export type PublicationStatus = z.infer<typeof PublicationStatus>;
  * Where a task's result goes: an existing GitHub repository (as a pull request or onto its base
  * branch), or a new project that gets its own private repository and a Vercel site. A pull request
  * comes from `branch` when given (a Construir session keeps one), or from a branch of its own task.
+ * A new project is served at `domain` when it has one, and otherwise under the projects' domain.
  */
 export const TaskTarget = z.discriminatedUnion("kind", [
   z.object({
@@ -44,7 +45,11 @@ export const TaskTarget = z.discriminatedUnion("kind", [
     base: z.string().min(1).max(200),
     branch: z.string().regex(/^[\w./-]{1,200}$/).optional(),
   }),
-  z.object({ kind: z.literal("new"), name: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/) }),
+  z.object({
+    kind: z.literal("new"),
+    name: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
+    domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,5}[a-z]{2,24}$/).optional(),
+  }),
 ]);
 export type TaskTarget = z.infer<typeof TaskTarget>;
 

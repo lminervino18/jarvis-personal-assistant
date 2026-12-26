@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
-import { VercelBuildError, type VercelClient } from "../integrations/vercel/vercel-client.js";
+import { VercelBuildError, VercelError, type DeployFile, type DeployOptions, type DeployResult, type VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import { git, GitError, githubRemote, type GitIdentity } from "./git.js";
@@ -29,6 +29,19 @@ export interface ShipResult {
   commit: string;
   url: string;
   message: string;
+  /** The repository and the Vercel deployment of a new project. */
+  repo?: string;
+  deployment?: string;
+}
+
+/**
+ * How a new project ships. `preview` leaves a review version at an address of its own and touches
+ * nothing in production. `resume` says this task already shipped once, so its repository is reused
+ * and gets a commit on top instead of being created again.
+ */
+export interface NewShipOptions {
+  stage?: "preview" | "production";
+  resume?: boolean;
 }
 
 /** Shipping failed at `step`; `message` is safe to show the owner (no tokens, no response bodies). */
@@ -87,7 +100,7 @@ export class ProjectShipper {
    * Ships `task` as `kind`; a push onto a base branch that GitHub protects goes as a pull request.
    * `previous` is the commit this task's pull request branch last got from JARVIS, when it had one.
    */
-  async ship(task: Task, kind: ShipKind, commitTitle: string, onStep: (step: string) => void, previous?: string, refusedPush = false): Promise<ShipResult> {
+  async ship(task: Task, kind: ShipKind, commitTitle: string, onStep: (step: string) => void, previous?: string, refusedPush = false, options: NewShipOptions = {}): Promise<ShipResult> {
     const target = task.target;
     if (!target || (kind === "new") !== (target.kind === "new")) throw new ShipError("request", "Esta tarea no se publica de esa forma.");
     const token = this.deps.accounts.token("github");
@@ -125,7 +138,7 @@ export class ProjectShipper {
           await this.deps.projects?.prepare(target.repo).catch(() => undefined);
         }
       }
-      return await this.shipNew(task, target.name, dir, work, patchFile, commitTitle, token, identity, onStep);
+      return await this.shipNew(task, target, { dir, work, patchFile }, commitTitle, token, identity, onStep, options);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -226,26 +239,23 @@ export class ProjectShipper {
 
   private async shipNew(
     task: Task,
-    name: string,
-    dir: string,
-    work: string,
-    patchFile: string,
+    target: Extract<NonNullable<Task["target"]>, { kind: "new" }>,
+    place: { dir: string; work: string; patchFile: string },
     commitTitle: string,
     token: string,
     identity: GitIdentity,
     onStep: (step: string) => void,
+    options: NewShipOptions,
   ): Promise<ShipResult> {
+    const { name } = target;
+    const { work } = place;
     onStep("repository");
-    const repo = await this.step("repository", `No pude crear el repositorio ${name}; puede que ya exista.`, () =>
-      this.deps.github.createRepo(token, { name, description: task.title, private: true }),
-    );
-    await git(dir, ["init", "--quiet", "--initial-branch=main", "repo"]);
-    const commit = await this.commit(work, patchFile, commitTitle, identity, onStep, false);
-    onStep("push");
-    await this.step("push", "GitHub rechazó el push al repositorio nuevo.", () => git(work, ["push", "--quiet", this.remote(repo.full_name), "HEAD:refs/heads/main"], { token }));
+    const repo = await this.step("repository", `No pude crear el repositorio ${name}; puede que ya exista.`, () => this.newRepo(token, identity.name, name, task.title, options.resume === true));
+    await git(place.dir, ["init", "--quiet", "--initial-branch=main", "repo"]);
+    const commit = await this.commitNew(place, this.remote(repo.full_name), commitTitle, token, identity, onStep, options.resume === true);
     const vercelToken = this.deps.accounts.token("vercel");
     if (!vercelToken) {
-      return { kind: "new", commit, url: repo.html_url, message: `Creé el repositorio privado ${repo.full_name}. Vercel no está conectado, así que no lo publiqué en la web.` };
+      return { kind: "new", commit, url: repo.html_url, repo: repo.full_name, message: `Creé el repositorio privado ${repo.full_name}. Vercel no está conectado, así que no lo publiqué en la web.` };
     }
     onStep("deploy");
     const files = (await git(work, ["ls-files", "-z"]))
@@ -253,12 +263,57 @@ export class ProjectShipper {
       .filter(Boolean)
       .map((file) => ({ file, data: readFileSync(join(work, file)) }))
       .filter(({ data }) => data.length <= MAX_DEPLOY_FILE_BYTES);
+    const production = options.stage !== "preview";
+    const host = production ? (target.domain ?? (this.deps.projectsDomain ? `${name}.${this.deps.projectsDomain}` : undefined)) : undefined;
+    const site = await this.deploy(vercelToken, repo.full_name, name, files, { production, ...(host ? { host } : {}) });
+    if (target.domain && production) {
+      onStep("domain");
+      if (!(await this.deps.vercel.answers(site.url))) {
+        throw new ShipError("domain", `Publiqué ${repo.full_name}, pero ${target.domain} todavía no responde desde Internet: puede faltar el DNS o el certificado. Volvé a publicar en unos minutos.`);
+      }
+    }
+    const message = production ? `Publiqué la tarea #${task.ref}: repositorio privado ${repo.full_name} y sitio ${site.url}.` : `Dejé una versión de revisión de la tarea #${task.ref} en ${site.url}; el repositorio privado es ${repo.full_name}.`;
+    return { kind: "new", commit, url: site.url, repo: repo.full_name, deployment: site.id, message };
+  }
+
+  private async newRepo(token: string, login: string, name: string, description: string, resume: boolean) {
+    if (resume) {
+      try {
+        return await this.deps.github.repo(token, `${login}/${name}`);
+      } catch (error) {
+        if (!(error instanceof GitHubError) || error.reason !== "not_found") throw error;
+      }
+    }
+    return this.deps.github.createRepo(token, { name, description, private: true });
+  }
+
+  /** The whole reviewed project as a commit on `main`: the first one, or one on top of what the repository already has. */
+  private async commitNew(place: { work: string; patchFile: string }, remote: string, title: string, token: string, identity: GitIdentity, onStep: (step: string) => void, resume: boolean): Promise<string> {
+    const { work } = place;
+    onStep("apply");
+    await this.step("apply", "El cambio no aplica sobre un proyecto vacío.", () => git(work, ["apply", "--index", "--whitespace=nowarn", place.patchFile]));
+    const tree = (await git(work, ["write-tree"])).trim();
+    const head = resume ? await this.step("clone", "No pude leer el repositorio en GitHub.", () => this.remoteHead(work, remote, token)) : undefined;
+    if (head && (await git(work, ["rev-parse", `${head}^{tree}`])).trim() === tree) return head;
+    const commit = (await this.step("commit", "No había nada para commitear.", () => git(work, ["commit-tree", tree, ...(head ? ["-p", head] : []), "-m", title], { identity }))).trim();
+    onStep("push");
+    await this.step("push", "GitHub rechazó el push al repositorio.", () => git(work, ["push", "--quiet", remote, `${commit}:refs/heads/main`], { token }));
+    return commit;
+  }
+
+  private async remoteHead(work: string, remote: string, token: string): Promise<string | undefined> {
+    if (!(await git(work, ["ls-remote", "--heads", remote, "refs/heads/main"], { token })).trim()) return undefined;
+    await git(work, ["fetch", "--quiet", remote, "refs/heads/main"], { token });
+    return (await git(work, ["rev-parse", "FETCH_HEAD"])).trim();
+  }
+
+  private async deploy(token: string, repo: string, name: string, files: readonly DeployFile[], options: DeployOptions): Promise<DeployResult> {
     try {
-      const site = await this.deps.vercel.deploy(vercelToken, this.deps.accounts.get("vercel")?.detail ?? undefined, name, files, this.deps.projectsDomain);
-      return { kind: "new", commit, url: site.url, message: `Publiqué la tarea #${task.ref}: repositorio privado ${repo.full_name} y sitio ${site.url}.` };
+      return await this.deps.vercel.deploy(token, this.deps.accounts.get("vercel")?.detail ?? undefined, name, files, options);
     } catch (error) {
+      if (error instanceof VercelError && error.reason === "conflict" && options.host) throw new ShipError("domain", `Subí ${repo}, pero ${options.host} ya está en uso por otro proyecto de Vercel.`);
       const inspector = error instanceof VercelBuildError && error.inspectorUrl ? ` Logs: ${error.inspectorUrl}` : "";
-      throw new ShipError("deploy", `Creé ${repo.full_name}, pero Vercel no pudo publicarlo.${inspector}`);
+      throw new ShipError("deploy", `Subí ${repo}, pero Vercel no pudo publicarlo.${inspector}`);
     }
   }
 
