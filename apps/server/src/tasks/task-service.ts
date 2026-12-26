@@ -86,6 +86,10 @@ export class TaskService {
     return this.layout.projects();
   }
 
+  byId(id: string): Task | undefined {
+    return this.store.get(id);
+  }
+
   byRef(ref: number): Task | undefined {
     return this.store.getByRef(ref);
   }
@@ -103,7 +107,7 @@ export class TaskService {
   }
 
   /** A task the owner asked for is a deliverable unless it changes JARVIS itself or the caller says it is internal. */
-  create(input: { title: string; request: string; project?: string; target?: TaskTarget; attachmentIds?: string[]; kind?: TaskKind }, now: Date): TaskOutcome {
+  create(input: { title: string; request: string; project?: string; target?: TaskTarget; attachmentIds?: string[]; kind?: TaskKind; source?: string; externalRef?: string }, now: Date): TaskOutcome {
     if (input.project && !this.layout.hasProject(input.project)) {
       return { ok: false, code: "not_found", message: `No existe el proyecto "${input.project}". Usá task_projects para ver los disponibles.` };
     }
@@ -203,6 +207,10 @@ export class TaskService {
   cardFor(taskId: string): TaskCard | undefined {
     const task = this.store.get(taskId);
     return task ? this.card(task) : undefined;
+  }
+
+  publication(task: Task): Publication | undefined {
+    return this.store.publication(task.id);
   }
 
   card(task: Task): TaskCard {

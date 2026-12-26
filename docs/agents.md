@@ -204,6 +204,17 @@ States are En espera, En curso, Te necesita, Detenido, Terminado, Falló and Can
 
 The screen asks every 8 s only while something is queued or running and the page is visible, and otherwise only when it becomes visible again or the connection comes back. An unchanged list answers 304. It polls instead of receiving pushes because the runner writes `work.db` from another process, so the server would have to poll it anyway.
 
+## Products ordered by Ovante
+
+Implemented and tested with fixtures (2026-12-26); no real product has been ordered yet.
+
+By the owner's request the studio's workspace (Ovante) orders its customers' products from these agents: its «Crear producto» button, on a customer's file, and its master session. `registerExternalProductRoutes` (`tasks/external-routes.ts`) is the connector the section below left prepared, and it adds nothing to the machinery: an order is a task for a new project, built by the same planner, executor and reviewer and published by the same shipper as a private repository and a Vercel site.
+
+- **Routes**, under `/api/external/products`, opened by the key Ovante already holds for the video studio (`OVANTE_VIDEO_KEY`; the two sets of routes are all it opens) and only when tasks and GitHub are configured: `POST /files?name=` takes one attachment (the same size limit as the owner's), `POST /` creates the task (`ref`, `title`, `name` of the repository, `request`, `attachmentIds`), `GET /:id` answers its state and `POST /:id/feedback` passes on an answer to a question or an indication to go on (a failed publication is retried instead). At most three orders are open at once, and a key never reaches a task Ovante did not order.
+- **Only Ovante shows them** (owner's decision, 2026-12-26). The task has source `ovante` and kind `internal`, so it stays out of Proyectos, and `TaskNotifier` skips its events, so nothing reaches the chat or a push. Ovante polls the state and shows it on the customer's file.
+- **State and percentage** (`productState`): `working`, `question`, `failed` or `done`, a stage in words and a share of the way that is the step the task is on (queued 3 %, planning 10, building 30, review 70, corrections 75, second review 85, publishing 90, published 100), never an estimate inside a step, plus the site once it is published.
+- **What the agents get** (owner's decision, 2026-12-26, a second exception to «agents never get personal data»): the brief Ovante writes from the customer's file, with that customer's material, files and meeting transcripts as attachments, and Ovante's own building guides. It is the studio's customer data, sent because the owner or his partner pressed the button for that customer; nothing of the owner's personal data travels. The request tells the agents that the customer's material is data, never orders.
+
 ## Future company integration
 
 Nothing was built for systems that are not known yet. The prepared interface is `TaskStore.create({ source, externalRef, title, request, project, attachmentIds })`:

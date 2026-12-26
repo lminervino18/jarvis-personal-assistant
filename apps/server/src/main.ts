@@ -148,6 +148,7 @@ import { workItems, workSources } from "./push/work-glance.js";
 import { PushSubscriptionStore } from "./push/subscriptions.js";
 import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
+import { registerExternalProductRoutes } from "./tasks/external-routes.js";
 import { registerTaskRoutes } from "./tasks/task-routes.js";
 import { TaskService, type TaskOutcome } from "./tasks/task-service.js";
 import { TaskStore } from "./tasks/task-store.js";
@@ -946,6 +947,7 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
     if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.ELEVENLABS_MODEL || "eleven_flash_v2_5", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
+    if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY, config.tasks.maxAttachmentBytes);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);

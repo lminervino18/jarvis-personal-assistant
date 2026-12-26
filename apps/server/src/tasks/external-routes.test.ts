@@ -1,0 +1,95 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Fastify from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
+import { OVANTE_SOURCE, productState, registerExternalProductRoutes } from "./external-routes.js";
+import { TaskService } from "./task-service.js";
+import { TaskStore } from "./task-store.js";
+import { WorkLayout } from "./workspace.js";
+
+const KEY = "clave-sintetica-de-prueba";
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function setup() {
+  const workDir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
+  dirs.push(workDir);
+  const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
+  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 });
+  const projects = {
+    newProject: async (name: string) => {
+      if (name === "tomado") throw new ProjectError("invalid_input", "Ya existe el repositorio");
+      return { kind: "new" as const, name };
+    },
+  } as unknown as RepoProjects;
+  const app = Fastify();
+  registerExternalProductRoutes(app, service, projects, KEY, 1024);
+  await app.ready();
+  const auth = { authorization: `Bearer ${KEY}` };
+  const order = (body: Record<string, unknown>, headers: Record<string, string> = auth) => app.inject({ method: "POST", url: "/api/external/products", headers, payload: body });
+  return { app, store, service, auth, order };
+}
+
+const ORDER = { ref: "pedido-sintetico-1", title: "Landing de una panadería de prueba", name: "panaderia-prueba", request: "Una landing de una sola página para una panadería inventada." };
+
+describe("products ordered by Ovante", () => {
+  it("refuses a call without the key", async () => {
+    const { app, order } = await setup();
+    expect((await order(ORDER, {})).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11" })).statusCode).toBe(401);
+  });
+
+  it("queues a new project that stays out of JARVIS's own lists, with its files", async () => {
+    const { app, store, auth, order } = await setup();
+    const file = await app.inject({ method: "POST", url: "/api/external/products/files?name=logo.png", headers: { ...auth, "content-type": "image/png" }, payload: Buffer.from("png") });
+    expect(file.statusCode).toBe(201);
+    const created = await order({ ...ORDER, attachmentIds: [file.json().id] });
+    expect(created.statusCode).toBe(201);
+    const task = store.require(created.json().id);
+    expect(task).toMatchObject({ source: OVANTE_SOURCE, externalRef: ORDER.ref, kind: "internal", target: { kind: "new", name: ORDER.name } });
+    expect(store.attachments(task.id)).toHaveLength(1);
+    const state = await app.inject({ method: "GET", url: `/api/external/products/${task.id}`, headers: auth });
+    expect(state.json()).toEqual({ status: "working", stage: "En cola", progress: 0.03 });
+  });
+
+  it("says why a name is taken and never shows a task Ovante did not order", async () => {
+    const { app, service, auth, order } = await setup();
+    expect((await order({ ...ORDER, name: "tomado" })).statusCode).toBe(409);
+    const own = service.create({ title: "Tarea del dueño", request: "un pedido de prueba sintético" }, new Date());
+    if (!own.ok) throw new Error(own.message);
+    expect((await app.inject({ method: "GET", url: `/api/external/products/${own.task.id}`, headers: auth })).statusCode).toBe(404);
+  });
+
+  it("passes an answer on to the agents when the work waits on a question", async () => {
+    const { app, store, auth, order } = await setup();
+    const id = (await order(ORDER)).json().id as string;
+    store.update(id, { status: "awaiting_owner", blocker: { kind: "question", message: "¿Qué horario publico?" } }, new Date());
+    expect(productState(store.require(id))).toMatchObject({ status: "question", question: "¿Qué horario publico?" });
+    const answer = await app.inject({ method: "POST", url: `/api/external/products/${id}/feedback`, headers: auth, payload: { message: "De 7 a 20" } });
+    expect(answer.statusCode).toBe(202);
+    expect(store.require(id)).toMatchObject({ status: "queued", pendingFeedback: ["De 7 a 20"] });
+  });
+
+  it("reports each step as a share of the way and the site when it is published", async () => {
+    const { store, order } = await setup();
+    const id = (await order(ORDER)).json().id as string;
+    const at = (patch: Parameters<TaskStore["update"]>[1]) => {
+      store.update(id, patch, new Date());
+      return productState(store.require(id), store.publication(id));
+    };
+    expect(at({ status: "running", phase: "plan" })).toMatchObject({ stage: "Planeando", progress: 0.1 });
+    expect(at({ status: "running", phase: "execute" })).toMatchObject({ stage: "Construyendo", progress: 0.3 });
+    expect(at({ status: "running", phase: "review", iteration: 1 })).toMatchObject({ stage: "Revisando", progress: 0.7 });
+    expect(at({ status: "running", phase: "execute", iteration: 1 })).toMatchObject({ stage: "Corrigiendo", progress: 0.75 });
+    expect(at({ status: "ready" })).toMatchObject({ status: "working", stage: "Publicando", progress: 0.9 });
+    const publication = store.createPublication(id, "feat: add the landing", new Date(), "new");
+    if (!publication) throw new Error("no publication");
+    store.updatePublication(publication.id, { status: "published", url: "https://panaderia-prueba.example.com" }, new Date());
+    expect(at({ status: "accepted" })).toMatchObject({ status: "done", progress: 1, url: "https://panaderia-prueba.example.com" });
+  });
+});
