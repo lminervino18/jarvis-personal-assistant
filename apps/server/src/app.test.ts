@@ -222,12 +222,16 @@ describe("server", () => {
     expect((await post("/api/auth/login", { authorization: "Bearer key" })).status).toBe(403);
   });
 
-  it("lets Ovante's keyed calls to the studio and the voice samples skip the origin check", async () => {
+  it("lets Ovante's keyed calls to the studio, the voice samples and the products skip the origin check", async () => {
     const server = await startServer(tempDir(), new ScriptedRuntime());
     cleanups.push(server.stop);
     const post = (path: string, headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
 
     expect((await post("/api/external/studio", { authorization: "Bearer key" })).status).not.toBe(403);
+    for (const path of ["/api/external/products", "/api/external/products/files?name=logo.png", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/feedback", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/approve"]) {
+      expect((await post(path, { authorization: "Bearer key" })).status).not.toBe(403);
+      expect((await post(path, {})).status).toBe(403);
+    }
     expect((await post("/api/external/voices/sample", { authorization: "Bearer key" })).status).not.toBe(403);
     expect((await post("/api/external/voices/sample", {})).status).toBe(403);
     expect((await post("/api/external/other", { authorization: "Bearer key" })).status).toBe(403);
