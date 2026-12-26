@@ -59,6 +59,7 @@ function task(target: Task["target"]): Task {
     fixRounds: 0,
     attempts: 0,
     pendingFeedback: [],
+    ownerNotes: [],
     costUsd: 0.1,
     budgetUsd: 5,
     createdAt: "2026-11-25T12:00:00.000Z",

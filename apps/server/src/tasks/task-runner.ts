@@ -288,8 +288,9 @@ export class TaskRunner {
       iteration,
       executorSessionId: result.sessionId ?? null,
       pendingFeedback: current.pendingFeedback.slice(consumed),
+      ownerNotes: [...current.ownerNotes, ...task.pendingFeedback],
     };
-    const owned = [task.request, ...task.pendingFeedback];
+    const owned = [task.request, ...current.ownerNotes, ...task.pendingFeedback];
     const approval = report.data.approvalsNeeded.find((item) => ownerAsked(item.ownerAsked, owned));
     for (const item of report.data.approvalsNeeded.filter((other) => other !== approval)) {
       store.addEvent(task.id, "external_action", `Sin frenar la tarea, porque no pediste revisarlo: ${item.description}`, false, this.now(), { run: run.id, kind: item.kind });

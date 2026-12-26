@@ -360,6 +360,25 @@ describe("continuity and limits", () => {
     expect(prompts[1]).toContain("Dueño: Usá nombres de prueba en español");
     expect(env.service.byRef(1)?.pendingFeedback).toEqual([]);
   });
+
+  it("shows the reviewer what the owner asked after the request", async () => {
+    const base = controlledAgents();
+    const reviews: string[] = [];
+    const env: ReturnType<typeof setup> = setup({
+      ...base,
+      reviewer: (request, call) => {
+        reviews.push(request.prompt);
+        return base.reviewer!(request, call);
+      },
+    });
+    await env.tool("task_create", CONTROLLED_TASK);
+    await env.makeRunner().runUntilIdle();
+    env.service.feedback(1, "Sumá una fila de totales", env.clock.now);
+    await env.makeRunner().runUntilIdle();
+    expect(reviews[0]).not.toContain("Sumá una fila de totales");
+    expect(reviews.at(-1)).toContain("- Sumá una fila de totales");
+    expect(env.service.byRef(1)?.ownerNotes).toEqual(["Sumá una fila de totales"]);
+  });
 });
 
 describe("approvals the owner asked for", () => {

@@ -62,6 +62,11 @@ Al terminar, corré las verificaciones que correspondan y devolvé el informe: q
 - approvalsNeeded es solo para una decisión o acción que el dueño pidió revisar antes de que pase: copiá sus palabras textuales en ownerAsked. Sin eso la tarea no se frena por una aprobación.${task.target?.kind === "github" ? DESTINATION : ""}`;
 }
 
+function ownerNotes(task: Task): string {
+  if (task.ownerNotes.length === 0) return "";
+  return `\nLo que el dueño pidió o respondió después, en orden (vale tanto como el pedido original; lo más nuevo manda sobre lo anterior y sobre los criterios):\n${task.ownerNotes.map((line) => `- ${line}`).join("\n")}\n`;
+}
+
 function pendingChanges(task: Task): string {
   const previous = task.review?.verdict === "changes" ? task.review.requiredChanges : [];
   if (previous.length === 0) return "";
@@ -78,7 +83,7 @@ Pedido original (textual):
 """
 ${task.request}
 """
-
+${ownerNotes(task)}
 Criterios de aceptación acordados:
 ${criteriaList(spec)}
 

@@ -69,6 +69,7 @@ import { sql as buildReposSql } from "./work-migrations/012-build-repos.js";
 import { sql as taskKindSql } from "./work-migrations/013-task-kind.js";
 import { sql as buildSessionReposSql } from "./work-migrations/014-build-session-repos.js";
 import { sql as publicationStageSql } from "./work-migrations/015-publication-stage.js";
+import { sql as ownerNotesSql } from "./work-migrations/016-owner-notes.js";
 
 export type Db = Database.Database;
 
@@ -155,6 +156,7 @@ export const workMigrations: Migration[] = [
   { version: 13, name: "task-kind", sql: taskKindSql },
   { version: 14, name: "build-session-repos", sql: buildSessionReposSql },
   { version: 15, name: "publication-stage", sql: publicationStageSql },
+  { version: 16, name: "owner-notes", sql: ownerNotesSql },
 ];
 
 /**

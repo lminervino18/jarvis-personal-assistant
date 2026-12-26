@@ -87,6 +87,8 @@ Owner feedback sent while a task runs is queued for the next iteration. If the r
 
 The planner moved to Haiku on 2026-11-21 to spend less of the plan. On the controlled task, with real Claude, it wrote 7 verifiable criteria (including the rounding rule from `CONTEXT.md` and a scope check) for USD 0.003. On 2026-11-25 the owner moved it back to Sonnet, because whole projects and research need stronger plans. `AGENT_MODEL_PLANNER=claude-haiku-5-5` brings Haiku back.
 
+What the owner asks or answers after the request is kept on the task (`ownerNotes`) once the executor took it, and the reviewer reads it next to the original request (since 2026-12-26: before, the reviewer saw only the request and refused a change the owner had asked for later as invented).
+
 Network, decided by the owner on 2026-11-25:
 - Agent commands reach package registries (npm, Yarn, JSR, PyPI) and GitHub (`DEFAULT_AGENT_DOMAINS` in `runner-config.ts`, overridden by `AGENT_ALLOWED_DOMAINS`). So agents can install dependencies and clone public code.
 - The planner and the executor have WebSearch and WebFetch for research. These tools follow the tool allowlist, not the domain list.

@@ -31,6 +31,7 @@ interface TaskRow {
   evidence_json: string | null;
   blocker_json: string | null;
   pending_feedback_json: string;
+  owner_notes_json: string;
   executor_session_id: string | null;
   planner_session_id: string | null;
   cost_usd: number;
@@ -64,6 +65,8 @@ export interface Task {
   evidence?: TaskEvidence;
   blocker?: TaskBlocker;
   pendingFeedback: string[];
+  /** What the owner asked or answered after the request and the executor already took, in order. */
+  ownerNotes: string[];
   executorSessionId?: string;
   plannerSessionId?: string;
   costUsd: number;
@@ -239,6 +242,7 @@ export interface TaskPatch {
   evidence?: TaskEvidence;
   blocker?: TaskBlocker | null;
   pendingFeedback?: string[];
+  ownerNotes?: string[];
   executorSessionId?: string | null;
   plannerSessionId?: string | null;
   budgetUsd?: number;
@@ -271,6 +275,7 @@ function toTask(row: TaskRow): Task {
     evidence: parse(row.evidence_json),
     blocker: parse(row.blocker_json),
     pendingFeedback: JSON.parse(row.pending_feedback_json) as string[],
+    ownerNotes: JSON.parse(row.owner_notes_json) as string[],
     executorSessionId: row.executor_session_id ?? undefined,
     plannerSessionId: row.planner_session_id ?? undefined,
     costUsd: row.cost_usd,
@@ -301,6 +306,7 @@ function toColumns(patch: TaskPatch): Record<string, unknown> {
   set("evidence_json", patch.evidence === undefined ? undefined : json(patch.evidence));
   set("blocker_json", patch.blocker === undefined ? undefined : json(patch.blocker));
   set("pending_feedback_json", patch.pendingFeedback === undefined ? undefined : JSON.stringify(patch.pendingFeedback));
+  set("owner_notes_json", patch.ownerNotes === undefined ? undefined : JSON.stringify(patch.ownerNotes));
   set("executor_session_id", patch.executorSessionId);
   set("planner_session_id", patch.plannerSessionId);
   set("budget_usd", patch.budgetUsd);
