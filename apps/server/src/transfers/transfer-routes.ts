@@ -181,10 +181,11 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     const path = join(deps.dir, transfer.uploadId);
     const size = statSync(path).size;
     const range = parseRange(request.headers.range, size);
+    const inlinePdf = transfer.mediaType === "application/pdf" && (request.query as { inline?: string } | undefined)?.inline === "1";
     reply
       .header("Content-Type", PREVIEWABLE.test(transfer.mediaType) ? transfer.mediaType : "application/octet-stream")
-      .header("Content-Disposition", contentDisposition(transfer.name))
-      .header("Content-Security-Policy", "sandbox")
+      .header("Content-Disposition", inlinePdf ? "inline" : contentDisposition(transfer.name))
+      .header("Content-Security-Policy", inlinePdf ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'; style-src 'unsafe-inline'" : "sandbox")
       .header("X-Content-Type-Options", "nosniff")
       .header("Cache-Control", "private, no-store")
       .header("Accept-Ranges", "bytes");

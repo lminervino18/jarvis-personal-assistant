@@ -272,12 +272,13 @@ export function TransferViewer({ items, index, onIndex, onClose, sharing, onShar
         {item.preview === "video" && !unplayable && (
           <video key={item.id} src={contentUrl(item.id)} poster={previewUrl(item.id, "thumb")} controls playsInline preload="metadata" onError={() => setUnplayable(true)} />
         )}
-        {(!item.preview || unplayable) && (
+        {item.mediaType === "application/pdf" && !unplayable && <iframe key={item.id} className="transfer-pdf" src={`${contentUrl(item.id)}?inline=1`} title={item.name} />}
+        {(!item.preview && item.mediaType !== "application/pdf") || unplayable ? (
           <div className="transfer-unplayable">
             <FileIcon name={item.name} />
             {unplayable && <p>No se puede ver acá. Bajalo para abrirlo con otra app.</p>}
           </div>
-        )}
+        ) : null}
       </div>
 
       <footer className="transfer-viewer-actions">

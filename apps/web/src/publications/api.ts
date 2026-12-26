@@ -21,6 +21,7 @@ export interface Publication {
   /** A file JARVIS made: how it is previewed, and what it is. */
   preview?: "image" | "video" | "audio";
   mediaType?: string;
+  size?: number;
   createdAt: string;
   /** When it goes away on its own; null while the owner keeps it. */
   expiresAt: string | null;

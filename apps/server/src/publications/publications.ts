@@ -34,6 +34,7 @@ export interface Publication {
   error?: string;
   /** What a file creation looks like: a photo, a video or a song; nothing for a document. */
   preview?: PreviewKind;
+  size?: number;
   mediaType?: string;
   /** Tasks are cancelled from the chat or Construir, not deleted from here. */
   removable: boolean;
@@ -174,6 +175,7 @@ export class Publications {
         removable: true,
         ...(preview ? { preview } : {}),
         mediaType: file.mediaType,
+        size: file.size,
         createdAt: file.createdAt,
         expiresAt: file.expiresAt,
         keepable: false,

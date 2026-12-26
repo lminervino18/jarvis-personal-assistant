@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDialogFocus } from "../hooks.js";
 import { categoryOf, deletePublication, deleteWarning, fetchPublications, KIND_LABELS, keepPublication, publicationMeta, tabsFor, type Category, type Publication } from "../publications/api.js";
-import { deleteTransfer, previewUrl, shareTransfer } from "../transfers/api.js";
+import { convertTransfer, deleteTransfer, previewUrl, shareTransfer, type TransferFile } from "../transfers/api.js";
+import { savesBySharing } from "../transfers/save.js";
+import { TransferViewer } from "./TransferViewer.js";
 import { SaveLink } from "../transfers/SaveLink.js";
 import { LoadProblem } from "./LoadProblem.js";
 
@@ -64,9 +66,21 @@ interface TileProps {
   item: Publication;
   now: Date;
   onChange(): void;
+  onOpen(): void;
 }
 
-function TileLink({ item, children }: { item: Publication; children: ReactNode }) {
+function toTransferFile(item: Publication): TransferFile {
+  return { id: item.id, origin: "computer", name: item.title, mediaType: item.mediaType ?? "application/octet-stream", size: item.size ?? 0, createdAt: item.createdAt, expiresAt: item.expiresAt ?? item.createdAt, preview: item.preview ?? null };
+}
+
+function TileLink({ item, onOpen, children }: { item: Publication; onOpen(): void; children: ReactNode }) {
+  if (item.kind === "file" && !item.removing) {
+    return (
+      <button type="button" className="transfer-tile" aria-label={`Ver ${item.title}`} onClick={onOpen}>
+        {children}
+      </button>
+    );
+  }
   if (!item.url) return <div className="transfer-tile">{children}</div>;
   return (
     <a className="transfer-tile" href={item.url} target="_blank" rel="noreferrer" aria-label={`Abrir ${item.title}`}>
@@ -75,7 +89,7 @@ function TileLink({ item, children }: { item: Publication; children: ReactNode }
   );
 }
 
-function Tile({ item, now, onChange }: TileProps) {
+function Tile({ item, now, onChange, onOpen }: TileProps) {
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -115,7 +129,7 @@ function Tile({ item, now, onChange }: TileProps) {
 
   return (
     <li className="transfer-item publication-item" data-armed={armed} data-removing={item.removing ?? false}>
-      <TileLink item={item}>
+      <TileLink item={item} onOpen={onOpen}>
         <span className="transfer-thumb publication-thumb" data-kind={item.kind}>
           {!item.removing && <Preview item={item} />}
           <span className="publication-badge">{KIND_LABELS[item.kind]}</span>
@@ -220,11 +234,15 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [embedded, onClose]);
 
+  const [opened, setOpened] = useState<string | null>(null);
   const [category, setCategory] = useState<Category>("all");
   const tabs = Array.isArray(items) ? tabsFor(items) : [];
   const active = tabs.some((tab) => tab.id === category) ? category : "all";
   const shown = Array.isArray(items) ? items.filter((item) => active === "all" || categoryOf(item) === active) : [];
   const now = new Date();
+  const viewable = shown.filter((item) => item.kind === "file" && !item.removing);
+  const viewerItems = viewable.map(toTransferFile);
+  const openAt = opened === null ? -1 : viewable.findIndex((item) => item.id === opened);
   return (
     <section
       ref={dialog}
@@ -260,11 +278,34 @@ export function PublicationsScreen({ onClose, embedded }: Props) {
         {Array.isArray(items) && items.length > 0 && (
           <ul className="transfer-grid" aria-label="Creaciones">
             {shown.map((item) => (
-              <Tile key={`${item.kind}:${item.id}`} item={item} now={now} onChange={refresh} />
+              <Tile key={`${item.kind}:${item.id}`} item={item} now={now} onChange={refresh} onOpen={() => setOpened(item.id)} />
             ))}
           </ul>
         )}
       </div>
+      {openAt >= 0 && (
+        <TransferViewer
+          items={viewerItems}
+          index={openAt}
+          onIndex={(index) => setOpened(viewable[index]?.id ?? null)}
+          onClose={() => setOpened(null)}
+          sharing={savesBySharing()}
+          onShare={async (file) => (await shareTransfer(file.id))?.url ?? null}
+          onConvert={async (file, format) => {
+            const error = await convertTransfer(file.id, format);
+            if (!error) refresh();
+            return error;
+          }}
+          onDelete={async (file) => {
+            const done = await deleteTransfer(file.id);
+            if (done) {
+              setOpened(null);
+              refresh();
+            }
+            return done;
+          }}
+        />
+      )}
     </section>
   );
 }

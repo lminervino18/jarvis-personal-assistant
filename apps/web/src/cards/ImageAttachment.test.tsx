@@ -25,3 +25,11 @@ describe("image attachments", () => {
     expect(html).not.toContain("_blank");
   });
 });
+
+describe("documents", () => {
+  it("opens a PDF in the app and offers no link out", () => {
+    const html = renderToStaticMarkup(<CardView card={file("44444444", "informe.pdf", "application/pdf")} actions={actions} />);
+    expect(html).toContain("Abrir");
+    expect(html).not.toContain("_blank");
+  });
+});

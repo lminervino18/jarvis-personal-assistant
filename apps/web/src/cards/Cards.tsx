@@ -18,7 +18,7 @@ import { formatSize } from "../transfers/api.js";
 import { InvoiceCard } from "./InvoiceCard.js";
 import { PlaceCard } from "./PlaceCard.js";
 import { ProductCard } from "./ProductCard.js";
-import { ImageAttachment } from "./ImageAttachment.js";
+import { ImageAttachment, PdfOpen } from "./ImageAttachment.js";
 import { SaveLink } from "../transfers/SaveLink.js";
 
 type Of<K extends Card["kind"]> = Extract<Card, { kind: K }>;
@@ -337,12 +337,11 @@ function fileKind(card: Of<"attachment">): string {
   return (extension ?? card.mediaType.split("/").pop() ?? "archivo").toUpperCase().slice(0, 5);
 }
 
-function FileActions({ url, name }: { url: string; name: string }) {
+function FileActions({ card, url }: { card: Of<"attachment">; url: string }) {
+  const name = card.name;
   return (
     <span className="file-actions">
-      <a className="tone-pill block-action" href={url} target="_blank" rel="noopener noreferrer">
-        Abrir
-      </a>
+      {card.mediaType === "application/pdf" && <PdfOpen card={card} />}
       <SaveLink className="tone-pill block-action" url={url} name={name}>
         Descargar
       </SaveLink>
@@ -357,7 +356,7 @@ function FileCaption({ card, url }: { card: Of<"attachment">; url: string }) {
       <span className="card-meta">
         {fileKind(card)} · {formatSize(card.size)}
       </span>
-      <FileActions url={url} name={card.name} />
+      <FileActions card={card} url={url} />
     </div>
   );
 }

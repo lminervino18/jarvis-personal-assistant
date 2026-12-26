@@ -78,6 +78,45 @@ function Viewer({ image, vector, onClose }: { image: AttachmentData; vector?: At
   );
 }
 
+/** A PDF in the chat opens in a full-screen reader of the app, with its own save button. */
+export function PdfOpen({ card }: { card: AttachmentData }) {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDivElement>(null);
+  useDialogFocus(dialog, open);
+  return (
+    <>
+      <button type="button" className="tone-pill block-action" onClick={() => setOpen(true)}>
+        Abrir
+      </button>
+      {open && (
+        <div ref={dialog} className="transfer-viewer" role="dialog" aria-modal="true" aria-label={card.name} tabIndex={-1}>
+          <header className="transfer-viewer-head">
+            <div className="transfer-viewer-title">
+              <strong>{card.name}</strong>
+              <span>{formatSize(card.size)}</span>
+            </div>
+            <div className="transfer-viewer-tools">
+              <button type="button" className="glass-button glass" aria-label="Cerrar" onClick={() => setOpen(false)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
+                  <path fill="currentColor" d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z" />
+                </svg>
+              </button>
+            </div>
+          </header>
+          <div className="transfer-viewer-stage">
+            <iframe className="transfer-pdf" src={attachmentUrl(card)} title={card.name} />
+          </div>
+          <div className="transfer-viewer-actions">
+            <div className="transfer-buttons">
+              <SaveButton file={card} primary />
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** An image in the chat: shown whole, opened larger in the same chat at full quality, saved from its own buttons. */
 export function ImageAttachment({ card, vector }: { card: AttachmentData; vector?: AttachmentData }) {
   const [open, setOpen] = useState(false);

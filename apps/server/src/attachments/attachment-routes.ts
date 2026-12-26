@@ -51,7 +51,8 @@ export function registerAttachmentRoutes(app: FastifyInstance, helpers: RouteHel
     const stored = params.success ? attachments.read(params.data.id) : undefined;
     if (!stored) return reply.code(404).send({ error: "not_found" });
     const inline = INLINE_TYPES.has(stored.attachment.mediaType);
-    reply.header("Content-Security-Policy", "sandbox").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, max-age=86400");
+    const pdf = stored.attachment.mediaType === "application/pdf";
+    reply.header("Content-Security-Policy", pdf ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'; style-src 'unsafe-inline'" : "sandbox").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "private, max-age=86400");
     if (inline) return sendFile(request, reply, { mediaType: stored.attachment.mediaType, data: stored.data });
     reply.header("Content-Disposition", `attachment; filename="${encodeURIComponent(stored.attachment.name)}"`);
     return reply.header("Content-Type", "application/octet-stream").send(stored.data);

@@ -26,7 +26,7 @@ export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string
     "img-src 'self' data: blob: https://i.ytimg.com https://tile.openstreetmap.org https://http2.mlstatic.com",
     "media-src 'self' blob:",
     `connect-src 'self' ${wsOrigin}`,
-    `frame-src https://www.youtube-nocookie.com https://www.youtube.com${pagesOrigin ? ` ${pagesOrigin}` : ""}`,
+    `frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com${pagesOrigin ? ` ${pagesOrigin}` : ""}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "font-src 'self'",
@@ -41,7 +41,7 @@ export function contentSecurityPolicy(publicOrigin: string, pagesOrigin?: string
 export const PERMISSIONS_POLICY = "microphone=(self), camera=(), geolocation=(self), payment=()";
 
 export function applySecurityHeaders(reply: FastifyReply, publicOrigin: string, pagesOrigin?: string): void {
-  reply.header("Content-Security-Policy", contentSecurityPolicy(publicOrigin, pagesOrigin));
+  if (!reply.hasHeader("Content-Security-Policy")) reply.header("Content-Security-Policy", contentSecurityPolicy(publicOrigin, pagesOrigin));
   reply.header("X-Content-Type-Options", "nosniff");
   reply.header("Referrer-Policy", "no-referrer");
   reply.header("Cross-Origin-Opener-Policy", "same-origin");
