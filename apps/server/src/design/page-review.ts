@@ -32,15 +32,17 @@ const AUDIT = `(async () => {
   const root = document.documentElement;
   if (root.scrollWidth > root.clientWidth + 2) out.push("Hay scroll horizontal: algo es más ancho que la pantalla (" + root.scrollWidth + " px contra " + root.clientWidth + " px).");
   let cut = 0;
+  const samples = new Set();
+  const sample = (el) => samples.size < 4 && samples.add("«" + (el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 40) + "»");
   for (const el of document.querySelectorAll("body *")) {
     const style = getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden") continue;
     const box = el.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) continue;
-    if (el.children.length === 0 && (el.textContent || "").trim() && (box.right > innerWidth + 2 || box.left < -2) && style.position !== "fixed") cut += 1;
-    if ((style.overflow === "hidden" || style.textOverflow === "ellipsis") && el.scrollWidth > el.clientWidth + 2 && (el.textContent || "").trim()) cut += 1;
+    if (el.children.length === 0 && (el.textContent || "").trim() && (box.right > innerWidth + 2 || box.left < -2) && style.position !== "fixed") { cut += 1; sample(el); }
+    if ((style.overflow === "hidden" || style.textOverflow === "ellipsis") && el.scrollWidth > el.clientWidth + 2 && (el.textContent || "").trim()) { cut += 1; sample(el); }
   }
-  if (cut) out.push(cut + " elemento(s) con texto cortado o fuera de la pantalla.");
+  if (cut) out.push(cut + " elemento(s) con texto cortado o fuera de la pantalla: " + [...samples].join(", ") + ".");
   const width = (font) => { const context = document.createElement("canvas").getContext("2d"); context.font = font; return context.measureText("mmmmmmmmmmlliWÑ¿").width; };
   const present = (name) => width('72px "' + name + '", monospace') !== width("72px monospace") || width('72px "' + name + '", serif') !== width("72px serif");
   const missing = new Set();

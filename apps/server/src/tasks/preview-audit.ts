@@ -48,5 +48,6 @@ export function auditNote(input: { url: string; folder: string; verdict: AuditVe
     ...(firstLook
       ? ["Es la primera vez que el sitio se ve en un navegador. Revisá en las capturas la composición, la jerarquía, los espaciados, los cortes de texto, el contraste y que nada se pise en ningún ancho, y corregí lo que no esté a la altura. Si no hay nada que cambiar, decilo y no cambies nada."]
       : []),
+    "Para quien revisa: lo que solo se comprueba viendo el sitio lo vuelve a medir la próxima auditoría sobre la versión nueva, con capturas nuevas. No es motivo para frenar ni para preguntar: revisá que la corrección sea razonable por construcción y que no rompa otra cosa.",
   ].join("\n");
 }
