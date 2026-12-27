@@ -49,6 +49,8 @@ export const TaskTarget = z.discriminatedUnion("kind", [
     kind: z.literal("new"),
     name: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
     domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,5}[a-z]{2,24}$/).optional(),
+    /** A trial with an invented business: search engines must not list it. */
+    demo: z.boolean().optional(),
   }),
 ]);
 export type TaskTarget = z.infer<typeof TaskTarget>;

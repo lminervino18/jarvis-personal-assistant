@@ -21,7 +21,8 @@ export interface PageShot {
 }
 
 export interface PageReport {
-  viewport: ViewportName;
+  /** A named viewport, or the width a published site was opened at. */
+  viewport: string;
   shots: PageShot[];
   problems: string[];
 }
@@ -66,7 +67,7 @@ const AUDIT = `(async () => {
   return out;
 })()`;
 
-async function audit(page: Page): Promise<string[]> {
+export async function audit(page: Page): Promise<string[]> {
   await page.evaluate("document.fonts.ready.then(() => true)").catch(() => undefined);
   const found: unknown = await page.evaluate(AUDIT.replace('__LIB__', JSON.stringify(FONT_NAMES()))).catch(() => []);
   return Array.isArray(found) ? found.filter((item): item is string => typeof item === "string") : [];

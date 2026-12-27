@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join } from "node:path";
 import type { Db } from "../db/database.js";
 import type { PageReport, ViewportName } from "./page-review.js";
+import type { SiteRequest } from "./site-audit.js";
 
 export const REVIEW_LEASE_MS = 90_000;
+export const SITE_LEASE_MS = 5 * 60_000;
 const KEEP_MS = 60 * 60 * 1000;
 
 export interface ReviewRequest {
@@ -15,6 +17,8 @@ export interface ReviewRequest {
 
 export interface ReviewJob extends ReviewRequest {
   id: string;
+  /** A published site to open instead of `html`. */
+  site?: SiteRequest;
 }
 
 export interface StoredShot {
@@ -23,18 +27,19 @@ export interface StoredShot {
 }
 
 export interface StoredView {
-  viewport: ViewportName;
+  viewport: string;
   problems: string[];
   shots: StoredShot[];
 }
 
-export type ReviewOutcome = { status: "pending" } | { status: "failed"; error: string } | { status: "done"; views: { viewport: ViewportName; problems: string[]; shots: { label: string; png: Buffer }[] }[] };
+export type ReviewOutcome = { status: "pending" } | { status: "failed"; error: string } | { status: "done"; views: { viewport: string; problems: string[]; shots: { label: string; png: Buffer }[] }[] };
 
 interface Row {
   id: string;
   html: string;
   viewports_json: string;
   mode: "scroll" | "slides";
+  site_json: string | null;
   status: "queued" | "running" | "done" | "failed";
   result_json: string | null;
   error: string | null;
@@ -47,13 +52,18 @@ export class DesignReviewQueue {
     private readonly dir: string,
   ) {}
 
-  enqueue(request: ReviewRequest, now: Date): string {
+  enqueue(request: ReviewRequest, now: Date, site?: SiteRequest): string {
     const id = randomUUID();
     const at = now.toISOString();
     this.db.prepare("DELETE FROM design_reviews WHERE created_at < ?").run(new Date(now.getTime() - KEEP_MS).toISOString());
     this.sweepFolders(now);
-    this.db.prepare("INSERT INTO design_reviews (id, html, viewports_json, mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?)").run(id, request.html, JSON.stringify(request.viewports), request.mode, at, at);
+    this.db.prepare("INSERT INTO design_reviews (id, html, viewports_json, mode, site_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)").run(id, request.html, JSON.stringify(request.viewports), request.mode, site ? JSON.stringify(site) : null, at, at);
     return id;
+  }
+
+  /** Queues the audit of a published site: every width, with what the browser measured. */
+  enqueueSite(site: SiteRequest, now: Date): string {
+    return this.enqueue({ html: "", viewports: [], mode: "scroll" }, now, site);
   }
 
   claimNext(now: Date): ReviewJob | undefined {
@@ -61,8 +71,9 @@ export class DesignReviewQueue {
     return this.db.transaction(() => {
       const row = this.db.prepare("SELECT * FROM design_reviews WHERE status = 'queued' OR (status = 'running' AND lease_until < ?) ORDER BY created_at LIMIT 1").get(at) as Row | undefined;
       if (!row) return undefined;
-      this.db.prepare("UPDATE design_reviews SET status = 'running', lease_until = ?, updated_at = ? WHERE id = ?").run(new Date(now.getTime() + REVIEW_LEASE_MS).toISOString(), at, row.id);
-      return { id: row.id, html: row.html, viewports: JSON.parse(row.viewports_json) as ViewportName[], mode: row.mode };
+      const site = row.site_json ? (JSON.parse(row.site_json) as SiteRequest) : undefined;
+      this.db.prepare("UPDATE design_reviews SET status = 'running', lease_until = ?, updated_at = ? WHERE id = ?").run(new Date(now.getTime() + (site ? SITE_LEASE_MS : REVIEW_LEASE_MS)).toISOString(), at, row.id);
+      return { id: row.id, html: row.html, viewports: JSON.parse(row.viewports_json) as ViewportName[], mode: row.mode, ...(site ? { site } : {}) };
     }).immediate();
   }
 
@@ -74,7 +85,7 @@ export class DesignReviewQueue {
       viewport: report.viewport,
       problems: report.problems,
       shots: report.shots.map((shot, index) => {
-        const file = `${report.viewport}-${index}.png`;
+        const file = `${report.viewport.replace(/[^a-z0-9]+/gi, "")}-${index}.png`;
         writeFileSync(join(folder, file), shot.png);
         return { label: shot.label, file };
       }),

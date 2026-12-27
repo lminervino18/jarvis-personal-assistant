@@ -1,0 +1,52 @@
+import type { PublicationAudit } from "./task-store.js";
+
+/** How many times in a row a review version goes back to the agents by itself before people see it. */
+export const MAX_AUDIT_RETURNS = 2;
+export const AUDIT_STALE_MS = 15 * 60_000;
+const MAX_PROBLEMS = 24;
+
+export interface AuditView {
+  viewport: string;
+  problems: string[];
+}
+
+export interface AuditVerdict {
+  problems: string[];
+  /** The agents get the captures and the problems and work again before anyone is asked to approve. */
+  back: boolean;
+  /** The site had never been opened in a browser: the agents built it without seeing it. */
+  firstLook: boolean;
+}
+
+/** Each measured problem once, saying at which widths it showed when it was not at all of them. */
+export function auditProblems(views: readonly AuditView[]): string[] {
+  const widths = new Map<string, string[]>();
+  for (const view of views) for (const problem of view.problems) widths.set(problem, [...(widths.get(problem) ?? []), view.viewport]);
+  return [...widths].map(([problem, at]) => (at.length === views.length ? problem : `${problem} (a ${at.join(", ")})`)).slice(0, MAX_PROBLEMS);
+}
+
+/**
+ * What happens with an audited review version, given the audits of the task's earlier versions (oldest
+ * first): the first one always goes back, so the agents see what they built; later ones only with
+ * measured problems, and never more than `MAX_AUDIT_RETURNS` times in a row.
+ */
+export function auditVerdict(views: readonly AuditView[], earlier: readonly PublicationAudit[]): AuditVerdict {
+  const problems = auditProblems(views);
+  const done = earlier.filter((audit) => audit.status === "done");
+  const firstLook = done.length === 0;
+  const last = done.findLastIndex((audit) => !audit.returned);
+  const returns = done.length - 1 - last;
+  return { problems, firstLook, back: firstLook || (problems.length > 0 && returns < MAX_AUDIT_RETURNS) };
+}
+
+export function auditNote(input: { url: string; folder: string; verdict: AuditVerdict }): string {
+  const { problems, firstLook } = input.verdict;
+  return [
+    `Auditoría automática de la versión de revisión (${input.url}). La hizo el sistema abriendo el sitio en un navegador; no la escribió una persona.`,
+    `Las capturas reales están en ${input.folder}/, un archivo por ancho y posición (las de 390 y 1440 px recorren toda la página). Abrilas con Read antes de tocar nada.`,
+    problems.length > 0 ? `Problemas medidos, para corregir:\n${problems.map((problem) => `  · ${problem}`).join("\n")}` : "No se midieron problemas.",
+    ...(firstLook
+      ? ["Es la primera vez que el sitio se ve en un navegador. Revisá en las capturas la composición, la jerarquía, los espaciados, los cortes de texto, el contraste y que nada se pise en ningún ancho, y corregí lo que no esté a la altura. Si no hay nada que cambiar, decilo y no cambies nada."]
+      : []),
+  ].join("\n");
+}

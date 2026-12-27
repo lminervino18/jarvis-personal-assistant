@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
@@ -16,11 +16,13 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup() {
+type Audits = NonNullable<ConstructorParameters<typeof TaskService>[5]>;
+
+async function setup(audits?: Audits) {
   const workDir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
   dirs.push(workDir);
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
-  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 });
+  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 }, undefined, undefined, audits);
   const projects = {
     newProject: async (name: string) => {
       if (name === "tomado") throw new ProjectError("invalid_input", "Ya existe el repositorio");
@@ -32,7 +34,7 @@ async function setup() {
   await app.ready();
   const auth = { authorization: `Bearer ${KEY}` };
   const order = (body: Record<string, unknown>, headers: Record<string, string> = auth) => app.inject({ method: "POST", url: "/api/external/products", headers, payload: body });
-  return { app, store, service, auth, order };
+  return { app, store, service, auth, order, workDir };
 }
 
 const ORDER = { ref: "pedido-sintetico-1", title: "Landing de una panadería de prueba", name: "panaderia-prueba", request: "Una landing de una sola página para una panadería inventada." };
@@ -91,7 +93,13 @@ describe("products ordered by Ovante", () => {
     const review = store.createPublication(id, "feat: add the landing", new Date("2026-12-26T10:00:00Z"), "new", "preview");
     if (!review) throw new Error("no publication");
     store.updatePublication(review.id, { status: "published", url: "https://panaderia-prueba-abc.vercel.test", repo: "owner/panaderia-prueba" }, new Date());
+    expect(at({ status: "accepted" })).toEqual({ status: "working", stage: "Auditando cómo se ve", progress: 0.89, repo: "owner/panaderia-prueba" });
+    store.setAudit(review.id, { status: "done", problems: [], returned: false });
     expect(at({ status: "accepted" })).toEqual({ status: "review", stage: "Lista para revisar", progress: 0.9, url: "https://panaderia-prueba-abc.vercel.test", repo: "owner/panaderia-prueba" });
+    store.setAudit(review.id, { status: "done", problems: ["Hay scroll horizontal"], returned: false });
+    expect(at({ status: "accepted" })).toMatchObject({ status: "review", audit: { problems: ["Hay scroll horizontal"] } });
+    store.setAudit(review.id, { status: "skipped", reason: "Sin navegador" });
+    expect(at({ status: "accepted" })).toMatchObject({ status: "review", audit: { problems: [], skipped: "Sin navegador" } });
     const live = store.createPublication(id, "feat: add the landing", new Date("2026-12-26T11:00:00Z"), "new", "production");
     if (!live) throw new Error("no publication");
     expect(at({ status: "accepted" })).toMatchObject({ status: "working", stage: "Publicando", progress: 0.95 });
@@ -107,5 +115,64 @@ describe("products ordered by Ovante", () => {
     const approve = () => app.inject({ method: "POST", url: `/api/external/products/${id}/approve`, headers: auth });
     expect((await approve()).statusCode).toBe(409);
     expect((await order({ ...ORDER, name: "otra", domain: "no es un host" })).statusCode).toBe(400);
+  });
+
+  function reviewed(store: TaskStore, id: string, at: string) {
+    store.update(id, { status: "accepted" }, new Date(at));
+    const version = store.createPublication(id, "feat: add the landing", new Date(at), "new", "preview");
+    if (!version) throw new Error("no publication");
+    store.updatePublication(version.id, { status: "published", url: "https://panaderia-prueba-abc.vercel.test" }, new Date(at));
+    return version.id;
+  }
+
+  it("opens a review version in the browser and sends it back to the agents with the captures the first time", async () => {
+    const asked: { url: string; indexable: boolean }[] = [];
+    const seen: { views?: { viewport: string; problems: string[]; shots: { label: string; png: Buffer }[] }[] } = {};
+    const audits: Audits = {
+      enqueueSite: (site) => {
+        asked.push(site);
+        return "review-1";
+      },
+      outcome: () => (seen.views ? { status: "done", views: seen.views } : { status: "pending" }),
+      discard: () => undefined,
+    };
+    const { store, service, order, workDir } = await setup(audits);
+    const id = (await order({ ...ORDER, demo: true })).json().id as string;
+    const first = reviewed(store, id, "2026-12-27T10:00:00Z");
+    service.auditPreviews(new Date("2026-12-27T10:00:05Z"));
+    expect(asked).toEqual([{ url: "https://panaderia-prueba-abc.vercel.test", indexable: false }]);
+    service.auditPreviews(new Date("2026-12-27T10:00:10Z"));
+    expect(asked).toHaveLength(1);
+    expect(store.publication(id)?.audit).toMatchObject({ status: "pending", review: "review-1" });
+
+    seen.views = [
+      { viewport: "390 px", problems: [], shots: [{ label: "inicio", png: Buffer.from("png") }] },
+      { viewport: "1440 px", problems: [], shots: [] },
+    ];
+    service.auditPreviews(new Date("2026-12-27T10:00:15Z"));
+    expect(store.publication(id)?.audit).toEqual({ status: "done", problems: [], returned: true });
+    expect(existsSync(join(workDir, "tasks", id, "context", "auditoria", "1", "390px-1.png"))).toBe(true);
+    const task = store.require(id);
+    expect(task.status).toBe("queued");
+    expect(task.pendingFeedback[0]).toContain("../context/auditoria/1/");
+    expect(task.pendingFeedback[0]).toContain("primera vez");
+
+    store.setAudit(first, { status: "done", problems: [], returned: true });
+    reviewed(store, id, "2026-12-27T11:00:00Z");
+    service.auditPreviews(new Date("2026-12-27T11:00:05Z"));
+    service.auditPreviews(new Date("2026-12-27T11:00:10Z"));
+    expect(store.publication(id)?.audit).toEqual({ status: "done", problems: [], returned: false });
+    expect(store.require(id).status).toBe("accepted");
+  });
+
+  it("leaves a review version for people when the browser never answers", async () => {
+    const audits: Audits = { enqueueSite: () => "review-1", outcome: () => ({ status: "pending" }), discard: () => undefined };
+    const { store, service, order } = await setup(audits);
+    const id = (await order(ORDER)).json().id as string;
+    reviewed(store, id, "2026-12-27T10:00:00Z");
+    service.auditPreviews(new Date("2026-12-27T10:00:05Z"));
+    service.auditPreviews(new Date("2026-12-27T10:30:00Z"));
+    expect(store.publication(id)?.audit).toEqual({ status: "skipped", reason: "El navegador no respondió a tiempo." });
+    expect(store.require(id).status).toBe("accepted");
   });
 });

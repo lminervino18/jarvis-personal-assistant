@@ -309,6 +309,7 @@ const services: ToolServices = {
 const workDb = config.tasks ? openMigratedDatabase(join(config.tasks.workDir, "work.db"), workMigrations) : undefined;
 const workLayout = config.tasks ? new WorkLayout(config.tasks.workDir) : undefined;
 const repoProjects = workLayout && connections.github && connections.accounts ? new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir }) : undefined;
+const designReviews = new DesignReviewQueue(db, join(config.dataDir, "design", "reviews"));
 const tasks =
   config.tasks && workDb && workLayout
     ? new TaskService(
@@ -319,6 +320,7 @@ const tasks =
         connections.github && connections.accounts
           ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, ...(repoProjects ? { projects: repoProjects } : {}) })
           : undefined,
+        designReviews,
       )
     : undefined;
 if (tasks && config.tasks?.publish) setInterval(() => tasks.syncPublications(new Date()), PUBLICATION_SYNC_MS).unref();
@@ -346,7 +348,10 @@ if (config.tasks?.publish) {
 }
 if (tasks) {
   tasks.recoverShipments(new Date());
-  setInterval(() => tasks.autoPublish(new Date()), PUBLICATION_SYNC_MS).unref();
+  setInterval(() => {
+    tasks.autoPublish(new Date());
+    tasks.auditPreviews(new Date());
+  }, PUBLICATION_SYNC_MS).unref();
 }
 services.tasks = tasks;
 const buildRepos = repoProjects ? buildRepoSource(repoProjects) : undefined;
@@ -578,7 +583,7 @@ const studio = new StudioStore(db);
 services.studio = studio;
 const edits = new EditStore(db);
 services.edits = edits;
-services.designReviews = new DesignReviewQueue(db, join(config.dataDir, "design", "reviews"));
+services.designReviews = designReviews;
 services.designIdentities = new DesignIdentityStore(db);
 /** Set once the orchestrator exists: a turn of the main chat that carries on when background work ends. */
 const followUpTurn: { start?: (text: string) => Promise<void> } = {};

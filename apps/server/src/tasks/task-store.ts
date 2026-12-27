@@ -86,6 +86,12 @@ export type PublicationKind = "jarvis" | "pr" | "main" | "new";
 export type PublicationStage = "preview" | "production";
 
 /** A task's way out after the owner tapped Publish or one of the ship buttons. */
+/** The audit of a review version in a real browser: asked, measured, or left out with the reason. */
+export type PublicationAudit =
+  | { status: "pending"; review: string; at: string }
+  | { status: "done"; problems: string[]; returned: boolean }
+  | { status: "skipped"; reason: string };
+
 export interface Publication {
   id: string;
   taskId: string;
@@ -99,6 +105,7 @@ export interface Publication {
   step?: string;
   commitSha?: string;
   message?: string;
+  audit?: PublicationAudit;
   requestedAt: string;
   updatedAt: string;
 }
@@ -128,6 +135,7 @@ interface PublicationRow {
   step: string | null;
   commit_sha: string | null;
   message: string | null;
+  audit_json: string | null;
   requested_at: string;
   updated_at: string;
 }
@@ -145,6 +153,7 @@ function toPublication(row: PublicationRow): Publication {
     commitTitle: row.commit_title,
     ...(row.step ? { step: row.step } : {}),
     ...(row.commit_sha ? { commitSha: row.commit_sha } : {}),
+    ...(row.audit_json ? { audit: JSON.parse(row.audit_json) as PublicationAudit } : {}),
     ...(row.message ? { message: row.message } : {}),
     requestedAt: row.requested_at,
     updatedAt: row.updated_at,
@@ -681,6 +690,23 @@ export class TaskStore {
       .prepare("SELECT * FROM task_publications WHERE status IN ('queued', 'running') AND kind = 'jarvis' ORDER BY requested_at")
       .all() as PublicationRow[];
     return rows.map(toPublication);
+  }
+
+  /** The latest review version of each accepted task of `source`, while its audit has not ended. */
+  auditable(source: string): Publication[] {
+    const rows = this.db
+      .prepare(
+        `SELECT p.* FROM task_publications p JOIN tasks t ON t.id = p.task_id
+         WHERE t.source = ? AND t.status = 'accepted' AND p.stage = 'preview' AND p.status = 'published'
+         AND (p.audit_json IS NULL OR json_extract(p.audit_json, '$.status') = 'pending')
+         AND p.rowid = (SELECT rowid FROM task_publications WHERE task_id = p.task_id ORDER BY requested_at DESC, rowid DESC LIMIT 1)`,
+      )
+      .all(source) as PublicationRow[];
+    return rows.map(toPublication);
+  }
+
+  setAudit(id: string, audit: PublicationAudit): void {
+    this.db.prepare("UPDATE task_publications SET audit_json = ? WHERE id = ?").run(JSON.stringify(audit), id);
   }
 
   /** Publications to GitHub (and Vercel) that have not ended: the server ships them itself, in its own process. */

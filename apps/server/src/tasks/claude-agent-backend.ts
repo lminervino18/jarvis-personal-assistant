@@ -36,6 +36,8 @@ const ROLE_TOOLS: Record<AgentRole, string[]> = {
   reviewer: ["Read", "Glob", "Grep", "Bash", "TodoWrite"],
 };
 
+/** Build tools that phone home keep their settings in the home folder, which an agent cannot write: their builds failed (Astro, 2026-12-26). */
+const NO_TELEMETRY = { DO_NOT_TRACK: "1", ASTRO_TELEMETRY_DISABLED: "1", NEXT_TELEMETRY_DISABLED: "1", NUXT_TELEMETRY_DISABLED: "1" };
 const INHERITED_ENV = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 
 const ERROR_CODES: Record<string, AgentErrorCode> = {
@@ -93,6 +95,7 @@ export function agentEnvironment(config: Pick<ClaudeAgentConfig, "baseEnv" | "su
     if (value) env[key] = value;
   }
   env.DISABLE_AUTOUPDATER = "1";
+  Object.assign(env, NO_TELEMETRY);
   env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
   if (scrubSubprocesses) env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1";
   env.CLAUDE_CODE_SUBAGENT_MODEL = config.subagentModel;

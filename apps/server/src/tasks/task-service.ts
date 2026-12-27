@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
+import type { DesignReviewQueue } from "../design/review-queue.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
 import { OVANTE_SOURCE } from "./external-routes.js";
-import type { Attachment, Publication, PublicationStage, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
+import { AUDIT_STALE_MS, auditNote, auditVerdict } from "./preview-audit.js";
+import type { Attachment, Publication, PublicationAudit, PublicationStage, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
 import { safeFileName } from "./workspace.js";
 
@@ -75,6 +77,7 @@ export class TaskService {
     private readonly options: TaskServiceOptions,
     private readonly spool?: PublicationSpool,
     private readonly shipper?: ProjectShipper,
+    private readonly audits?: Pick<DesignReviewQueue, "enqueueSite" | "outcome" | "discard">,
   ) {}
 
   /** Whether the agent runner wrote a heartbeat recently, so queued tasks will actually progress. */
@@ -325,6 +328,42 @@ export class TaskService {
       if (!task.target || !this.shipper) continue;
       this.ship(task, shipKind(task), now, task.source === OVANTE_SOURCE && task.target.kind === "new" ? "preview" : undefined);
     }
+  }
+
+  /**
+   * Opens every new review version of a product in a real browser before anyone is asked to approve it:
+   * the captures go to the task's folder, and the version goes back to the agents with them and with what
+   * was measured, as `auditVerdict` decides. Without a browser the version is left for people as it is.
+   */
+  auditPreviews(now: Date): void {
+    for (const publication of this.store.auditable(OVANTE_SOURCE)) {
+      const task = this.store.get(publication.taskId);
+      if (!task || !publication.url) continue;
+      const audit = publication.audit;
+      if (!this.audits) this.store.setAudit(publication.id, { status: "skipped", reason: "Este servidor no tiene navegador para auditar." });
+      else if (!audit) this.store.setAudit(publication.id, { status: "pending", review: this.audits.enqueueSite({ url: publication.url, indexable: !(task.target?.kind === "new" && task.target.demo) }, now), at: now.toISOString() });
+      else if (audit.status === "pending") this.closeAudit(task, publication, audit, now);
+    }
+  }
+
+  private closeAudit(task: Task, publication: Publication, audit: Extract<PublicationAudit, { status: "pending" }>, now: Date): void {
+    const outcome = this.audits?.outcome(audit.review);
+    const stale = now.getTime() - Date.parse(audit.at) > AUDIT_STALE_MS;
+    if (outcome?.status === "pending" && !stale) return;
+    this.audits?.discard(audit.review);
+    if (outcome?.status !== "done") {
+      this.store.setAudit(publication.id, { status: "skipped", reason: outcome?.status === "failed" ? outcome.error : "El navegador no respondió a tiempo." });
+      return;
+    }
+    const versions = this.store.publications(task.id);
+    const folder = join("auditoria", String(versions.length));
+    const dir = join(this.layout.paths(task.id).context, folder);
+    mkdirSync(dir, { recursive: true });
+    for (const view of outcome.views) view.shots.forEach((shot, index) => writeFileSync(join(dir, `${view.viewport.replace(/\D/g, "")}px-${index + 1}.png`), shot.png));
+    const verdict = auditVerdict(outcome.views, versions.filter((other) => other.id !== publication.id).flatMap((other) => other.audit ?? []));
+    this.store.setAudit(publication.id, { status: "done", problems: verdict.problems, returned: verdict.back });
+    this.store.addEvent(task.id, "audited", verdict.back ? "La auditoría del sitio lo devolvió a los agentes." : "La auditoría del sitio terminó.", false, now, { problems: verdict.problems.length });
+    if (verdict.back) this.feedback(task.ref, auditNote({ url: publication.url ?? "", folder: `../context/${folder}`, verdict }), now);
   }
 
   /**

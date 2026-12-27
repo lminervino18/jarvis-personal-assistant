@@ -15,6 +15,7 @@ const Order = z.object({
   title: z.string().trim().min(3).max(120),
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
   domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,5}[a-z]{2,24}$/).optional(),
+  demo: z.boolean().optional(),
   request: z.string().trim().min(20).max(120_000),
   attachmentIds: z.array(z.uuid()).max(60).default([]),
 });
@@ -35,6 +36,8 @@ export interface ProductState {
   /** The site in production, also while a later change is being built or reviewed. */
   liveUrl?: string;
   repo?: string;
+  /** What the browser audit of the version under review still found, or why it could not look. */
+  audit?: { problems: string[]; skipped?: string };
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -52,12 +55,16 @@ function working(task: Task): Pick<ProductState, "stage" | "progress"> {
   return task.status === "running" ? { stage: "Planeando", progress: 0.1 } : { stage: "En cola", progress: 0.03 };
 }
 
-function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "progress" | "url" | "error"> {
+function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "progress" | "url" | "error" | "audit"> {
   const preview = last.stage === "preview";
   const url = last.url ? { url: last.url } : {};
   if (last.status === "failed") return { status: "failed", stage: "No se pudo publicar", progress: preview ? 0.88 : 0.95, error: last.message ?? "No se pudo publicar." };
   if (last.status !== "published") return { status: "working", ...(preview ? { stage: "Preparando la versión de revisión", progress: 0.88 } : { stage: "Publicando", progress: 0.95 }) };
-  return preview ? { status: "review", stage: "Lista para revisar", progress: 0.9, ...url } : { status: "done", stage: "Publicado", progress: 1, ...url };
+  if (!preview) return { status: "done", stage: "Publicado", progress: 1, ...url };
+  const audit = last.audit;
+  if (!audit || audit.status === "pending" || (audit.status === "done" && audit.returned)) return { status: "working", stage: "Auditando cómo se ve", progress: 0.89 };
+  const found = audit.status === "done" ? { problems: audit.problems } : { problems: [], skipped: audit.reason };
+  return { status: "review", stage: "Lista para revisar", progress: 0.9, ...url, ...(found.problems.length > 0 || found.skipped ? { audit: found } : {}) };
 }
 
 /** What Ovante shows of a product, from the stored state of its task and of its publications (oldest first). */
@@ -116,9 +123,9 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const order = Order.safeParse(request.body);
     if (!order.success) return reply.code(400).send({ error: "bad_request" });
     if (tasks.list("active", 200).filter((task) => task.source === OVANTE_SOURCE).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const { ref, name, domain, attachmentIds, ...fields } = order.data;
+    const { ref, name, domain, demo, attachmentIds, ...fields } = order.data;
     try {
-      const target = { ...(await projects.newProject(name)), ...(domain ? { domain } : {}) };
+      const target = { ...(await projects.newProject(name)), ...(domain ? { domain } : {}), ...(demo ? { demo } : {}) };
       const now = new Date();
       const library = designLibraryFiles().flatMap((file) => tasks.saveAttachment({ name: file.name, mediaType: file.name.endsWith(".json") ? "application/json" : "text/markdown", data: file.data }, now)?.id ?? []);
       const outcome = tasks.create({ ...fields, attachmentIds: [...attachmentIds, ...library], target, kind: "internal", source: OVANTE_SOURCE, externalRef: ref }, now);

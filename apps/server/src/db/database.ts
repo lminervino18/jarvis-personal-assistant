@@ -54,6 +54,7 @@ import { sql as mediaConversationSql } from "./migrations/050-media-conversation
 import { sql as studioSql } from "./migrations/051-studio.js";
 import { sql as designReviewsSql } from "./migrations/052-design-reviews.js";
 import { sql as designIdentitiesSql } from "./migrations/053-design-identities.js";
+import { sql as designReviewSitesSql } from "./migrations/054-design-review-sites.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -70,6 +71,7 @@ import { sql as taskKindSql } from "./work-migrations/013-task-kind.js";
 import { sql as buildSessionReposSql } from "./work-migrations/014-build-session-repos.js";
 import { sql as publicationStageSql } from "./work-migrations/015-publication-stage.js";
 import { sql as ownerNotesSql } from "./work-migrations/016-owner-notes.js";
+import { sql as publicationAuditSql } from "./work-migrations/017-publication-audit.js";
 
 export type Db = Database.Database;
 
@@ -134,6 +136,7 @@ export const migrations: Migration[] = [
   { version: 51, name: "studio", sql: studioSql },
   { version: 52, name: "design-reviews", sql: designReviewsSql },
   { version: 53, name: "design-identities", sql: designIdentitiesSql },
+  { version: 54, name: "design-review-sites", sql: designReviewSitesSql },
 ];
 
 /**
@@ -157,6 +160,7 @@ export const workMigrations: Migration[] = [
   { version: 14, name: "build-session-repos", sql: buildSessionReposSql },
   { version: 15, name: "publication-stage", sql: publicationStageSql },
   { version: 16, name: "owner-notes", sql: ownerNotesSql },
+  { version: 17, name: "publication-audit", sql: publicationAuditSql },
 ];
 
 /**
