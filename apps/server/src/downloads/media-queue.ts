@@ -3,6 +3,8 @@ import { mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { extname, join } from "node:path";
 import type { MediaFormat } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
+import { JARVIS_MARK } from "../integrations/whatsapp/watcher.js";
+import { WhatsAppOutbox } from "../integrations/whatsapp/outbox.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
 import { safeFileName } from "../tasks/workspace.js";
 import type { SendOutcome, SendRequest } from "../transfers/transfer-delivery.js";
@@ -57,6 +59,8 @@ export interface MediaJob {
   transferId?: string;
   /** The owner's conversation the request came from, where its notice goes while it stays open. */
   conversationId?: string;
+  /** The WhatsApp chat the owner asked from: it gets the result or the reason it failed. */
+  replyChat?: string;
   createdAt: string;
 }
 
@@ -77,6 +81,7 @@ interface Row {
   error: string | null;
   transfer_id: string | null;
   conversation_id: string | null;
+  reply_chat: string | null;
   created_at: string;
 }
 
@@ -97,10 +102,13 @@ export const FAILURES: Record<DownloadFailure, string> = {
 };
 
 export const CONVERSION_SITE = "Archivos";
-const RETRYING = "El sitio bloqueó la salida o el túnel se cayó; ya lo estoy arreglando y lo reintento solo en unos minutos.";
+const RETRYING_TUNNEL = "El sitio bloqueó la salida o el túnel se cayó; ya lo estoy arreglando y lo reintento solo en unos minutos.";
+const RETRYING_FAILED = "Falló y lo reintento solo en un momento.";
 /** A blocked or unreachable download waits while the tunnel heals and tries again: after 3, 10 and 30 minutes. */
-const RETRY_DELAYS_MS = [3, 10, 30].map((minutes) => minutes * 60_000);
-const RETRIED: ReadonlySet<DownloadFailure> = new Set(["blocked", "offline"]);
+const TUNNEL_DELAYS_MS = [3, 10, 30].map((minutes) => minutes * 60_000);
+/** Any other hiccup (a failure nobody could name, a timeout) usually passes: tried again after 30 seconds, 2 and 5 minutes. */
+const HICCUP_DELAYS_MS = [30_000, 120_000, 300_000];
+const RETRY_DELAYS_MS: Partial<Record<DownloadFailure, number[]>> = { blocked: TUNNEL_DELAYS_MS, offline: TUNNEL_DELAYS_MS, failed: HICCUP_DELAYS_MS, timeout: HICCUP_DELAYS_MS.slice(0, 1) };
 const MEDIA_TYPES: Record<string, string> = { mp4: "video/mp4", mkv: "video/x-matroska", webm: "video/webm", mov: "video/quicktime", m4a: "audio/mp4", mp3: "audio/mpeg" };
 const FORMAT_NAMES: Record<MediaFormat, string> = { iphone: "para el iPhone", max: "en máxima calidad", mp3: "en MP3", m4a: "en M4A" };
 const AUDIO_FORMATS: ReadonlySet<MediaFormat> = new Set(["mp3", "m4a"]);
@@ -125,6 +133,7 @@ function toJob(row: Row): MediaJob {
     ...(row.error ? { error: row.error } : {}),
     ...(row.transfer_id ? { transferId: row.transfer_id } : {}),
     ...(row.conversation_id ? { conversationId: row.conversation_id } : {}),
+    ...(row.reply_chat ? { replyChat: row.reply_chat } : {}),
     createdAt: row.created_at,
   };
 }
@@ -206,6 +215,7 @@ interface NewJob {
   edit?: EditSpec;
   drive?: DriveSpec;
   conversationId?: string;
+  replyChat?: string;
 }
 
 /** A video fetched from a link, before it becomes a Archivos file. */
@@ -271,8 +281,8 @@ export class MediaQueue {
   }
 
   /** Queues a download by link or by YouTube search; undefined when the link is not a YouTube, X, Instagram or Beelup page. */
-  download(input: { url?: string; search?: string; format: MediaFormat; camera?: BeelupCameraId; send?: SendRequest; drive?: DriveSpec; conversationId?: string }): MediaJob | undefined {
-    const extra = { format: input.format, send: input.send, ...(input.drive ? { drive: input.drive } : {}), ...(input.conversationId ? { conversationId: input.conversationId } : {}) };
+  download(input: { url?: string; search?: string; format: MediaFormat; camera?: BeelupCameraId; send?: SendRequest; drive?: DriveSpec; conversationId?: string; replyChat?: string }): MediaJob | undefined {
+    const extra = { format: input.format, send: input.send, ...(input.drive ? { drive: input.drive } : {}), ...(input.conversationId ? { conversationId: input.conversationId } : {}), ...(input.replyChat ? { replyChat: input.replyChat } : {}) };
     if (input.search) return this.insert({ source: "search", target: input.search, site: "YouTube", ...extra });
     const link = input.url ? siteOf(input.url) : undefined;
     if (!link) return undefined;
@@ -280,7 +290,7 @@ export class MediaQueue {
     return this.insert({ source: "link", target, site: link.site, ...extra });
   }
 
-  downloadBeelupCameras(url: string, format: MediaFormat, cameras: readonly { id: BeelupCameraId; drive?: DriveSpec }[], send?: SendRequest, conversationId?: string): MediaJob[] {
+  downloadBeelupCameras(url: string, format: MediaFormat, cameras: readonly { id: BeelupCameraId; drive?: DriveSpec }[], send?: SendRequest, conversationId?: string, replyChat?: string): MediaJob[] {
     const ids = this.deps.db.transaction(() => cameras.map(({ id, drive }) => this.insertRow({
       source: "link",
       target: beelupCameraUrl(url, id),
@@ -289,6 +299,7 @@ export class MediaQueue {
       send,
       ...(drive ? { drive } : {}),
       ...(conversationId ? { conversationId } : {}),
+      ...(replyChat ? { replyChat } : {}),
     })))();
     const jobs = ids.map((id) => this.get(id)!);
     void this.pump();
@@ -296,14 +307,14 @@ export class MediaQueue {
   }
 
   /** Queues the conversion of a Archivos file; undefined when the file is gone. */
-  convert(transferId: string, format: ConvertFormat, send?: SendRequest, conversationId?: string): MediaJob | undefined {
+  convert(transferId: string, format: ConvertFormat, send?: SendRequest, conversationId?: string, replyChat?: string): MediaJob | undefined {
     if (!this.deps.store.get(transferId, this.now())) return undefined;
-    return this.insert({ source: "transfer", target: transferId, site: CONVERSION_SITE, format, send, ...(conversationId ? { conversationId } : {}) });
+    return this.insert({ source: "transfer", target: transferId, site: CONVERSION_SITE, format, send, ...(conversationId ? { conversationId } : {}), ...(replyChat ? { replyChat } : {}) });
   }
 
   /** Queues a cut of a video from a link, a YouTube search or Archivos; undefined when the source is not valid. */
-  edit(input: { url?: string; search?: string; transferId?: string; format: "iphone" | "mp3"; edit: EditSpec; send?: SendRequest; conversationId?: string }): MediaJob | undefined {
-    const common = { format: input.format, send: input.send, edit: input.edit, ...(input.conversationId ? { conversationId: input.conversationId } : {}) };
+  edit(input: { url?: string; search?: string; transferId?: string; format: "iphone" | "mp3"; edit: EditSpec; send?: SendRequest; conversationId?: string; replyChat?: string }): MediaJob | undefined {
+    const common = { format: input.format, send: input.send, edit: input.edit, ...(input.conversationId ? { conversationId: input.conversationId } : {}), ...(input.replyChat ? { replyChat: input.replyChat } : {}) };
     if (input.transferId) return this.deps.store.get(input.transferId, this.now()) ? this.insert({ source: "transfer", target: input.transferId, site: CONVERSION_SITE, ...common }) : undefined;
     if (input.search) return this.insert({ source: "search", target: input.search, site: "YouTube", ...common });
     const link = input.url ? siteOf(input.url) : undefined;
@@ -369,7 +380,7 @@ export class MediaQueue {
     const at = this.now().toISOString();
     this.deps.db
       .prepare(
-        "INSERT INTO media_jobs (id, source, target, site, format, send_json, edit_json, drive_json, conversation_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+        "INSERT INTO media_jobs (id, source, target, site, format, send_json, edit_json, drive_json, conversation_id, reply_chat, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
       )
       .run(
         id,
@@ -381,6 +392,7 @@ export class MediaQueue {
         job.edit ? JSON.stringify(job.edit) : null,
         job.drive ? JSON.stringify(job.drive) : null,
         job.conversationId ?? null,
+        job.replyChat ?? null,
         at,
         at,
       );
@@ -395,11 +407,13 @@ export class MediaQueue {
       .run(patch.status ?? null, patch.progress ?? null, patch.error ?? null, patch.transferId ?? null, patch.stage ?? null, this.now().toISOString(), id);
   }
 
-  private retryLater(job: MediaJob): void {
+  private retryLater(job: MediaJob, reason: DownloadFailure, delayMs: number): void {
     const at = this.now();
+    const tunnel = reason === "blocked" || reason === "offline";
     this.deps.db
       .prepare("UPDATE media_jobs SET status = 'queued', progress = 0, attempts = attempts + 1, not_before = ?, error = ?, updated_at = ? WHERE id = ?")
-      .run(new Date(at.getTime() + (RETRY_DELAYS_MS[job.attempts] ?? RETRY_DELAYS_MS.at(-1)!)).toISOString(), RETRYING, at.toISOString(), job.id);
+      .run(new Date(at.getTime() + delayMs).toISOString(), tunnel ? RETRYING_TUNNEL : RETRYING_FAILED, at.toISOString(), job.id);
+    if (job.attempts === 0) this.tell(job, `${this.what(job)}: ${FAILURES[reason]} Lo reintento solo en ${delayMs >= 60_000 ? `${Math.round(delayMs / 60_000)} min` : `${Math.round(delayMs / 1000)} s`}.`, "retry");
   }
 
   /** Wakes the queue when the next postponed job is due. */
@@ -422,6 +436,7 @@ export class MediaQueue {
     this.running = { id: job.id, controller };
     this.update(job.id, { status: "running", progress: 0 });
     const work = join(this.deps.dir, "downloads", job.id);
+    let finished = false;
     try {
       if (this.deps.freeBytes() < 10 * 1024 ** 3) throw new DownloadError("too_big");
       mkdirSync(work, { recursive: true });
@@ -440,6 +455,7 @@ export class MediaQueue {
       if (made.full) this.keep({ ...job, id: `${job.id}-full` }, { ...made, ...made.full });
       if (made.source && !job.edit?.keepSource) this.deps.discard?.(made.source);
       this.update(job.id, { status: "done", progress: 1, transferId: transfer.id });
+      finished = true;
       if (job.drive) this.deps.toDrive?.(transfer, job.drive);
       const sent = job.send && this.deps.send ? await this.deps.send(transfer, job.send) : undefined;
       this.notifyDone(job, made, transfer, sent);
@@ -448,13 +464,16 @@ export class MediaQueue {
         this.update(job.id, { status: "queued", progress: 0 });
         return;
       }
+      if (finished) return;
       const reason = error instanceof DownloadError ? error.reason : "failed";
-      if (RETRIED.has(reason) && job.attempts < RETRY_DELAYS_MS.length) {
-        this.retryLater(job);
+      const delayMs = RETRY_DELAYS_MS[reason]?.[job.attempts];
+      if (delayMs !== undefined) {
+        this.retryLater(job, reason, delayMs);
         return;
       }
-      this.update(job.id, { status: reason === "cancelled" ? "cancelled" : "failed", error: FAILURES[reason] });
-      if (reason !== "cancelled") this.notifyFailed(job, reason);
+      const tries = job.attempts > 0 ? ` Lo intenté ${job.attempts + 1} veces.` : "";
+      this.update(job.id, { status: reason === "cancelled" ? "cancelled" : "failed", error: `${FAILURES[reason]}${tries}` });
+      if (reason !== "cancelled") this.notifyFailed(job, reason, tries);
     } finally {
       rmSync(work, { recursive: true, force: true });
       this.running = undefined;
@@ -569,15 +588,29 @@ export class MediaQueue {
         : `Terminé de bajar ${kind} de ${job.site} que pediste ${FORMAT_NAMES[job.format]} (${details}): está en Archivos.`;
     const push = `Ya está «${made.title}»${job.send && sent?.ok ? ` y se lo mandé a ${job.send.name}` : ""}.`;
     this.notify(job, push, `${done}${deliveryNote(job.send, sent)}`);
+    if (job.replyChat && !(job.send?.to === job.replyChat && sent?.ok)) {
+      this.tell(job, sent && !sent.ok ? `${done} No pude mandarlo: ${sent.message}` : `${done}${deliveryNote(job.send, sent)}`, "done");
+    }
   }
 
-  private notifyFailed(job: MediaJob, reason: DownloadFailure): void {
-    const what = job.edit
+  private what(job: MediaJob): string {
+    return job.edit
       ? "recortar el video"
       : job.source === "transfer"
         ? `convertir el archivo ${FORMAT_NAMES[job.format]}`
         : `bajar ${AUDIO_FORMATS.has(job.format) ? "el audio" : "el video"} de ${job.site}`;
-    this.notify(job, `No pude ${what}.`, `No pude ${what} que pediste. ${FAILURES[reason]}`);
+  }
+
+  private notifyFailed(job: MediaJob, reason: DownloadFailure, tries: string): void {
+    const what = this.what(job);
+    this.notify(job, `No pude ${what}.`, `No pude ${what} que pediste. ${FAILURES[reason]}${tries}`);
+    this.tell(job, `No pude ${what}. ${FAILURES[reason]}${tries}`, "failed");
+  }
+
+  /** A line to the WhatsApp chat the request came from, so nobody has to open the app to learn how it went. */
+  private tell(job: MediaJob, text: string, kind: string): void {
+    if (!job.replyChat) return;
+    new WhatsAppOutbox(this.deps.db).enqueue({ id: `download-${job.id}-${kind}`, chatJid: job.replyChat, text: `${JARVIS_MARK} ${text}` }, this.now());
   }
 
   private notify(job: MediaJob, push: string, chat: string): void {

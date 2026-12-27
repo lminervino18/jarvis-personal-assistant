@@ -90,6 +90,7 @@ interface TurnTools {
   toolset: TurnToolset;
   security: TurnSecurityState;
   cards: Card[];
+  ctx: ToolContext;
 }
 
 interface ActiveTurn {
@@ -344,7 +345,7 @@ export class ConversationOrchestrator {
       allowedTools: [...this.deps.tools.map((tool) => qualifiedToolName(tool.name)), ...this.deps.builtinTools],
       security,
     };
-    return { toolset, security, cards };
+    return { toolset, security, cards, ctx };
   }
 
   /**
@@ -546,7 +547,8 @@ export class ConversationOrchestrator {
     }
 
     const prepared = this.takePrepared(conversationId, turnId);
-    const { security, cards, toolset } = prepared ?? this.turnTools(conversationId, turnId);
+    const { security, cards, toolset, ctx } = prepared ?? this.turnTools(conversationId, turnId);
+    if (input.delivery) ctx.whatsappChatJid = input.delivery.chatJid;
     if (authenticatedText === undefined || input.thirdParty) security.tainted = true;
     security.ownerAuthored = authenticatedText !== undefined;
     const previous = store.recentOwnerRequests(conversationId, turnId, new Date(this.now().getTime() - OWNER_CONTEXT_MS));

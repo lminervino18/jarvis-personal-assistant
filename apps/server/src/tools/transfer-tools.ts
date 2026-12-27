@@ -84,6 +84,16 @@ function sendRequest(ctx: ToolContext, sendTo: SendFileTo): SendRequest {
   };
 }
 
+/** Called from a WhatsApp chat, the result goes back to that chat unless the owner named someone else. */
+function sendOrReply(ctx: ToolContext, sendTo: SendFileTo | undefined, driveTo?: unknown): SendRequest | undefined {
+  if (sendTo) return sendRequest(ctx, sendTo);
+  return ctx.whatsappChatJid && !driveTo ? { channel: "whatsapp", to: ctx.whatsappChatJid, name: "este chat" } : undefined;
+}
+
+function replyChat(ctx: ToolContext): { replyChat: string } | Record<string, never> {
+  return ctx.whatsappChatJid ? { replyChat: ctx.whatsappChatJid } : {};
+}
+
 function beelupFailure(error: unknown): ToolResult<never> {
   if (error instanceof BeelupError) {
     if (error.reason === "not_found") return fail("not_found", "No encontré video en ninguna cámara de ese partido de Beelup.");
@@ -194,7 +204,7 @@ export const transferFromLink = defineTool({
         const list = available.map((camera) => `${camera.label} (${clock(Math.round(camera.seconds))})`).join(", ");
         return fail("invalid_input", `Esa cámara no está en este partido de Beelup. Las cámaras disponibles son: ${list}.`);
       }
-      const send = input.sendTo ? sendRequest(ctx, input.sendTo) : undefined;
+      const send = sendOrReply(ctx, input.sendTo, input.driveTo);
       const requests = chosen.map((camera) => ({
         id: camera.id,
         ...(input.driveTo ? {
@@ -204,7 +214,7 @@ export const transferFromLink = defineTool({
           },
         } : {}),
       }));
-      const jobs = media.downloadBeelupCameras(link.url, format, requests, send, ctx.conversationId);
+      const jobs = media.downloadBeelupCameras(link.url, format, requests, send, ctx.conversationId, ctx.whatsappChatJid);
       for (const job of jobs) ctx.emitCard(downloadCard(job, undefined));
       const items = chosen.map((camera, index) => {
         const job = jobs[index]!;
@@ -225,13 +235,15 @@ export const transferFromLink = defineTool({
             : "Lo estoy bajando; cuando esté en Archivos (y enviado o subido a Drive, si lo pidió) le llega una notificación al dueño. No afirmes que ya terminó ni que se envió.",
       });
     }
+    const send = sendOrReply(ctx, input.sendTo, input.driveTo);
     const job = media.download({
       ...(input.url ? { url: input.url } : {}),
       ...(input.search ? { search: input.search } : {}),
       format,
-      ...(input.sendTo ? { send: sendRequest(ctx, input.sendTo) } : {}),
+      ...(send ? { send } : {}),
       ...(input.driveTo ? { drive: { ...(input.driveTo.folderPath ? { folderPath: input.driveTo.folderPath } : {}), ...(input.driveTo.name ? { name: input.driveTo.name } : {}) } } : {}),
       conversationId: ctx.conversationId,
+      ...replyChat(ctx),
     });
     if (!job) return fail("invalid_input", "Solo bajo de YouTube, X, Instagram o Beelup.");
     ctx.emitCard(downloadCard(job, undefined));
@@ -305,6 +317,7 @@ export const transferEdit = defineTool({
   async execute(ctx, input) {
     const media = services(ctx)?.media;
     if (!media) return fail("disabled", "Editar videos no está instalado en el servidor.");
+    const send = sendOrReply(ctx, input.sendTo);
     const job = media.edit({
       ...(input.url ? { url: input.url } : {}),
       ...(input.search ? { search: input.search } : {}),
@@ -317,8 +330,9 @@ export const transferEdit = defineTool({
         vertical: input.vertical ?? false,
         keepSource: input.keepSource ?? Boolean(input.transferId),
       },
-      ...(input.sendTo ? { send: sendRequest(ctx, input.sendTo) } : {}),
+      ...(send ? { send } : {}),
       conversationId: ctx.conversationId,
+      ...replyChat(ctx),
     });
     if (!job) return fail("not_found", "No pude encontrar ese video.");
     return ok(SOURCE, [{ id: job.id, site: job.site, status: job.status, ...(job.send ? { sendTo: job.send.name } : {}) }], {
@@ -346,7 +360,7 @@ export const transferConvert = defineTool({
   async execute(ctx, input) {
     const media = services(ctx)?.media;
     if (!media) return fail("disabled", "Convertir archivos no está instalado en el servidor.");
-    const job = media.convert(input.transferId, input.format, input.sendTo ? sendRequest(ctx, input.sendTo) : undefined, ctx.conversationId);
+    const job = media.convert(input.transferId, input.format, sendOrReply(ctx, input.sendTo), ctx.conversationId, ctx.whatsappChatJid);
     if (!job) return fail("not_found", "Ese archivo ya no está en Archivos.");
     return ok(SOURCE, [{ id: job.id, format: FORMAT_NAMES[input.format], status: job.status, ...(job.send ? { sendTo: job.send.name } : {}) }], {
       note: "La conversión está en marcha; al terminar queda como archivo nuevo en Archivos y le llega una notificación al dueño. No afirmes que ya terminó.",

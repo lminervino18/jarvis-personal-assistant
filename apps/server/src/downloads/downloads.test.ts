@@ -385,6 +385,56 @@ describe("media queue", () => {
     expect(chatText(env.outbox())).toBe("Terminé de convertir el archivo en MP3 (0 MB): está en Archivos.");
   });
 
+  const whatsappTexts = (env: { db: { prepare(sql: string): { all(): unknown[] } } }) =>
+    (env.db.prepare("SELECT chat_jid AS chat, text FROM wa_outbox ORDER BY created_at").all() as { chat: string; text: string }[]);
+
+  it("tries a failure nobody could name again, and tells the WhatsApp chat it came from", async () => {
+    let now = new Date("2026-11-26T12:00:00Z");
+    let calls = 0;
+    const env = setup(
+      async (work) => {
+        if (++calls === 1) throw new Error("boom");
+        writeFileSync(join(work, "a.m4a"), "audio");
+        return { path: join(work, "a.m4a"), title: "Tema", ext: "m4a" };
+      },
+      { now: () => now },
+    );
+    const job = env.queue.download({ url: "https://youtu.be/aqz-KE-bpKQ", format: "m4a", replyChat: "123@g.us" });
+    await env.queue.idle();
+    expect(env.queue.get(job!.id)).toMatchObject({ status: "queued", attempts: 1, retryAt: "2026-11-26T12:00:30.000Z" });
+    expect(whatsappTexts(env)).toEqual([{ chat: "123@g.us", text: expect.stringContaining("Lo reintento solo en 30 s") }]);
+    now = new Date("2026-11-26T12:01:00Z");
+    env.queue.resume();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await env.queue.idle();
+    expect(env.queue.get(job!.id)?.status).toBe("done");
+    expect(whatsappTexts(env)).toHaveLength(2);
+    expect(whatsappTexts(env)[1]?.text).toContain("Terminé de bajar el audio");
+    await env.queue.stop();
+  });
+
+  it("says why it failed in the WhatsApp chat that asked, after trying again", async () => {
+    let now = new Date("2026-11-26T12:00:00Z");
+    const env = setup(
+      async () => {
+        throw new DownloadError("failed");
+      },
+      { now: () => now },
+    );
+    const job = env.queue.download({ url: "https://youtu.be/aqz-KE-bpKQ", format: "mp3", replyChat: "123@g.us" });
+    await env.queue.idle();
+    for (const minutes of [1, 4, 10]) {
+      now = new Date(Date.parse("2026-11-26T12:00:00Z") + minutes * 60_000);
+      env.queue.resume();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await env.queue.idle();
+    }
+    expect(env.queue.get(job!.id)?.status).toBe("failed");
+    const texts = whatsappTexts(env);
+    expect(texts.at(-1)?.text).toContain(`${FAILURES.failed} Lo intenté 4 veces.`);
+    await env.queue.stop();
+  });
+
   it("explains a failure in plain words", async () => {
     const env = setup(async () => {
       throw new DownloadError("unavailable");
@@ -432,7 +482,7 @@ describe("media queue", () => {
       await env.queue.idle();
     }
     expect(calls).toBe(4);
-    expect(env.queue.get(job!.id)).toMatchObject({ status: "failed", error: FAILURES.blocked });
+    expect(env.queue.get(job!.id)).toMatchObject({ status: "failed", error: `${FAILURES.blocked} Lo intenté 4 veces.` });
     expect(chatText(env.outbox())).toContain(FAILURES.blocked);
     await env.queue.stop();
   });

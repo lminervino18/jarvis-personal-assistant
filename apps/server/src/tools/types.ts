@@ -114,6 +114,8 @@ export interface ToolContext {
   services: ToolServices;
   conversationId: string;
   turnId: string;
+  /** The WhatsApp chat the owner called JARVIS from in this turn, where the results of background work go back. */
+  whatsappChatJid?: string;
   now(): Date;
   security: TurnSecurityState;
   emitCard(card: Card): void;

@@ -119,6 +119,7 @@ The identity is anonymous and was registered with [wgcf](https://github.com/ViRb
 - yt-dlp gives up on a dead connection after 15 seconds (`--socket-timeout 15 --extractor-retries 1`), instead of three minutes.
 - When yt-dlp no longer understands a site («unable to extract», «nsig», «please report this issue»), the server downloads the latest nightly build once (`YtDlpUpdater`, at most every six hours), checks it against the release's `SHA2-256SUMS`, keeps it in `/data/yt-dlp-builds/` and retries with it.
 - A download still blocked or offline goes back in line and is retried 3, 10 and 30 minutes later before it counts as failed.
+- A failure nobody could name, or a timeout, is retried too (30 seconds, 2 and 5 minutes later); the final failure says how many times it was tried. Since 2026-12-27 (owner's request), a job asked for from a WhatsApp `@jarvis` remembers that chat (`reply_chat`): the file goes back to it unless the owner named someone else, and it gets one line when the first retry is scheduled, when it finishes elsewhere, and the plain reason when it fails for good.
 
 Setting it up on a new server, as root:
 1. Install the verified `wgcf` binary in `/usr/local/bin`.
