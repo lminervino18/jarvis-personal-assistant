@@ -4,13 +4,17 @@ import { StudioRequest } from "@jarvis/contracts";
 import { z } from "zod";
 import { parsePublicUrl } from "../web/safe-fetch.js";
 import { CatalogError, MAX_SAMPLE_CHARS, type VoiceCatalog } from "./voice-catalog.js";
-import type { AttachmentStore } from "../attachments/attachment-store.js";
+import { IMAGE_TYPES, type AttachmentStore } from "../attachments/attachment-store.js";
 import { EXTERNAL_SOURCE, type StudioStore } from "./studio-store.js";
 
 const MAX_OPEN = 3;
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const UPLOAD_BODY_LIMIT = 12 * 1024 * 1024;
+const UPLOAD_PREFIX = "ovante-";
 const SOURCE = EXTERNAL_SOURCE;
 const OPEN = new Set(["queued", "planning", "draft", "voice", "render", "mix", "verify"]);
-const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true, voiceId: true }).extend({ voice: z.enum(["natural", "none"]).optional() });
+const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true, voiceId: true, attachmentIds: true }).extend({ voice: z.enum(["natural", "none"]).optional() });
+const Upload = z.object({ name: z.string().trim().min(1).max(120), mediaType: z.string().refine((type) => IMAGE_TYPES.has(type)), data: z.string().min(4) });
 const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
 const Sample = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/), text: z.string().trim().min(2).max(MAX_SAMPLE_CHARS), publicOwnerId: z.string().regex(/^[A-Za-z0-9]{10,80}$/).optional() });
 const IdParams = z.object({ id: z.uuid() });
@@ -32,10 +36,20 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     const order = Order.safeParse(request.body);
     if (!order.success) return reply.code(400).send({ error: "bad_request" });
     if (order.data.apps?.some((app) => !parsePublicUrl(app.url))) return reply.code(400).send({ error: "bad_app_url" });
+    if (order.data.attachmentIds.some((id) => !attachments.get(id)?.name.startsWith(UPLOAD_PREFIX))) return reply.code(400).send({ error: "bad_attachment" });
     if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
     const full = StudioRequest.parse({ voice: "natural", ...order.data, useBrand: false, reviewFirst: false });
     const version = studio.create({ request: full, review: false }, full.request.slice(0, 60), SOURCE, new Date());
     return reply.code(201).send({ id: version.studioId });
+  });
+
+  app.post("/api/external/studio/files", { ...limit, bodyLimit: UPLOAD_BODY_LIMIT }, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const upload = Upload.safeParse(request.body);
+    if (!upload.success) return reply.code(400).send({ error: "bad_request" });
+    const saved = attachments.save({ name: `${UPLOAD_PREFIX}${upload.data.name}`, mediaType: upload.data.mediaType, data: Buffer.from(upload.data.data, "base64") }, new Date(), MAX_IMAGE_BYTES);
+    if (!saved) return reply.code(413).send({ error: "invalid_size" });
+    return reply.code(201).send({ id: saved.id });
   });
 
   const refuse = (reply: { code(status: number): { send(body: unknown): unknown } }, error: unknown) => {

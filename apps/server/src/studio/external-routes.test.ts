@@ -52,6 +52,22 @@ describe("external studio routes", () => {
     expect((await call("POST", "/api/external/studio", { request: "x" })).statusCode).toBe(400);
   });
 
+  it("takes the photos and logos of an order and lets the order use only those", async () => {
+    const { call, attachments, studio } = await setup();
+    const png = Buffer.from("png-bytes").toString("base64");
+    expect((await call("POST", "/api/external/studio/files", { name: "logo.png", mediaType: "image/png", data: png }, null)).statusCode).toBe(401);
+    expect((await call("POST", "/api/external/studio/files", { name: "x.exe", mediaType: "application/x-msdownload", data: png })).statusCode).toBe(400);
+    const uploaded = await call("POST", "/api/external/studio/files", { name: "logo.png", mediaType: "image/png", data: png });
+    expect(uploaded.statusCode).toBe(201);
+    const { id: logo } = uploaded.json() as { id: string };
+    expect(attachments.get(logo)).toMatchObject({ name: "ovante-logo.png", mediaType: "image/png" });
+    const created = await call("POST", "/api/external/studio", { request: "Anuncio con el logo y la foto del equipo", attachmentIds: [logo] });
+    expect(created.statusCode).toBe(201);
+    expect(studio.version((created.json() as { id: string }).id)?.request.attachmentIds).toEqual([logo]);
+    const own = attachments.save({ name: "foto-personal.jpg", mediaType: "image/jpeg", data: Buffer.from("jpg") }, new Date());
+    expect((await call("POST", "/api/external/studio", { request: "Anuncio con una foto que no es de Ovante", attachmentIds: [own?.id] })).statusCode).toBe(400);
+  });
+
   it("serves only the videos it asked for, once they are ready", async () => {
     const { call, studio, attachments, db } = await setup();
     const { id } = (await call("POST", "/api/external/studio", { request: "anuncio de prueba" })).json() as { id: string };
