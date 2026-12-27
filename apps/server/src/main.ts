@@ -109,7 +109,7 @@ import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { DesignIdentityStore } from "./design/identity-store.js";
 import { DesignReviewQueue } from "./design/review-queue.js";
 import { StudioStore } from "./studio/studio-store.js";
-import { registerExternalStudioRoutes } from "./studio/external-routes.js";
+import { registerExternalStudioRoutes, UPLOAD_KEEP_DAYS, UPLOAD_PREFIX } from "./studio/external-routes.js";
 import { VoiceCatalog } from "./studio/voice-catalog.js";
 import { registerStudioRoutes } from "./studio/studio-routes.js";
 import { registerVideoRoutes } from "./videos/video-routes.js";
@@ -613,6 +613,16 @@ if (process.env.CUTPRO_API_KEY) {
   });
 }
 services.ownerName = config.ownerDisplayName;
+const dropOvanteImages = () => {
+  try {
+    const removed = attachments.removeOlderThan(UPLOAD_PREFIX, new Date(Date.now() - UPLOAD_KEEP_DAYS * 86_400_000));
+    if (removed > 0) logger.info({ removed }, "old Ovante images removed");
+  } catch (error) {
+    logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "could not remove old Ovante images");
+  }
+};
+dropOvanteImages();
+setInterval(dropOvanteImages, 6 * 3_600_000).unref();
 const videoSendsInFlight = new Set<string>();
 setInterval(() => {
   sendRequestedVideos(services, videoSendsInFlight, new Date()).catch((error: unknown) => logger.warn({ err: error instanceof Error ? error.message : "unknown" }, "video auto-send failed"));

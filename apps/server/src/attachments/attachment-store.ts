@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Card, RuntimeFile } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
@@ -78,6 +78,17 @@ export class AttachmentStore {
     const attachment = this.get(id);
     if (!attachment || !existsSync(this.path(id))) return undefined;
     return { attachment, data: readFileSync(this.path(id)) };
+  }
+
+  /** Deletes the files whose name starts with the prefix and that are older than the cutoff, and returns how many. */
+  removeOlderThan(prefix: string, cutoff: Date): number {
+    const like = `${prefix.replace(/[\\%_]/g, "\\$&")}%`;
+    const rows = this.db.prepare("SELECT id FROM attachments WHERE name LIKE ? ESCAPE '\\' AND created_at < ?").all(like, cutoff.toISOString()) as { id: string }[];
+    for (const { id } of rows) {
+      rmSync(this.path(id), { force: true });
+      this.db.prepare("DELETE FROM attachments WHERE id = ?").run(id);
+    }
+    return rows.length;
   }
 
   card(attachment: Attachment): Extract<Card, { kind: "attachment" }> {

@@ -30,6 +30,21 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+describe("old Ovante images", () => {
+  it("removes only the Ovante uploads that passed the cutoff, with their bytes", () => {
+    const { attachments } = storeFixture();
+    const old = new Date("2026-12-01T10:00:00Z");
+    const oldOvante = attachments.save({ name: "ovante-logo.png", mediaType: "image/png", data: PNG }, old);
+    const oldOwn = attachments.save({ name: "foto.png", mediaType: "image/png", data: PNG }, old);
+    const freshOvante = attachments.save({ name: "ovante-equipo.png", mediaType: "image/png", data: PNG }, new Date("2026-12-26T10:00:00Z"));
+    const underscore = attachments.save({ name: "ovanteXlogo.png", mediaType: "image/png", data: PNG }, old);
+    expect(attachments.removeOlderThan("ovante-", new Date("2026-12-13T00:00:00Z"))).toBe(1);
+    expect(attachments.get(oldOvante?.id as string)).toBeUndefined();
+    expect(attachments.read(oldOvante?.id as string)).toBeUndefined();
+    for (const kept of [oldOwn, freshOvante, underscore]) expect(attachments.read(kept?.id as string)).toBeDefined();
+  });
+});
+
 describe("chat attachments", () => {
   it("uploads and previews only for the owner, inline for photos and as a download for other files", async () => {
     const { attachments } = storeFixture();
