@@ -209,6 +209,14 @@ export class VercelClient {
     await this.api(token, "POST", `/v10/projects/${encodeURIComponent(project.id)}/promote/${encodeURIComponent(deployment)}${scope}`);
   }
 
+  /** Deletes the project with every deployment, host and variable it has; one that is already gone is done. */
+  async deleteProject(token: string, teamId: string | undefined, name: string): Promise<void> {
+    const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+    await this.api(token, "DELETE", `/v9/projects/${encodeURIComponent(name)}${scope}`).catch((error: unknown) => {
+      if (!(error instanceof VercelError) || error.reason !== "not_found") throw error;
+    });
+  }
+
   /** Whether `url` serves a page to anyone on the Internet, waiting up to three minutes for its DNS and certificate. */
   async answers(url: string): Promise<boolean> {
     for (let attempt = 0; attempt < ANSWER_TRIES; attempt += 1) {

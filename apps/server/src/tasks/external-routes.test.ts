@@ -131,6 +131,23 @@ describe("products ordered by Ovante", () => {
     expect((await order({ ...ORDER, name: "otra", domain: "no es un host" })).statusCode).toBe(400);
   });
 
+  it("takes a product down once nothing of it is working, and files its task", async () => {
+    const retired: string[] = [];
+    const shipper = { retire: async (name: string, repo?: string) => void retired.push(`${name} ${repo}`) } as unknown as ProjectShipper;
+    const { app, store, auth, order } = await setup(undefined, shipper);
+    const id = (await order(ORDER)).json().id as string;
+    const retire = (headers: Record<string, string> = auth) => app.inject({ method: "POST", url: `/api/external/products/${id}/retire`, headers });
+    expect((await retire({})).statusCode).toBe(401);
+    expect((await retire()).json()).toMatchObject({ message: expect.stringMatching(/esperá a que termine/) });
+    store.update(id, { status: "accepted" }, new Date("2026-12-28T10:02:00Z"));
+    const version = store.createPublication(id, "feat: sol", new Date("2026-12-28T10:03:00Z"), "new", "preview");
+    if (!version) throw new Error("no publication");
+    store.updatePublication(version.id, { status: "published", url: "https://sol-review.example.com", repo: "owner/panaderia-prueba" }, new Date("2026-12-28T10:04:00Z"));
+    expect((await retire()).statusCode).toBe(200);
+    expect(retired).toEqual(["panaderia-prueba owner/panaderia-prueba"]);
+    expect(store.require(id).archivedAt).toBeDefined();
+  });
+
   it("publishes again only a product whose last publication failed", async () => {
     const { app, store, auth, order } = await setup();
     const id = (await order(ORDER)).json().id as string;

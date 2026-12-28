@@ -106,9 +106,9 @@ export class ProductResources {
   }
 
   /**
-   * Takes down what `name` holds in the studio's accounts and forgets it: the key of its bucket, the
-   * bucket and its Neon project, which Neon keeps for seven days. A bucket that still has files stays,
-   * with the rest already gone, and says so; asking again finishes it once it is empty.
+   * Takes down what `name` holds in the studio's accounts and forgets it: its Neon project, which Neon
+   * keeps for seven days, the key of its bucket, every file in the bucket and the bucket. A bucket too
+   * big to empty in one go stays, with the rest already gone, and says so; asking again goes on.
    */
   async release(name: string, now: Date): Promise<void> {
     const state = this.held(name);
@@ -126,10 +126,15 @@ export class ProductResources {
       delete state.bucketKey;
       state.filesReady = false;
       this.save(name, state, now);
-      await this.deps.providers.r2.deleteBucket(account, state.bucket).catch((error: unknown) => {
-        if (error instanceof ProviderError && error.reason === "conflict") throw new ResourceError(`El bucket ${state.bucket} todavía tiene archivos: vacialo en Cloudflare y volvé a darlo de baja. La base de datos y la clave ya no existen.`);
-        throw error;
-      });
+      const { r2 } = this.deps.providers;
+      const bucket = state.bucket;
+      await r2
+        .emptyBucket(account, bucket)
+        .then(() => r2.deleteBucket(account, bucket))
+        .catch((error: unknown) => {
+          if (error instanceof ProviderError && (error.reason === "conflict" || error.reason === "rejected")) throw new ResourceError(`El bucket ${bucket} todavía tiene archivos por borrar: volvé a pedir la baja en unos minutos. La base de datos y la clave ya no existen.`);
+          throw error;
+        });
     }
     this.deps.db.prepare("DELETE FROM product_resources WHERE name = ?").run(name);
   }

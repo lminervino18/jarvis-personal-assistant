@@ -68,7 +68,7 @@ export interface ProjectShipperDeps {
   /** The agents' copies of the owner's repositories, brought up to date after each shipment. */
   projects?: Pick<RepoProjects, "prepare">;
   /** Gives a product ordered by the studio the database and the bucket its `ovante.json` asks for. */
-  resources?: Pick<ProductResources, "provision">;
+  resources?: Pick<ProductResources, "provision" | "release">;
 }
 
 /** Where a shipment to an existing repository happens: the clone, the branch of its pull request and the reviewed patch. */
@@ -318,6 +318,27 @@ export class ProjectShipper {
     } catch (error) {
       const taken = error instanceof VercelError && error.reason === "conflict";
       throw new ShipError("domain", taken ? `${host} ya está en uso por otro proyecto de Vercel.` : `Vercel no pudo sumar ${host} al proyecto.`);
+    }
+  }
+
+  /**
+   * Takes a new project off the Internet for good: its Vercel project with every deployment and host,
+   * and the database and files it holds in the studio's accounts. Its repository stays, archived.
+   * Each part that is already gone is skipped, so asking again finishes what was left.
+   */
+  async retire(name: string, repo: string | undefined): Promise<void> {
+    const vercel = this.deps.accounts.token("vercel");
+    const github = this.deps.accounts.token("github");
+    if (!vercel || !github) throw new ShipError("retire", "Vercel o GitHub no están conectados.");
+    try {
+      await this.deps.vercel.deleteProject(vercel, this.deps.accounts.get("vercel")?.detail ?? undefined, name);
+      await this.deps.resources?.release(name, new Date());
+      if (repo) await this.deps.github.archiveRepo(github, repo);
+    } catch (error) {
+      if (error instanceof ResourceError) throw new ShipError("retire", error.message);
+      const provider = error instanceof VercelError ? "Vercel" : error instanceof GitHubError ? "GitHub" : error instanceof ProviderError ? error.provider : undefined;
+      if (!provider) throw error;
+      throw new ShipError("retire", `${provider} no pudo dar de baja lo de ${name}. Volvé a pedirlo: sigue desde donde quedó.`);
     }
   }
 

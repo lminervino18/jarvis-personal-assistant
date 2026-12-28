@@ -9,6 +9,8 @@ const BUCKET_WRITE = "Workers R2 Storage Bucket Item Write";
 const Verified = z.object({ result: z.object({ status: z.string() }) });
 const Groups = z.object({ result: z.array(z.object({ id: z.string().min(1), name: z.string() })) });
 const Token = z.object({ result: z.object({ id: z.string().min(1), value: z.string().min(1) }) });
+const Objects = z.object({ result: z.array(z.object({ key: z.string().min(1) })) });
+const OBJECTS_PAGE = 50;
 
 export interface R2Account {
   accountId: string;
@@ -60,6 +62,17 @@ export class R2Client {
 
   async revokeKey(account: R2Account, id: string): Promise<void> {
     await this.api(account, "DELETE", `/tokens/${encodeURIComponent(id)}`).catch(notFoundIsDone);
+  }
+
+  /** Deletes every object of the bucket, a page at a time; Cloudflare refuses the rest once its request limit is reached. */
+  async emptyBucket(account: R2Account, name: string): Promise<void> {
+    const objects = `/r2/buckets/${encodeURIComponent(name)}/objects`;
+    for (;;) {
+      const page = await this.api(account, "GET", `${objects}?per_page=${OBJECTS_PAGE}`).catch(notFoundIsDone);
+      const keys = page ? Objects.parse(page).result.map((object) => object.key) : [];
+      if (keys.length === 0) return;
+      await Promise.all(keys.map((key) => this.api(account, "DELETE", `${objects}/${encodeURIComponent(key)}`).catch(notFoundIsDone)));
+    }
   }
 
   /** Cloudflare only deletes a bucket with nothing in it; `conflict` says it still holds objects. */

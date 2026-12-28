@@ -120,6 +120,16 @@ describe("a product's database and bucket", () => {
     });
   });
 
+  it("deletes every object of a bucket, a page at a time, and takes a bucket already gone as empty", async () => {
+    const objects = `${CLOUDFLARE}/r2/buckets/estudio-sur/objects`;
+    const pages = [[{ key: "produccion/foto 1.jpg" }, { key: "revision/plano.png" }], [{ key: "produccion/ultima.jpg" }], []];
+    const { providers, calls, json } = setup({ [`GET ${objects}?per_page=50`]: () => json({ result: pages.shift() ?? [] }), [`DELETE ${objects}/revision%2Fplano.png`]: () => json({}, 404), [`GET ${CLOUDFLARE}/r2/buckets/ya-borrado/objects?per_page=50`]: () => json({}, 404) });
+    await providers.r2.emptyBucket(R2, "estudio-sur");
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.url.slice(objects.length))).toEqual(["/produccion%2Ffoto%201.jpg", "/revision%2Fplano.png", "/produccion%2Fultima.jpg"]);
+    expect(calls.filter((call) => call.method === "GET")).toHaveLength(3);
+    await expect(providers.r2.emptyBucket(R2, "ya-borrado")).resolves.toBeUndefined();
+  });
+
   it("takes a bucket that already exists and a project already deleted as done", async () => {
     const { providers, json } = setup({ [`POST ${CLOUDFLARE}/r2/buckets`]: () => json({}, 409) });
     await expect(providers.r2.ensureBucket(R2, "estudio-sur")).resolves.toBeUndefined();

@@ -51,7 +51,7 @@ export interface RouteHelpers {
 }
 
 const EXTENSION_BEARER_ROUTES = /^\/api\/extension\/(agent|transcribe|speak|meetings|meetings\/[^/?]+\/(segments|video|complete))(\?|$)/;
-const EXTERNAL_BEARER_ROUTES = /^\/api\/external\/(studio|voices\/sample|products|products\/files|products\/[^/?]+\/(feedback|approve|republish|restore|domain|invite))(\?|$)/;
+const EXTERNAL_BEARER_ROUTES = /^\/api\/external\/(studio|voices\/sample|products|products\/files|products\/[^/?]+\/(feedback|approve|republish|restore|retire|domain|invite))(\?|$)/;
 
 /** Calls that carry their own key and come from outside a browser page of JARVIS, so they have no origin to check. */
 function isKeyedCall(request: FastifyRequest): boolean {

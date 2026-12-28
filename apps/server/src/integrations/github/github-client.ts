@@ -142,6 +142,13 @@ export class GitHubClient {
     await this.api(token, "PUT", `/repos/${fullName}/pulls/${number}/merge`, { merge_method: "squash" });
   }
 
+  /** Leaves the repository read-only, with its code and history; one that is already gone is done. */
+  async archiveRepo(token: string, fullName: string): Promise<void> {
+    await this.api(token, "PATCH", `/repos/${fullName}`, { archived: true }).catch((error: unknown) => {
+      if (!(error instanceof GitHubError) || error.reason !== "not_found") throw error;
+    });
+  }
+
   private async api(token: string, method: string, path: string, body?: unknown): Promise<unknown> {
     const response = await this.send(`${API}${path}`, {
       method,

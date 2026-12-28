@@ -7,7 +7,9 @@ import { GitHubError, type GitHubClient } from "../integrations/github/github-cl
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import type { DeployFile, DeployOptions, VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
-import { ProjectShipper, shipKind, type ProjectShipperDeps } from "./project-shipper.js";
+import { ProviderError } from "../integrations/provider-api.js";
+import { ResourceError } from "./product-resources.js";
+import { ProjectShipper, ShipError, shipKind, type ProjectShipperDeps } from "./project-shipper.js";
 import { parseRepo, projectSlug } from "./repo-projects.js";
 
 const run = (cwd: string, ...args: string[]) =>
@@ -127,6 +129,35 @@ function shipper(
   return { pulls, merged, shipper: new ProjectShipper({ github, vercel, accounts, layout, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}), ...(options.resources ? { resources: options.resources } : {}) }) };
 }
 
+describe("taking a new project down", () => {
+  function retiring(options: { connected?: boolean; release?: () => Promise<void> } = {}) {
+    const calls: string[] = [];
+    const github = { archiveRepo: async (_token: string, repo: string) => void calls.push(`archive ${repo}`) } as unknown as GitHubClient;
+    const vercel = { deleteProject: async (_token: string, team: string | undefined, name: string) => void calls.push(`delete ${name} of ${team}`) } as unknown as VercelClient;
+    const accounts = { token: () => (options.connected === false ? undefined : "token"), get: () => ({ detail: "team_1" }) } as unknown as ServiceAccountStore;
+    const resources = { provision: async () => undefined, release: options.release ?? (async (name: string) => void calls.push(`release ${name}`)) };
+    return { calls, shipper: new ProjectShipper({ github, vercel, accounts, layout: { patch: () => "" }, resources }) };
+  }
+
+  it("deletes the site, then what it holds in the studio's accounts, and archives its repository", async () => {
+    const { shipper: ship, calls } = retiring();
+    await ship.retire("estudio-sur", "owner/estudio-sur");
+    expect(calls).toEqual(["delete estudio-sur of team_1", "release estudio-sur", "archive owner/estudio-sur"]);
+    calls.length = 0;
+    await ship.retire("sin-repo", undefined);
+    expect(calls).toEqual(["delete sin-repo of team_1", "release sin-repo"]);
+  });
+
+  it("says what is left when a part could not be taken down, and leaves the repository as it was", async () => {
+    const left = retiring({ release: () => Promise.reject(new ResourceError("El bucket todavía tiene archivos por borrar.")) });
+    await expect(left.shipper.retire("estudio-sur", "owner/estudio-sur")).rejects.toThrow(/todavía tiene archivos/);
+    expect(left.calls).toEqual(["delete estudio-sur of team_1"]);
+    const down = retiring({ release: () => Promise.reject(new ProviderError("neon", "unavailable")) });
+    await expect(down.shipper.retire("estudio-sur", "owner/estudio-sur")).rejects.toThrow(/neon no pudo dar de baja/);
+    await expect(retiring({ connected: false }).shipper.retire("estudio-sur", undefined)).rejects.toThrow(ShipError);
+  });
+});
+
 /** What the agents leave in a new project: every file is new, against an empty baseline. */
 function freshPatch(root: string, extra: Record<string, string> = {}): string {
   const work = join(root, "new-work");
@@ -234,7 +265,7 @@ describe("ProjectShipper", () => {
     const order: string[] = [];
     const deploys: DeployOptions[] = [];
     const created: string[] = [];
-    const resources = { provision: async (name: string, needs: object, framework?: string) => void order.push(`${name} ${JSON.stringify(needs)} ${framework} before deploy ${deploys.length + 1}`) };
+    const resources = { provision: async (name: string, needs: object, framework?: string) => void order.push(`${name} ${JSON.stringify(needs)} ${framework} before deploy ${deploys.length + 1}`), release: async () => undefined };
     const { shipper: ship } = shipper(patch, () => fresh, { vercel: true, deploys, created, resources });
     await ship.ship({ ...task({ kind: "new", name: "estudio-sur" }), source: "ovante" }, "new", "feat: create estudio-sur", () => {}, undefined, false, { stage: "preview" });
     expect(order).toEqual(['estudio-sur {"database":true,"files":true} nextjs before deploy 1']);

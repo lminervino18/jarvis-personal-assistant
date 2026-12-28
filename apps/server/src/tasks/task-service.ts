@@ -258,6 +258,27 @@ export class TaskService {
   }
 
   /**
+   * Takes a product off the Internet for good and files its task: the site, its hosts, its database and
+   * its files are deleted; the repository stays, archived. Asking again goes on from where it stopped.
+   */
+  async retire(taskId: string, now: Date): Promise<TaskOutcome> {
+    const task = this.store.get(taskId);
+    if (!task) return { ok: false, code: "not_found", message: "La tarea no existe." };
+    if (!this.shipper || task.target?.kind !== "new") return this.invalid("Ese producto no tiene nada publicado para dar de baja.");
+    const publications = this.store.publications(task.id);
+    if (task.status === "queued" || task.status === "running" || publications.some((publication) => publication.status === "running")) return this.invalid("El producto está trabajando o publicándose: esperá a que termine.");
+    try {
+      await this.shipper.retire(task.target.name, publications.findLast((publication) => publication.repo)?.repo);
+    } catch (error) {
+      if (!(error instanceof ShipError)) throw error;
+      return this.invalid(error.message);
+    }
+    this.store.addEvent(task.id, "retired", "El producto se dio de baja: sitio, base de datos y archivos borrados; repositorio archivado.", false, now);
+    this.store.archive(task.id, now);
+    return this.done(task.id, `Di de baja la tarea #${task.ref}.`);
+  }
+
+  /**
    * Adds a domain the customer owns to a product that is already in production, or reads how it stands,
    * and answers the DNS records its owner still has to create. The product keeps its first host.
    */

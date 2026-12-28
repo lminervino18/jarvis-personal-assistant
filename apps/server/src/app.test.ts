@@ -228,7 +228,7 @@ describe("server", () => {
     const post = (path: string, headers: Record<string, string>) => fetch(`http://127.0.0.1:${server.port}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
 
     expect((await post("/api/external/studio", { authorization: "Bearer key" })).status).not.toBe(403);
-    for (const path of ["/api/external/products", "/api/external/products/files?name=logo.png", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/feedback", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/approve", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/republish", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/invite", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/restore", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/domain"]) {
+    for (const path of ["/api/external/products", "/api/external/products/files?name=logo.png", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/feedback", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/retire", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/approve", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/republish", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/invite", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/restore", "/api/external/products/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/domain"]) {
       expect((await post(path, { authorization: "Bearer key" })).status).not.toBe(403);
       expect((await post(path, {})).status).toBe(403);
     }

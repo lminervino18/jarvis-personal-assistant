@@ -43,6 +43,15 @@ describe("GitHubClient.requiresPullRequest", () => {
   });
 });
 
+describe("GitHubClient.archiveRepo", () => {
+  it("archives a repository, and takes one that is already gone as done", async () => {
+    const seen: string[] = [];
+    await client({ "/repos/owner/app": { archived: true } }, seen).archiveRepo("token", "owner/app");
+    expect(seen).toEqual(["/repos/owner/app"]);
+    await expect(client({}).archiveRepo("token", "owner/gone")).resolves.toBeUndefined();
+  });
+});
+
 describe("GitHubClient pull requests", () => {
   it("finds the open pull request of a branch and merges it by squash", async () => {
     const calls: { path: string; method?: string; body?: string }[] = [];

@@ -198,6 +198,14 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 
+  app.post("/api/external/products/:id/retire", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    if (!task) return reply.code(404).send({ error: "not_found" });
+    const outcome = await tasks.retire(task.id, new Date());
+    return outcome.ok ? { ok: true } : reply.code(409).send({ error: outcome.code, message: outcome.message });
+  });
+
   app.post("/api/external/products/:id/domain", limit, async (request, reply) => {
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
     const task = owned(request);
