@@ -2,8 +2,10 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import type { SiteRequest } from "../design/site-audit.js";
+import { AccessError } from "../projects/product-access.js";
 import { ShipError, type ProjectShipper } from "../projects/project-shipper.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import { OVANTE_SOURCE, productState, registerExternalProductRoutes } from "./external-routes.js";
@@ -19,11 +21,11 @@ afterEach(() => {
 
 type Audits = NonNullable<ConstructorParameters<typeof TaskService>[5]>;
 
-async function setup(audits?: Audits, shipper?: ProjectShipper) {
+async function setup(audits?: Audits, shipper?: ProjectShipper, access?: ConstructorParameters<typeof TaskService>[6]) {
   const workDir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
   dirs.push(workDir);
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
-  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 }, undefined, shipper, audits);
+  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 }, undefined, shipper, audits, access);
   const projects = {
     newProject: async (name: string) => {
       if (name === "tomado") throw new ProjectError("invalid_input", "Ya existe el repositorio");
@@ -234,6 +236,44 @@ describe("products ordered by Ovante", () => {
     store.updatePublication(version.id, { status: "published", url: "https://panaderia-prueba-abc.vercel.test" }, new Date(at));
     return version.id;
   }
+
+  it("asks a product with a panel for an access link, so the audit walks the panel too, and reports the one that gives none", async () => {
+    const asked: SiteRequest[] = [];
+    const views = [{ viewport: "390 px", problems: [], shots: [] }, { viewport: "390 px · panel /admin", problems: [], shots: [{ label: "inicio", png: Buffer.from("panel") }] }];
+    const audits: Audits = { enqueueSite: (site) => (asked.push(site), `review-${asked.length}`), outcome: () => ({ status: "done", views }), discard: () => undefined };
+    const invited: string[] = [];
+    let fails = false;
+    const access = {
+      has: (product: string) => product === ORDER.name,
+      invite: async (product: string, site: string, person: { email: string; role: string }) => {
+        invited.push(`${product} ${site} ${person.email} ${person.role}`);
+        if (fails) throw new AccessError("El producto no respondió al pedido de acceso.");
+        return `${site}/admin/reset/sintetico`;
+      },
+    };
+    const { store, service, order } = await setup(audits, undefined, access);
+    const id = (await order(ORDER)).json().id as string;
+    reviewed(store, id, "2026-12-27T10:00:00Z");
+    service.auditPreviews(new Date("2026-12-27T10:00:05Z"));
+    service.auditPreviews(new Date("2026-12-27T10:00:06Z"));
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect(invited).toEqual(["panaderia-prueba https://panaderia-prueba-abc.vercel.test auditoria@ovante.com.ar editor"]);
+    expect(asked[0]?.panel).toEqual({ access: "https://panaderia-prueba-abc.vercel.test/admin/reset/sintetico", email: "auditoria@ovante.com.ar" });
+    service.auditPreviews(new Date("2026-12-27T10:00:10Z"));
+    expect(store.require(id).pendingFeedback[0]).toMatch(/Las capturas «panel» muestran el panel/);
+
+    fails = true;
+    reviewed(store, id, "2026-12-27T11:00:00Z");
+    service.auditPreviews(new Date("2026-12-27T11:00:05Z"));
+    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked[1]?.panel).toEqual({ problem: "El panel no dio un enlace de acceso: El producto no respondió al pedido de acceso." });
+
+    const plain = await setup(audits, undefined, { ...access, has: () => false });
+    const other = (await plain.order(ORDER)).json().id as string;
+    reviewed(plain.store, other, "2026-12-27T12:00:00Z");
+    plain.service.auditPreviews(new Date("2026-12-27T12:00:05Z"));
+    expect(asked[2]).toEqual({ url: "https://panaderia-prueba-abc.vercel.test", indexable: true });
+  });
 
   it("opens a review version in the browser and sends it back to the agents with the captures the first time", async () => {
     const asked: { url: string; indexable: boolean }[] = [];

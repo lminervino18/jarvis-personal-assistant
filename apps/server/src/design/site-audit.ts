@@ -1,6 +1,7 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { chromium, devices, webkit, type Browser, type BrowserContext } from "playwright-core";
+import { chromium, devices, webkit, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { browserPath } from "../studio/capture.js";
 import { audit, PageReviewError, type PageReport, type PageShot } from "./page-review.js";
 import { MAX_INNER_PAGES, nextPages, pageFamily, pagePath } from "./site-pages.js";
@@ -13,7 +14,15 @@ export interface SiteRequest {
   url: string;
   /** Whether search engines may list the site; a demo must say they may not. */
   indexable: boolean;
+  /**
+   * The site's panel, when it has one: a link that lets one person choose a password and that person's
+   * e-mail, or why the product gave no link. The audit chooses a random password it keeps nowhere.
+   */
+  panel?: { access: string; email: string } | { problem: string };
 }
+
+/** The view that says the audit could not get into the panel, or how far it got. */
+export const PANEL_VIEW = "panel";
 
 const TIMEOUT_MS = 20_000;
 const MAX_SHOTS = 8;
@@ -29,6 +38,10 @@ const MAX_CLS = 0.1;
 const MAX_BYTES = 1_500_000;
 /** What the host adds to a review version by itself; it is not part of the site. */
 const HOST_TOOLS = /^https:\/\/([a-z0-9-]+\.)?vercel\.live\//;
+const PANEL_SECTIONS = 4;
+const PANEL_SHOTS = 3;
+const PANEL_SECTION = /^\/(collections|globals)\/[a-z0-9-]+$/;
+const PANEL_ITEM = /^\/collections\/[a-z0-9-]+\/[a-z0-9-]+$/i;
 
 const VITALS = `(() => {
   window.__vitals = { lcp: 0, cls: 0 };
@@ -195,6 +208,119 @@ async function innerPages(browser: Browser, origin: string, indexable: boolean, 
   }
 }
 
+const ownOrigin = (page: Page, origin: string) =>
+  page.route("**/*", (route) => {
+    const target = route.request().url();
+    return target.startsWith("data:") || target.startsWith("blob:") || target.startsWith(`${origin}/`) ? route.continue() : route.abort();
+  });
+
+/**
+ * Follows the link as the invited person would: chooses a password, signs in when the panel asks for it
+ * again, and answers the path of the screen it lands on.
+ */
+async function enterPanel(context: BrowserContext, origin: string, access: string, email: string): Promise<string> {
+  const page = await context.newPage();
+  try {
+    page.setDefaultTimeout(TIMEOUT_MS);
+    await page.setViewportSize({ width: PHONE, height: height(PHONE) });
+    await ownOrigin(page, origin);
+    const response = await page.goto(access, { waitUntil: "load", timeout: TIMEOUT_MS });
+    if (!response?.ok()) throw new PageReviewError(`El enlace de acceso al panel respondió ${response?.status() ?? "sin respuesta"}.`);
+    const password = randomBytes(24).toString("base64url");
+    const passwords = page.locator('input[type="password"]');
+    const submit = async () => {
+      await passwords.first().waitFor({ state: "visible" });
+      const from = page.url();
+      for (let index = 0; index < (await passwords.count()); index += 1) await passwords.nth(index).fill(password);
+      await passwords.last().press("Enter");
+      await page.waitForURL((url) => url.href !== from, { timeout: TIMEOUT_MS });
+      await page.waitForLoadState("load");
+      await page.waitForTimeout(1500);
+    };
+    await submit();
+    if ((await passwords.count()) > 0) {
+      await page.locator('input[type="email"], input[name="email"]').first().fill(email);
+      await submit();
+    }
+    if ((await passwords.count()) > 0) throw new PageReviewError("Después de elegir la contraseña con el enlace de acceso, el panel no dejó entrar.");
+    return new URL(page.url()).pathname.replace(/(.)\/$/, "$1");
+  } catch (error) {
+    throw error instanceof PageReviewError ? error : new PageReviewError("El enlace de acceso no dejó elegir una contraseña y entrar al panel.");
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
+/** One screen of the panel as the person who signed in sees it: its captures going down and whether it opened, failed or does not fit the width. */
+async function panelVisit(context: BrowserContext, origin: string, path: string, width: number): Promise<Visited> {
+  const viewport = `${width} px · ${PANEL_VIEW} ${path}`;
+  const problems: string[] = [];
+  const page = await context.newPage();
+  try {
+    page.setDefaultTimeout(TIMEOUT_MS);
+    await page.setViewportSize({ width, height: height(width) });
+    await ownOrigin(page, origin);
+    page.on("response", (response) => {
+      if (response.status() >= 500 && response.url().startsWith(`${origin}/`)) problems.push(`El panel falló (${response.status()}) en ${new URL(response.url()).pathname.slice(0, 80)}`);
+    });
+    const response = await page.goto(`${origin}${path}`, { waitUntil: "load", timeout: TIMEOUT_MS });
+    if (!response?.ok()) throw new PageReviewError(`El panel respondió ${response?.status() ?? "sin respuesta"} en ${path}.`);
+    await page.waitForTimeout(1500);
+    if ((await page.locator('input[type="password"]').count()) > 0) throw new PageReviewError(`El panel pidió entrar de nuevo al abrir ${path}.`);
+    const shots: PageShot[] = [{ label: "inicio", png: await page.screenshot({ type: "png" }) }];
+    if (Number(await page.evaluate("document.documentElement.scrollWidth").catch(() => 0)) > width + 2) problems.push(`El panel se desborda de costado a ${width} px en ${path}: hay que poder usarlo sin mover la pantalla hacia los lados.`);
+    const screen = height(width);
+    const total = Number(await page.evaluate("document.documentElement.scrollHeight").catch(() => 0));
+    for (let index = 1; index <= Math.min(PANEL_SHOTS - 1, Math.max(0, Math.ceil(total / screen) - 1)); index += 1) {
+      await page.evaluate(`window.scrollTo(0, ${index * screen})`);
+      await page.waitForTimeout(500);
+      shots.push({ label: `scroll ${Math.round(((index * screen) / total) * 100)} %`, png: await page.screenshot({ type: "png" }) });
+    }
+    const links = ((await page.evaluate(LINKS).catch(() => [])) as unknown[]).filter((link): link is string => typeof link === "string");
+    return { report: { viewport, shots, problems: [...new Set(problems)].slice(0, 8) }, links };
+  } catch (error) {
+    return failed(viewport, error);
+  } finally {
+    await page.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The panel of a site, entered with a real access link: its first screen, each of its sections and one
+ * thing to edit on a phone, and the first screen and that thing on a computer. A link that does not let
+ * a person in is the problem it reports.
+ */
+export async function panelPages(browser: Browser, origin: string, panel: NonNullable<SiteRequest["panel"]>): Promise<PageReport[]> {
+  const stopped = (problem: string): PageReport[] => [{ viewport: PANEL_VIEW, shots: [], problems: [problem] }];
+  if ("problem" in panel) return stopped(panel.problem);
+  if (!panel.access.startsWith(`${origin}/`)) return stopped("El enlace de acceso al panel lleva a otro sitio.");
+  const phone = await siteContext(browser, true);
+  try {
+    const home = await enterPanel(phone, origin, panel.access, panel.email);
+    const inside = (from: string, links: readonly string[], kind: RegExp) => [...new Set(links.flatMap((link) => pagePath(origin, from, link) ?? []))].filter((path) => path.startsWith(`${home}/`) && kind.test(path.slice(home.length)) && !path.endsWith("/create"));
+    const first = await panelVisit(phone, origin, home, PHONE);
+    const reports = [first.report];
+    let item: string | undefined;
+    for (const section of inside(home, first.links, PANEL_SECTION).slice(0, PANEL_SECTIONS)) {
+      const opened = await panelVisit(phone, origin, section, PHONE);
+      reports.push(opened.report);
+      item ??= inside(section, opened.links, PANEL_ITEM)[0];
+    }
+    if (item) reports.push((await panelVisit(phone, origin, item, PHONE)).report);
+    const computer = await browser.newContext({ locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true, storageState: await phone.storageState() });
+    try {
+      for (const path of [home, ...(item ? [item] : [])]) reports.push((await panelVisit(computer, origin, path, COMPUTER)).report);
+    } finally {
+      await computer.close().catch(() => undefined);
+    }
+    return reports;
+  } catch (error) {
+    return stopped(error instanceof PageReviewError ? error.message : "El panel no se pudo abrir.");
+  } finally {
+    await phone.close().catch(() => undefined);
+  }
+}
+
 const failed = (viewport: string, error: unknown): Visited => ({ report: { viewport, shots: [], problems: [error instanceof PageReviewError ? error.message : "La página no se pudo abrir."] }, links: [] });
 
 /**
@@ -226,7 +352,8 @@ export async function auditSite(site: SiteRequest, executablePath = browserPath(
     }
     const iphone = await iphoneVisit(address, site.indexable);
     const inner = await innerPages(browser, address.origin, site.indexable, links).catch(() => []);
-    return [...reports, ...(iphone ? [iphone] : []), ...inner];
+    const panel = site.panel ? await panelPages(browser, address.origin, site.panel) : [];
+    return [...reports, ...(iphone ? [iphone] : []), ...inner, ...panel];
   } finally {
     await browser.close().catch(() => undefined);
   }

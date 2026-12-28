@@ -24,6 +24,11 @@ export class ProductAccess {
     private readonly fetchFn: typeof fetch = fetch,
   ) {}
 
+  /** Whether the product was given a key of its own, which is what a panel that takes invitations has. */
+  has(product: string): boolean {
+    return this.resources.accessKey(product) !== undefined;
+  }
+
   async invite(product: string, site: string, person: Invitation): Promise<string> {
     const key = this.resources.accessKey(product);
     if (!key) throw new AccessError("Ese producto no tiene panel con acceso propio.");

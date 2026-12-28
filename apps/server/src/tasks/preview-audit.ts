@@ -46,11 +46,12 @@ export function auditVerdict(views: readonly AuditView[], earlier: readonly Publ
   return { problems, firstLook, back: firstLook || (problems.length > 0 && returns < MAX_AUDIT_RETURNS) };
 }
 
-export function auditNote(input: { url: string; folder: string; verdict: AuditVerdict }): string {
+export function auditNote(input: { url: string; folder: string; verdict: AuditVerdict; panel?: boolean }): string {
   const { problems, firstLook } = input.verdict;
   return [
     `Auditoría automática de la versión de revisión (${input.url}). La hizo el sistema abriendo el sitio en un navegador; no la escribió una persona.`,
     `Las capturas reales están en ${input.folder}/, un archivo por vista y posición (las de 390 px, 1440 px y, cuando están, las de «iphone-con-safari», tomadas con el motor de Safari, recorren toda la página). Si el sitio tiene más páginas, se abrió una por plantilla siguiendo los enlaces: sus capturas empiezan con «390-px-» y «1440-px-» y el nombre de la página. Abrilas con Read antes de tocar nada.`,
+    ...(input.panel ? ["Las capturas «panel» muestran el panel de administración como lo ve una persona que entró con un enlace de acceso real y eligió su contraseña, en un celular de 390 px y en una computadora: es la primera vez que ese panel se ve con su base de datos. Revisá que cada pantalla se pueda usar con el pulgar, que los nombres y las ayudas se entiendan sin saber de sistemas y que no haya nada que no sea del cliente."] : []),
     problems.length > 0 ? `Problemas medidos, para corregir:\n${problems.map((problem) => `  · ${problem}`).join("\n")}` : "No se midieron problemas.",
     ...(firstLook
       ? ["Es la primera vez que el sitio se ve en un navegador. Revisá en las capturas la composición, la jerarquía, los espaciados, los cortes de texto, el contraste y que nada se pise en ningún ancho, y corregí lo que no esté a la altura. Si no hay nada que cambiar, decilo y no cambies nada."]

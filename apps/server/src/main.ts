@@ -316,6 +316,7 @@ const productResources = workDb && tokenCipher && connections.accounts ? new Pro
 const workLayout = config.tasks ? new WorkLayout(config.tasks.workDir) : undefined;
 const repoProjects = workLayout && connections.github && connections.accounts ? new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir }) : undefined;
 const designReviews = new DesignReviewQueue(db, join(config.dataDir, "design", "reviews"));
+const productAccess = productResources ? new ProductAccess(productResources) : undefined;
 const tasks =
   config.tasks && workDb && workLayout
     ? new TaskService(
@@ -327,6 +328,7 @@ const tasks =
           ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, ...(productResources ? { resources: productResources } : {}), ...(repoProjects ? { projects: repoProjects } : {}) })
           : undefined,
         designReviews,
+        productAccess,
       )
     : undefined;
 if (tasks && config.tasks?.publish) setInterval(() => tasks.syncPublications(new Date()), PUBLICATION_SYNC_MS).unref();
@@ -970,7 +972,7 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
     if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.ELEVENLABS_MODEL || "eleven_flash_v2_5", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
-    if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY, productResources ? new ProductAccess(productResources) : undefined);
+    if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY, productAccess);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);

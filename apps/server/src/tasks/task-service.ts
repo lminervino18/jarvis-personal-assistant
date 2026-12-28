@@ -4,7 +4,9 @@ import { dirname, join } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
 import type { DesignReviewQueue } from "../design/review-queue.js";
+import { PANEL_VIEW, type SiteRequest } from "../design/site-audit.js";
 import type { HostState } from "../integrations/vercel/vercel-client.js";
+import { AccessError, type ProductAccess } from "../projects/product-access.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
 import { OVANTE_SOURCE } from "./external-routes.js";
 import { AUDIT_STALE_MS, auditNote, auditVerdict, shotStem } from "./preview-audit.js";
@@ -25,6 +27,8 @@ export type TaskOutcome = { ok: true; task: Task; message: string } | { ok: fals
 const RUNNER_STALE_MS = 2 * 60_000;
 const PUBLISH_STALE_MS = 2 * 60 * 60_000;
 const SHIP_KINDS = { ship_pr: "pr", ship_main: "main", ship_new: "new" } as const;
+/** The person the audit enters a product's panel as: it only ever exists in a review version. */
+const AUDITOR = { email: "auditoria@ovante.com.ar", name: "Auditoría de Ovante", role: "editor" } as const;
 
 const OPEN_FOR_FEEDBACK = new Set(["awaiting_owner", "ready", "accepted", "failed"]);
 /** Blockers the runner can get past by itself once the owner puts the task back in the queue. */
@@ -80,7 +84,10 @@ export class TaskService {
     private readonly spool?: PublicationSpool,
     private readonly shipper?: ProjectShipper,
     private readonly audits?: Pick<DesignReviewQueue, "enqueueSite" | "outcome" | "discard">,
+    private readonly access?: Pick<ProductAccess, "has" | "invite">,
   ) {}
+
+  private readonly entering = new Set<string>();
 
   /** Whether the agent runner wrote a heartbeat recently, so queued tasks will actually progress. */
   runnerAlive(now: Date): boolean {
@@ -402,9 +409,29 @@ export class TaskService {
       if (!task || !publication.url) continue;
       const audit = publication.audit;
       if (!this.audits) this.store.setAudit(publication.id, { status: "skipped", reason: "Este servidor no tiene navegador para auditar." });
-      else if (!audit) this.store.setAudit(publication.id, { status: "pending", review: this.audits.enqueueSite({ url: publication.url, indexable: !(task.target?.kind === "new" && task.target.demo) }, now), at: now.toISOString() });
+      else if (!audit) this.startAudit(task, publication.id, { url: publication.url, indexable: !(task.target?.kind === "new" && task.target.demo) }, now);
       else if (audit.status === "pending") this.closeAudit(task, publication, audit, now);
     }
+  }
+
+  /**
+   * Queues the audit of a review version. A product with a panel is first asked for an access link in
+   * the name of the audit's own person, an editor that only exists in the review version, so the audit
+   * walks the panel too; when the product gives no link, that is what the audit reports.
+   */
+  private startAudit(task: Task, publicationId: string, site: SiteRequest, now: Date): void {
+    const { audits, access } = this;
+    if (!audits || this.entering.has(publicationId)) return;
+    const queue = (panel?: SiteRequest["panel"]) => this.store.setAudit(publicationId, { status: "pending", review: audits.enqueueSite({ ...site, ...(panel ? { panel } : {}) }, now), at: now.toISOString() });
+    if (!access || task.target?.kind !== "new" || !access.has(task.target.name)) return queue();
+    this.entering.add(publicationId);
+    void access
+      .invite(task.target.name, site.url, AUDITOR)
+      .then(
+        (link) => queue({ access: link, email: AUDITOR.email }),
+        (error: unknown) => queue({ problem: `El panel no dio un enlace de acceso${error instanceof AccessError ? `: ${error.message}` : "."}` }),
+      )
+      .finally(() => this.entering.delete(publicationId));
   }
 
   /** A capture of the audit of a task's latest audited version, by its file name. */
@@ -433,7 +460,8 @@ export class TaskService {
     const verdict = auditVerdict(outcome.views, versions.filter((other) => other.id !== publication.id).flatMap((other) => other.audit ?? []));
     this.store.setAudit(publication.id, { status: "done", problems: verdict.problems, returned: verdict.back, folder, shots: shots.map(({ file, view }) => ({ file, view })) });
     this.store.addEvent(task.id, "audited", verdict.back ? "La auditoría del sitio lo devolvió a los agentes." : "La auditoría del sitio terminó.", false, now, { problems: verdict.problems.length });
-    if (verdict.back) this.feedback(task.ref, auditNote({ url: publication.url ?? "", folder: `../context/${folder}`, verdict }), now);
+    const panel = outcome.views.some((view) => view.viewport.includes(PANEL_VIEW));
+    if (verdict.back) this.feedback(task.ref, auditNote({ url: publication.url ?? "", folder: `../context/${folder}`, verdict, panel }), now);
   }
 
   /**
