@@ -74,6 +74,7 @@ import { sql as buildSessionReposSql } from "./work-migrations/014-build-session
 import { sql as publicationStageSql } from "./work-migrations/015-publication-stage.js";
 import { sql as ownerNotesSql } from "./work-migrations/016-owner-notes.js";
 import { sql as publicationAuditSql } from "./work-migrations/017-publication-audit.js";
+import { sql as productResourcesSql } from "./work-migrations/018-product-resources.js";
 
 export type Db = Database.Database;
 
@@ -165,6 +166,7 @@ export const workMigrations: Migration[] = [
   { version: 15, name: "publication-stage", sql: publicationStageSql },
   { version: 16, name: "owner-notes", sql: ownerNotesSql },
   { version: 17, name: "publication-audit", sql: publicationAuditSql },
+  { version: 18, name: "product-resources", sql: productResourcesSql },
 ];
 
 /**

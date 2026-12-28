@@ -78,6 +78,7 @@ function shipper(
     deployed?: DeployFile[];
     deploys?: DeployOptions[];
     projects?: ProjectShipperDeps["projects"];
+    resources?: ProjectShipperDeps["resources"];
     protected?: boolean;
     mergeFails?: boolean;
     openPull?: number;
@@ -123,13 +124,14 @@ function shipper(
     get: () => ({ detail: "team_1" }),
   } as unknown as ServiceAccountStore;
   const layout = { patch: () => (typeof patch === "string" ? patch : patch()) };
-  return { pulls, merged, shipper: new ProjectShipper({ github, vercel, accounts, layout, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}) }) };
+  return { pulls, merged, shipper: new ProjectShipper({ github, vercel, accounts, layout, projectsDomain: "example.test", remote, ...(options.projects ? { projects: options.projects } : {}), ...(options.resources ? { resources: options.resources } : {}) }) };
 }
 
 /** What the agents leave in a new project: every file is new, against an empty baseline. */
-function freshPatch(root: string): string {
+function freshPatch(root: string, extra: Record<string, string> = {}): string {
   const work = join(root, "new-work");
   run(root, "init", "--quiet", "--initial-branch=main", work);
+  for (const [file, text] of Object.entries(extra)) writeFileSync(join(work, file), text);
   writeFileSync(join(work, "index.html"), "<h1>mi-app</h1>\n");
   writeFileSync(join(work, "app.js"), "console.log('hola');\n");
   run(work, "add", "-A");
@@ -221,6 +223,25 @@ describe("ProjectShipper", () => {
     expect(run(fresh, "ls-tree", "--name-only", "main").split("\n").filter(Boolean).sort()).toEqual(["app.js", "index.html"]);
     expect(authorOf(fresh, "main")).toBe("owner <7+owner@users.noreply.github.com>|feat: create mi-app|");
     expect(deployed.map((file) => file.file).sort()).toEqual(["app.js", "index.html"]);
+  });
+
+  it("gives a product the studio ordered what its ovante.json asks for before deploying, and nobody else", async () => {
+    const { root } = setup();
+    const patch = freshPatch(root, { "ovante.json": JSON.stringify({ resources: ["database", "files"] }), "package.json": JSON.stringify({ dependencies: { next: "16.4.5" } }) });
+    const fresh = join(root, "fresh.git");
+    mkdirSync(fresh);
+    run(fresh, "init", "--quiet", "--bare", "--initial-branch=main");
+    const order: string[] = [];
+    const deploys: DeployOptions[] = [];
+    const created: string[] = [];
+    const resources = { provision: async (name: string, needs: object, framework?: string) => void order.push(`${name} ${JSON.stringify(needs)} ${framework} before deploy ${deploys.length + 1}`) };
+    const { shipper: ship } = shipper(patch, () => fresh, { vercel: true, deploys, created, resources });
+    await ship.ship({ ...task({ kind: "new", name: "estudio-sur" }), source: "ovante" }, "new", "feat: create estudio-sur", () => {}, undefined, false, { stage: "preview" });
+    expect(order).toEqual(['estudio-sur {"database":true,"files":true} nextjs before deploy 1']);
+    await ship.ship(task({ kind: "new", name: "estudio-sur" }), "new", "feat: create estudio-sur", () => {}, undefined, false, { resume: true });
+    expect(order).toHaveLength(1);
+    const bare = shipper(patch, () => fresh, { vercel: true, created });
+    await expect(bare.shipper.ship({ ...task({ kind: "new", name: "estudio-sur" }), source: "ovante" }, "new", "feat: create estudio-sur", () => {}, undefined, false, { resume: true })).rejects.toThrow(/recursos propios/);
   });
 
   it("leaves a review version first, then publishes the approved one on its host without creating the repository again", async () => {

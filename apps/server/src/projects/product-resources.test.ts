@@ -1,0 +1,108 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import type { EnvVariable } from "../integrations/vercel/vercel-client.js";
+import { frameworkOf, ProductResources, readNeeds, ResourceError, type ProductResourcesDeps } from "./product-resources.js";
+
+const ACCOUNT = { accountId: "0123456789abcdef0123456789abcdef", token: "cfat_synthetic" };
+const NOW = new Date("2026-12-28T12:00:00.000Z");
+
+function setup(options: { neon?: boolean; r2?: boolean; envFails?: number } = {}) {
+  const calls: string[] = [];
+  const env: EnvVariable[][] = [];
+  const projects: { name: string; framework?: string }[] = [];
+  let keys = 0;
+  let failures = options.envFails ?? 0;
+  const providers = {
+    neonKey: () => (options.neon === false ? undefined : "napi_synthetic"),
+    r2Account: () => (options.r2 === false ? undefined : ACCOUNT),
+    neon: {
+      ensureProject: async (_key: string, name: string) => (calls.push(`neon project ${name}`), "proj-1"),
+      defaultBranch: async () => "br-main",
+      ensureBranch: async (_key: string, _project: string, name: string) => (calls.push(`neon branch ${name}`), "br-review"),
+      connectionUri: async (_key: string, _project: string, branch: string, pooled: boolean) => `postgresql://synthetic@${branch}${pooled ? "-pooler" : ""}/neondb`,
+    },
+    r2: {
+      ensureBucket: async (_account: unknown, name: string) => void calls.push(`bucket ${name}`),
+      allowUploads: async () => undefined,
+      createBucketKey: async () => ((keys += 1), calls.push(`key ${keys}`), { id: `key-${keys}`, accessKeyId: `key-${keys}`, secretAccessKey: `secret-${keys}` }),
+      revokeKey: async (_account: unknown, id: string) => void calls.push(`revoke ${id}`),
+    },
+  } as unknown as ProductResourcesDeps["providers"];
+  const vercel = {
+    ensureProject: async (_token: string, _team: string | undefined, name: string, framework?: string) => void projects.push({ name, ...(framework ? { framework } : {}) }),
+    setEnv: async (_token: string, _team: string | undefined, _name: string, variables: EnvVariable[]) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("vercel down");
+      }
+      env.push(variables);
+    },
+  };
+  const accounts = { token: () => "vercel-token", get: () => ({ detail: "team_1" }) } as unknown as ProductResourcesDeps["accounts"];
+  const resources = new ProductResources({ db: openMigratedDatabase(":memory:", workMigrations), providers, vercel, accounts });
+  return { resources, calls, env, projects };
+}
+
+const value = (variables: EnvVariable[], key: string, target: string) => variables.find((variable) => variable.key === key && variable.target === target)?.value;
+
+describe("a product's own resources", () => {
+  it("gives production and review their own branch and folder, and the Vercel project its variables before deploying", async () => {
+    const { resources, env, projects, calls } = setup();
+    await resources.provision("estudio-sur", { database: true, files: true }, "nextjs", NOW);
+    expect(projects).toEqual([{ name: "estudio-sur", framework: "nextjs" }]);
+    const variables = env[0]!;
+    expect(value(variables, "DATABASE_URL", "production")).toBe("postgresql://synthetic@br-main-pooler/neondb");
+    expect(value(variables, "DATABASE_URL", "preview")).toBe("postgresql://synthetic@br-review-pooler/neondb");
+    expect(value(variables, "DATABASE_URL_UNPOOLED", "preview")).toBe("postgresql://synthetic@br-review/neondb");
+    expect(value(variables, "S3_BUCKET", "production")).toBe("estudio-sur");
+    expect(value(variables, "S3_ENDPOINT", "preview")).toBe(`https://${ACCOUNT.accountId}.r2.cloudflarestorage.com`);
+    expect(value(variables, "S3_SECRET_ACCESS_KEY", "production")).toBe("secret-1");
+    expect([value(variables, "S3_PREFIX", "production"), value(variables, "S3_PREFIX", "preview")]).toEqual(["produccion", "revision"]);
+    expect(value(variables, "APP_SECRET", "production")).toMatch(/^[0-9a-f]{64}$/);
+    expect(value(variables, "APP_SECRET", "preview")).not.toBe(value(variables, "APP_SECRET", "production"));
+    expect(calls).toEqual(["neon project estudio-sur", "neon branch revision", "bucket estudio-sur", "key 1"]);
+    expect(resources.held("estudio-sur")).toEqual({ neonProject: "proj-1", bucket: "estudio-sur", bucketKey: "key-1", filesReady: true, secretReady: true });
+  });
+
+  it("creates nothing twice and never changes a secret the product already runs with", async () => {
+    const { resources, env, calls } = setup();
+    await resources.provision("estudio-sur", { database: true, files: true }, undefined, NOW);
+    await resources.provision("estudio-sur", { database: true, files: true }, undefined, NOW);
+    expect(calls.filter((call) => call.startsWith("key") || call.startsWith("neon project"))).toEqual(["neon project estudio-sur", "key 1"]);
+    expect(env[1]!.map((variable) => variable.key).filter((key, index, keys) => keys.indexOf(key) === index)).toEqual(["DATABASE_URL", "DATABASE_URL_UNPOOLED"]);
+  });
+
+  it("replaces a bucket key whose secret never reached Vercel", async () => {
+    const { resources, env, calls } = setup({ envFails: 1 });
+    await expect(resources.provision("estudio-sur", { database: false, files: true }, undefined, NOW)).rejects.toThrow("vercel down");
+    await resources.provision("estudio-sur", { database: false, files: true }, undefined, NOW);
+    expect(calls).toEqual(["bucket estudio-sur", "key 1", "bucket estudio-sur", "revoke key-1", "key 2"]);
+    expect(value(env[0]!, "S3_ACCESS_KEY_ID", "production")).toBe("key-2");
+    expect(value(env[0]!, "APP_SECRET", "production")).toBeDefined();
+  });
+
+  it("does nothing for a product that asks for nothing and says which account is missing", async () => {
+    const quiet = setup();
+    await quiet.resources.provision("estudio-sur", { database: false, files: false }, undefined, NOW);
+    expect(quiet.projects).toEqual([]);
+    await expect(setup({ neon: false }).resources.provision("a", { database: true, files: false }, undefined, NOW)).rejects.toThrow(ResourceError);
+    await expect(setup({ r2: false }).resources.provision("a", { database: false, files: true }, undefined, NOW)).rejects.toThrow(/Cloudflare R2/);
+  });
+});
+
+describe("what a product's repository asks for", () => {
+  it("reads the resources and the framework, and refuses a file it cannot read", () => {
+    const work = mkdtempSync(join(tmpdir(), "product-needs-"));
+    expect(readNeeds(work)).toEqual({ database: false, files: false });
+    expect(frameworkOf(work)).toBeUndefined();
+    writeFileSync(join(work, "ovante.json"), JSON.stringify({ resources: ["database"] }));
+    writeFileSync(join(work, "package.json"), JSON.stringify({ dependencies: { next: "16.4.5", payload: "3.0.0" } }));
+    expect(readNeeds(work)).toEqual({ database: true, files: false });
+    expect(frameworkOf(work)).toBe("nextjs");
+    writeFileSync(join(work, "ovante.json"), JSON.stringify({ resources: ["cache"] }));
+    expect(() => readNeeds(work)).toThrow(ResourceError);
+  });
+});

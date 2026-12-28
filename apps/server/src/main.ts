@@ -48,6 +48,7 @@ import { ProjectShipper } from "./projects/project-shipper.js";
 import { RepoProjects } from "./projects/repo-projects.js";
 import { createConnections } from "./integrations/connections.js";
 import { createProductProviders } from "./integrations/product-providers.js";
+import { ProductResources } from "./projects/product-resources.js";
 import { shareToken } from "./integrations/shared-token.js";
 import { VercelError } from "./integrations/vercel/vercel-client.js";
 import { registerTransferRoutes } from "./transfers/transfer-routes.js";
@@ -321,7 +322,7 @@ const tasks =
         { defaultBudgetUsd: config.tasks.defaultBudgetUsd, maxAttachmentBytes: config.tasks.maxAttachmentBytes },
         config.tasks.publish ? new PublicationSpool(config.tasks.publish.dir, config.tasks.publish.signingKey) : undefined,
         connections.github && connections.accounts
-          ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, ...(repoProjects ? { projects: repoProjects } : {}) })
+          ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, resources: new ProductResources({ db: workDb, providers: productProviders, vercel: connections.vercel, accounts: connections.accounts }), ...(repoProjects ? { projects: repoProjects } : {}) })
           : undefined,
         designReviews,
       )

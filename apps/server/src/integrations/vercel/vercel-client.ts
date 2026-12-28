@@ -41,6 +41,15 @@ export interface DeployOptions {
   host?: string;
 }
 
+/** A value a project's builds and functions read, in production or in its review deployments. */
+export interface EnvVariable {
+  key: string;
+  value: string;
+  target: "production" | "preview";
+}
+
+const EnvAnswer = z.object({ failed: z.array(z.unknown()).optional() });
+
 export interface DeployResult {
   id: string;
   url: string;
@@ -134,6 +143,23 @@ export class VercelClient {
       if (Date.now() - started > DEPLOY_TIMEOUT_MS) throw new VercelBuildError(inspectorUrl, "timeout");
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
+  }
+
+  /** Makes the project when it is missing, so it can hold variables before its first deployment. */
+  async ensureProject(token: string, teamId: string | undefined, name: string, framework?: string): Promise<void> {
+    const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+    await this.api(token, "POST", `/v11/projects${scope}`, { name, ...(framework ? { framework } : {}) }).catch((error: unknown) => {
+      if (!(error instanceof VercelError) || error.reason !== "conflict") throw error;
+    });
+  }
+
+  /** Sets the project's variables, encrypted, replacing the ones that already exist for the same target. */
+  async setEnv(token: string, teamId: string | undefined, name: string, variables: readonly EnvVariable[]): Promise<void> {
+    if (variables.length === 0) return;
+    const scope = teamId ? `&teamId=${encodeURIComponent(teamId)}` : "";
+    const body = variables.map(({ key, value, target }) => ({ key, value, type: "encrypted", target: [target] }));
+    const answer = EnvAnswer.parse(await this.api(token, "POST", `/v10/projects/${encodeURIComponent(name)}/env?upsert=true${scope}`, body));
+    if (answer.failed?.length) throw new VercelError("rejected");
   }
 
   /**

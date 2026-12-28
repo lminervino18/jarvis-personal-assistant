@@ -30,7 +30,7 @@ function fakeProviders(answers: Record<string, () => Response> = {}) {
     if (url === `${NEON}/auth`) return json({ account_id: "org-ovante-1", auth_method: "api_key_org" });
     if (url === `${NEON}/projects` && method === "POST") return json({ project: { id: "proj-1", name: "estudio-sur" }, branch: { id: "br-main", name: "main" }, roles: [{ name: "neondb_owner" }], databases: [{ name: "neondb" }] }, 201);
     if (url.startsWith(`${NEON}/projects?search=`)) return json({ projects: [{ id: "proj-9", name: "estudio-sur-viejo" }, { id: "proj-1", name: "estudio-sur" }] });
-    if (url === `${NEON}/projects/proj-1/branches` && method === "GET") return json({ branches: [{ id: "br-main", name: "main" }] });
+    if (url === `${NEON}/projects/proj-1/branches` && method === "GET") return json({ branches: [{ id: "br-main", name: "main", default: true }] });
     if (url === `${NEON}/projects/proj-1/branches` && method === "POST") return json({ branch: { id: "br-review", name: "revision" } }, 201);
     if (url.startsWith(`${NEON}/projects/proj-1/connection_uri`)) return json({ uri: "postgresql://neondb_owner:synthetic@ep-pooler.example/neondb" });
     if (url === `${CLOUDFLARE}/tokens/verify`) return json({ result: { status: "active" } });
@@ -91,16 +91,15 @@ describe("the studio's Neon and R2 accounts", () => {
 });
 
 describe("a product's database and bucket", () => {
-  it("makes a Neon project in São Paulo, finds it by its exact name and gives each branch its address", async () => {
-    const { providers, calls } = setup();
-    const project = await providers.neon.createProject(NEON_KEY, "estudio-sur");
-    expect(project).toEqual({ id: "proj-1", branch: "br-main", role: "neondb_owner", database: "neondb" });
-    expect(calls[0]?.body).toEqual({ project: { name: "estudio-sur", region_id: "aws-sa-east-1", pg_version: 17 } });
-    expect(await providers.neon.findProject(NEON_KEY, "estudio-sur")).toBe("proj-1");
+  it("finds a product's Neon project by its exact name, makes it in São Paulo when missing and gives each branch its address", async () => {
+    const { providers, calls, json } = setup({ [`GET ${NEON}/projects?search=nuevo&limit=100`]: () => json({ projects: [] }) });
+    expect(await providers.neon.ensureProject(NEON_KEY, "estudio-sur")).toBe("proj-1");
+    expect(await providers.neon.ensureProject(NEON_KEY, "nuevo")).toBe("proj-1");
+    expect(calls.at(-1)?.body).toEqual({ project: { name: "nuevo", region_id: "aws-sa-east-1", pg_version: 17 } });
+    expect(await providers.neon.defaultBranch(NEON_KEY, "proj-1")).toBe("br-main");
     expect(await providers.neon.ensureBranch(NEON_KEY, "proj-1", "main")).toBe("br-main");
     expect(await providers.neon.ensureBranch(NEON_KEY, "proj-1", "revision")).toBe("br-review");
-    const uri = await providers.neon.connectionUri(NEON_KEY, { project: "proj-1", branch: "br-review", role: project.role, database: project.database }, true);
-    expect(uri).toContain("postgresql://");
+    expect(await providers.neon.connectionUri(NEON_KEY, "proj-1", "br-review", true)).toContain("postgresql://");
     expect(calls.at(-1)?.url).toContain("branch_id=br-review&role_name=neondb_owner&database_name=neondb&pooled=true");
   });
 

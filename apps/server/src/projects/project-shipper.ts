@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import { VercelBuildError, VercelError, type DeployFile, type DeployOptions, type DeployResult, type HostState, type VercelClient } from "../integrations/vercel/vercel-client.js";
+import { ProviderError } from "../integrations/provider-api.js";
+import { OVANTE_SOURCE } from "../tasks/external-routes.js";
 import type { Task } from "../tasks/task-store.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import { git, GitError, githubRemote, type GitIdentity } from "./git.js";
+import { frameworkOf, readNeeds, ResourceError, type ProductResources } from "./product-resources.js";
 import type { RepoProjects } from "./repo-projects.js";
 
 const MERGE_RETRY_MS = process.env.VITEST ? [0, 0] : [0, 3000, 8000];
@@ -64,6 +67,8 @@ export interface ProjectShipperDeps {
   projectsDomain?: string;
   /** The agents' copies of the owner's repositories, brought up to date after each shipment. */
   projects?: Pick<RepoProjects, "prepare">;
+  /** Gives a product ordered by the studio the database and the bucket its `ovante.json` asks for. */
+  resources?: Pick<ProductResources, "provision">;
 }
 
 /** Where a shipment to an existing repository happens: the clone, the branch of its pull request and the reviewed patch. */
@@ -257,6 +262,7 @@ export class ProjectShipper {
     if (!vercelToken) {
       return { kind: "new", commit, url: repo.html_url, repo: repo.full_name, message: `Creé el repositorio privado ${repo.full_name}. Vercel no está conectado, así que no lo publiqué en la web.` };
     }
+    if (task.source === OVANTE_SOURCE) await this.provision(name, work, onStep);
     onStep("deploy");
     const files = (await git(work, ["ls-files", "-z"]))
       .split("\0")
@@ -274,6 +280,19 @@ export class ProjectShipper {
     }
     const message = production ? `Publiqué la tarea #${task.ref}: repositorio privado ${repo.full_name} y sitio ${site.url}.` : `Dejé una versión de revisión de la tarea #${task.ref} en ${site.url}; el repositorio privado es ${repo.full_name}.`;
     return { kind: "new", commit, url: site.url, repo: repo.full_name, deployment: site.id, message };
+  }
+
+  private async provision(name: string, work: string, onStep: (step: string) => void): Promise<void> {
+    try {
+      const needs = readNeeds(work);
+      if (!needs.database && !needs.files) return;
+      onStep("resources");
+      if (!this.deps.resources) throw new ResourceError("Este servidor no puede darle recursos propios a un producto.");
+      await this.deps.resources.provision(name, needs, frameworkOf(work), new Date());
+    } catch (error) {
+      const reason = error instanceof ResourceError ? error.message : `No pude preparar la base de datos o los archivos de ${name}${error instanceof ProviderError || error instanceof VercelError ? `: ${error.message}` : ""}.`;
+      throw new ShipError("resources", reason);
+    }
   }
 
   /** Puts an earlier production deployment of a new project back at its hosts. */
