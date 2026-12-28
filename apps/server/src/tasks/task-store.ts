@@ -329,6 +329,13 @@ function toColumns(patch: TaskPatch): Record<string, unknown> {
   return columns;
 }
 
+/** The version that was in production before the one that is there now, when the last thing published was a production version. */
+export function previousLive(publications: readonly Publication[]): Publication | undefined {
+  const current = publications.at(-1);
+  if (current?.status !== "published" || current.stage !== "production" || !current.deployment) return undefined;
+  return publications.findLast((publication) => publication.status === "published" && publication.stage === "production" && publication.deployment && publication.deployment !== current.deployment);
+}
+
 /**
  * Persistence for delegated tasks in the work database. State lives here, never in an
  * agent session, so any run can be resumed or redone after a crash.

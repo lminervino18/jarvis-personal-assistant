@@ -112,6 +112,12 @@ export class VercelClient {
     }
   }
 
+  /** Points the project's production hosts at an earlier production deployment, without building it again. */
+  async promote(token: string, teamId: string | undefined, name: string, deployment: string): Promise<void> {
+    const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+    await this.api(token, "POST", `/v10/projects/${encodeURIComponent(name)}/promote/${encodeURIComponent(deployment)}${scope}`);
+  }
+
   /** Whether `url` serves a page to anyone on the Internet, waiting up to three minutes for its DNS and certificate. */
   async answers(url: string): Promise<boolean> {
     for (let attempt = 0; attempt < ANSWER_TRIES; attempt += 1) {

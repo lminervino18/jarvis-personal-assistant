@@ -7,6 +7,7 @@ import type { DesignReviewQueue } from "../design/review-queue.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
 import { OVANTE_SOURCE } from "./external-routes.js";
 import { AUDIT_STALE_MS, auditNote, auditVerdict, shotStem } from "./preview-audit.js";
+import { previousLive } from "./task-store.js";
 import type { Attachment, Publication, PublicationAudit, PublicationStage, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
 import { safeFileName } from "./workspace.js";
@@ -230,6 +231,33 @@ export class TaskService {
     const task = this.store.get(taskId);
     if (!task) return { ok: false, code: "not_found", message: "La tarea no existe." };
     return this.ship(task, "new", now, stage);
+  }
+
+  /**
+   * Puts the version that was in production before the current one back at the product's host,
+   * without building anything. The repository keeps the newer code, so a later change starts from it.
+   */
+  restorePrevious(taskId: string, now: Date): TaskOutcome {
+    const task = this.store.get(taskId);
+    if (!task) return { ok: false, code: "not_found", message: "La tarea no existe." };
+    const previous = task.status === "accepted" ? previousLive(this.store.publications(task.id)) : undefined;
+    if (!this.shipper || task.target?.kind !== "new" || !previous?.deployment) return this.invalid("No hay una versión anterior publicada a la que volver.");
+    const publication = this.store.createPublication(task.id, previous.commitTitle, now, "new", "production");
+    if (!publication) return this.invalid("Ya hay una publicación de proyecto en curso; esperá a que termine.");
+    this.store.addEvent(task.id, "publish_requested", "Pidieron volver a la versión anterior.", false, now);
+    void this.runRestore(task, task.target.name, publication, previous, this.shipper);
+    return this.done(task.id, `Volviendo la tarea #${task.ref} a la versión anterior.`);
+  }
+
+  private async runRestore(task: Task, name: string, publication: Publication, previous: Publication, shipper: ProjectShipper): Promise<void> {
+    this.store.updatePublication(publication.id, { status: "running", step: "deploy" }, new Date());
+    try {
+      await shipper.restore(name, previous.deployment ?? "");
+      const made = { ...(previous.commitSha ? { commitSha: previous.commitSha } : {}), ...(previous.url ? { url: previous.url } : {}), ...(previous.repo ? { repo: previous.repo } : {}), ...(previous.deployment ? { deployment: previous.deployment } : {}) };
+      this.finishPublication(publication, task, { status: "published", kind: "new", step: "done", message: `Volví la tarea #${task.ref} a la versión anterior.`, ...made }, new Date());
+    } catch (error) {
+      this.finishPublication(publication, task, { status: "failed", step: "deploy", message: error instanceof ShipError ? error.message : "No se pudo volver a la versión anterior." }, new Date());
+    }
   }
 
   card(task: Task): TaskCard {

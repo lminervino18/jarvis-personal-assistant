@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import type { ProjectShipper } from "../projects/project-shipper.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import { OVANTE_SOURCE, productState, registerExternalProductRoutes } from "./external-routes.js";
 import { TaskService } from "./task-service.js";
@@ -18,11 +19,11 @@ afterEach(() => {
 
 type Audits = NonNullable<ConstructorParameters<typeof TaskService>[5]>;
 
-async function setup(audits?: Audits) {
+async function setup(audits?: Audits, shipper?: ProjectShipper) {
   const workDir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
   dirs.push(workDir);
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
-  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 }, undefined, undefined, audits);
+  const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 }, undefined, shipper, audits);
   const projects = {
     newProject: async (name: string) => {
       if (name === "tomado") throw new ProjectError("invalid_input", "Ya existe el repositorio");
@@ -128,6 +129,33 @@ describe("products ordered by Ovante", () => {
     const approve = () => app.inject({ method: "POST", url: `/api/external/products/${id}/approve`, headers: auth });
     expect((await approve()).statusCode).toBe(409);
     expect((await order({ ...ORDER, name: "otra", domain: "no es un host" })).statusCode).toBe(400);
+  });
+
+  it("puts the version production had before back at the host, and can undo it", async () => {
+    const restored: string[] = [];
+    const shipper = { restore: async (name: string, deployment: string) => void restored.push(`${name} ${deployment}`) } as unknown as ProjectShipper;
+    const { app, store, auth, order } = await setup(undefined, shipper);
+    const id = (await order(ORDER)).json().id as string;
+    store.update(id, { status: "accepted" }, new Date());
+    const restore = () => app.inject({ method: "POST", url: `/api/external/products/${id}/restore`, headers: auth });
+    const live = (deployment: string, at: string) => {
+      const version = store.createPublication(id, `feat: ${deployment}`, new Date(at), "new", "production");
+      if (!version) throw new Error("no publication");
+      store.updatePublication(version.id, { status: "published", url: "https://sol.example.com", deployment }, new Date(at));
+    };
+    const state = () => productState(store.require(id), store.publications(id));
+    live("dpl_1", "2026-12-28T10:00:00Z");
+    expect(state().restorable).toBeUndefined();
+    expect((await restore()).statusCode).toBe(409);
+    live("dpl_2", "2026-12-28T11:00:00Z");
+    expect(state()).toMatchObject({ status: "done", restorable: true });
+    expect((await app.inject({ method: "POST", url: `/api/external/products/${id}/restore` })).statusCode).toBe(401);
+    expect((await restore()).statusCode).toBe(202);
+    await vi.waitFor(() => expect(store.publication(id)).toMatchObject({ status: "published", stage: "production", deployment: "dpl_1", url: "https://sol.example.com" }));
+    expect(state()).toMatchObject({ status: "done", restorable: true, liveUrl: "https://sol.example.com" });
+    expect((await restore()).statusCode).toBe(202);
+    await vi.waitFor(() => expect(store.publication(id)?.deployment).toBe("dpl_2"));
+    expect(restored).toEqual(["panaderia-prueba dpl_1", "panaderia-prueba dpl_2"]);
   });
 
   function reviewed(store: TaskStore, id: string, at: string) {

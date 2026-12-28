@@ -276,6 +276,15 @@ export class ProjectShipper {
     return { kind: "new", commit, url: site.url, repo: repo.full_name, deployment: site.id, message };
   }
 
+  /** Puts an earlier production deployment of a new project back at its hosts. */
+  async restore(name: string, deployment: string): Promise<void> {
+    const token = this.deps.accounts.token("vercel");
+    if (!token) throw new ShipError("deploy", "Vercel no está conectado.");
+    await this.deps.vercel.promote(token, this.deps.accounts.get("vercel")?.detail ?? undefined, name, deployment).catch(() => {
+      throw new ShipError("deploy", "Vercel no pudo volver a la versión anterior.");
+    });
+  }
+
   private async newRepo(token: string, login: string, name: string, description: string, resume: boolean) {
     if (resume) {
       try {

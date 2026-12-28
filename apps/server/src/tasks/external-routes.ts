@@ -4,6 +4,7 @@ import { z } from "zod";
 import { designLibraryFiles } from "../design/library-files.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import type { TaskService } from "./task-service.js";
+import { previousLive } from "./task-store.js";
 import type { AuditShot, Publication, Task } from "./task-store.js";
 
 /** Tasks the owner's studio (Ovante) ordered: they are followed there, never in JARVIS's chat or Proyectos. */
@@ -39,6 +40,8 @@ export interface ProductState {
   /** The site in production, also while a later change is being built or reviewed. */
   liveUrl?: string;
   repo?: string;
+  /** Production can go back to the version it had before the current one. */
+  restorable?: boolean;
   /** What the browser audit of the version under review still found, or why it could not look. */
   audit?: { problems: string[]; skipped?: string };
   /** The captures the audit took of the version under review, served at `…/shots/<file>`. */
@@ -88,6 +91,7 @@ export function productState(task: Task, publications: readonly Publication[] = 
     ...(summary ? { summary } : {}),
     ...(live?.url ? { liveUrl: live.url } : {}),
     ...(repo ? { repo } : {}),
+    ...(task.status === "accepted" && previousLive(publications) ? { restorable: true } : {}),
   };
   const last = publications.at(-1);
   if (task.status === "accepted" && last) return { ...shipping(last), ...known };
@@ -170,6 +174,14 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const task = owned(request);
     if (!task) return reply.code(404).send({ error: "not_found" });
     const outcome = tasks.shipStage(task.id, "production", new Date());
+    return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
+  });
+
+  app.post("/api/external/products/:id/restore", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    if (!task) return reply.code(404).send({ error: "not_found" });
+    const outcome = tasks.restorePrevious(task.id, new Date());
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 
