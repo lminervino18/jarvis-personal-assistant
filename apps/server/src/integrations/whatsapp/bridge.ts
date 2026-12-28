@@ -8,9 +8,13 @@ import { OWN_CHAT, type WhatsAppOutbox } from "./outbox.js";
 import type { PairingStore } from "./pairing-store.js";
 import { CloseCode, UNLINKED, type CloseDecision, type ReconnectPolicy } from "./reconnect-policy.js";
 
+/** Attachments named like this (WebP) go out as stickers; any other WebP is a photo. */
+export const STICKER_SUFFIX = ".sticker.webp";
+
 /** What the bridge sends: plain text, or a file as a photo, video, audio or document (with a caption where WhatsApp allows one). */
 export type OutgoingContent =
   | { text: string }
+  | { sticker: Buffer }
   | { image: Buffer; caption: string; mimetype: string }
   | { video: Buffer; caption: string; mimetype: string }
   | { audio: Buffer; mimetype: string; ptt: boolean }
@@ -294,6 +298,7 @@ export class WhatsAppBridge {
     const file = this.options.files?.read(message.attachmentId);
     if (!file) throw new Error("attachment missing");
     const { mediaType, name } = file.attachment;
+    if (mediaType === "image/webp" && name.endsWith(STICKER_SUFFIX)) return [{ sticker: file.data }];
     if (mediaType.startsWith("image/")) return [{ image: file.data, caption: text, mimetype: mediaType }];
     if (mediaType.startsWith("video/")) return [{ video: file.data, caption: text, mimetype: mediaType }];
     if (mediaType.startsWith("audio/")) {

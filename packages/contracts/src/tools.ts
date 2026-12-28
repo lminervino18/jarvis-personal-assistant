@@ -711,6 +711,22 @@ export const toolInputs = {
     /** What to do with the image once it is ready, complete with ids: JARVIS carries on with it by itself. */
     then: z.string().trim().min(3).max(1000).optional(),
   },
+  sticker_make: {
+    attachmentIds: z.array(z.uuid()).max(4).optional().describe("Imágenes del chat (fotos del dueño, de WhatsApp con whatsapp_get_file, generadas o el PNG de png_edit), hasta 4. Sin imágenes, el sticker es solo texto"),
+    transferIds: z.array(z.uuid()).max(4).optional().describe("O imágenes de Archivos o Creaciones (transfer_list)"),
+    removeBackground: z.boolean().optional().describe("true saca el fondo de cada imagen automáticamente (fondo parejo del borde). Para un recorte difícil hacelo antes con png_edit y pasá ese PNG"),
+    layout: z.enum(["auto", "row", "column", "grid"]).optional().describe("Cómo se juntan varias imágenes: auto (2 en fila, 3 o 4 en grilla), row, column o grid"),
+    text: z.string().trim().min(1).max(60).optional().describe("Texto del sticker, corto: se parte en renglones y se achica solo para entrar"),
+    textPosition: z.enum(["top", "center", "bottom"]).optional().describe("Dónde va el texto (por defecto bottom). Elegilo para que no tape la cara"),
+    textY: Percent.optional().describe("Alto exacto del centro del texto, en % del sticker de arriba a abajo; pisa a textPosition"),
+    textFont: z.enum(["Anton", "Bebas Neue", "Lilita One", "Bungee", "Archivo Black", "Caveat", "Righteous", "Montserrat"]).optional().describe("Letra (Anton por defecto, la clásica de sticker)"),
+    textColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe("Color del texto (blanco por defecto)"),
+    outlineColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe("Color del contorno del texto (negro por defecto)"),
+    background: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe("Fondo liso detrás de todo; sin esto el sticker queda transparente"),
+    final: z.boolean().optional().describe("false (por defecto): borrador, solo lo ves vos. true: guarda el sticker WebP, se lo muestra al dueño y lo manda si hay sendTo"),
+    name: z.string().trim().min(1).max(80).optional().describe("Nombre del archivo, sin extensión"),
+    sendTo: z.object({ to: z.string().trim().min(1).max(120) }).optional().describe("Chat de WhatsApp (id, número o nombre, o «me») que recibe el sticker; solo con final: true y si el dueño dijo a quién"),
+  },
   ai_video_create: {
     /** What happens in the video, in English and in detail: action, camera, light, style and sound. */
     prompt: z.string().trim().min(3).max(2000),
@@ -883,6 +899,7 @@ export const stateChangingTools: ReadonlySet<ToolName> = new Set<ToolName>([
   "pdf_create",
   "pdf_edit",
   "png_edit",
+  "sticker_make",
   "flyer_render",
   "document_render",
   "page_review",

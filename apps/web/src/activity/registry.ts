@@ -136,6 +136,7 @@ export const toolPresentations: Record<ToolName, ToolPresentation> = {
   web_images_save: t("web", "Guardando las imágenes en Archivos…", "Imágenes guardadas"),
   web_video: t("web", "Leyendo el video…", "Video leído"),
   png_edit: t("images", "Trabajando la imagen…", "Imagen trabajada"),
+  sticker_make: t("images", "Armando el sticker…", "Sticker armado"),
   design_guide: t("images", "Leyendo la guía de diseño…", "Guía leída"),
   design_devices: t("images", "Mirando los dispositivos…", "Dispositivos vistos"),
   flyer_render: t("images", "Dibujando la pieza…", "Pieza dibujada"),

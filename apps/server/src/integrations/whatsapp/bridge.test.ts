@@ -799,6 +799,23 @@ describe("conservative configuration", () => {
     ]);
   });
 
+  it("sends a sticker-named WebP as a sticker and any other WebP as a photo", async () => {
+    const files = new Map([
+      ["stk", { attachment: { name: "a.sticker.webp", mediaType: "image/webp" }, data: Buffer.from("webp") }],
+      ["pic", { attachment: { name: "foto.webp", mediaType: "image/webp" }, data: Buffer.from("foto") }],
+    ]);
+    const { db, outbox, bridge, sockets } = setup({ files });
+    db.prepare("INSERT INTO attachments (id, name, media_type, size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)").run("stk", "a.sticker.webp", "image/webp", 4, "x", START.toISOString());
+    db.prepare("INSERT INTO attachments (id, name, media_type, size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)").run("pic", "foto.webp", "image/webp", 4, "x", START.toISOString());
+    bridge.start();
+    sockets[0]?.open();
+    outbox.enqueue({ id: "s1", chatJid: OWN_CHAT, text: "", attachmentId: "stk" }, new Date());
+    await bridge.sendNextConfirmed();
+    outbox.enqueue({ id: "s2", chatJid: OWN_CHAT, text: "Mirá", attachmentId: "pic" }, new Date(Date.now() + 1));
+    await bridge.sendNextConfirmed();
+    expect(sockets[0]?.contents).toEqual([{ sticker: Buffer.from("webp") }, { image: Buffer.from("foto"), caption: "Mirá", mimetype: "image/webp" }]);
+  });
+
   it("sends confirmed messages one at a time, records failures and never retries an interrupted send", async () => {
     const { db, outbox, bridge, sockets, log } = setup();
     bridge.start();

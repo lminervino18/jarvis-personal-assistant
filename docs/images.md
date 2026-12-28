@@ -60,3 +60,14 @@ An own tool, with no third-party background remover, because those cannot tell a
 Steps: `remove_background` (detects the border color; `edges` keeps the same color enclosed in the drawing, `everywhere` removes it too; tolerance and soft edge), `remove_at` (clears the area touching a point), `restore_at`, `restore_rect` and `erase_rect`, `defringe` (eats the halo), `crop`, `trim` and `resize`.
 
 No new dependency: PNG is read and written in `apps/server/src/images/png-codec.ts` (zlib); other formats go through ffmpeg to RGBA first. Pictures are worked at 2048 px on the long side. Code: `images/png-edit.ts`, `tools/png-tools.ts`. Status: *implemented*, *tested with fixtures*; not yet tried with real photos and ffmpeg conversions on the server.
+
+## WhatsApp stickers (`sticker_make`)
+
+Built on the same pieces as `png_edit`. The owner asks in the chat or with an `@jarvis` in WhatsApp; JARVIS composes the sticker with total freedom and sends it as a real sticker.
+
+1. Sources: up to four images (`attachmentIds` or `transferIds`), or none for a text-only sticker. `removeBackground` runs the automatic cut-out (`remove_background` + `trim`); a hard cut is done first with `png_edit`. An invented picture is made first with `image_create`.
+2. Several images are laid out in a row, a column or a grid inside 512 × 512, over transparency or a flat `background`.
+3. Text (optional) is drawn with resvg in one of eight bold fonts, with an outline, wrapped to at most three lines and shrunk to fit. It sits at `textPosition` (top, center, bottom) or an exact `textY`. The draft preview, which only the model sees (red 10 % grid), lets JARVIS check that the text is readable and does not cover a face.
+4. With `final: true` the PNG becomes a WebP through ffmpeg (libwebp, quality lowered until it is under WhatsApp's 100 KB), saved as an attachment, shown in the chat and left in Creaciones. With `sendTo` (a chat, or `me`) it goes to the WhatsApp outbox; the bridge sends a WebP attachment named `*.sticker.webp` as a sticker (any other WebP stays a photo) (`sticker` content, no caption). It may also go to the chat that is being answered with an `@jarvis`, because it does not clash with the text reply.
+
+Code: `images/sticker.ts`, `tools/sticker-tools.ts`. Status: *implemented*, *tested with fixtures*; not yet tried with real photos, ffmpeg's WebP encoder and a real WhatsApp send.
