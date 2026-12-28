@@ -228,10 +228,7 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const task = owned(request);
     const feedback = Feedback.safeParse(request.body);
     if (!task || !feedback.success) return reply.code(task ? 400 : 404).send({ error: task ? "bad_request" : "not_found" });
-    const now = new Date();
-    const last = tasks.publication(task);
-    const retry = task.status === "accepted" && last?.status === "failed";
-    const outcome = retry ? tasks.shipStage(task.id, last.stage ?? "production", now) : tasks.feedback(task.ref, feedback.data.message, now);
+    const outcome = tasks.feedback(task.ref, feedback.data.message, new Date());
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 }

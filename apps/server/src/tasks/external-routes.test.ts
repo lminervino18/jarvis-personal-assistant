@@ -140,6 +140,11 @@ describe("products ordered by Ovante", () => {
     if (!version) throw new Error("no publication");
     store.updatePublication(version.id, { status: "published", url: "https://sol-review.example.com" }, new Date("2026-12-28T10:01:00Z"));
     expect((await republish()).json()).toMatchObject({ error: "not_failed" });
+    store.update(id, { status: "accepted" }, new Date("2026-12-28T10:02:00Z"));
+    store.updatePublication(version.id, { status: "failed", message: "Vercel no pudo publicarlo." }, new Date("2026-12-28T10:03:00Z"));
+    const note = await app.inject({ method: "POST", url: `/api/external/products/${id}/feedback`, headers: auth, payload: { message: "Falta una migración" } });
+    expect(note.statusCode).toBe(202);
+    expect(store.require(id)).toMatchObject({ status: "queued", pendingFeedback: ["Falta una migración"] });
     expect((await app.inject({ method: "POST", url: `/api/external/products/${id}/republish` })).statusCode).toBe(401);
   });
 
