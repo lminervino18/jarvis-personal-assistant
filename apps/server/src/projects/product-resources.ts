@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import type { TokenCipher } from "../crypto/token-cipher.js";
 import { z } from "zod";
 import type { ProductProviders } from "../integrations/product-providers.js";
+import { ProviderError } from "../integrations/provider-api.js";
 import { r2Endpoint } from "../integrations/r2/r2-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import type { EnvVariable, VercelClient } from "../integrations/vercel/vercel-client.js";
@@ -102,6 +103,35 @@ export class ProductResources {
   accessKey(name: string): string | undefined {
     const stored = this.held(name)?.accessKey;
     return stored ? this.deps.cipher.decrypt(stored, context(name)) : undefined;
+  }
+
+  /**
+   * Takes down what `name` holds in the studio's accounts and forgets it: the key of its bucket, the
+   * bucket and its Neon project, which Neon keeps for seven days. A bucket that still has files stays,
+   * with the rest already gone, and says so; asking again finishes it once it is empty.
+   */
+  async release(name: string, now: Date): Promise<void> {
+    const state = this.held(name);
+    if (!state) return;
+    const account = this.deps.providers.r2Account();
+    const key = this.deps.providers.neonKey();
+    if ((state.bucket && !account) || (state.neonProject && !key)) throw new ResourceError("Falta conectar Neon o Cloudflare R2 para dar de baja lo que este producto tiene ahí.");
+    if (state.neonProject && key) {
+      await this.deps.providers.neon.deleteProject(key, state.neonProject);
+      delete state.neonProject;
+      this.save(name, state, now);
+    }
+    if (state.bucket && account) {
+      if (state.bucketKey) await this.deps.providers.r2.revokeKey(account, state.bucketKey);
+      delete state.bucketKey;
+      state.filesReady = false;
+      this.save(name, state, now);
+      await this.deps.providers.r2.deleteBucket(account, state.bucket).catch((error: unknown) => {
+        if (error instanceof ProviderError && error.reason === "conflict") throw new ResourceError(`El bucket ${state.bucket} todavía tiene archivos: vacialo en Cloudflare y volvé a darlo de baja. La base de datos y la clave ya no existen.`);
+        throw error;
+      });
+    }
+    this.deps.db.prepare("DELETE FROM product_resources WHERE name = ?").run(name);
   }
 
   /** What `name` holds in the studio's accounts, when it was ever given something. */

@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TokenCipher } from "../crypto/token-cipher.js";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
+import { ProviderError } from "../integrations/provider-api.js";
 import type { EnvVariable } from "../integrations/vercel/vercel-client.js";
 import { frameworkOf, ProductResources, readNeeds, ResourceError, type ProductResourcesDeps } from "./product-resources.js";
 
 const ACCOUNT = { accountId: "0123456789abcdef0123456789abcdef", token: "cfat_synthetic" };
 const NOW = new Date("2026-12-28T12:00:00.000Z");
 
-function setup(options: { neon?: boolean; r2?: boolean; envFails?: number } = {}) {
+function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucketFull?: boolean } = {}) {
   const calls: string[] = [];
   const env: EnvVariable[][] = [];
   const projects: { name: string; framework?: string }[] = [];
@@ -23,6 +24,7 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number } = {}
     neon: {
       ensureProject: async (_key: string, name: string) => (calls.push(`neon project ${name}`), "proj-1"),
       defaultBranch: async () => "br-main",
+      deleteProject: async (_key: string, project: string) => void calls.push(`delete project ${project}`),
       ensureBranch: async (_key: string, _project: string, name: string) => (calls.push(`neon branch ${name}`), "br-review"),
       connectionUri: async (_key: string, _project: string, branch: string, pooled: boolean) => `postgresql://synthetic@${branch}${pooled ? "-pooler" : ""}/neondb`,
     },
@@ -31,6 +33,10 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number } = {}
       allowUploads: async () => undefined,
       createBucketKey: async () => ((keys += 1), calls.push(`key ${keys}`), { id: `key-${keys}`, accessKeyId: `key-${keys}`, secretAccessKey: `secret-${keys}` }),
       revokeKey: async (_account: unknown, id: string) => void calls.push(`revoke ${id}`),
+      deleteBucket: async (_account: unknown, name: string) => {
+        if (options.bucketFull) throw new ProviderError("r2", "conflict", 409);
+        calls.push(`delete bucket ${name}`);
+      },
     },
   } as unknown as ProductResourcesDeps["providers"];
   const vercel = {
@@ -95,6 +101,26 @@ describe("a product's own resources", () => {
     expect(quiet.projects).toEqual([]);
     await expect(setup({ neon: false }).resources.provision("a", { database: true, files: false }, undefined, NOW)).rejects.toThrow(ResourceError);
     await expect(setup({ r2: false }).resources.provision("a", { database: false, files: true }, undefined, NOW)).rejects.toThrow(/Cloudflare R2/);
+  });
+});
+
+describe("taking a product's resources down", () => {
+  it("deletes its database, its key and its bucket, and forgets the product", async () => {
+    const { resources, calls } = setup();
+    await resources.provision("estudio-sur", { database: true, files: true }, undefined, NOW);
+    calls.length = 0;
+    await resources.release("estudio-sur", NOW);
+    expect(calls).toEqual(["delete project proj-1", "revoke key-1", "delete bucket estudio-sur"]);
+    expect(resources.held("estudio-sur")).toBeUndefined();
+    await expect(resources.release("estudio-sur", NOW)).resolves.toBeUndefined();
+  });
+
+  it("keeps a bucket that still has files on record and says what is left", async () => {
+    const { resources } = setup({ bucketFull: true });
+    await resources.provision("estudio-sur", { database: true, files: true }, undefined, NOW);
+    await expect(resources.release("estudio-sur", NOW)).rejects.toThrow(/todavía tiene archivos/);
+    expect(resources.held("estudio-sur")).toMatchObject({ bucket: "estudio-sur", filesReady: false });
+    expect(resources.held("estudio-sur")?.neonProject).toBeUndefined();
   });
 });
 
