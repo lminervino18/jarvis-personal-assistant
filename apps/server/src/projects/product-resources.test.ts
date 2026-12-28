@@ -1,7 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { TokenCipher } from "../crypto/token-cipher.js";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import type { EnvVariable } from "../integrations/vercel/vercel-client.js";
 import { frameworkOf, ProductResources, readNeeds, ResourceError, type ProductResourcesDeps } from "./product-resources.js";
@@ -42,7 +44,8 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number } = {}
     },
   };
   const accounts = { token: () => "vercel-token", get: () => ({ detail: "team_1" }) } as unknown as ProductResourcesDeps["accounts"];
-  const resources = new ProductResources({ db: openMigratedDatabase(":memory:", workMigrations), providers, vercel, accounts });
+  const cipher = new TokenCipher(randomBytes(32));
+  const resources = new ProductResources({ db: openMigratedDatabase(":memory:", workMigrations), providers, vercel, accounts, cipher });
   return { resources, calls, env, projects };
 }
 
@@ -64,7 +67,9 @@ describe("a product's own resources", () => {
     expect(value(variables, "APP_SECRET", "production")).toMatch(/^[0-9a-f]{64}$/);
     expect(value(variables, "APP_SECRET", "preview")).not.toBe(value(variables, "APP_SECRET", "production"));
     expect(calls).toEqual(["neon project estudio-sur", "neon branch revision", "bucket estudio-sur", "key 1"]);
-    expect(resources.held("estudio-sur")).toEqual({ neonProject: "proj-1", bucket: "estudio-sur", bucketKey: "key-1", filesReady: true, secretReady: true });
+    expect(resources.held("estudio-sur")).toMatchObject({ neonProject: "proj-1", bucket: "estudio-sur", bucketKey: "key-1", filesReady: true });
+    expect(resources.accessKey("estudio-sur")).toBe(value(variables, "OVANTE_KEY", "preview"));
+    expect(resources.held("estudio-sur")?.accessKey).not.toContain(value(variables, "OVANTE_KEY", "production"));
   });
 
   it("creates nothing twice and never changes a secret the product already runs with", async () => {

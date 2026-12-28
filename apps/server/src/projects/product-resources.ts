@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
+import type { TokenCipher } from "../crypto/token-cipher.js";
 import { z } from "zod";
 import type { ProductProviders } from "../integrations/product-providers.js";
 import { r2Endpoint } from "../integrations/r2/r2-client.js";
@@ -20,7 +21,8 @@ const State = z.object({
   bucket: z.string().optional(),
   bucketKey: z.string().optional(),
   filesReady: z.boolean().default(false),
-  secretReady: z.boolean().default(false),
+  /** The key the studio calls the product's own routes with, encrypted. */
+  accessKey: z.string().optional(),
 });
 type State = z.infer<typeof State>;
 
@@ -28,6 +30,8 @@ export interface ProductNeeds {
   database: boolean;
   files: boolean;
 }
+
+const context = (name: string) => `product-resources:${name}`;
 
 /** A product asked for a resource the studio's accounts cannot give; the message is safe to show. */
 export class ResourceError extends Error {}
@@ -61,13 +65,15 @@ export interface ProductResourcesDeps {
   providers: Pick<ProductProviders, "neon" | "r2" | "neonKey" | "r2Account">;
   vercel: Pick<VercelClient, "ensureProject" | "setEnv">;
   accounts: Pick<ServiceAccountStore, "token" | "get">;
+  cipher: Pick<TokenCipher, "encrypt" | "decrypt">;
 }
 
 /**
  * Gives a product the resources of its own that its `ovante.json` asks for, in the studio's accounts: a
  * Neon project with a branch for production and one for review, and an R2 bucket with a key that opens
  * only that bucket. Their addresses and keys go straight to the product's Vercel project as variables,
- * before its first deployment; nothing else keeps them and the agents never see them. Running it again
+ * before its first deployment, with a secret to sign sessions (`APP_SECRET`) and the key its own routes
+ * accept from the studio (`OVANTE_KEY`, the only one kept here, encrypted). The agents never see them. Running it again
  * creates nothing twice. `product_resources` records what each product holds, so it can be taken down.
  */
 export class ProductResources {
@@ -82,10 +88,20 @@ export class ProductResources {
     const variables: EnvVariable[] = [];
     if (needs.database) variables.push(...(await this.database(name, state, now)));
     if (needs.files) variables.push(...(await this.files(name, state, now)));
-    if (!state.secretReady) variables.push(...TARGETS.map((target) => ({ key: "APP_SECRET", value: randomBytes(32).toString("hex"), target })));
+    const accessKey = state.accessKey ? undefined : randomBytes(32).toString("hex");
+    if (accessKey) {
+      variables.push(...TARGETS.map((target) => ({ key: "APP_SECRET", value: randomBytes(32).toString("hex"), target })));
+      variables.push(...TARGETS.map((target) => ({ key: "OVANTE_KEY", value: accessKey, target })));
+    }
     await this.deps.vercel.ensureProject(token, team, name, framework);
     await this.deps.vercel.setEnv(token, team, name, variables);
-    this.save(name, { ...state, secretReady: true, filesReady: state.filesReady || needs.files }, now);
+    this.save(name, { ...state, filesReady: state.filesReady || needs.files, ...(accessKey ? { accessKey: this.deps.cipher.encrypt(accessKey, context(name)) } : {}) }, now);
+  }
+
+  /** The key the product's own routes accept from the studio, when it was given one. */
+  accessKey(name: string): string | undefined {
+    const stored = this.held(name)?.accessKey;
+    return stored ? this.deps.cipher.decrypt(stored, context(name)) : undefined;
   }
 
   /** What `name` holds in the studio's accounts, when it was ever given something. */
