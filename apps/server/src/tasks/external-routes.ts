@@ -73,13 +73,19 @@ function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "p
   return { status: "review", stage: "Lista para revisar", progress: 0.9, ...url, ...(found.problems.length > 0 || found.skipped ? { audit: found } : {}), ...shots };
 }
 
+/** What the product is: the goal the planner set, since the executor's report only tells its last round. */
+function described(task: Task): string | undefined {
+  return (task.spec?.goal ?? task.report?.summary)?.slice(0, 2000);
+}
+
 /** What Ovante shows of a product, from the stored state of its task and of its publications (oldest first). */
 export function productState(task: Task, publications: readonly Publication[] = []): ProductState {
   const step = working(task);
   const live = publications.findLast((publication) => publication.status === "published" && publication.stage !== "preview");
   const repo = publications.findLast((publication) => publication.repo)?.repo;
+  const summary = described(task);
   const known = {
-    ...(task.report?.summary ? { summary: task.report.summary.slice(0, 2000) } : {}),
+    ...(summary ? { summary } : {}),
     ...(live?.url ? { liveUrl: live.url } : {}),
     ...(repo ? { repo } : {}),
   };

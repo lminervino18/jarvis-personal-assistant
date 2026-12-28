@@ -80,6 +80,17 @@ describe("products ordered by Ovante", () => {
     expect(store.require(id)).toMatchObject({ status: "queued", pendingFeedback: ["De 7 a 20"] });
   });
 
+  it("describes the product with the plan's goal, not with the last round's report", async () => {
+    const { store, order } = await setup();
+    const id = (await order(ORDER)).json().id as string;
+    const report = { status: "done" as const, summary: "Saqué una etiqueta del formulario", changes: [], commandsRun: [], deliverables: [], criteria: [], questions: [], approvalsNeeded: [] };
+    store.update(id, { status: "running", phase: "review", report }, new Date());
+    expect(productState(store.require(id)).summary).toBe("Saqué una etiqueta del formulario");
+    const spec = { goal: "Landing de una panadería con formulario de consultas", deliverables: [], acceptanceCriteria: [{ id: "c1", text: "Compila", verification: "npm run build" }], assumptions: [], blockingQuestions: [], externalEffects: [] };
+    store.update(id, { spec }, new Date());
+    expect(productState(store.require(id)).summary).toBe("Landing de una panadería con formulario de consultas");
+  });
+
   it("reports each step as a share of the way and the site when it is published", async () => {
     const { store, order } = await setup();
     const id = (await order(ORDER)).json().id as string;
