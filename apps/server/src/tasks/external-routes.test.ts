@@ -4,7 +4,7 @@ import { join } from "node:path";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
-import type { ProjectShipper } from "../projects/project-shipper.js";
+import { ShipError, type ProjectShipper } from "../projects/project-shipper.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import { OVANTE_SOURCE, productState, registerExternalProductRoutes } from "./external-routes.js";
 import { TaskService } from "./task-service.js";
@@ -156,6 +156,30 @@ describe("products ordered by Ovante", () => {
     expect((await restore()).statusCode).toBe(202);
     await vi.waitFor(() => expect(store.publication(id)?.deployment).toBe("dpl_2"));
     expect(restored).toEqual(["panaderia-prueba dpl_1", "panaderia-prueba dpl_2"]);
+  });
+
+  it("adds the customer's own domain to a published product and answers the DNS it needs", async () => {
+    const asked: string[] = [];
+    const shipper = {
+      ownDomain: async (name: string, host: string) => {
+        asked.push(`${name} ${host}`);
+        if (host === "tomado.example") throw new ShipError("domain", "tomado.example ya está en uso por otro proyecto de Vercel.");
+        return [{ host, ready: false, records: [{ type: "A", host, value: "216.198.79.1" }] }];
+      },
+    } as unknown as ProjectShipper;
+    const { app, store, auth, order } = await setup(undefined, shipper);
+    const id = (await order(ORDER)).json().id as string;
+    const domain = (name: unknown, headers: Record<string, string> = auth) => app.inject({ method: "POST", url: `/api/external/products/${id}/domain`, headers, payload: { domain: name } });
+    expect((await domain("sol.example", {})).statusCode).toBe(401);
+    expect((await domain("no es un dominio")).statusCode).toBe(400);
+    expect((await domain("sol.example")).statusCode).toBe(409);
+    store.update(id, { status: "accepted" }, new Date());
+    const live = store.createPublication(id, "feat: add the landing", new Date(), "new", "production");
+    if (!live) throw new Error("no publication");
+    store.updatePublication(live.id, { status: "published", url: "https://sol.ovante.example", deployment: "dpl_1" }, new Date());
+    expect((await domain("sol.example")).json()).toEqual({ hosts: [{ host: "sol.example", ready: false, records: [{ type: "A", host: "sol.example", value: "216.198.79.1" }] }] });
+    expect((await domain("tomado.example")).json()).toMatchObject({ message: "tomado.example ya está en uso por otro proyecto de Vercel." });
+    expect(asked).toEqual(["panaderia-prueba sol.example", "panaderia-prueba tomado.example"]);
   });
 
   function reviewed(store: TaskStore, id: string, at: string) {

@@ -22,6 +22,7 @@ const Order = z.object({
 });
 const Upload = z.object({ name: z.string().min(1).max(200) });
 const Feedback = z.object({ message: z.string().trim().min(1).max(4000) });
+const OwnDomain = z.object({ domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,5}[a-z]{2,24}$/) });
 const IdParams = z.object({ id: z.uuid() });
 const ShotParams = IdParams.extend({ file: z.string().regex(/^[a-z0-9-]{1,60}\.png$/) });
 /** A customer's photos, logos and manuals travel whole: more than a task's ordinary attachment. */
@@ -183,6 +184,15 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     if (!task) return reply.code(404).send({ error: "not_found" });
     const outcome = tasks.restorePrevious(task.id, new Date());
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
+  });
+
+  app.post("/api/external/products/:id/domain", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    const asked = OwnDomain.safeParse(request.body);
+    if (!task || !asked.success) return reply.code(task ? 400 : 404).send({ error: task ? "bad_request" : "not_found" });
+    const hosts = await tasks.ownDomain(task.id, asked.data.domain);
+    return typeof hosts === "string" ? reply.code(409).send({ error: "invalid_state", message: hosts }) : { hosts };
   });
 
   app.post("/api/external/products/:id/feedback", limit, async (request, reply) => {

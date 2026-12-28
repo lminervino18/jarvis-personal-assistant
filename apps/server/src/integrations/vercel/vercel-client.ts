@@ -47,6 +47,29 @@ export interface DeployResult {
   inspectorUrl?: string;
 }
 
+/** A DNS record the owner of a domain has to create for it to reach a project. */
+export interface DnsRecord {
+  type: "A" | "CNAME" | "TXT";
+  host: string;
+  value: string;
+}
+
+/** How a host added to a project stands: the records it needs and whether it already reaches Vercel. */
+export interface HostState {
+  host: string;
+  ready: boolean;
+  records: DnsRecord[];
+}
+
+const ProjectDomain = z.object({ verified: z.boolean(), verification: z.array(z.object({ type: z.string(), domain: z.string(), value: z.string() })).optional() });
+const Ranked = z.array(z.object({ rank: z.number(), value: z.union([z.string(), z.array(z.string())]) })).optional();
+const DomainConfig = z.object({ configuredBy: z.string().nullish(), recommendedIPv4: Ranked, recommendedCNAME: Ranked });
+
+function preferred(ranked: z.infer<typeof Ranked>): string | undefined {
+  const value = ranked?.toSorted((left, right) => left.rank - right.rank)[0]?.value;
+  return (Array.isArray(value) ? value[0] : value)?.replace(/\.$/, "");
+}
+
 const POLL_MS = process.env.VITEST ? 0 : 5_000;
 const DEPLOY_TIMEOUT_MS = 12 * 60_000;
 const ANSWER_TRIES = process.env.VITEST ? 2 : 36;
@@ -110,6 +133,27 @@ export class VercelClient {
       if (Date.now() - started > DEPLOY_TIMEOUT_MS) throw new VercelBuildError(inspectorUrl, "timeout");
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
+  }
+
+  /**
+   * Adds a host its owner registered elsewhere to the project and says which DNS records it needs: an A
+   * record, or a CNAME for a `www`, plus a TXT when another Vercel account already uses the domain.
+   * `redirect` makes the host send its visitors to another host of the project. Asking again only reads.
+   */
+  async addHost(token: string, teamId: string | undefined, name: string, host: string, redirect?: string): Promise<HostState> {
+    const scope = teamId ? `teamId=${encodeURIComponent(teamId)}` : "";
+    const project = `/projects/${encodeURIComponent(name)}/domains`;
+    const added = await this.api(token, "POST", `/v10${project}?${scope}`, { name: host, ...(redirect ? { redirect, redirectStatusCode: 308 } : {}) }).catch((error: unknown) => {
+      if (!(error instanceof VercelError) || error.reason !== "conflict") throw error;
+      return this.api(token, "GET", `/v9${project}/${encodeURIComponent(host)}?${scope}`).catch(() => {
+        throw new VercelError("conflict", 409);
+      });
+    });
+    const domain = ProjectDomain.parse(added);
+    const config = DomainConfig.parse(await this.api(token, "GET", `/v6/domains/${encodeURIComponent(host)}/config?projectIdOrName=${encodeURIComponent(name)}&${scope}`));
+    const target = host.startsWith("www.") ? { type: "CNAME" as const, value: preferred(config.recommendedCNAME) ?? "cname.vercel-dns.com" } : { type: "A" as const, value: preferred(config.recommendedIPv4) ?? "76.76.21.21" };
+    const proofs = (domain.verification ?? []).filter((proof) => proof.type === "TXT").map((proof) => ({ type: "TXT" as const, host: proof.domain, value: proof.value }));
+    return { host, ready: domain.verified && Boolean(config.configuredBy), records: [{ ...target, host }, ...proofs] };
   }
 
   /** Points the project's production hosts at an earlier production deployment, without building it again. */

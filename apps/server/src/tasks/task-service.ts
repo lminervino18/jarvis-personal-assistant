@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
 import type { DesignReviewQueue } from "../design/review-queue.js";
+import type { HostState } from "../integrations/vercel/vercel-client.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
 import { OVANTE_SOURCE } from "./external-routes.js";
 import { AUDIT_STALE_MS, auditNote, auditVerdict, shotStem } from "./preview-audit.js";
@@ -257,6 +258,21 @@ export class TaskService {
       this.finishPublication(publication, task, { status: "published", kind: "new", step: "done", message: `Volví la tarea #${task.ref} a la versión anterior.`, ...made }, new Date());
     } catch (error) {
       this.finishPublication(publication, task, { status: "failed", step: "deploy", message: error instanceof ShipError ? error.message : "No se pudo volver a la versión anterior." }, new Date());
+    }
+  }
+
+  /**
+   * Adds a domain the customer owns to a product that is already in production, or reads how it stands,
+   * and answers the DNS records its owner still has to create. The product keeps its first host.
+   */
+  async ownDomain(taskId: string, host: string): Promise<HostState[] | string> {
+    const task = this.store.get(taskId);
+    const live = task && this.store.publications(task.id).some((publication) => publication.status === "published" && publication.stage === "production");
+    if (!this.shipper || task?.target?.kind !== "new" || !live) return "Un dominio propio se suma a un producto ya publicado.";
+    try {
+      return await this.shipper.ownDomain(task.target.name, host);
+    } catch (error) {
+      return error instanceof ShipError ? error.message : "No se pudo sumar el dominio.";
     }
   }
 

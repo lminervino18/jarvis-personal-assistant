@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitHubError, type GitHubClient } from "../integrations/github/github-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
-import { VercelBuildError, VercelError, type DeployFile, type DeployOptions, type DeployResult, type VercelClient } from "../integrations/vercel/vercel-client.js";
+import { VercelBuildError, VercelError, type DeployFile, type DeployOptions, type DeployResult, type HostState, type VercelClient } from "../integrations/vercel/vercel-client.js";
 import type { Task } from "../tasks/task-store.js";
 import type { WorkLayout } from "../tasks/workspace.js";
 import { git, GitError, githubRemote, type GitIdentity } from "./git.js";
@@ -283,6 +283,23 @@ export class ProjectShipper {
     await this.deps.vercel.promote(token, this.deps.accounts.get("vercel")?.detail ?? undefined, name, deployment).catch(() => {
       throw new ShipError("deploy", "Vercel no pudo volver a la versión anterior.");
     });
+  }
+
+  /**
+   * Adds the domain a customer owns to a published project, with its `www` twin sending to it (or the
+   * bare domain, when the one given is the `www`), and says which DNS records each still needs.
+   */
+  async ownDomain(name: string, host: string): Promise<HostState[]> {
+    const token = this.deps.accounts.token("vercel");
+    if (!token) throw new ShipError("domain", "Vercel no está conectado.");
+    const team = this.deps.accounts.get("vercel")?.detail ?? undefined;
+    const twin = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+    try {
+      return [await this.deps.vercel.addHost(token, team, name, host), await this.deps.vercel.addHost(token, team, name, twin, host)];
+    } catch (error) {
+      const taken = error instanceof VercelError && error.reason === "conflict";
+      throw new ShipError("domain", taken ? `${host} ya está en uso por otro proyecto de Vercel.` : `Vercel no pudo sumar ${host} al proyecto.`);
+    }
   }
 
   private async newRepo(token: string, login: string, name: string, description: string, resume: boolean) {

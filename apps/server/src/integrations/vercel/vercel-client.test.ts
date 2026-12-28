@@ -36,6 +36,36 @@ describe("VercelClient", () => {
     expect(calls.map(({ call }) => call)).toContain("GET /v9/projects/landing-sol/domains/sol.example.test");
   });
 
+  it("puts an earlier production deployment back at the project's hosts", async () => {
+    const { client, calls } = vercel();
+    await client.promote("token", "team_1", "landing-sol", "dpl_0");
+    expect(calls.map(({ call }) => call)).toEqual(["POST /v10/projects/landing-sol/promote/dpl_0"]);
+  });
+
+  it("adds a customer's own domain and says which DNS records it still needs", async () => {
+    const waiting = vercel({
+      "POST /v10/projects/landing-sol/domains": { body: { verified: false, verification: [{ type: "TXT", domain: "_vercel.sol.example", value: "vc-domain-verify=abc" }] } },
+      "GET /v6/domains/sol.example/config": { body: { configuredBy: null, recommendedIPv4: [{ rank: 2, value: ["76.76.21.21"] }, { rank: 1, value: ["216.198.79.1"] }] } },
+    });
+    expect(await waiting.client.addHost("token", "team_1", "landing-sol", "sol.example")).toEqual({
+      host: "sol.example",
+      ready: false,
+      records: [
+        { type: "A", host: "sol.example", value: "216.198.79.1" },
+        { type: "TXT", host: "_vercel.sol.example", value: "vc-domain-verify=abc" },
+      ],
+    });
+    expect(waiting.calls[0]?.body).toEqual({ name: "sol.example" });
+
+    const pointed = vercel({
+      "POST /v10/projects/landing-sol/domains": { status: 409 },
+      "GET /v9/projects/landing-sol/domains/www.sol.example": { body: { verified: true } },
+      "GET /v6/domains/www.sol.example/config": { body: { configuredBy: "CNAME", recommendedCNAME: [{ rank: 1, value: "abc.vercel-dns-017.com." }] } },
+    });
+    expect(await pointed.client.addHost("token", undefined, "landing-sol", "www.sol.example", "sol.example")).toEqual({ host: "www.sol.example", ready: true, records: [{ type: "CNAME", host: "www.sol.example", value: "abc.vercel-dns-017.com" }] });
+    expect(pointed.calls[0]?.body).toEqual({ name: "www.sol.example", redirect: "sol.example", redirectStatusCode: 308 });
+  });
+
   it("refuses a host that another project holds", async () => {
     const { client } = vercel({ "POST /v10/projects/landing-sol/domains": { status: 409 }, "GET /v9/projects/landing-sol/domains": { status: 404 } });
     await expect(client.deploy("token", undefined, "landing-sol", FILES, { production: true, host: "sol.example.test" })).rejects.toEqual(new VercelError("conflict", 409));
