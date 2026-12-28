@@ -5,6 +5,8 @@ const API = "https://console.neon.tech/api/v2";
 /** São Paulo: the region closest to the studio's customers. */
 export const NEON_REGION = "aws-sa-east-1";
 const PG_VERSION = 17;
+const BUSY_TRIES = 20;
+const BUSY_WAIT_MS = process.env.VITEST ? 0 : 3_000;
 
 /** What Neon names the first role and database of a project made without asking for others. */
 const ROLE = "neondb_owner";
@@ -68,7 +70,15 @@ export class NeonClient {
     });
   }
 
-  private api(key: string, method: string, path: string, body?: unknown): Promise<unknown> {
-    return providerCall(this.fetchFn, { provider: "neon", url: `${API}${path}`, token: key, method, ...(body === undefined ? {} : { body }) });
+  /** Neon answers 423 while a project still runs an earlier operation, such as being made: the call waits and asks again. */
+  private async api(key: string, method: string, path: string, body?: unknown): Promise<unknown> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await providerCall(this.fetchFn, { provider: "neon", url: `${API}${path}`, token: key, method, ...(body === undefined ? {} : { body }) });
+      } catch (error) {
+        if (!(error instanceof ProviderError) || error.status !== 423 || attempt >= BUSY_TRIES) throw error;
+        await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
+      }
+    }
   }
 }

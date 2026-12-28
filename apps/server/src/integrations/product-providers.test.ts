@@ -103,6 +103,12 @@ describe("a product's database and bucket", () => {
     expect(calls.at(-1)?.url).toContain("branch_id=br-review&role_name=neondb_owner&database_name=neondb&pooled=true");
   });
 
+  it("waits and asks again while Neon is still busy making the project", async () => {
+    let busy = 2;
+    const { providers, json } = setup({ [`POST ${NEON}/projects/proj-1/branches`]: () => (busy-- > 0 ? json({}, 423) : json({ branch: { id: "br-review", name: "revision" } }, 201)) });
+    expect(await providers.neon.ensureBranch(NEON_KEY, "proj-1", "revision")).toBe("br-review");
+  });
+
   it("makes a key that opens one bucket only, with the S3 secret Cloudflare derives from it", async () => {
     const { providers, calls } = setup();
     await providers.r2.ensureBucket(R2, "estudio-sur");
