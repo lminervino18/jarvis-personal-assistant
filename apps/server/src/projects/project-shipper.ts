@@ -255,7 +255,7 @@ export class ProjectShipper {
     const { name } = target;
     const { work } = place;
     onStep("repository");
-    const repo = await this.step("repository", `No pude crear el repositorio ${name}; puede que ya exista.`, () => this.newRepo(token, identity.name, name, task.title, options.resume === true));
+    const repo = await this.step("repository", `No pude crear el repositorio ${name}; puede que ya exista.`, () => this.newRepo(token, identity.name, name, task.title, options.resume === true, target.owner));
     await git(place.dir, ["init", "--quiet", "--initial-branch=main", "repo"]);
     const commit = await this.commitNew(place, this.remote(repo.full_name), commitTitle, token, identity, onStep, options.resume === true);
     const vercelToken = this.deps.accounts.token("vercel");
@@ -342,15 +342,15 @@ export class ProjectShipper {
     }
   }
 
-  private async newRepo(token: string, login: string, name: string, description: string, resume: boolean) {
+  private async newRepo(token: string, login: string, name: string, description: string, resume: boolean, organization?: string) {
     if (resume) {
       try {
-        return await this.deps.github.repo(token, `${login}/${name}`);
+        return await this.deps.github.repo(token, `${organization ?? login}/${name}`);
       } catch (error) {
         if (!(error instanceof GitHubError) || error.reason !== "not_found") throw error;
       }
     }
-    return this.deps.github.createRepo(token, { name, description, private: true });
+    return this.deps.github.createRepo(token, { name, description, private: true }, organization);
   }
 
   /** The whole reviewed project as a commit on `main`: the first one, or one on top of what the repository already has. */

@@ -103,10 +103,10 @@ function shipper(
       if (options.mergeFails) throw new GitHubError("rejected", 405);
       merged.push(number);
     },
-    createRepo: async (_token: string, input: { name: string }) => {
+    createRepo: async (_token: string, input: { name: string }, organization?: string) => {
       if (options.created?.includes(input.name)) throw new GitHubError("rejected", 422);
       options.created?.push(input.name);
-      return { full_name: `owner/${input.name}`, html_url: `https://github.com/owner/${input.name}` };
+      return { full_name: `${organization ?? "owner"}/${input.name}`, html_url: `https://github.com/${organization ?? "owner"}/${input.name}` };
     },
     repo: async (_token: string, fullName: string) => {
       if (!options.created?.includes(fullName.split("/")[1] ?? "")) throw new GitHubError("not_found", 404);
@@ -254,6 +254,20 @@ describe("ProjectShipper", () => {
     expect(run(fresh, "ls-tree", "--name-only", "main").split("\n").filter(Boolean).sort()).toEqual(["app.js", "index.html"]);
     expect(authorOf(fresh, "main")).toBe("owner <7+owner@users.noreply.github.com>|feat: create mi-app|");
     expect(deployed.map((file) => file.file).sort()).toEqual(["app.js", "index.html"]);
+  });
+
+  it("creates the repository in the organization the target names, and finds it there on a retry", async () => {
+    const { root } = setup();
+    const patch = freshPatch(root);
+    const fresh = join(root, "fresh.git");
+    mkdirSync(fresh);
+    run(fresh, "init", "--quiet", "--bare", "--initial-branch=main");
+    const created: string[] = [];
+    const { shipper: ship } = shipper(patch, () => fresh, { vercel: true, created });
+    const product = task({ kind: "new", name: "estudio-sur", owner: "estudio-org" });
+    expect((await ship.ship(product, "new", "feat: create estudio-sur", () => {})).repo).toBe("estudio-org/estudio-sur");
+    expect((await ship.ship(product, "new", "feat: create estudio-sur", () => {}, undefined, false, { resume: true })).repo).toBe("estudio-org/estudio-sur");
+    expect(created).toEqual(["estudio-sur"]);
   });
 
   it("gives a product the studio ordered what its ovante.json asks for before deploying, and nobody else", async () => {

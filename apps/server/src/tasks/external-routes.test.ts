@@ -27,9 +27,9 @@ async function setup(audits?: Audits, shipper?: ProjectShipper, access?: Constru
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
   const service = new TaskService(store, new WorkLayout(workDir), { defaultBudgetUsd: 5, maxAttachmentBytes: 1024 * 1024 }, undefined, shipper, audits, access);
   const projects = {
-    newProject: async (name: string) => {
+    newProject: async (name: string, owner?: string) => {
       if (name === "tomado") throw new ProjectError("invalid_input", "Ya existe el repositorio");
-      return { kind: "new" as const, name };
+      return { kind: "new" as const, name, ...(owner ? { owner } : {}) };
     },
   } as unknown as RepoProjects;
   const app = Fastify();
@@ -131,6 +131,9 @@ describe("products ordered by Ovante", () => {
     const approve = () => app.inject({ method: "POST", url: `/api/external/products/${id}/approve`, headers: auth });
     expect((await approve()).statusCode).toBe(409);
     expect((await order({ ...ORDER, name: "otra", domain: "no es un host" })).statusCode).toBe(400);
+    const held = (await order({ ...ORDER, ref: "pedido-sintetico-2", name: "en-la-organizacion", owner: "estudio-org" })).json().id as string;
+    expect(store.require(held).target).toEqual({ kind: "new", name: "en-la-organizacion", owner: "estudio-org" });
+    expect((await order({ ...ORDER, ref: "pedido-sintetico-3", name: "otra", owner: "no/vale" })).statusCode).toBe(400);
   });
 
   it("takes a product down once nothing of it is working, and files its task", async () => {

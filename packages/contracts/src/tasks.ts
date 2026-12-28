@@ -51,6 +51,8 @@ export const TaskTarget = z.discriminatedUnion("kind", [
     domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,5}[a-z]{2,24}$/).optional(),
     /** A trial with an invented business: search engines must not list it. */
     demo: z.boolean().optional(),
+    /** The GitHub organization that holds the repository, when it is not the owner's own account. */
+    owner: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/).optional(),
   }),
 ]);
 export type TaskTarget = z.infer<typeof TaskTarget>;

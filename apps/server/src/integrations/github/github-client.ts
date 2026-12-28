@@ -107,8 +107,9 @@ export class GitHubClient {
   }
 
   /** A new repository under the owner's account, without any commit. */
-  async createRepo(token: string, input: { name: string; description: string; private: boolean }): Promise<GitHubRepo> {
-    return Repo.parse(await this.api(token, "POST", "/user/repos", { ...input, auto_init: false }));
+  /** Creates an empty repository in the account of the token, or in `organization` when one is named. */
+  async createRepo(token: string, input: { name: string; description: string; private: boolean }, organization?: string): Promise<GitHubRepo> {
+    return Repo.parse(await this.api(token, "POST", organization ? `/orgs/${organization}/repos` : "/user/repos", { ...input, auto_init: false }));
   }
 
   async createPull(token: string, fullName: string, input: { title: string; body: string; head: string; base: string }): Promise<{ url: string; number: number }> {

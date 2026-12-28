@@ -102,17 +102,20 @@ export class RepoProjects {
     return { project, target: { kind: "github", repo: repo.full_name, base: repo.default_branch } };
   }
 
-  /** A new project's target, refused when the owner already has a repository with that name. */
-  async newProject(name: string): Promise<TaskTarget> {
+  /**
+   * A new project's target, refused when a repository with that name already exists in the owner's
+   * account, or in the organization `owner` names when the repository goes there.
+   */
+  async newProject(name: string, owner?: string): Promise<TaskTarget> {
     const token = this.token();
-    const { login } = await this.deps.github.profile(token);
+    const holder = owner ?? (await this.deps.github.profile(token)).login;
     try {
-      await this.deps.github.repo(token, `${login}/${name}`);
+      await this.deps.github.repo(token, `${holder}/${name}`);
     } catch (error) {
-      if (error instanceof GitHubError && error.reason === "not_found") return { kind: "new", name };
+      if (error instanceof GitHubError && error.reason === "not_found") return { kind: "new", name, ...(owner ? { owner } : {}) };
       throw new ProjectError("upstream_error", "GitHub no respondió; probá de nuevo en un rato.");
     }
-    throw new ProjectError("invalid_input", `Ya existe el repositorio ${login}/${name}: elegí otro nombre o pasalo como repo para trabajar sobre él.`);
+    throw new ProjectError("invalid_input", `Ya existe el repositorio ${holder}/${name}: elegí otro nombre o pasalo como repo para trabajar sobre él.`);
   }
 
   private token(): string {

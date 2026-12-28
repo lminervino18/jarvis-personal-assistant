@@ -18,6 +18,7 @@ const Order = z.object({
   name: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/),
   domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,5}[a-z]{2,24}$/).optional(),
   demo: z.boolean().optional(),
+  owner: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/).optional(),
   request: z.string().trim().min(20).max(120_000),
   attachmentIds: z.array(z.uuid()).max(60).default([]),
 });
@@ -142,9 +143,9 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const order = Order.safeParse(request.body);
     if (!order.success) return reply.code(400).send({ error: "bad_request" });
     if (tasks.list("active", 200).filter((task) => task.source === OVANTE_SOURCE).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const { ref, name, domain, demo, attachmentIds, ...fields } = order.data;
+    const { ref, name, domain, demo, owner, attachmentIds, ...fields } = order.data;
     try {
-      const target = { ...(await projects.newProject(name)), ...(domain ? { domain } : {}), ...(demo ? { demo } : {}) };
+      const target = { ...(await projects.newProject(name, owner)), ...(domain ? { domain } : {}), ...(demo ? { demo } : {}) };
       const now = new Date();
       const library = designLibraryFiles().flatMap((file) => tasks.saveAttachment({ name: file.name, mediaType: file.name.endsWith(".json") ? "application/json" : "text/markdown", data: file.data }, now)?.id ?? []);
       const outcome = tasks.create({ ...fields, attachmentIds: [...attachmentIds, ...library], target, kind: "internal", source: OVANTE_SOURCE, externalRef: ref }, now);

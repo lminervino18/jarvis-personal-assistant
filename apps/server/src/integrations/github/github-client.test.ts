@@ -43,6 +43,18 @@ describe("GitHubClient.requiresPullRequest", () => {
   });
 });
 
+describe("GitHubClient.createRepo", () => {
+  it("creates the repository in the token's account, or in the organization it is given", async () => {
+    const repo = (owner: string) => ({ full_name: `${owner}/app`, html_url: `https://github.com/${owner}/app`, default_branch: "main", private: true, owner: { login: owner }, name: "app" });
+    const seen: string[] = [];
+    const github = client({ "/user/repos": repo("owner"), "/orgs/estudio-org/repos": repo("estudio-org") }, seen);
+    const input = { name: "app", description: "Una app", private: true };
+    expect((await github.createRepo("token", input)).full_name).toBe("owner/app");
+    expect((await github.createRepo("token", input, "estudio-org")).full_name).toBe("estudio-org/app");
+    expect(seen).toEqual(["/user/repos", "/orgs/estudio-org/repos"]);
+  });
+});
+
 describe("GitHubClient.archiveRepo", () => {
   it("archives a repository, and takes one that is already gone as done", async () => {
     const seen: string[] = [];
