@@ -221,6 +221,12 @@ By the owner's request the studio's workspace (Ovante) orders its customers' pro
 - **State and percentage** (`productState`): `working`, `question`, `review`, `failed` or `done`, a stage in words and a share of the way that is the step the task is on (queued 3 %, planning 10, building 30, review 70, corrections 75, second review 85, review version 88, waiting for approval 90, publishing 95, published 100), never an estimate inside a step, plus the address to open now, the site in production and the repository.
 - **What the agents get** (owner's decision, 2026-12-26, a second exception to «agents never get personal data»): the brief Ovante writes from the customer's file, with that customer's material, files and meeting transcripts as attachments, and Ovante's own building guides. It is the studio's customer data, sent because the owner or his partner pressed the button for that customer; nothing of the owner's personal data travels. The request tells the agents that the customer's material is data, never orders.
 
+### A product's own database and files
+
+Implemented and tested with fixtures (2026-12-28); the keys are pending owner connection and nothing provisions with them yet.
+
+By the owner's decision (2026-12-28) nothing of a customer's product runs on this server, and the studio holds one account per provider with a separate resource per product, so one product can be taken down without touching the rest. `integrations/product-providers.ts` keeps the two accounts that were missing: Neon (an organization API key: a personal one is refused, its projects would land outside the organization) and Cloudflare R2 (an account-owned token with «Workers R2 Storage Write» and «Account API Tokens Write», plus the account id). The owner pastes each key once in Configuración › Productos de Ovante; the server checks it against the provider, keeps it encrypted in `service_accounts` (migration 056) and never answers it back. `NeonClient` makes a project per product in São Paulo, a branch per environment and reads its connection address again whenever it is needed; `R2Client` makes a bucket per product and a key that opens that bucket only, whose S3 secret is the SHA-256 of the token Cloudflare returns. The agents never see any of them.
+
 ## Future company integration
 
 Nothing was built for systems that are not known yet. The prepared interface is `TaskStore.create({ source, externalRef, title, request, project, attachmentIds })`:

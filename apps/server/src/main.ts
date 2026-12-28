@@ -47,6 +47,7 @@ import { WhatsAppOutbox } from "./integrations/whatsapp/outbox.js";
 import { ProjectShipper } from "./projects/project-shipper.js";
 import { RepoProjects } from "./projects/repo-projects.js";
 import { createConnections } from "./integrations/connections.js";
+import { createProductProviders } from "./integrations/product-providers.js";
 import { shareToken } from "./integrations/shared-token.js";
 import { VercelError } from "./integrations/vercel/vercel-client.js";
 import { registerTransferRoutes } from "./transfers/transfer-routes.js";
@@ -212,6 +213,7 @@ const shareGithubToken = () => {
   }
 };
 const connections = createConnections({ db, env: process.env, cipher: tokenCipher, publicOrigin: config.publicOrigin, gmailAccounts: gmail.accounts, whatsapp, onGithubChange: shareGithubToken });
+const productProviders = createProductProviders(connections.accounts);
 shareGithubToken();
 const youtube = new YoutubeService({ apiKey: process.env.YOUTUBE_API_KEY });
 const transfers = new TransferStore(db);
@@ -818,6 +820,7 @@ const app = await buildApp({
     const vultrKey = tokenCipher ? new SpendSecret(join(config.dataDir, "spend-vultr.key"), tokenCipher) : undefined;
     await gmail.registerRoutes(instance, helpers);
     connections.registerRoutes(instance, helpers);
+    productProviders.registerRoutes(instance, helpers);
     registerVoiceDiagnosticsRoutes(instance, helpers, db);
     registerFastLaneRoutes(instance, helpers, fastLaneSetting);
     registerAzureRoutes(instance, helpers, azureLink);

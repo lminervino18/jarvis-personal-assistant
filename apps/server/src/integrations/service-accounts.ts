@@ -1,7 +1,8 @@
 import type { TokenCipher } from "../crypto/token-cipher.js";
 import type { Db } from "../db/database.js";
 
-export type ServiceProvider = "github" | "vercel";
+/** `neon` and `r2` are the studio's own accounts, where each customer's product gets its database and its files. */
+export type ServiceProvider = "github" | "vercel" | "neon" | "r2";
 
 export interface ServiceAccount {
   provider: ServiceProvider;
@@ -22,7 +23,7 @@ interface Row {
 
 const context = (provider: ServiceProvider) => `service_accounts:${provider}`;
 
-/** The owner's GitHub and Vercel accounts, one per service, with the token encrypted at rest. */
+/** The accounts JARVIS acts with, one per service, with the token encrypted at rest. */
 export class ServiceAccountStore {
   constructor(
     private readonly db: Db,

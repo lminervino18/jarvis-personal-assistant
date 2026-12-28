@@ -56,6 +56,7 @@ import { sql as designReviewsSql } from "./migrations/052-design-reviews.js";
 import { sql as designIdentitiesSql } from "./migrations/053-design-identities.js";
 import { sql as designReviewSitesSql } from "./migrations/054-design-review-sites.js";
 import { sql as mediaReplyChatSql } from "./migrations/055-media-reply-chat.js";
+import { sql as productProvidersSql } from "./migrations/056-product-providers.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -139,6 +140,7 @@ export const migrations: Migration[] = [
   { version: 53, name: "design-identities", sql: designIdentitiesSql },
   { version: 54, name: "design-review-sites", sql: designReviewSitesSql },
   { version: 55, name: "media-reply-chat", sql: mediaReplyChatSql },
+  { version: 56, name: "product-providers", sql: productProvidersSql },
 ];
 
 /**

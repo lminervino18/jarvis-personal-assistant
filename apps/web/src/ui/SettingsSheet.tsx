@@ -10,6 +10,7 @@ import { AppStatusGroup } from "./AppStatusGroup.js";
 import { SpendGroup } from "./SpendGroup.js";
 import { FastLaneSwitch, VoiceDiagnosticsGroup } from "./VoiceDiagnosticsGroup.js";
 import { AzureGroup } from "./AzureGroup.js";
+import { ProductProvidersGroup } from "./ProductProvidersGroup.js";
 import { ChromeExtensionGroup } from "./ChromeExtensionGroup.js";
 import { RowIcon, SettingsSection, StatusDot, type DotStatus } from "./SettingsParts.js";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
@@ -176,6 +177,12 @@ export function Settings({ speech, speakerOn, online, demo, onToggleSpeaker, onE
         <SettingsSection id="spend" title="Gastos" caption="Servidor, ElevenLabs, Groq y Azure: lo pagado y lo que falta" glyph="pin" tone="orange">
           <SpendGroup />
           <AzureGroup />
+        </SettingsSection>
+      )}
+
+      {!demo && (
+        <SettingsSection id="product-providers" title="Productos de Ovante" caption="Las cuentas donde vive lo que se le entrega a cada cliente" glyph="devices" tone="green">
+          <ProductProvidersGroup />
         </SettingsSection>
       )}
 
