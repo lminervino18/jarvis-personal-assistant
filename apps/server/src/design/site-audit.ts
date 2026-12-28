@@ -92,7 +92,7 @@ async function visit(context: BrowserContext, { origin, url, indexable, viewport
     await page.route("**/*", (route) => {
       const target = route.request().url();
       if (target.startsWith("data:") || target.startsWith("blob:") || target.startsWith(`${origin}/`)) return route.continue();
-      if (!HOST_TOOLS.test(target)) outside.add(target.slice(0, 80));
+      if (!HOST_TOOLS.test(target) && route.request().method() === "GET") outside.add(target.slice(0, 80));
       return route.abort();
     });
     page.on("pageerror", (error) => problems.push(`Error de JavaScript: ${error.message.split("\n")[0]!.slice(0, 160)}`));
