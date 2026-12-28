@@ -4,7 +4,7 @@ import { z } from "zod";
 import { designLibraryFiles } from "../design/library-files.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import type { TaskService } from "./task-service.js";
-import type { Publication, Task } from "./task-store.js";
+import type { AuditShot, Publication, Task } from "./task-store.js";
 
 /** Tasks the owner's studio (Ovante) ordered: they are followed there, never in JARVIS's chat or Proyectos. */
 export const OVANTE_SOURCE = "ovante";
@@ -22,6 +22,9 @@ const Order = z.object({
 const Upload = z.object({ name: z.string().min(1).max(200) });
 const Feedback = z.object({ message: z.string().trim().min(1).max(4000) });
 const IdParams = z.object({ id: z.uuid() });
+const ShotParams = IdParams.extend({ file: z.string().regex(/^[a-z0-9-]{1,60}\.png$/) });
+/** A customer's photos, logos and manuals travel whole: more than a task's ordinary attachment. */
+export const PRODUCT_FILE_BYTES = 40 * 1024 * 1024;
 
 export interface ProductState {
   /** `review`: a version waits at `url` for Ovante's approval. `done`: `url` is the published site. */
@@ -38,6 +41,8 @@ export interface ProductState {
   repo?: string;
   /** What the browser audit of the version under review still found, or why it could not look. */
   audit?: { problems: string[]; skipped?: string };
+  /** The captures the audit took of the version under review, served at `…/shots/<file>`. */
+  shots?: AuditShot[];
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -55,7 +60,7 @@ function working(task: Task): Pick<ProductState, "stage" | "progress"> {
   return task.status === "running" ? { stage: "Planeando", progress: 0.1 } : { stage: "En cola", progress: 0.03 };
 }
 
-function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "progress" | "url" | "error" | "audit"> {
+function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "progress" | "url" | "error" | "audit" | "shots"> {
   const preview = last.stage === "preview";
   const url = last.url ? { url: last.url } : {};
   if (last.status === "failed") return { status: "failed", stage: "No se pudo publicar", progress: preview ? 0.88 : 0.95, error: last.message ?? "No se pudo publicar." };
@@ -64,7 +69,8 @@ function shipping(last: Publication): Pick<ProductState, "status" | "stage" | "p
   const audit = last.audit;
   if (!audit || audit.status === "pending" || (audit.status === "done" && audit.returned)) return { status: "working", stage: "Auditando cómo se ve", progress: 0.89 };
   const found = audit.status === "done" ? { problems: audit.problems } : { problems: [], skipped: audit.reason };
-  return { status: "review", stage: "Lista para revisar", progress: 0.9, ...url, ...(found.problems.length > 0 || found.skipped ? { audit: found } : {}) };
+  const shots = audit.status === "done" && audit.shots?.length ? { shots: audit.shots } : {};
+  return { status: "review", stage: "Lista para revisar", progress: 0.9, ...url, ...(found.problems.length > 0 || found.skipped ? { audit: found } : {}), ...shots };
 }
 
 /** What Ovante shows of a product, from the stored state of its task and of its publications (oldest first). */
@@ -94,7 +100,7 @@ export function productState(task: Task, publications: readonly Publication[] = 
  * is built on the same repository and waits for approval again while production stays as it was.
  * Every order also carries JARVIS's art direction library, so the product is designed with it.
  */
-export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, maxUploadBytes: number): void {
+export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } };
   const owned = (request: FastifyRequest): Task | undefined => {
@@ -105,14 +111,14 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
 
   void app.register(async (scope) => {
     scope.removeAllContentTypeParsers();
-    scope.addContentTypeParser("*", { parseAs: "buffer", bodyLimit: maxUploadBytes }, (_request, body, done) => done(null, body));
+    scope.addContentTypeParser("*", { parseAs: "buffer", bodyLimit: PRODUCT_FILE_BYTES }, (_request, body, done) => done(null, body));
 
     scope.post("/api/external/products/files", limit, async (request, reply) => {
       if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
       const query = Upload.safeParse(request.query);
       if (!query.success || !Buffer.isBuffer(request.body)) return reply.code(400).send({ error: "bad_request" });
       const mediaType = (request.headers["content-type"] ?? "application/octet-stream").split(";")[0] ?? "application/octet-stream";
-      const attachment = tasks.saveAttachment({ name: query.data.name, mediaType, data: request.body }, new Date());
+      const attachment = tasks.saveAttachment({ name: query.data.name, mediaType, data: request.body }, new Date(), PRODUCT_FILE_BYTES);
       if (!attachment) return reply.code(413).send({ error: "invalid_size" });
       return reply.code(201).send({ id: attachment.id });
     });
@@ -142,6 +148,15 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const task = owned(request);
     if (!task) return reply.code(404).send({ error: "not_found" });
     return productState(task, tasks.publications(task));
+  });
+
+  app.get("/api/external/products/:id/shots/:file", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const params = ShotParams.safeParse(request.params);
+    const task = owned(request);
+    const shot = task && params.success ? tasks.auditShot(task.id, params.data.file) : undefined;
+    if (!shot) return reply.code(404).send({ error: "not_found" });
+    return reply.type("image/png").header("Cache-Control", "private, max-age=86400").send(shot);
   });
 
   app.post("/api/external/products/:id/approve", limit, async (request, reply) => {

@@ -30,7 +30,7 @@ async function setup(audits?: Audits) {
     },
   } as unknown as RepoProjects;
   const app = Fastify();
-  registerExternalProductRoutes(app, service, projects, KEY, 1024);
+  registerExternalProductRoutes(app, service, projects, KEY);
   await app.ready();
   const auth = { authorization: `Bearer ${KEY}` };
   const order = (body: Record<string, unknown>, headers: Record<string, string> = auth) => app.inject({ method: "POST", url: "/api/external/products", headers, payload: body });
@@ -50,6 +50,8 @@ describe("products ordered by Ovante", () => {
     const { app, store, auth, order } = await setup();
     const file = await app.inject({ method: "POST", url: "/api/external/products/files?name=logo.png", headers: { ...auth, "content-type": "image/png" }, payload: Buffer.from("png") });
     expect(file.statusCode).toBe(201);
+    const photo = await app.inject({ method: "POST", url: "/api/external/products/files?name=foto-del-local.jpg", headers: { ...auth, "content-type": "image/jpeg" }, payload: Buffer.alloc(3 * 1024 * 1024, 1) });
+    expect(photo.statusCode).toBe(201);
     const created = await order({ ...ORDER, attachmentIds: [file.json().id] });
     expect(created.statusCode).toBe(201);
     const task = store.require(created.json().id);
@@ -136,7 +138,7 @@ describe("products ordered by Ovante", () => {
       outcome: () => (seen.views ? { status: "done", views: seen.views } : { status: "pending" }),
       discard: () => undefined,
     };
-    const { store, service, order, workDir } = await setup(audits);
+    const { app, auth, store, service, order, workDir } = await setup(audits);
     const id = (await order({ ...ORDER, demo: true })).json().id as string;
     const first = reviewed(store, id, "2026-12-27T10:00:00Z");
     service.auditPreviews(new Date("2026-12-27T10:00:05Z"));
@@ -148,10 +150,16 @@ describe("products ordered by Ovante", () => {
     seen.views = [
       { viewport: "390 px", problems: [], shots: [{ label: "inicio", png: Buffer.from("png") }] },
       { viewport: "1440 px", problems: [], shots: [] },
+      { viewport: "iPhone con Safari", problems: [], shots: [{ label: "inicio", png: Buffer.from("iphone") }] },
+    ];
+    const shots = [
+      { file: "390px-1.png", view: "390 px" },
+      { file: "iphone-con-safari-1.png", view: "iPhone con Safari" },
     ];
     service.auditPreviews(new Date("2026-12-27T10:00:15Z"));
-    expect(store.publication(id)?.audit).toEqual({ status: "done", problems: [], returned: true });
+    expect(store.publication(id)?.audit).toEqual({ status: "done", problems: [], returned: true, folder: join("auditoria", "1"), shots });
     expect(existsSync(join(workDir, "tasks", id, "context", "auditoria", "1", "390px-1.png"))).toBe(true);
+    expect(existsSync(join(workDir, "tasks", id, "context", "auditoria", "1", "iphone-con-safari-1.png"))).toBe(true);
     const task = store.require(id);
     expect(task.status).toBe("queued");
     expect(task.pendingFeedback[0]).toContain("../context/auditoria/1/");
@@ -161,8 +169,17 @@ describe("products ordered by Ovante", () => {
     reviewed(store, id, "2026-12-27T11:00:00Z");
     service.auditPreviews(new Date("2026-12-27T11:00:05Z"));
     service.auditPreviews(new Date("2026-12-27T11:00:10Z"));
-    expect(store.publication(id)?.audit).toEqual({ status: "done", problems: [], returned: false });
+    expect(store.publication(id)?.audit).toEqual({ status: "done", problems: [], returned: false, folder: join("auditoria", "2"), shots });
     expect(store.require(id).status).toBe("accepted");
+
+    const state = await app.inject({ method: "GET", url: `/api/external/products/${id}`, headers: auth });
+    expect(state.json()).toMatchObject({ status: "review", shots });
+    const shot = await app.inject({ method: "GET", url: `/api/external/products/${id}/shots/iphone-con-safari-1.png`, headers: auth });
+    expect(shot.headers["content-type"]).toBe("image/png");
+    expect(shot.rawPayload.toString()).toBe("iphone");
+    expect((await app.inject({ method: "GET", url: `/api/external/products/${id}/shots/iphone-con-safari-1.png` })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: `/api/external/products/${id}/shots/otra-9.png`, headers: auth })).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `/api/external/products/${id}/shots/..%2Frequest.png`, headers: auth })).statusCode).toBe(404);
   });
 
   it("leaves a review version for people when the browser never answers", async () => {

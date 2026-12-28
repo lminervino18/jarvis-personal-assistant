@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { finalTaskStatuses, type Card, type TaskCardAction, type TaskPhase, type TaskTarget } from "@jarvis/contracts";
 import { BUILD_CHAT_SOURCE, BUILD_PROJECT, isCommitTitle, MAX_PATCH_BYTES, type PublicationSpool } from "../publisher/spool.js";
 import type { DesignReviewQueue } from "../design/review-queue.js";
 import { ShipError, shipKind, type ProjectShipper, type ShipKind } from "../projects/project-shipper.js";
 import { OVANTE_SOURCE } from "./external-routes.js";
-import { AUDIT_STALE_MS, auditNote, auditVerdict } from "./preview-audit.js";
+import { AUDIT_STALE_MS, auditNote, auditVerdict, shotStem } from "./preview-audit.js";
 import type { Attachment, Publication, PublicationAudit, PublicationStage, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
 import { safeFileName } from "./workspace.js";
@@ -124,8 +124,8 @@ export class TaskService {
     return { ok: true, task, message: `Tarea #${task.ref} en cola.${note}` };
   }
 
-  saveAttachment(input: { name: string; mediaType: string; data: Buffer }, now: Date): Attachment | undefined {
-    if (input.data.length === 0 || input.data.length > this.options.maxAttachmentBytes) return undefined;
+  saveAttachment(input: { name: string; mediaType: string; data: Buffer }, now: Date, maxBytes = this.options.maxAttachmentBytes): Attachment | undefined {
+    if (input.data.length === 0 || input.data.length > maxBytes) return undefined;
     const attachment = {
       id: randomUUID(),
       name: safeFileName(input.name),
@@ -346,6 +346,14 @@ export class TaskService {
     }
   }
 
+  /** A capture of the audit of a task's latest audited version, by its file name. */
+  auditShot(taskId: string, file: string): Buffer | undefined {
+    const audit = this.store.publications(taskId).findLast((publication) => publication.audit?.status === "done")?.audit;
+    if (audit?.status !== "done" || !audit.folder || !audit.shots?.some((shot) => shot.file === file)) return undefined;
+    const path = join(this.layout.paths(taskId).context, audit.folder, file);
+    return existsSync(path) ? readFileSync(path) : undefined;
+  }
+
   private closeAudit(task: Task, publication: Publication, audit: Extract<PublicationAudit, { status: "pending" }>, now: Date): void {
     const outcome = this.audits?.outcome(audit.review);
     const stale = now.getTime() - Date.parse(audit.at) > AUDIT_STALE_MS;
@@ -359,9 +367,10 @@ export class TaskService {
     const folder = join("auditoria", String(versions.length));
     const dir = join(this.layout.paths(task.id).context, folder);
     mkdirSync(dir, { recursive: true });
-    for (const view of outcome.views) view.shots.forEach((shot, index) => writeFileSync(join(dir, `${view.viewport.replace(/\D/g, "")}px-${index + 1}.png`), shot.png));
+    const shots = outcome.views.flatMap((view) => view.shots.map((shot, index) => ({ file: `${shotStem(view.viewport)}-${index + 1}.png`, view: view.viewport, png: shot.png })));
+    for (const shot of shots) writeFileSync(join(dir, shot.file), shot.png);
     const verdict = auditVerdict(outcome.views, versions.filter((other) => other.id !== publication.id).flatMap((other) => other.audit ?? []));
-    this.store.setAudit(publication.id, { status: "done", problems: verdict.problems, returned: verdict.back });
+    this.store.setAudit(publication.id, { status: "done", problems: verdict.problems, returned: verdict.back, folder, shots: shots.map(({ file, view }) => ({ file, view })) });
     this.store.addEvent(task.id, "audited", verdict.back ? "La auditoría del sitio lo devolvió a los agentes." : "La auditoría del sitio terminó.", false, now, { problems: verdict.problems.length });
     if (verdict.back) this.feedback(task.ref, auditNote({ url: publication.url ?? "", folder: `../context/${folder}`, verdict }), now);
   }

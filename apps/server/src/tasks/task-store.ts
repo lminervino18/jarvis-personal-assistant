@@ -86,10 +86,16 @@ export type PublicationKind = "jarvis" | "pr" | "main" | "new";
 export type PublicationStage = "preview" | "production";
 
 /** A task's way out after the owner tapped Publish or one of the ship buttons. */
+/** A capture the audit took: its file in the audit's folder and the view it was taken at. */
+export interface AuditShot {
+  file: string;
+  view: string;
+}
+
 /** The audit of a review version in a real browser: asked, measured, or left out with the reason. */
 export type PublicationAudit =
   | { status: "pending"; review: string; at: string }
-  | { status: "done"; problems: string[]; returned: boolean }
+  | { status: "done"; problems: string[]; returned: boolean; folder?: string; shots?: AuditShot[] }
   | { status: "skipped"; reason: string };
 
 export interface Publication {

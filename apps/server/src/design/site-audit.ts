@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { chromium, type BrowserContext } from "playwright-core";
+import { chromium, devices, webkit, type BrowserContext } from "playwright-core";
 import { browserPath } from "../studio/capture.js";
 import { audit, PageReviewError, type PageReport, type PageShot } from "./page-review.js";
 
 export const SITE_WIDTHS = [320, 390, 430, 768, 1024, 1440, 1920] as const;
+/** The view taken with Safari's engine as an iPhone, when this server has that browser. */
+export const IPHONE_VIEW = "iPhone con Safari";
 
 export interface SiteRequest {
   url: string;
@@ -68,17 +70,25 @@ const height = (width: number) => (width <= 430 ? 844 : width === 768 ? 1024 : w
 interface Visit {
   origin: string;
   url: string;
-  width: number;
   indexable: boolean;
+  viewport: string;
+  /** The window's width; absent, the device of the context keeps its own. */
+  width?: number;
+  /** Measures the loading on a slow phone and what search engines are told. */
+  load: boolean;
+  axe: boolean;
+  /** Captures every scroll position, not only the first screen. */
+  walk: boolean;
 }
 
-async function visit(context: BrowserContext, { origin, url, width, indexable }: Visit): Promise<PageReport> {
+async function visit(context: BrowserContext, { origin, url, indexable, viewport, width, load: measured, axe: checked, walk }: Visit): Promise<PageReport> {
   const problems: string[] = [];
   const outside = new Set<string>();
   const page = await context.newPage();
   try {
     page.setDefaultTimeout(TIMEOUT_MS);
-    await page.setViewportSize({ width, height: height(width) });
+    if (width) await page.setViewportSize({ width, height: height(width) });
+    const screen = page.viewportSize()?.height ?? height(width ?? PHONE);
     await page.route("**/*", (route) => {
       const target = route.request().url();
       if (target.startsWith("data:") || target.startsWith("blob:") || target.startsWith(`${origin}/`)) return route.continue();
@@ -89,34 +99,34 @@ async function visit(context: BrowserContext, { origin, url, width, indexable }:
     page.on("response", (response) => {
       if (response.status() >= 400 && response.url().startsWith(`${origin}/`)) problems.push(`No cargó (${response.status()}): ${new URL(response.url()).pathname.slice(0, 80)}`);
     });
-    if (width === PHONE) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: SLOW_CPU });
+    if (measured) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: SLOW_CPU });
     const response = await page.goto(url, { waitUntil: "load", timeout: TIMEOUT_MS });
     if (!response?.ok()) throw new PageReviewError(`El sitio respondió ${response?.status() ?? "sin respuesta"}.`);
     await page.waitForTimeout(900);
     const shots: PageShot[] = [{ label: "inicio", png: await page.screenshot({ type: "png" }) }];
     problems.push(...(await audit(page)));
-    if (width === PHONE) {
+    if (measured) {
       const load = (await page.evaluate(LOAD).catch(() => undefined)) as { lcp: number; cls: number; bytes: number } | undefined;
       if (load && load.lcp > MAX_LCP_MS) problems.push(`Carga lenta en un celular: lo principal aparece a los ${(load.lcp / 1000).toFixed(1)} s (máximo ${MAX_LCP_MS / 1000} s).`);
       if (load && load.cls > MAX_CLS) problems.push(`El contenido se mueve mientras carga (CLS ${load.cls.toFixed(2)}, máximo ${MAX_CLS}): reservá el lugar de imágenes y tipografías.`);
       if (load && load.bytes > MAX_BYTES) problems.push(`La primera carga pesa ${(load.bytes / 1_000_000).toFixed(1)} MB (máximo ${MAX_BYTES / 1_000_000} MB).`);
       problems.push(...(((await page.evaluate(`${HEAD}(${indexable})`).catch(() => [])) as string[]) ?? []));
     }
-    if (MEASURED.has(width)) {
+    if (checked) {
       await page.addScriptTag({ content: axe() });
       problems.push(...(((await page.evaluate(AXE).catch(() => [])) as string[]) ?? []));
     }
-    if (WALKED.has(width)) {
+    if (walk) {
       const total = Number(await page.evaluate("document.documentElement.scrollHeight").catch(() => 0));
-      const steps = Math.min(MAX_SHOTS - 1, Math.max(0, Math.ceil(total / height(width)) - 1));
+      const steps = Math.min(MAX_SHOTS - 1, Math.max(0, Math.ceil(total / screen) - 1));
       for (let index = 1; index <= steps; index += 1) {
-        await page.evaluate(`window.scrollTo(0, ${index * height(width)})`);
+        await page.evaluate(`window.scrollTo(0, ${index * screen})`);
         await page.waitForTimeout(500);
-        shots.push({ label: `scroll ${Math.round(((index * height(width)) / total) * 100)} %`, png: await page.screenshot({ type: "png" }) });
+        shots.push({ label: `scroll ${Math.round(((index * screen) / total) * 100)} %`, png: await page.screenshot({ type: "png" }) });
       }
     }
     if (outside.size > 0) problems.push(`Pide recursos de otros sitios (${outside.size}), que hoy no se cargan: ${[...outside].slice(0, 3).join(", ")}. Servilos desde el propio sitio.`);
-    return { viewport: `${width} px`, shots, problems: [...new Set(problems)].slice(0, 16) };
+    return { viewport, shots, problems: [...new Set(problems)].slice(0, 16) };
   } finally {
     await page.close().catch(() => undefined);
   }
@@ -142,12 +152,29 @@ export async function auditSite(site: SiteRequest, executablePath = browserPath(
       const context = await browser.newContext({ deviceScaleFactor: phone ? 2 : 1, isMobile: phone, hasTouch: phone, locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true });
       try {
         await context.addInitScript(VITALS);
-        reports.push(await visit(context, { origin: address.origin, url: address.href, width, indexable: site.indexable }));
+        reports.push(await visit(context, { origin: address.origin, url: address.href, indexable: site.indexable, viewport: `${width} px`, width, load: width === PHONE, axe: MEASURED.has(width), walk: WALKED.has(width) }));
       } finally {
         await context.close().catch(() => undefined);
       }
     }
-    return reports;
+    const iphone = await iphoneVisit(address, site.indexable);
+    return iphone ? [...reports, iphone] : reports;
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The same site as an iPhone opens it, with Safari's engine: the whole page captured and the layout
+ * checked. Nothing when this server has no WebKit or it could not open the site, so the rest of the
+ * audit still counts.
+ */
+async function iphoneVisit(address: URL, indexable: boolean): Promise<PageReport | undefined> {
+  const browser = await webkit.launch().catch(() => undefined);
+  if (!browser) return undefined;
+  try {
+    const context = await browser.newContext({ ...devices["iPhone 15"], deviceScaleFactor: 2, locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true });
+    return await visit(context, { origin: address.origin, url: address.href, indexable, viewport: IPHONE_VIEW, load: false, axe: false, walk: true }).catch(() => undefined);
   } finally {
     await browser.close().catch(() => undefined);
   }
