@@ -7,6 +7,7 @@ import { panelPages } from "./site-audit.js";
 
 const page = (body: string) => `<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panel</title></head><body>${body}</body></html>`;
 const CHOOSE = page(`<form onsubmit="event.preventDefault(); fetch('/api/reset', { method: 'POST' }).then(() => { location.href = '/admin'; })"><input type="password" name="password"><input type="password" name="confirm-password"><button type="submit">Guardar</button></form>`);
+const REFUSES = page(`<form onsubmit="event.preventDefault(); document.querySelector('[role=alert]').textContent = 'La contraseña es demasiado corta'"><input type="password" name="password"><button type="submit">Guardar</button></form><p role="alert"></p>`);
 const SIGN_IN = page(`<form method="post" action="/api/login"><input type="email" name="email"><input type="password" name="password"><button type="submit">Entrar</button></form>`);
 const HOME = page(`<h1>Panel</h1><a href="/admin/collections/obras">Obras</a><a href="/admin/collections/obras/create">Nueva</a><a href="/admin/globals/contacto">Contacto</a><a href="/">Ver el sitio</a>`);
 const LIST = page(`<h1>Obras</h1><div style="width: 900px">tabla ancha</div><a href="/admin/collections/obras/7">Casa de patio</a>`);
@@ -21,6 +22,7 @@ function fakePanel(signsIn: boolean): Server {
     const html = (body: string, status = 200) => response.writeHead(status, { "content-type": "text/html; charset=utf-8" }).end(body);
     seen.push(path);
     if (path === "/admin/reset/vencido") return html(page("vencido"), 404);
+    if (path === "/admin/reset/rechaza") return html(REFUSES);
     if (path.startsWith("/admin/reset/")) return html(CHOOSE);
     if (path === "/api/reset") return response.writeHead(200, signsIn ? { "set-cookie": "session=1; Path=/" } : {}).end("{}");
     if (path === "/api/login") return response.writeHead(303, { "set-cookie": "session=1; Path=/", location: "/admin" }).end();
@@ -74,6 +76,7 @@ describe.skipIf(!executablePath)("the audit of a site's panel", () => {
   it("reports a link that lets nobody in, one that leads elsewhere and a product that gave none", async () => {
     const origin = await serve(true);
     expect(await panelPages(browser, origin, { access: `${origin}/admin/reset/vencido`, email: "auditoria@example.com" })).toEqual([{ viewport: "panel", shots: [], problems: ["El enlace de acceso al panel respondió 404."] }]);
+    expect(await panelPages(browser, origin, { access: `${origin}/admin/reset/rechaza`, email: "auditoria@example.com" })).toEqual([{ viewport: "panel", shots: [], problems: ["El panel no dejó elegir una contraseña con el enlace de acceso. La pantalla decía: «La contraseña es demasiado corta»."] }]);
     expect(await panelPages(browser, origin, { access: "https://otro.example.test/admin/reset/x", email: "auditoria@example.com" })).toEqual([{ viewport: "panel", shots: [], problems: ["El enlace de acceso al panel lleva a otro sitio."] }]);
     expect(await panelPages(browser, origin, { problem: "El panel no dio el enlace de acceso." })).toEqual([{ viewport: "panel", shots: [], problems: ["El panel no dio el enlace de acceso."] }]);
   }, 60_000);

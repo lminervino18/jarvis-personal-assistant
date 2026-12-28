@@ -25,6 +25,8 @@ export interface SiteRequest {
 export const PANEL_VIEW = "panel";
 
 const TIMEOUT_MS = 20_000;
+/** A panel that wakes up with its database takes longer than a page of the site. */
+const ENTER_MS = process.env.VITEST ? 4_000 : 45_000;
 const MAX_SHOTS = 8;
 const INNER_SHOTS = { phone: 4, computer: 2 } as const;
 const MAX_LINKS = 40;
@@ -214,38 +216,64 @@ const ownOrigin = (page: Page, origin: string) =>
     return target.startsWith("data:") || target.startsWith("blob:") || target.startsWith(`${origin}/`) ? route.continue() : route.abort();
   });
 
+/** What a screen that did not let the person through was telling them, for the report. */
+async function said(page: Page): Promise<string> {
+  const text = await page
+    .locator('[role="alert"], [aria-live="assertive"], [data-sonner-toast], .field-error, .form-error')
+    .allInnerTexts()
+    .then((texts) => texts.join(" ").replace(/\s+/g, " ").trim().slice(0, 160))
+    .catch(() => "");
+  if (text) return ` La pantalla decía: «${text}».`;
+  const fields = await page.locator('input[type="password"]').count().catch(() => 0);
+  return fields === 0 ? " La pantalla no mostró dónde escribir la contraseña." : " La pantalla siguió pidiendo la contraseña sin decir por qué.";
+}
+
 /**
  * Follows the link as the invited person would: chooses a password, signs in when the panel asks for it
  * again, and answers the path of the screen it lands on.
  */
 async function enterPanel(context: BrowserContext, origin: string, access: string, email: string): Promise<string> {
   const page = await context.newPage();
+  let step = "abrir";
   try {
     page.setDefaultTimeout(TIMEOUT_MS);
     await page.setViewportSize({ width: PHONE, height: height(PHONE) });
     await ownOrigin(page, origin);
-    const response = await page.goto(access, { waitUntil: "load", timeout: TIMEOUT_MS });
+    const response = await page.goto(access, { waitUntil: "load", timeout: ENTER_MS });
     if (!response?.ok()) throw new PageReviewError(`El enlace de acceso al panel respondió ${response?.status() ?? "sin respuesta"}.`);
     const password = randomBytes(24).toString("base64url");
     const passwords = page.locator('input[type="password"]');
-    const submit = async () => {
-      await passwords.first().waitFor({ state: "visible" });
-      const from = page.url();
+    const write = async () => {
       for (let index = 0; index < (await passwords.count()); index += 1) await passwords.nth(index).fill(password);
+    };
+    const kept = async () => {
+      for (let index = 0; index < (await passwords.count()); index += 1) if ((await passwords.nth(index).inputValue()) !== password) return false;
+      return true;
+    };
+    const submit = async () => {
+      await passwords.first().waitFor({ state: "visible", timeout: ENTER_MS });
+      await page.waitForLoadState("networkidle", { timeout: TIMEOUT_MS }).catch(() => undefined);
+      const from = page.url();
+      await write();
+      await page.waitForTimeout(400);
+      if (!(await kept())) await write();
       await passwords.last().press("Enter");
-      await page.waitForURL((url) => url.href !== from, { timeout: TIMEOUT_MS });
+      await page.waitForURL((url) => url.href !== from, { timeout: ENTER_MS });
       await page.waitForLoadState("load");
       await page.waitForTimeout(1500);
     };
+    step = "elegir una contraseña con";
     await submit();
     if ((await passwords.count()) > 0) {
+      step = "entrar con la contraseña recién elegida después de";
       await page.locator('input[type="email"], input[name="email"]').first().fill(email);
       await submit();
     }
     if ((await passwords.count()) > 0) throw new PageReviewError("Después de elegir la contraseña con el enlace de acceso, el panel no dejó entrar.");
     return new URL(page.url()).pathname.replace(/(.)\/$/, "$1");
   } catch (error) {
-    throw error instanceof PageReviewError ? error : new PageReviewError("El enlace de acceso no dejó elegir una contraseña y entrar al panel.");
+    if (error instanceof PageReviewError) throw error;
+    throw new PageReviewError(`El panel no dejó ${step} el enlace de acceso.${await said(page)}`);
   } finally {
     await page.close().catch(() => undefined);
   }
