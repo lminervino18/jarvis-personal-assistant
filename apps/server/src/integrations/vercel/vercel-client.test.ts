@@ -37,9 +37,9 @@ describe("VercelClient", () => {
   });
 
   it("puts an earlier production deployment back at the project's hosts", async () => {
-    const { client, calls } = vercel();
+    const { client, calls } = vercel({ "GET /v9/projects/landing-sol": { body: { id: "prj_1" } } });
     await client.promote("token", "team_1", "landing-sol", "dpl_0");
-    expect(calls.map(({ call }) => call)).toEqual(["POST /v10/projects/landing-sol/promote/dpl_0"]);
+    expect(calls.map(({ call }) => call)).toEqual(["GET /v9/projects/landing-sol", "POST /v10/projects/prj_1/promote/dpl_0"]);
   });
 
   it("adds a customer's own domain and says which DNS records it still needs", async () => {

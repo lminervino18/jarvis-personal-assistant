@@ -61,6 +61,7 @@ export interface HostState {
   records: DnsRecord[];
 }
 
+const Project = z.object({ id: z.string().min(1) });
 const ProjectDomain = z.object({ verified: z.boolean(), verification: z.array(z.object({ type: z.string(), domain: z.string(), value: z.string() })).optional() });
 const Ranked = z.array(z.object({ rank: z.number(), value: z.union([z.string(), z.array(z.string())]) })).optional();
 const DomainConfig = z.object({ configuredBy: z.string().nullish(), recommendedIPv4: Ranked, recommendedCNAME: Ranked });
@@ -159,7 +160,8 @@ export class VercelClient {
   /** Points the project's production hosts at an earlier production deployment, without building it again. */
   async promote(token: string, teamId: string | undefined, name: string, deployment: string): Promise<void> {
     const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
-    await this.api(token, "POST", `/v10/projects/${encodeURIComponent(name)}/promote/${encodeURIComponent(deployment)}${scope}`);
+    const project = Project.parse(await this.api(token, "GET", `/v9/projects/${encodeURIComponent(name)}${scope}`));
+    await this.api(token, "POST", `/v10/projects/${encodeURIComponent(project.id)}/promote/${encodeURIComponent(deployment)}${scope}`);
   }
 
   /** Whether `url` serves a page to anyone on the Internet, waiting up to three minutes for its DNS and certificate. */
