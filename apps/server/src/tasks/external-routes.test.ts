@@ -131,6 +131,18 @@ describe("products ordered by Ovante", () => {
     expect((await order({ ...ORDER, name: "otra", domain: "no es un host" })).statusCode).toBe(400);
   });
 
+  it("publishes again only a product whose last publication failed", async () => {
+    const { app, store, auth, order } = await setup();
+    const id = (await order(ORDER)).json().id as string;
+    const republish = () => app.inject({ method: "POST", url: `/api/external/products/${id}/republish`, headers: auth });
+    expect((await republish()).statusCode).toBe(409);
+    const version = store.createPublication(id, "feat: sol", new Date("2026-12-28T10:00:00Z"), "new", "preview");
+    if (!version) throw new Error("no publication");
+    store.updatePublication(version.id, { status: "published", url: "https://sol-review.example.com" }, new Date("2026-12-28T10:01:00Z"));
+    expect((await republish()).json()).toMatchObject({ error: "not_failed" });
+    expect((await app.inject({ method: "POST", url: `/api/external/products/${id}/republish` })).statusCode).toBe(401);
+  });
+
   it("puts the version production had before back at the host, and can undo it", async () => {
     const restored: string[] = [];
     const host = { down: false };

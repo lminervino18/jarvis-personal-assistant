@@ -178,6 +178,16 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 
+  app.post("/api/external/products/:id/republish", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    if (!task) return reply.code(404).send({ error: "not_found" });
+    const failed = tasks.publication(task);
+    if (failed?.status !== "failed") return reply.code(409).send({ error: "not_failed", message: "La última publicación de ese producto no falló." });
+    const outcome = tasks.shipStage(task.id, failed.stage ?? "preview", new Date());
+    return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
+  });
+
   app.post("/api/external/products/:id/restore", limit, async (request, reply) => {
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
     const task = owned(request);
