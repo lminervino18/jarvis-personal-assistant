@@ -116,6 +116,7 @@ describe("activity in a turn", () => {
     const id2 = crypto.randomUUID();
     const running = orchestrator.startTurn({ conversationId: id, turnId: id2, text: "hola", inputMode: "text", replyMode: "text", inputEndedAt: performance.now() });
     if (cancelAfterMs !== undefined) {
+      if (events.length > 0) await vi.waitFor(() => expect(seen.some((message) => message.type === "activity")).toBe(true));
       await new Promise((resolve) => setTimeout(resolve, cancelAfterMs));
       orchestrator.cancel(id2, "user_stop");
     }
