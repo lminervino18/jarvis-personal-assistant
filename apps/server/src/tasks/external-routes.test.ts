@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { openMigratedDatabase, workMigrations } from "../db/database.js";
 import { ShipError, type ProjectShipper } from "../projects/project-shipper.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
@@ -133,7 +133,13 @@ describe("products ordered by Ovante", () => {
 
   it("puts the version production had before back at the host, and can undo it", async () => {
     const restored: string[] = [];
-    const shipper = { restore: async (name: string, deployment: string) => void restored.push(`${name} ${deployment}`) } as unknown as ProjectShipper;
+    const host = { down: false };
+    const shipper = {
+      restore: async (name: string, deployment: string) => {
+        if (host.down) throw new ShipError("deploy", "Vercel no pudo volver a la versión anterior (respondió 500).");
+        restored.push(`${name} ${deployment}`);
+      },
+    } as unknown as ProjectShipper;
     const { app, store, auth, order } = await setup(undefined, shipper);
     const id = (await order(ORDER)).json().id as string;
     store.update(id, { status: "accepted" }, new Date());
@@ -150,11 +156,16 @@ describe("products ordered by Ovante", () => {
     live("dpl_2", "2026-12-28T11:00:00Z");
     expect(state()).toMatchObject({ status: "done", restorable: true });
     expect((await app.inject({ method: "POST", url: `/api/external/products/${id}/restore` })).statusCode).toBe(401);
+    host.down = true;
+    expect((await restore()).json()).toMatchObject({ message: "Vercel no pudo volver a la versión anterior (respondió 500)." });
+    expect(state()).toMatchObject({ status: "done", restorable: true });
+    expect(store.publications(id)).toHaveLength(2);
+    host.down = false;
     expect((await restore()).statusCode).toBe(202);
-    await vi.waitFor(() => expect(store.publication(id)).toMatchObject({ status: "published", stage: "production", deployment: "dpl_1", url: "https://sol.example.com" }));
+    expect(store.publication(id)).toMatchObject({ status: "published", stage: "production", deployment: "dpl_1", url: "https://sol.example.com" });
     expect(state()).toMatchObject({ status: "done", restorable: true, liveUrl: "https://sol.example.com" });
     expect((await restore()).statusCode).toBe(202);
-    await vi.waitFor(() => expect(store.publication(id)?.deployment).toBe("dpl_2"));
+    expect(store.publication(id)?.deployment).toBe("dpl_2");
     expect(restored).toEqual(["panaderia-prueba dpl_1", "panaderia-prueba dpl_2"]);
   });
 

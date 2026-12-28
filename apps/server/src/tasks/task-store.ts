@@ -664,6 +664,11 @@ export class TaskStore {
     return id ? this.publicationById(id) : undefined;
   }
 
+  /** Forgets a publication that was asked for and never ran. */
+  discardPublication(id: string): void {
+    this.db.prepare("DELETE FROM task_publications WHERE id = ? AND status = 'queued'").run(id);
+  }
+
   publicationById(id: string): Publication | undefined {
     const row = this.db.prepare("SELECT * FROM task_publications WHERE id = ?").get(id) as PublicationRow | undefined;
     return row ? toPublication(row) : undefined;

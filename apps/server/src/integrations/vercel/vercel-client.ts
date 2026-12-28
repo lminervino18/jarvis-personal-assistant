@@ -202,6 +202,7 @@ export class VercelClient {
       throw new VercelError("unavailable");
     }
     if (!response.ok) throw new VercelError(failure(response.status), response.status);
-    return response.json();
+    const text = await response.text();
+    return text ? (JSON.parse(text) as unknown) : undefined;
   }
 }

@@ -182,7 +182,7 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
     const task = owned(request);
     if (!task) return reply.code(404).send({ error: "not_found" });
-    const outcome = tasks.restorePrevious(task.id, new Date());
+    const outcome = await tasks.restorePrevious(task.id, new Date());
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 

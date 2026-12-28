@@ -280,8 +280,8 @@ export class ProjectShipper {
   async restore(name: string, deployment: string): Promise<void> {
     const token = this.deps.accounts.token("vercel");
     if (!token) throw new ShipError("deploy", "Vercel no está conectado.");
-    await this.deps.vercel.promote(token, this.deps.accounts.get("vercel")?.detail ?? undefined, name, deployment).catch(() => {
-      throw new ShipError("deploy", "Vercel no pudo volver a la versión anterior.");
+    await this.deps.vercel.promote(token, this.deps.accounts.get("vercel")?.detail ?? undefined, name, deployment).catch((error: unknown) => {
+      throw new ShipError("deploy", `Vercel no pudo volver a la versión anterior${error instanceof VercelError && error.status ? ` (respondió ${error.status})` : ""}.`);
     });
   }
 
