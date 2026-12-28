@@ -6,7 +6,7 @@ import type { PageReport, ViewportName } from "./page-review.js";
 import type { SiteRequest } from "./site-audit.js";
 
 export const REVIEW_LEASE_MS = 90_000;
-export const SITE_LEASE_MS = 5 * 60_000;
+export const SITE_LEASE_MS = 10 * 60_000;
 const KEEP_MS = 60 * 60 * 1000;
 
 export interface ReviewRequest {

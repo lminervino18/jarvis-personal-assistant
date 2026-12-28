@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { chromium, devices, webkit, type BrowserContext } from "playwright-core";
+import { chromium, devices, webkit, type Browser, type BrowserContext } from "playwright-core";
 import { browserPath } from "../studio/capture.js";
 import { audit, PageReviewError, type PageReport, type PageShot } from "./page-review.js";
+import { MAX_INNER_PAGES, nextPages, pageFamily, pagePath } from "./site-pages.js";
 
 export const SITE_WIDTHS = [320, 390, 430, 768, 1024, 1440, 1920] as const;
 /** The view taken with Safari's engine as an iPhone, when this server has that browser. */
@@ -16,6 +17,9 @@ export interface SiteRequest {
 
 const TIMEOUT_MS = 20_000;
 const MAX_SHOTS = 8;
+const INNER_SHOTS = { phone: 4, computer: 2 } as const;
+const MAX_LINKS = 40;
+const COMPUTER = 1440;
 const WALKED = new Set<number>([390, 1440]);
 const MEASURED = new Set<number>([390, 1440]);
 const PHONE = 390;
@@ -74,14 +78,24 @@ interface Visit {
   viewport: string;
   /** The window's width; absent, the device of the context keeps its own. */
   width?: number;
-  /** Measures the loading on a slow phone and what search engines are told. */
+  /** Measures the loading on a slow phone. */
   load: boolean;
+  /** Checks the basics of the head and what search engines are told. */
+  head: boolean;
   axe: boolean;
-  /** Captures every scroll position, not only the first screen. */
-  walk: boolean;
+  /** How many screens are captured going down the page; one is the first screen only. */
+  screens: number;
 }
 
-async function visit(context: BrowserContext, { origin, url, indexable, viewport, width, load: measured, axe: checked, walk }: Visit): Promise<PageReport> {
+interface Visited {
+  report: PageReport;
+  /** Every link of the page, as written. */
+  links: string[];
+}
+
+const LINKS = `[...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"))`;
+
+async function visit(context: BrowserContext, { origin, url, indexable, viewport, width, load: measured, head, axe: checked, screens }: Visit): Promise<Visited> {
   const problems: string[] = [];
   const outside = new Set<string>();
   const page = await context.newPage();
@@ -110,15 +124,15 @@ async function visit(context: BrowserContext, { origin, url, indexable, viewport
       if (load && load.lcp > MAX_LCP_MS) problems.push(`Carga lenta en un celular: lo principal aparece a los ${(load.lcp / 1000).toFixed(1)} s (máximo ${MAX_LCP_MS / 1000} s).`);
       if (load && load.cls > MAX_CLS) problems.push(`El contenido se mueve mientras carga (CLS ${load.cls.toFixed(2)}, máximo ${MAX_CLS}): reservá el lugar de imágenes y tipografías.`);
       if (load && load.bytes > MAX_BYTES) problems.push(`La primera carga pesa ${(load.bytes / 1_000_000).toFixed(1)} MB (máximo ${MAX_BYTES / 1_000_000} MB).`);
-      problems.push(...(((await page.evaluate(`${HEAD}(${indexable})`).catch(() => [])) as string[]) ?? []));
     }
+    if (head) problems.push(...(((await page.evaluate(`${HEAD}(${indexable})`).catch(() => [])) as string[]) ?? []));
     if (checked) {
       await page.addScriptTag({ content: axe() });
       problems.push(...(((await page.evaluate(AXE).catch(() => [])) as string[]) ?? []));
     }
-    if (walk) {
+    if (screens > 1) {
       const total = Number(await page.evaluate("document.documentElement.scrollHeight").catch(() => 0));
-      const steps = Math.min(MAX_SHOTS - 1, Math.max(0, Math.ceil(total / screen) - 1));
+      const steps = Math.min(screens - 1, Math.max(0, Math.ceil(total / screen) - 1));
       for (let index = 1; index <= steps; index += 1) {
         await page.evaluate(`window.scrollTo(0, ${index * screen})`);
         await page.waitForTimeout(500);
@@ -126,11 +140,62 @@ async function visit(context: BrowserContext, { origin, url, indexable, viewport
       }
     }
     if (outside.size > 0) problems.push(`Pide recursos de otros sitios (${outside.size}), que hoy no se cargan: ${[...outside].slice(0, 3).join(", ")}. Servilos desde el propio sitio.`);
-    return { viewport, shots, problems: [...new Set(problems)].slice(0, 16) };
+    const links = ((await page.evaluate(LINKS).catch(() => [])) as unknown[]).filter((link): link is string => typeof link === "string");
+    return { report: { viewport, shots, problems: [...new Set(problems)].slice(0, 16) }, links };
   } finally {
     await page.close().catch(() => undefined);
   }
 }
+
+const siteContext = (browser: Browser, phone: boolean) => browser.newContext({ deviceScaleFactor: phone ? 2 : 1, isMobile: phone, hasTouch: phone, locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true });
+
+/**
+ * The pages behind the home one: one per template, found by following the links as a visitor would, each
+ * opened on a phone and on a computer. Then every other link of the site is asked once, and an address
+ * that does not exist has to answer 404.
+ */
+async function innerPages(browser: Browser, origin: string, indexable: boolean, homeLinks: readonly string[]): Promise<PageReport[]> {
+  const reports: PageReport[] = [];
+  const seen = new Set(["/"]);
+  const linked = new Set<string>();
+  const paths = (from: string, links: readonly string[]) => links.flatMap((link) => pagePath(origin, from, link) ?? []);
+  const queue: string[] = [];
+  const follow = (from: string, links: readonly string[]) => {
+    const found = paths(from, links);
+    for (const path of found) linked.add(path);
+    const picked = nextPages(found, seen, MAX_INNER_PAGES - opened - queue.length);
+    for (const path of picked) seen.add(path).add(pageFamily(path));
+    queue.push(...picked);
+  };
+  let opened = 0;
+  follow("/", homeLinks);
+  const phone = await siteContext(browser, true);
+  const computer = await siteContext(browser, false);
+  try {
+    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+      opened += 1;
+      const page = { origin, url: `${origin}${path}`, indexable, load: false };
+      const small = await visit(phone, { ...page, viewport: `${PHONE} px · ${path}`, width: PHONE, head: true, axe: true, screens: INNER_SHOTS.phone }).catch((error: unknown) => failed(`${PHONE} px · ${path}`, error));
+      const wide = await visit(computer, { ...page, viewport: `${COMPUTER} px · ${path}`, width: COMPUTER, head: false, axe: false, screens: INNER_SHOTS.computer }).catch((error: unknown) => failed(`${COMPUTER} px · ${path}`, error));
+      reports.push(small.report, wide.report);
+      follow(path, small.links);
+    }
+    const problems: string[] = [];
+    for (const path of [...linked].filter((other) => !seen.has(other)).slice(0, MAX_LINKS)) {
+      const status = await phone.request.get(`${origin}${path}`, { maxRedirects: 0, timeout: TIMEOUT_MS }).then((response) => response.status(), () => 0);
+      if (status === 0 || status >= 400) problems.push(`Enlace roto dentro del sitio (${status || "sin respuesta"}): ${path.slice(0, 80)}`);
+    }
+    const lost = await phone.request.get(`${origin}/no-existe-${Date.now()}`, { maxRedirects: 0, timeout: TIMEOUT_MS }).then((response) => response.status(), () => 0);
+    if (lost === 200) problems.push("Una dirección que no existe responde como si existiera (200): tiene que responder 404 con una página propia que lleve a la portada.");
+    if (problems.length > 0) reports.push({ viewport: "enlaces del sitio", shots: [], problems: problems.slice(0, 16) });
+    return reports;
+  } finally {
+    await phone.close().catch(() => undefined);
+    await computer.close().catch(() => undefined);
+  }
+}
+
+const failed = (viewport: string, error: unknown): Visited => ({ report: { viewport, shots: [], problems: [error instanceof PageReviewError ? error.message : "La página no se pudo abrir."] }, links: [] });
 
 /**
  * Opens a published site in the browser at every width a visitor may have and takes what a reviewer looks at:
@@ -147,18 +212,21 @@ export async function auditSite(site: SiteRequest, executablePath = browserPath(
   });
   try {
     const reports: PageReport[] = [];
+    let links: string[] = [];
     for (const width of SITE_WIDTHS) {
-      const phone = width <= 430;
-      const context = await browser.newContext({ deviceScaleFactor: phone ? 2 : 1, isMobile: phone, hasTouch: phone, locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true });
+      const context = await siteContext(browser, width <= 430);
       try {
         await context.addInitScript(VITALS);
-        reports.push(await visit(context, { origin: address.origin, url: address.href, indexable: site.indexable, viewport: `${width} px`, width, load: width === PHONE, axe: MEASURED.has(width), walk: WALKED.has(width) }));
+        const home = await visit(context, { origin: address.origin, url: address.href, indexable: site.indexable, viewport: `${width} px`, width, load: width === PHONE, head: width === PHONE, axe: MEASURED.has(width), screens: WALKED.has(width) ? MAX_SHOTS : 1 });
+        reports.push(home.report);
+        if (width === COMPUTER) links = home.links;
       } finally {
         await context.close().catch(() => undefined);
       }
     }
     const iphone = await iphoneVisit(address, site.indexable);
-    return iphone ? [...reports, iphone] : reports;
+    const inner = await innerPages(browser, address.origin, site.indexable, links).catch(() => []);
+    return [...reports, ...(iphone ? [iphone] : []), ...inner];
   } finally {
     await browser.close().catch(() => undefined);
   }
@@ -174,7 +242,7 @@ async function iphoneVisit(address: URL, indexable: boolean): Promise<PageReport
   if (!browser) return undefined;
   try {
     const context = await browser.newContext({ ...devices["iPhone 15"], deviceScaleFactor: 2, locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true });
-    return await visit(context, { origin: address.origin, url: address.href, indexable, viewport: IPHONE_VIEW, load: false, axe: false, walk: true }).catch(() => undefined);
+    return await visit(context, { origin: address.origin, url: address.href, indexable, viewport: IPHONE_VIEW, load: false, head: false, axe: false, screens: MAX_SHOTS }).then((home) => home.report, () => undefined);
   } finally {
     await browser.close().catch(() => undefined);
   }
