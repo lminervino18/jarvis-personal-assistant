@@ -48,6 +48,7 @@ export interface EnvVariable {
   target: "production" | "preview";
 }
 
+const PLACEHOLDER_PAGE = '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="robots" content="noindex"><title>En preparación</title><p>Este sitio está en preparación.</p></html>\n';
 const EnvAnswer = z.object({ failed: z.array(z.unknown()).optional() });
 
 export interface DeployResult {
@@ -145,12 +146,30 @@ export class VercelClient {
     }
   }
 
-  /** Makes the project when it is missing, so it can hold variables before its first deployment. */
+  /**
+   * Makes the project when it is missing, so it can hold variables before the product deploys. Vercel
+   * makes the first deployment of a project a production one whatever is asked, with production's
+   * variables; a new project gets a one-page deployment that takes that place, so the review version
+   * that follows is a real preview with its own.
+   */
   async ensureProject(token: string, teamId: string | undefined, name: string, framework?: string): Promise<void> {
     const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
-    await this.api(token, "POST", `/v11/projects${scope}`, { name, ...(framework ? { framework } : {}) }).catch((error: unknown) => {
+    const project = `/v9/projects/${encodeURIComponent(name)}${scope}`;
+    let created = true;
+    await this.api(token, "POST", `/v11/projects${scope}`, { name }).catch((error: unknown) => {
       if (!(error instanceof VercelError) || error.reason !== "conflict") throw error;
+      created = false;
     });
+    if (created) await this.holdProduction(token, scope, name);
+    if (framework) await this.api(token, "PATCH", project, { framework });
+  }
+
+  private async holdProduction(token: string, scope: string, name: string): Promise<void> {
+    const data = Buffer.from(PLACEHOLDER_PAGE);
+    const sha = createHash("sha1").update(data).digest("hex");
+    await this.api(token, "POST", `/v2/files${scope}`, new Uint8Array(data), { "x-vercel-digest": sha, "content-type": "application/octet-stream" });
+    const query = `${scope ? `${scope}&` : "?"}skipAutoDetectionConfirmation=1`;
+    await this.api(token, "POST", `/v13/deployments${query}`, { name, project: name, target: "production", files: [{ file: "index.html", sha, size: data.length }], projectSettings: { framework: null } });
   }
 
   /** Sets the project's variables, encrypted, replacing the ones that already exist for the same target. */

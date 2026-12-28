@@ -36,6 +36,19 @@ describe("VercelClient", () => {
     expect(calls.map(({ call }) => call)).toContain("GET /v9/projects/landing-sol/domains/sol.example.test");
   });
 
+  it("gives a new project a one-page production deployment before its variables, and none to one that exists", async () => {
+    const fresh = vercel();
+    await fresh.client.ensureProject("token", "team_1", "estudio-sur", "nextjs");
+    await fresh.client.setEnv("token", "team_1", "estudio-sur", [{ key: "DATABASE_URL", value: "postgresql://synthetic", target: "preview" }]);
+    expect(fresh.calls.map(({ call }) => call)).toEqual(["POST /v11/projects", "POST /v2/files", "POST /v13/deployments", "PATCH /v9/projects/estudio-sur", "POST /v10/projects/estudio-sur/env"]);
+    expect(fresh.calls[2]?.body).toMatchObject({ target: "production", projectSettings: { framework: null }, files: [expect.objectContaining({ file: "index.html" })] });
+    expect(fresh.calls[3]?.body).toEqual({ framework: "nextjs" });
+    expect(fresh.calls[4]?.body).toEqual([{ key: "DATABASE_URL", value: "postgresql://synthetic", type: "encrypted", target: ["preview"] }]);
+    const known = vercel({ "POST /v11/projects": { status: 409 } });
+    await known.client.ensureProject("token", undefined, "estudio-sur");
+    expect(known.calls.map(({ call }) => call)).toEqual(["POST /v11/projects"]);
+  });
+
   it("puts an earlier production deployment back at the project's hosts", async () => {
     const { client, calls } = vercel({ "GET /v9/projects/landing-sol": { body: { id: "prj_1" } } });
     await client.promote("token", "team_1", "landing-sol", "dpl_0");
