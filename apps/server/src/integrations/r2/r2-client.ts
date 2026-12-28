@@ -9,6 +9,14 @@ const BUCKET_WRITE = "Workers R2 Storage Bucket Item Write";
 const Verified = z.object({ result: z.object({ status: z.string() }) });
 const Groups = z.object({ result: z.array(z.object({ id: z.string().min(1), name: z.string() })) });
 const Token = z.object({ result: z.object({ id: z.string().min(1), value: z.string().min(1) }) });
+const Count = z.union([z.string().regex(/^\d+$/), z.number()]);
+const BucketUsage = z.object({ result: z.object({ objectCount: Count, payloadSize: Count, metadataSize: Count }) });
+
+export interface FilesUsage {
+  objects: number;
+  bytes: number;
+}
+
 const Objects = z.object({ result: z.array(z.object({ key: z.string().min(1) })) });
 const OBJECTS_PAGE = 50;
 
@@ -62,6 +70,12 @@ export class R2Client {
 
   async revokeKey(account: R2Account, id: string): Promise<void> {
     await this.api(account, "DELETE", `/tokens/${encodeURIComponent(id)}`).catch(notFoundIsDone);
+  }
+
+  /** How many files the bucket holds and what they weigh. */
+  async usage(account: R2Account, name: string): Promise<FilesUsage> {
+    const { result } = BucketUsage.parse(await this.api(account, "GET", `/r2/buckets/${encodeURIComponent(name)}/usage`));
+    return { objects: Number(result.objectCount), bytes: Number(result.payloadSize) + Number(result.metadataSize) };
   }
 
   /** Deletes every object of the bucket, a page at a time; Cloudflare refuses the rest once its request limit is reached. */

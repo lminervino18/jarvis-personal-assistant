@@ -6,7 +6,8 @@ import type { TokenCipher } from "../crypto/token-cipher.js";
 import { z } from "zod";
 import type { ProductProviders } from "../integrations/product-providers.js";
 import { ProviderError } from "../integrations/provider-api.js";
-import { r2Endpoint } from "../integrations/r2/r2-client.js";
+import type { DatabaseUsage } from "../integrations/neon/neon-client.js";
+import { r2Endpoint, type FilesUsage } from "../integrations/r2/r2-client.js";
 import type { ServiceAccountStore } from "../integrations/service-accounts.js";
 import type { EnvVariable, VercelClient } from "../integrations/vercel/vercel-client.js";
 
@@ -61,6 +62,11 @@ export function frameworkOf(work: string): string | undefined {
   }
 }
 
+export interface ProductUsage {
+  database?: DatabaseUsage;
+  files?: FilesUsage;
+}
+
 export interface ProductResourcesDeps {
   db: Database.Database;
   providers: Pick<ProductProviders, "neon" | "r2" | "neonKey" | "r2Account">;
@@ -103,6 +109,18 @@ export class ProductResources {
   accessKey(name: string): string | undefined {
     const stored = this.held(name)?.accessKey;
     return stored ? this.deps.cipher.decrypt(stored, context(name)) : undefined;
+  }
+
+  /** What `name` is using of its database and its files right now, for the parts it has. */
+  async usage(name: string): Promise<ProductUsage> {
+    const state = this.held(name);
+    const key = this.deps.providers.neonKey();
+    const account = this.deps.providers.r2Account();
+    const [database, files] = await Promise.all([
+      state?.neonProject && key ? this.deps.providers.neon.usage(key, state.neonProject) : undefined,
+      state?.bucket && account ? this.deps.providers.r2.usage(account, state.bucket) : undefined,
+    ]);
+    return { ...(database ? { database } : {}), ...(files ? { files } : {}) };
   }
 
   /**

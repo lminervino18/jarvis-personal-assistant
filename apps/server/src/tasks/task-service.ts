@@ -286,6 +286,25 @@ export class TaskService {
   }
 
   /**
+   * Stops a published product's site from answering, or lets it answer again. Its database, its files
+   * and its review versions stay as they are.
+   */
+  async suspend(taskId: string, suspended: boolean, now: Date): Promise<TaskOutcome> {
+    const task = this.store.get(taskId);
+    if (!task) return { ok: false, code: "not_found", message: "La tarea no existe." };
+    const live = this.store.publications(task.id).some((publication) => publication.status === "published" && publication.stage === "production");
+    if (!this.shipper || task.target?.kind !== "new" || !live) return this.invalid("Solo se suspende un producto que ya está publicado.");
+    try {
+      await this.shipper.suspend(task.target.name, suspended);
+    } catch (error) {
+      if (!(error instanceof ShipError)) throw error;
+      return this.invalid(error.message);
+    }
+    this.store.addEvent(task.id, suspended ? "suspended" : "resumed", suspended ? "El sitio del producto quedó suspendido: no responde a las visitas." : "El sitio del producto volvió a responder.", false, now);
+    return this.done(task.id, suspended ? `Suspendí el sitio de la tarea #${task.ref}.` : `Reactivé el sitio de la tarea #${task.ref}.`);
+  }
+
+  /**
    * Adds a domain the customer owns to a product that is already in production, or reads how it stands,
    * and answers the DNS records its owner still has to create. The product keeps its first host.
    */

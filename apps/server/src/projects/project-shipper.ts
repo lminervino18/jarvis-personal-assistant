@@ -342,6 +342,18 @@ export class ProjectShipper {
     }
   }
 
+  /** Stops a product's production site from answering, or lets it answer again; nothing of it is deleted. */
+  async suspend(name: string, suspended: boolean): Promise<void> {
+    const vercel = this.deps.accounts.token("vercel");
+    if (!vercel) throw new ShipError("retire", "Vercel no está conectado.");
+    try {
+      await this.deps.vercel.pause(vercel, this.deps.accounts.get("vercel")?.detail ?? undefined, name, suspended);
+    } catch (error) {
+      if (!(error instanceof VercelError)) throw error;
+      throw new ShipError("retire", `Vercel no pudo ${suspended ? "suspender" : "reactivar"} el sitio de ${name}.`);
+    }
+  }
+
   private async newRepo(token: string, login: string, name: string, description: string, resume: boolean, organization?: string) {
     if (resume) {
       try {

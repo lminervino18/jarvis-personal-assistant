@@ -25,6 +25,7 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucke
       ensureProject: async (_key: string, name: string) => (calls.push(`neon project ${name}`), "proj-1"),
       defaultBranch: async () => "br-main",
       deleteProject: async (_key: string, project: string) => void calls.push(`delete project ${project}`),
+      usage: async () => ({ computeSeconds: 3600, storageBytes: 1000, transferBytes: 10 }),
       ensureBranch: async (_key: string, _project: string, name: string) => (calls.push(`neon branch ${name}`), "br-review"),
       connectionUri: async (_key: string, _project: string, branch: string, pooled: boolean) => `postgresql://synthetic@${branch}${pooled ? "-pooler" : ""}/neondb`,
     },
@@ -33,6 +34,7 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucke
       allowUploads: async () => undefined,
       createBucketKey: async () => ((keys += 1), calls.push(`key ${keys}`), { id: `key-${keys}`, accessKeyId: `key-${keys}`, secretAccessKey: `secret-${keys}` }),
       revokeKey: async (_account: unknown, id: string) => void calls.push(`revoke ${id}`),
+      usage: async () => ({ objects: 6, bytes: 2000 }),
       emptyBucket: async (_account: unknown, name: string) => {
         if (options.bucketFull) throw new ProviderError("r2", "rejected", 429);
         calls.push(`empty bucket ${name}`);
@@ -114,6 +116,15 @@ describe("taking a product's resources down", () => {
     expect(calls).toEqual(["delete project proj-1", "revoke key-1", "empty bucket estudio-sur", "delete bucket estudio-sur"]);
     expect(resources.held("estudio-sur")).toBeUndefined();
     await expect(resources.release("estudio-sur", NOW)).resolves.toBeUndefined();
+  });
+
+  it("says what a product is using of the parts it has, and nothing for one that holds none", async () => {
+    const { resources } = setup();
+    expect(await resources.usage("estudio-sur")).toEqual({});
+    await resources.provision("estudio-sur", { database: true, files: false }, undefined, NOW);
+    expect(await resources.usage("estudio-sur")).toEqual({ database: { computeSeconds: 3600, storageBytes: 1000, transferBytes: 10 } });
+    await resources.provision("estudio-sur", { database: true, files: true }, undefined, NOW);
+    expect(await resources.usage("estudio-sur")).toMatchObject({ files: { objects: 6, bytes: 2000 } });
   });
 
   it("keeps a bucket it could not finish emptying on record and says what is left", async () => {

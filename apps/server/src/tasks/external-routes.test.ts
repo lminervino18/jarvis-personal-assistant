@@ -1,3 +1,4 @@
+import { ProviderError } from "../integrations/provider-api.js";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +34,7 @@ async function setup(audits?: Audits, shipper?: ProjectShipper, access?: Constru
     },
   } as unknown as RepoProjects;
   const app = Fastify();
-  registerExternalProductRoutes(app, service, projects, KEY);
+  registerExternalProductRoutes(app, service, projects, KEY, undefined, { usage: async (name) => (name === "caido" ? Promise.reject(new ProviderError("neon", "unavailable", 503)) : { files: { objects: 6, bytes: 2000 } }) });
   await app.ready();
   const auth = { authorization: `Bearer ${KEY}` };
   const order = (body: Record<string, unknown>, headers: Record<string, string> = auth) => app.inject({ method: "POST", url: "/api/external/products", headers, payload: body });
@@ -151,6 +152,27 @@ describe("products ordered by Ovante", () => {
     expect((await retire()).statusCode).toBe(200);
     expect(retired).toEqual(["panaderia-prueba owner/panaderia-prueba"]);
     expect(store.require(id).archivedAt).toBeDefined();
+  });
+
+  it("suspends and reactivates the site of a published product, and says what it is using", async () => {
+    const asked: string[] = [];
+    const shipper = { suspend: async (name: string, suspended: boolean) => void asked.push(`${name} ${suspended}`) } as unknown as ProjectShipper;
+    const { app, store, auth, order } = await setup(undefined, shipper);
+    const id = (await order(ORDER)).json().id as string;
+    const call = (action: string, method: "POST" | "GET" = "POST", headers: Record<string, string> = auth) => app.inject({ method, url: `/api/external/products/${id}/${action}`, headers });
+    expect((await call("suspend", "POST", {})).statusCode).toBe(401);
+    expect((await call("suspend")).json()).toMatchObject({ message: "Solo se suspende un producto que ya está publicado." });
+    store.update(id, { status: "accepted" }, new Date("2026-12-28T10:02:00Z"));
+    const live = store.createPublication(id, "feat: sol", new Date("2026-12-28T10:03:00Z"), "new", "production");
+    if (!live) throw new Error("no publication");
+    store.updatePublication(live.id, { status: "published", url: "https://sol.example.com" }, new Date("2026-12-28T10:04:00Z"));
+    expect((await call("suspend")).statusCode).toBe(200);
+    expect((await call("resume")).statusCode).toBe(200);
+    expect(asked).toEqual(["panaderia-prueba true", "panaderia-prueba false"]);
+    expect((await call("usage", "GET", {})).statusCode).toBe(401);
+    expect((await call("usage", "GET")).json()).toEqual({ files: { objects: 6, bytes: 2000 } });
+    const down = (await order({ ...ORDER, ref: "pedido-sintetico-caido", name: "caido" })).json().id as string;
+    expect((await app.inject({ method: "GET", url: `/api/external/products/${down}/usage`, headers: auth })).statusCode).toBe(502);
   });
 
   it("publishes again only a product whose last publication failed", async () => {

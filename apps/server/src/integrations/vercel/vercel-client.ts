@@ -217,6 +217,16 @@ export class VercelClient {
     });
   }
 
+  /**
+   * Stops a project's production site from answering (visitors get Vercel's 503 «paused» page) or lets
+   * it answer again. Nothing of the project is deleted and its review versions keep working.
+   */
+  async pause(token: string, teamId: string | undefined, name: string, paused: boolean): Promise<void> {
+    const scope = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+    const { id } = Project.parse(await this.api(token, "GET", `/v9/projects/${encodeURIComponent(name)}${scope}`));
+    await this.api(token, "POST", `/v1/projects/${encodeURIComponent(id)}/${paused ? "pause" : "unpause"}${scope}`);
+  }
+
   /** Whether `url` serves a page to anyone on the Internet, waiting up to three minutes for its DNS and certificate. */
   async answers(url: string): Promise<boolean> {
     for (let attempt = 0; attempt < ANSWER_TRIES; attempt += 1) {

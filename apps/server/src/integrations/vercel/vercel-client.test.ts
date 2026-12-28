@@ -63,6 +63,14 @@ describe("VercelClient", () => {
     await expect(vercel({ "DELETE /v9/projects/": { status: 403 } }).client.deleteProject("token", undefined, "landing-sol")).rejects.toThrow(VercelError);
   });
 
+  it("pauses a project's production site and lets it answer again, by the project's id", async () => {
+    const { client, calls } = vercel({ "GET /v9/projects/landing-sol": { body: { id: "prj_1" } } });
+    await client.pause("token", "team_1", "landing-sol", true);
+    await client.pause("token", "team_1", "landing-sol", false);
+    expect(calls.map(({ call }) => call)).toEqual(["GET /v9/projects/landing-sol", "POST /v1/projects/prj_1/pause", "GET /v9/projects/landing-sol", "POST /v1/projects/prj_1/unpause"]);
+    await expect(vercel({ "GET /v9/projects/": { status: 404 } }).client.pause("token", undefined, "landing-sol", true)).rejects.toThrow(VercelError);
+  });
+
   it("adds a customer's own domain and says which DNS records it still needs", async () => {
     const waiting = vercel({
       "POST /v10/projects/landing-sol/domains": { body: { verified: false, verification: [{ type: "TXT", domain: "_vercel.sol.example", value: "vc-domain-verify=abc" }] } },

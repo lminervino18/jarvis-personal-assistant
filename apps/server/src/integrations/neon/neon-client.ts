@@ -20,6 +20,17 @@ const Projects = z.object({ projects: z.array(Project) });
 const Branches = z.object({ branches: z.array(Branch) });
 const BranchCreated = z.object({ branch: Branch });
 const Uri = z.object({ uri: z.string().startsWith("postgres") });
+const Consumption = z.object({
+  project: z.object({ compute_time_seconds: z.number().optional(), synthetic_storage_size: z.number().optional(), data_transfer_bytes: z.number().optional(), consumption_period_start: z.string().optional() }),
+});
+
+/** What a project has used since Neon last started counting: figures to watch a plan's limits with, not to bill. */
+export interface DatabaseUsage {
+  computeSeconds: number;
+  storageBytes: number;
+  transferBytes: number;
+  since?: string;
+}
 
 /** The Neon calls that give each product a Postgres of its own, with an organization's API key. */
 export class NeonClient {
@@ -61,6 +72,16 @@ export class NeonClient {
   async connectionUri(key: string, project: string, branch: string, pooled: boolean): Promise<string> {
     const query = new URLSearchParams({ branch_id: branch, role_name: ROLE, database_name: DATABASE, pooled: String(pooled) });
     return Uri.parse(await this.api(key, "GET", `/projects/${encodeURIComponent(project)}/connection_uri?${query.toString()}`)).uri;
+  }
+
+  async usage(key: string, project: string): Promise<DatabaseUsage> {
+    const { project: read } = Consumption.parse(await this.api(key, "GET", `/projects/${encodeURIComponent(project)}`));
+    return {
+      computeSeconds: read.compute_time_seconds ?? 0,
+      storageBytes: read.synthetic_storage_size ?? 0,
+      transferBytes: read.data_transfer_bytes ?? 0,
+      ...(read.consumption_period_start ? { since: read.consumption_period_start } : {}),
+    };
   }
 
   /** Neon keeps a deleted project for seven days before it is gone for good. */
