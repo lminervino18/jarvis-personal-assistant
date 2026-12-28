@@ -3,6 +3,7 @@ import type { Card } from "@jarvis/contracts";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import { saveToTransfers, type TransferSink } from "../transfers/transfer-output.js";
 import type { Outbox } from "../worker/outbox.js";
+import { STICKER_SUFFIX } from "../integrations/whatsapp/bridge.js";
 import { CodexImageError, imageType, type CodexImages, type ImageFile } from "./codex-image.js";
 
 const API = "https://api.openai.com/v1/images";
@@ -24,6 +25,8 @@ export interface ImageRequest {
   format: ImageFormat;
   /** A resolved WhatsApp chat that gets the image when it is ready. */
   sendTo?: { jid: string; name: string; text?: string };
+  /** Turns the ready picture into a WhatsApp sticker instead of delivering it as it is. */
+  sticker?: { text?: string; textPosition?: "top" | "center" | "bottom"; removeBackground?: boolean };
   /** What the owner asked to do with the image once it is ready: JARVIS carries on with it by itself. */
   then?: string;
 }
@@ -38,6 +41,8 @@ export interface ImageServiceDeps {
   outbox: Outbox;
   /** Queues the image for a WhatsApp chat; the bridge sends it at most once. */
   sendWhatsApp(input: { jid: string; text: string; attachmentId: string }): void;
+  /** Makes the sticker WebP of a generated picture; undefined when it is too heavy for WhatsApp. */
+  makeSticker?(file: { name: string; mediaType: string; data: Buffer }, spec: NonNullable<ImageRequest["sticker"]>): Promise<Buffer | undefined>;
   /** Starts a JARVIS turn that carries on with the ready image. */
   followUp?(input: { text: string }): void;
   log: { info(data: object, message: string): void; warn(data: object, message: string): void };
@@ -96,11 +101,20 @@ export class ImageService {
       if (!saved) throw new ImageError("No pude guardar la imagen.");
       const kept = saveToTransfers(this.deps.transfers, { sender: "Imagen de Jarvis", name: saved.name, mediaType: saved.mediaType, data }, now);
       this.deps.log.info({ via, quality: request.quality, references: request.references.length, ms: Date.now() - started }, "image created");
-      const card: Card = { kind: "attachment", attachmentId: saved.id, name: saved.name, mediaType: saved.mediaType, size: saved.size };
-      if (request.sendTo) this.deps.sendWhatsApp({ jid: request.sendTo.jid, text: request.sendTo.text ?? "", attachmentId: saved.id });
+      let shown = saved;
+      if (request.sticker) {
+        const webp = await this.deps.makeSticker?.({ name: saved.name, mediaType, data }, request.sticker);
+        if (!webp) throw new ImageError("No pude armar el sticker: la imagen quedó muy pesada o no se pudo recortar.");
+        const sticker = this.deps.attachments.save({ name: `sticker-${id.slice(0, 8)}${STICKER_SUFFIX}`, mediaType: "image/webp", data: webp }, now);
+        if (!sticker) throw new ImageError("No pude guardar el sticker.");
+        saveToTransfers(this.deps.transfers, { sender: "Sticker de Jarvis", name: sticker.name, mediaType: sticker.mediaType, data: webp }, now);
+        shown = sticker;
+      }
+      const card: Card = { kind: "attachment", attachmentId: shown.id, name: shown.name, mediaType: shown.mediaType, size: shown.size };
+      if (request.sendTo) this.deps.sendWhatsApp({ jid: request.sendTo.jid, text: request.sticker ? "" : (request.sendTo.text ?? ""), attachmentId: shown.id });
       const sent = request.sendTo ? ` y se la mandé a ${request.sendTo.name}` : "";
       const paid = via === "api" ? " (con la API de OpenAI: ChatGPT Plus no tenía cuota)" : "";
-      this.notify(`image-ready:${id}`, { text: `Lista la imagen${sent}${paid}. [imagen ${saved.id}]`, cards: [card] }, `Lista la imagen${sent}`);
+      this.notify(`image-ready:${id}`, { text: `Lista ${request.sticker ? "el sticker" : "la imagen"}${sent}${paid}. [imagen ${shown.id}]`, cards: [card] }, `Lista la imagen${sent}`);
       if (request.then) this.deps.followUp?.({ text: imageFollowUpPrompt(saved.id, kept?.id, request.then) });
     } catch (error) {
       const message = error instanceof ImageError ? error.message : "No pude generar la imagen.";

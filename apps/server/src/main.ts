@@ -121,6 +121,7 @@ import { VideoStore } from "./videos/video-store.js";
 import { sendRequestedVideos, sendVideo } from "./videos/video-delivery.js";
 import { narratorFromEnv } from "./videos/narrator.js";
 import { defaultExec } from "./videos/video-qa.js";
+import { stickerFromPicture } from "./tools/sticker-tools.js";
 import { VoiceNoteMaker } from "./voice/voice-note.js";
 import { ChatStudies, studyFollowUpPrompt } from "./integrations/whatsapp/chat-study.js";
 import { analyzeFile } from "./files/file-analysis.js";
@@ -596,6 +597,7 @@ const followUpTurn: { start?: (text: string) => Promise<void> } = {};
     transfers: { store: transfers, dir: transfersDir },
     outbox: new Outbox(db),
     sendWhatsApp: ({ jid, text, attachmentId }) => whatsappOutbox.enqueue({ id: randomUUID(), chatJid: jid, text, attachmentId }, new Date()),
+    makeSticker: (file, spec) => stickerFromPicture(file, spec, defaultExec),
     followUp: ({ text }) => void followUpTurn.start?.(text),
     log: logger,
     ...(process.env.IMAGE_MODEL ? { model: process.env.IMAGE_MODEL } : {}),

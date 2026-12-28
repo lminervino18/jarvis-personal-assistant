@@ -41,10 +41,27 @@ export async function toStickerWebp(png: Buffer, exec: Exec): Promise<Buffer | u
   }
 }
 
+export interface ReadyStickerSpec {
+  text?: string;
+  textPosition?: keyof typeof POSITIONS;
+  removeBackground?: boolean;
+}
+
+/** A finished picture as a sticker WebP: its background out (unless told otherwise) and the text on it; undefined when it does not fit WhatsApp's limit. */
+export async function stickerFromPicture(file: { name: string; mediaType: string; data: Buffer }, spec: ReadyStickerSpec, exec: Exec): Promise<Buffer | undefined> {
+  const layer = prepareLayer(await toRaster(file, exec), spec.removeBackground !== false);
+  const png = composeSticker({
+    layers: [layer],
+    layout: "auto",
+    ...(spec.text ? { text: { text: spec.text, font: "Anton", color: "#ffffff", outline: "#000000", y: POSITIONS[spec.textPosition ?? "bottom"] } } : {}),
+  });
+  return toStickerWebp(png, exec);
+}
+
 export const stickerMake = defineTool({
   name: "sticker_make",
   description:
-    "Arma un sticker de WhatsApp (WebP 512×512, fondo transparente) con total libertad: a partir de una o varias imágenes (fotos del dueño, de WhatsApp, generadas con image_create o un PNG ya recortado con png_edit), con o sin fondo, con texto o solo texto. Varias imágenes se juntan en una sola (fila, columna o grilla). Con removeBackground saca el fondo parejo solo; si el recorte es difícil, hacelo antes con png_edit y pasá ese PNG. Para un sticker de una imagen inventada, creala primero con image_create (pedile fondo liso y un solo sujeto) y después usá su resultado acá. Mirá siempre el borrador (final: false, que solo ves vos, con una grilla roja de 10 %): el texto corto, grande y con contorno, NUNCA encima de la cara ni de lo que importa del dibujo (cambiá textPosition o textY y volvé a mirar), bien escrito y legible. Elegí vos la letra y los colores para que combinen con la imagen. Solo cuando esté bien repetí con final: true: se guarda, se muestra en el chat y, si el dueño dijo a quién, se manda como sticker con sendTo (o «me» a su propio chat). Si el dueño lo pide desde un @jarvis en un chat, mandalo a ese mismo chat con sendTo.",
+    "Arma un sticker de WhatsApp (WebP 512×512, fondo transparente) con total libertad: a partir de una o varias imágenes (fotos del dueño, de WhatsApp, generadas con image_create o un PNG ya recortado con png_edit), con o sin fondo, con texto o solo texto. Varias imágenes se juntan en una sola (fila, columna o grilla). Con removeBackground saca el fondo parejo solo; si el recorte es difícil, hacelo antes con png_edit y pasá ese PNG. Para un sticker de una imagen inventada NO la hagas en dos pasos: llamá a image_create con su opción sticker (se arma y se manda sola al terminar). Usá esta herramienta con imágenes que ya existen. Mirá siempre el borrador (final: false, que solo ves vos, con una grilla roja de 10 %): el texto corto, grande y con contorno, NUNCA encima de la cara ni de lo que importa del dibujo (cambiá textPosition o textY y volvé a mirar), bien escrito y legible. Elegí vos la letra y los colores para que combinen con la imagen. Solo cuando esté bien repetí con final: true: se guarda, se muestra en el chat y, si el dueño dijo a quién, se manda como sticker con sendTo (o «me» a su propio chat). Si el dueño lo pide desde un @jarvis en un chat, mandalo a ese mismo chat con sendTo.",
   changesState: (input) => input.final === true,
   prepare(ctx, input) {
     if (!ctx.services.attachments) return { refused: fail("disabled", "Los archivos del chat no están configurados en el servidor.") };

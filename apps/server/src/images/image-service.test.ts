@@ -122,4 +122,23 @@ describe("ImageService", () => {
     expect(chat()[0].text).toBe("No pude hacer la imagen: OpenAI no tiene crédito: cargalo en platform.openai.com › Billing.");
     expect(sent).toEqual([]);
   });
+
+  it("delivers the sticker instead of the picture, straight to the chat and with no follow-up turn", async () => {
+    const webp = Buffer.from("webp");
+    const { service, attachments, sent, followUps } = setup(image, { apiKey: "sk-test", makeSticker: async () => webp });
+    service.start({ prompt: "Una manzana", references: [], quality: "low", format: "square", sticker: { text: "ÑAM" }, sendTo: { jid: "1@s.whatsapp.net", name: "Ana", text: "ignorado" } });
+    await service.idle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ jid: "1@s.whatsapp.net", text: "" });
+    expect(attachments.get(sent[0]!.attachmentId)).toMatchObject({ mediaType: "image/webp", name: expect.stringMatching(/\.sticker\.webp$/) });
+    expect(followUps).toEqual([]);
+  });
+
+  it("says so and sends nothing when the sticker cannot be made", async () => {
+    const { service, chat, sent } = setup(image, { apiKey: "sk-test", makeSticker: async () => undefined });
+    service.start({ prompt: "Una manzana", references: [], quality: "low", format: "square", sticker: {}, sendTo: { jid: "1@s.whatsapp.net", name: "Ana" } });
+    await service.idle();
+    expect(sent).toEqual([]);
+    expect(chat()[0].text).toContain("No pude hacer la imagen: No pude armar el sticker");
+  });
 });

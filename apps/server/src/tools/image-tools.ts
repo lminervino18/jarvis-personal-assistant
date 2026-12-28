@@ -25,7 +25,7 @@ function references(ctx: ToolContext, input: ToolInput<"image_create">): ImageFi
 export const imageCreate = defineTool({
   name: "image_create",
   description:
-    "Genera una imagen con el plan de ChatGPT del dueño (si no tiene cuota, con la API de OpenAI) en segundo plano, y la deja en el chat y en Creaciones. Para editar o crear a partir de imágenes, pasá hasta 4 referencias: attachmentIds (fotos del chat, de WhatsApp con whatsapp_get_file, de Drive con drive_download, o imágenes que ya generaste) o transferIds (de Archivos o Creaciones). format: square, portrait (vertical, para historias y reels) o landscape. Si el dueño ya dijo a quién mandarla por WhatsApp, pasalo en sendTo (o «me» para su propio chat): se manda sola apenas está lista. Si pidió hacer algo más con ella cuando esté (meterla en una edición, subirla a Drive, ponerla en una página, hacerla PNG transparente, mandarla por mail…), escribilo en then, completo y con los ids que hagan falta: cuando esté lista vas a seguir vos solo con eso. Escribí el prompt en detalle, en el idioma que mejor describa la imagen.",
+    "Genera una imagen con el plan de ChatGPT del dueño (si no tiene cuota, con la API de OpenAI) en segundo plano, y la deja en el chat y en Creaciones. Para editar o crear a partir de imágenes, pasá hasta 4 referencias: attachmentIds (fotos del chat, de WhatsApp con whatsapp_get_file, de Drive con drive_download, o imágenes que ya generaste) o transferIds (de Archivos o Creaciones). format: square, portrait (vertical, para historias y reels) o landscape. Si el dueño ya dijo a quién mandarla por WhatsApp, pasalo en sendTo (o «me» para su propio chat): se manda sola apenas está lista. Si pidió hacer algo más con ella cuando esté (meterla en una edición, subirla a Drive, ponerla en una página, hacerla PNG transparente, mandarla por mail…), escribilo en then, completo y con los ids que hagan falta: cuando esté lista vas a seguir vos solo con eso. Para un sticker de WhatsApp («creá un sticker de…») usá la opción sticker con sendTo: la imagen se recorta, se convierte y se manda sola como sticker; pedí en el prompt un solo sujeto, estilo sticker, sobre fondo liso y sin texto (el texto va en sticker.text). No hagas el sticker con then: ese turno no puede mandar nada. Escribí el prompt en detalle, en el idioma que mejor describa la imagen.",
   prepare(ctx, input) {
     if (!ctx.services.images) return { refused: fail("disabled", "La generación de imágenes no está configurada en el servidor.") };
     const files = references(ctx, input);
@@ -51,6 +51,7 @@ export const imageCreate = defineTool({
       quality: input.quality ?? "medium",
       format: input.format ?? "square",
       ...(sendTo ? { sendTo } : {}),
+      ...(input.sticker ? { sticker: input.sticker } : {}),
       ...(input.then ? { then: input.then } : {}),
     });
     return ok(SOURCE, [{ status: "generating", references: files.length, ...(sendTo ? { sendTo: sendTo.name } : {}), ...(input.then ? { then: input.then } : {}) }], {

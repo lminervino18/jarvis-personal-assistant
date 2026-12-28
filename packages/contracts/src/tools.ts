@@ -708,6 +708,14 @@ export const toolInputs = {
     format: z.enum(["square", "portrait", "landscape"]).optional(),
     /** A WhatsApp chat (id, number or name, or "me") that gets the image as soon as it is ready. */
     sendTo: z.object({ to: z.string().trim().min(1).max(120), text: z.string().trim().max(1000).optional() }).optional(),
+    sticker: z
+      .object({
+        text: z.string().trim().min(1).max(60).optional().describe("Texto que se escribe sobre el sticker (si la imagen ya lo lleva dibujado, no lo repitas)"),
+        textPosition: z.enum(["top", "center", "bottom"]).optional(),
+        removeBackground: z.boolean().optional().describe("Saca el fondo (por defecto sí): pedí en el prompt un solo sujeto sobre fondo liso"),
+      })
+      .optional()
+      .describe("En vez de la imagen, entrega un sticker de WhatsApp WebP armado solo con ella al terminar y, con sendTo, lo manda como sticker. Es el camino para «creá un sticker de…»: no uses then para eso"),
     /** What to do with the image once it is ready, complete with ids: JARVIS carries on with it by itself. */
     then: z.string().trim().min(3).max(1000).optional(),
   },
