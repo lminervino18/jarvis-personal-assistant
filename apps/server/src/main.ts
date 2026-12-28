@@ -48,6 +48,7 @@ import { ProjectShipper } from "./projects/project-shipper.js";
 import { RepoProjects } from "./projects/repo-projects.js";
 import { createConnections } from "./integrations/connections.js";
 import { createProductProviders } from "./integrations/product-providers.js";
+import { ProductAccess } from "./projects/product-access.js";
 import { ProductResources } from "./projects/product-resources.js";
 import { shareToken } from "./integrations/shared-token.js";
 import { VercelError } from "./integrations/vercel/vercel-client.js";
@@ -311,6 +312,7 @@ const services: ToolServices = {
 };
 
 const workDb = config.tasks ? openMigratedDatabase(join(config.tasks.workDir, "work.db"), workMigrations) : undefined;
+const productResources = workDb && tokenCipher && connections.accounts ? new ProductResources({ db: workDb, providers: productProviders, vercel: connections.vercel, accounts: connections.accounts, cipher: tokenCipher }) : undefined;
 const workLayout = config.tasks ? new WorkLayout(config.tasks.workDir) : undefined;
 const repoProjects = workLayout && connections.github && connections.accounts ? new RepoProjects({ github: connections.github, accounts: connections.accounts, projectsDir: workLayout.projectsDir }) : undefined;
 const designReviews = new DesignReviewQueue(db, join(config.dataDir, "design", "reviews"));
@@ -322,7 +324,7 @@ const tasks =
         { defaultBudgetUsd: config.tasks.defaultBudgetUsd, maxAttachmentBytes: config.tasks.maxAttachmentBytes },
         config.tasks.publish ? new PublicationSpool(config.tasks.publish.dir, config.tasks.publish.signingKey) : undefined,
         connections.github && connections.accounts
-          ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, ...(tokenCipher ? { resources: new ProductResources({ db: workDb, providers: productProviders, vercel: connections.vercel, accounts: connections.accounts, cipher: tokenCipher }) } : {}), ...(repoProjects ? { projects: repoProjects } : {}) })
+          ? new ProjectShipper({ github: connections.github, vercel: connections.vercel, accounts: connections.accounts, layout: workLayout, projectsDomain: connections.projectsDomain, ...(productResources ? { resources: productResources } : {}), ...(repoProjects ? { projects: repoProjects } : {}) })
           : undefined,
         designReviews,
       )
@@ -968,7 +970,7 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
     if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.ELEVENLABS_MODEL || "eleven_flash_v2_5", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
-    if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY);
+    if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY, productResources ? new ProductAccess(productResources) : undefined);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);
     registerCalendarRoutes(instance, helpers, new CalendarStore(db), config.timezone);

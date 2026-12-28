@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { designLibraryFiles } from "../design/library-files.js";
+import { AccessError, type ProductAccess } from "../projects/product-access.js";
 import { ProjectError, type RepoProjects } from "../projects/repo-projects.js";
 import type { TaskService } from "./task-service.js";
 import { previousLive } from "./task-store.js";
@@ -23,6 +24,7 @@ const Order = z.object({
 const Upload = z.object({ name: z.string().min(1).max(200) });
 const Feedback = z.object({ message: z.string().trim().min(1).max(4000) });
 const OwnDomain = z.object({ domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,5}[a-z]{2,24}$/) });
+const Invite = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().min(1).max(120), role: z.enum(["admin", "editor"]), stage: z.enum(["preview", "production"]).default("production") });
 const IdParams = z.object({ id: z.uuid() });
 const ShotParams = IdParams.extend({ file: z.string().regex(/^[a-z0-9-]{1,60}\.png$/) });
 /** A customer's photos, logos and manuals travel whole: more than a task's ordinary attachment. */
@@ -111,7 +113,7 @@ export function productState(task: Task, publications: readonly Publication[] = 
  * is built on the same repository and waits for approval again while production stays as it was.
  * Every order also carries JARVIS's art direction library, so the product is designed with it.
  */
-export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string): void {
+export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, access?: Pick<ProductAccess, "invite">): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } };
   const owned = (request: FastifyRequest): Task | undefined => {
@@ -203,6 +205,22 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     if (!task || !asked.success) return reply.code(task ? 400 : 404).send({ error: task ? "bad_request" : "not_found" });
     const hosts = await tasks.ownDomain(task.id, asked.data.domain);
     return typeof hosts === "string" ? reply.code(409).send({ error: "invalid_state", message: hosts }) : { hosts };
+  });
+
+  app.post("/api/external/products/:id/invite", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    const asked = Invite.safeParse(request.body);
+    if (!task || !asked.success) return reply.code(task ? 400 : 404).send({ error: task ? "bad_request" : "not_found" });
+    const { stage, ...person } = asked.data;
+    const site = tasks.publications(task).findLast((publication) => publication.status === "published" && publication.url && (publication.stage === "preview") === (stage === "preview"))?.url;
+    if (!access || !site || task.target?.kind !== "new") return reply.code(409).send({ error: "invalid_state", message: "Ese producto no tiene esa versión publicada con un panel." });
+    try {
+      return { url: await access.invite(task.target.name, site, person) };
+    } catch (error) {
+      if (!(error instanceof AccessError)) throw error;
+      return reply.code(409).send({ error: "invalid_state", message: error.message });
+    }
   });
 
   app.post("/api/external/products/:id/feedback", limit, async (request, reply) => {
