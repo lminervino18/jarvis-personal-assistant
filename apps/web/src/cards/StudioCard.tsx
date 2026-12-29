@@ -1,5 +1,6 @@
 import type { Card } from "@jarvis/contracts";
 import { useEffect, useState } from "react";
+import { SaveLink } from "../transfers/SaveLink.js";
 
 type StudioCardData = Extract<Card, { kind: "studio" }>;
 
@@ -128,18 +129,18 @@ export function StudioCard({ card: initial }: { card: StudioCardData }) {
         )}
         {card.status === "ready" && full && (
           <>
-            <a className="button primary" href={`/api/attachments/${full}`} download>
+            <SaveLink className="button primary" url={`/api/attachments/${full}`} name="video" size={size}>
               Bajar{size ? ` (${megabytes(size)})` : ""}
-            </a>
+            </SaveLink>
             {light && (
-              <a className="button quiet" href={`/api/attachments/${light}`} download>
+              <SaveLink className="button quiet" url={`/api/attachments/${light}`} name="video">
                 Liviano
-              </a>
+              </SaveLink>
             )}
             {srt && (
-              <a className="button quiet" href={`/api/attachments/${srt}`} download>
+              <SaveLink className="button quiet" url={`/api/attachments/${srt}`} name={`${card.title}.srt`}>
                 Subtítulos
-              </a>
+              </SaveLink>
             )}
           </>
         )}

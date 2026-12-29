@@ -1,6 +1,7 @@
 import type { Card } from "@jarvis/contracts";
 import type { VideoTimeline } from "@jarvis/video";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { SaveLink } from "../transfers/SaveLink.js";
 
 type VideoCardData = Extract<Card, { kind: "video" }>;
 
@@ -192,18 +193,18 @@ export function VideoCard({ card: initial }: { card: VideoCardData }) {
             <button type="button" className="button primary" disabled={sharing} onClick={() => void shareNow()}>
               {sharing ? "Preparando…" : "Compartir"}
             </button>
-            <a className="button" href={`/api/attachments/${full.attachmentId}`} download>
+            <SaveLink className="button" url={`/api/attachments/${full.attachmentId}`} name="video" size={full.size}>
               Bajar ({megabytes(full.size)})
-            </a>
+            </SaveLink>
             {light && (
-              <a className="button quiet" href={`/api/attachments/${light.attachmentId}`} download>
+              <SaveLink className="button quiet" url={`/api/attachments/${light.attachmentId}`} name="video" size={light.size}>
                 Liviano ({megabytes(light.size)})
-              </a>
+              </SaveLink>
             )}
             {srt && (
-              <a className="button quiet" href={`/api/attachments/${srt}`} download>
+              <SaveLink className="button quiet" url={`/api/attachments/${srt}`} name={`${card.title}.srt`}>
                 Subtítulos
-              </a>
+              </SaveLink>
             )}
           </>
         )}
