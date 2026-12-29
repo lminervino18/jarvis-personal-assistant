@@ -83,8 +83,9 @@ export interface ProductResourcesDeps {
  * Gives a product the resources of its own that its `ovante.json` asks for, in the studio's accounts: a
  * Neon project with a branch for production and one for review, and an R2 bucket with a key that opens
  * only that bucket. Their addresses and keys go straight to the product's Vercel project as variables,
- * before its first deployment, with a secret to sign sessions (`APP_SECRET`) and the key its own routes
- * accept from the studio (`OVANTE_KEY`, the only one kept here, encrypted). The agents never see them. Running it again
+ * before its first deployment, with a secret to sign sessions (`APP_SECRET`), the one Vercel sends with the
+ * product's scheduled calls (`CRON_SECRET`) and the key its own routes accept from the studio (`OVANTE_KEY`,
+ * the only one kept here, encrypted). The agents never see them. Running it again
  * creates nothing twice. `product_resources` records what each product holds, so it can be taken down.
  */
 export class ProductResources {
@@ -102,6 +103,7 @@ export class ProductResources {
     const accessKey = state.accessKey ? undefined : randomBytes(32).toString("hex");
     if (accessKey) {
       variables.push(...TARGETS.map((target) => ({ key: "APP_SECRET", value: randomBytes(32).toString("hex"), target })));
+      variables.push(...TARGETS.map((target) => ({ key: "CRON_SECRET", value: randomBytes(32).toString("hex"), target })));
       variables.push(...TARGETS.map((target) => ({ key: "OVANTE_KEY", value: accessKey, target })));
     }
     await this.deps.vercel.ensureProject(token, team, name, framework);

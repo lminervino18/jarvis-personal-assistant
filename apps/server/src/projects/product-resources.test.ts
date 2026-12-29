@@ -75,6 +75,8 @@ describe("a product's own resources", () => {
     expect([value(variables, "S3_PREFIX", "production"), value(variables, "S3_PREFIX", "preview")]).toEqual(["produccion", "revision"]);
     expect(value(variables, "APP_SECRET", "production")).toMatch(/^[0-9a-f]{64}$/);
     expect(value(variables, "APP_SECRET", "preview")).not.toBe(value(variables, "APP_SECRET", "production"));
+    expect(value(variables, "CRON_SECRET", "production")).toMatch(/^[0-9a-f]{64}$/);
+    expect(value(variables, "CRON_SECRET", "production")).not.toBe(value(variables, "APP_SECRET", "production"));
     expect(calls).toEqual(["neon project estudio-sur", "neon branch revision", "bucket estudio-sur", "key 1"]);
     expect(resources.held("estudio-sur")).toMatchObject({ neonProject: "proj-1", bucket: "estudio-sur", bucketKey: "key-1", filesReady: true });
     expect(resources.accessKey("estudio-sur")).toBe(value(variables, "OVANTE_KEY", "preview"));
