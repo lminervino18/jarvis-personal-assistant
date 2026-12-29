@@ -54,7 +54,14 @@ function iphoneVideo(video: NonNullable<Probe["video"]>): string[] {
   if (video.codec === "h264") return ["-c:v", "copy"];
   if (video.codec === "hevc") return ["-c:v", "copy", "-tag:v", "hvc1"];
   const scale = `scale=w='if(gte(iw,ih),-2,min(iw,${MAX_SHORT_SIDE}))':h='if(gte(iw,ih),min(ih,${MAX_SHORT_SIDE}),-2)'`;
-  return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-vf", scale];
+  return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-vf", scale];
+}
+
+/** Whether Photos keeps the file as it is: H.264 or HEVC with AAC (or no sound) in an MP4 or MOV. */
+export function fitsIphone(probe: Probe, ext: string): boolean {
+  if (!probe.video || !["mp4", "mov", "m4v"].includes(ext.toLowerCase())) return false;
+  if (probe.video.codec !== "h264" && probe.video.codec !== "hevc") return false;
+  return !probe.audio || probe.audio.codec === "aac";
 }
 
 /**
@@ -160,6 +167,13 @@ export class MediaConverter {
     await this.ffmpeg(args, probe.duration, onProgress, signal);
     const height = outputHeight(probe, format);
     return { path: output, ext, ...(height ? { height } : {}) };
+  }
+
+  /** The video as the iPhone gallery takes it, or undefined when it already is: only what does not fit is re-encoded. */
+  async toIphone(input: string, ext: string, dir: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<{ path: string; ext: string; height?: number } | undefined> {
+    const probe = await this.probe(input).catch(() => undefined);
+    if (!probe?.video || fitsIphone(probe, ext)) return undefined;
+    return this.run(input, "iphone", dir, onProgress, signal);
   }
 
   /** Keeps only `moments` of a file, joined in order, as an iPhone video or as MP3. */

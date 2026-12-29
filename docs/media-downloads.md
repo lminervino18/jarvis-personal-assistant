@@ -48,6 +48,8 @@ The owner's phone is an iPhone 15, whose A16 chip has no AV1 decoder, so Photos 
 | `mp3` | Only the audio, MP3 V0. | Songs and podcasts. |
 | `m4a` | Only the audio, in AAC. | When asked for. |
 
+**Always ready for Photos** (owner's decision, 2026-12-29): after an `iphone` download the server probes the file and, when it is not H.264 or HEVC with AAC in MP4 or MOV (a VP9 or AV1 stream, Opus sound, a WebM or MKV box), converts it at once with the conversion below (`MediaConverter.toIphone`), so «Guardar video» in the share sheet works without going through WhatsApp. What already fits is left untouched; re-encodes use CRF 18.
+
 **Conversions** (`apps/server/src/downloads/media-converter.ts`) copy every stream that already fits, so nothing is lost:
 - MP3 or M4A: the audio track, copied when it already is that codec.
 - iPhone:

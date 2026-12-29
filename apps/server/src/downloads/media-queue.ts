@@ -499,7 +499,13 @@ export class MediaQueue {
 
   private async downloadFile(job: MediaJob, work: string, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<Made> {
     if (job.site === "Beelup") return this.matchFile(job, work, onProgress, signal);
-    const file = await this.fetchSource(job, job.format, work, onProgress, signal);
+    const fetched = await this.fetchSource(job, job.format, work, job.format === "iphone" ? (fraction) => onProgress(fraction * 0.6) : onProgress, signal);
+    const fitted = job.format === "iphone" ? await this.deps.converter?.toIphone(fetched.path, fetched.ext, work, (fraction) => onProgress(0.6 + fraction * 0.4), signal).catch((error: unknown) => {
+      if (signal.aborted || (error instanceof DownloadError && (error.reason === "timeout" || error.reason === "cancelled"))) throw error;
+      return undefined;
+    }) : undefined;
+    if (job.format === "iphone") onProgress(1);
+    const file = fitted ? { ...fetched, path: fitted.path, ext: fitted.ext, ...(fitted.height ? { height: fitted.height } : {}) } : fetched;
     return { path: file.path, name: `${titleForFile(file.title)}.${file.ext}`, ext: file.ext, title: file.title, ...(file.height ? { height: file.height } : {}), origin: "download", sender: job.site };
   }
 
