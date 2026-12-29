@@ -9,7 +9,8 @@ const page = (body: string) => `<!doctype html><html lang="es"><head><meta name=
 const CHOOSE = page(`<form onsubmit="event.preventDefault(); fetch('/api/reset', { method: 'POST' }).then(() => { location.href = '/admin'; })"><input type="password" name="password"><input type="password" name="confirm-password"><button type="submit">Guardar</button></form>`);
 const REFUSES = page(`<form onsubmit="event.preventDefault(); document.querySelector('[role=alert]').textContent = 'La contraseña es demasiado corta'"><input type="password" name="password"><button type="submit">Guardar</button></form><p role="alert"></p>`);
 const SIGN_IN = page(`<form method="post" action="/api/login"><input type="email" name="email"><input type="password" name="password"><button type="submit">Entrar</button></form>`);
-const HOME = page(`<h1>Panel</h1><a href="/admin/collections/obras">Obras</a><a href="/admin/collections/obras/create">Nueva</a><a href="/admin/globals/contacto">Contacto</a><a href="/">Ver el sitio</a>`);
+const HOME = page(`<h1>Panel</h1><a href="/admin/collections/obras">Obras</a><a href="/admin/collections/obras/create">Nueva</a><a href="/admin/globals/contacto">Contacto</a><a href="/admin/precios">Precios</a><a href="/admin/logout">Salir</a><a href="/">Ver el sitio</a>`);
+const PRICES = page(`<h1>Precios</h1><label>Muzzarella <input inputmode="numeric" value="9500"></label>`);
 const LIST = page(`<h1>Obras</h1><div style="width: 900px">tabla ancha</div><a href="/admin/collections/obras/7">Casa de patio</a>`);
 const ITEM = page(`<h1>Casa de patio</h1><div style="height: 2000px">campos</div>`);
 
@@ -31,6 +32,7 @@ function fakePanel(signsIn: boolean): Server {
     if (path === "/admin") return html(HOME);
     if (path === "/admin/collections/obras") return html(LIST);
     if (path === "/admin/collections/obras/7") return html(ITEM);
+    if (path === "/admin/precios") return html(PRICES);
     return html(page("roto"), 500);
   });
 }
@@ -58,13 +60,14 @@ describe.skipIf(!executablePath)("the audit of a site's panel", () => {
   it("enters with the access link, walks the panel on a phone and on a computer, and says what does not open or fit", async () => {
     const origin = await serve(true);
     const reports = await panelPages(browser, origin, { access: `${origin}/admin/reset/sintetico`, email: "auditoria@example.com" });
-    expect(reports.map((report) => report.viewport)).toEqual(["390 px · panel /admin", "390 px · panel /admin/collections/obras", "390 px · panel /admin/globals/contacto", "390 px · panel /admin/collections/obras/7", "1440 px · panel /admin", "1440 px · panel /admin/collections/obras/7"]);
+    expect(reports.map((report) => report.viewport)).toEqual(["390 px · panel /admin", "390 px · panel /admin/collections/obras", "390 px · panel /admin/globals/contacto", "390 px · panel /admin/collections/obras/7", "390 px · panel /admin/precios", "1440 px · panel /admin", "1440 px · panel /admin/collections/obras/7"]);
     expect(reports[0]).toMatchObject({ problems: [] });
     expect(reports[0]?.shots).toHaveLength(1);
     expect(reports[1]?.problems).toEqual([expect.stringMatching(/se desborda de costado a 390 px/)]);
     expect(reports[2]).toMatchObject({ shots: [], problems: ["El panel respondió 500 en /admin/globals/contacto."] });
     expect(reports[3]?.shots).toHaveLength(3);
-    expect(reports[5]?.problems).toEqual([]);
+    expect(reports[4]).toMatchObject({ problems: [] });
+    expect(reports[6]?.problems).toEqual([]);
   }, 60_000);
 
   it("signs in with the password it chose when the panel asks for it", async () => {

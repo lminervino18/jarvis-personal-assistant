@@ -43,6 +43,9 @@ const HOST_TOOLS = /^https:\/\/([a-z0-9-]+\.)?vercel\.live\//;
 const PANEL_SECTIONS = 4;
 const PANEL_SHOTS = 3;
 const PANEL_SECTION = /^\/(collections|globals)\/[a-z0-9-]+$/;
+/** A screen a product adds to its panel (quick prices, availability), next to the ones every panel has. */
+const PANEL_OWN = /^\/(?!(?:account|logout|login|collections|globals|forgot|reset|verify|unauthorized|inactivity|create-first-user)$)[a-z0-9-]+$/;
+const PANEL_OWN_SCREENS = 4;
 const PANEL_ITEM = /^\/collections\/[a-z0-9-]+\/[a-z0-9-]+$/i;
 
 const VITALS = `(() => {
@@ -362,6 +365,7 @@ export async function panelPages(browser: Browser, origin: string, panel: NonNul
       item ??= inside(section, opened.links, PANEL_ITEM)[0];
     }
     if (item) reports.push((await panelVisit(phone, origin, item, PHONE)).report);
+    for (const own of inside(home, first.links, PANEL_OWN).slice(0, PANEL_OWN_SCREENS)) reports.push((await panelVisit(phone, origin, own, PHONE)).report);
     const computer = await browser.newContext({ locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true, storageState: await phone.storageState() });
     try {
       for (const path of [home, ...(item ? [item] : [])]) reports.push((await panelVisit(computer, origin, path, COMPUTER)).report);
