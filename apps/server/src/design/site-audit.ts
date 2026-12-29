@@ -381,10 +381,107 @@ export async function auditSite(site: SiteRequest, executablePath = browserPath(
     const iphone = await iphoneVisit(address, site.indexable);
     const inner = await innerPages(browser, address.origin, site.indexable, links).catch(() => []);
     const panel = site.panel ? await panelPages(browser, address.origin, site.panel) : [];
-    return [...reports, ...(iphone ? [iphone] : []), ...inner, ...panel];
+    const motion = await motionPages(browser, address.origin, address.href).catch(() => []);
+    return [...reports, ...(iphone ? [iphone] : []), ...motion, ...inner, ...panel];
   } finally {
     await browser.close().catch(() => undefined);
   }
+}
+
+export const STILL_VIEW = "movimiento reducido";
+export const NO_WEBGL_VIEW = "sin WebGL";
+const SETTLE_MS = 1_800;
+const STILL_GAP_MS = 600;
+const MIN_TEXT = 40;
+const NO_WEBGL = `(() => {
+  const refuse = (proto) => {
+    const real = proto.getContext;
+    proto.getContext = function (kind, ...rest) {
+      if (/webgl|webgpu/i.test(String(kind))) { window.__asked3d = true; return null; }
+      return real.call(this, kind, ...rest);
+    };
+  };
+  refuse(HTMLCanvasElement.prototype);
+  if (window.OffscreenCanvas) refuse(OffscreenCanvas.prototype);
+  try { Object.defineProperty(Navigator.prototype, "gpu", { get() { window.__asked3d = true; return undefined; } }); } catch {}
+})()`;
+
+async function confined(context: BrowserContext, origin: string, url: string, width: number, problems: string[]): Promise<Page> {
+  const page = await context.newPage();
+  page.setDefaultTimeout(TIMEOUT_MS);
+  await page.setViewportSize({ width, height: height(width) });
+  await page.route("**/*", (route) => {
+    const target = route.request().url();
+    return target.startsWith("data:") || target.startsWith("blob:") || target.startsWith(`${origin}/`) ? route.continue() : route.abort();
+  });
+  page.on("pageerror", (error) => problems.push(`Error de JavaScript: ${error.message.split("\n")[0]!.slice(0, 160)}`));
+  const response = await page.goto(url, { waitUntil: "load", timeout: TIMEOUT_MS });
+  if (!response?.ok()) throw new PageReviewError(`El sitio respondió ${response?.status() ?? "sin respuesta"}.`);
+  await page.waitForTimeout(SETTLE_MS);
+  return page;
+}
+
+const stops = async (page: Page, screen: number): Promise<number[]> => {
+  const total = Number(await page.evaluate("document.documentElement.scrollHeight").catch(() => 0));
+  const last = Math.max(0, total - screen);
+  return [...new Set([0, Math.round(last / 2), last])];
+};
+
+async function stillVisit(browser: Browser, origin: string, url: string, width: number): Promise<PageReport> {
+  const viewport = `${width} px · ${STILL_VIEW}`;
+  const context = await browser.newContext({ deviceScaleFactor: 1, isMobile: width <= 430, hasTouch: width <= 430, reducedMotion: "reduce", locale: "es-AR", serviceWorkers: "block", acceptDownloads: false, bypassCSP: true });
+  const problems: string[] = [];
+  const shots: PageShot[] = [];
+  try {
+    const page = await confined(context, origin, url, width, problems);
+    for (const top of await stops(page, height(width))) {
+      await page.evaluate(`window.scrollTo(0, ${top})`);
+      await page.waitForTimeout(SETTLE_MS);
+      const before = await page.screenshot({ type: "png" });
+      await page.waitForTimeout(STILL_GAP_MS);
+      const after = await page.screenshot({ type: "png" });
+      shots.push({ label: `quieto en ${top} px`, png: after });
+      if (!before.equals(after)) problems.push(`Con «reducir movimiento» activado algo se sigue moviendo solo a ${top} px del inicio (dos capturas con ${STILL_GAP_MS} ms de diferencia no son iguales): con esa preferencia la página queda quieta, con el estado final a la vista.`);
+    }
+    return { viewport, shots, problems: [...new Set(problems)].slice(0, 8) };
+  } catch (error) {
+    return failed(viewport, error).report;
+  } finally {
+    await context.close().catch(() => undefined);
+  }
+}
+
+async function noWebglVisit(browser: Browser, origin: string, url: string): Promise<PageReport | undefined> {
+  const context = await siteContext(browser, false);
+  const problems: string[] = [];
+  const shots: PageShot[] = [];
+  try {
+    await context.addInitScript(NO_WEBGL);
+    const page = await confined(context, origin, url, COMPUTER, problems);
+    for (const top of await stops(page, height(COMPUTER))) {
+      await page.evaluate(`window.scrollTo(0, ${top})`);
+      await page.waitForTimeout(SETTLE_MS);
+      shots.push({ label: `sin WebGL en ${top} px`, png: await page.screenshot({ type: "png" }) });
+    }
+    if (!(await page.evaluate("window.__asked3d === true").catch(() => false))) return undefined;
+    const text = String(await page.evaluate("document.body.innerText").catch(() => "")).trim();
+    if (text.length < MIN_TEXT) problems.push("Sin WebGL la página queda sin contenido: cada escena necesita su imagen fija de respaldo y el texto tiene que estar en el HTML.");
+    return { viewport: `${COMPUTER} px · ${NO_WEBGL_VIEW}`, shots, problems: [...new Set(problems)].slice(0, 8) };
+  } catch (error) {
+    return failed(`${COMPUTER} px · ${NO_WEBGL_VIEW}`, error).report;
+  } finally {
+    await context.close().catch(() => undefined);
+  }
+}
+
+/**
+ * How the home page behaves for a visitor who asked for less motion, on a phone and on a computer (it has
+ * to stay still), and, when the page draws with WebGL, how it looks in a browser that has none.
+ */
+export async function motionPages(browser: Browser, origin: string, url: string): Promise<PageReport[]> {
+  const still = [await stillVisit(browser, origin, url, PHONE), await stillVisit(browser, origin, url, COMPUTER)];
+  const flat = await noWebglVisit(browser, origin, url);
+  return [...still, ...(flat ? [flat] : [])];
 }
 
 /**

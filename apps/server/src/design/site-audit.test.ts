@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { browserPath } from "../studio/capture.js";
-import { panelPages } from "./site-audit.js";
+import { motionPages, NO_WEBGL_VIEW, panelPages } from "./site-audit.js";
 
 const page = (body: string) => `<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panel</title></head><body>${body}</body></html>`;
 const CHOOSE = page(`<form onsubmit="event.preventDefault(); fetch('/api/reset', { method: 'POST' }).then(() => { location.href = '/admin'; })"><input type="password" name="password"><input type="password" name="confirm-password"><button type="submit">Guardar</button></form>`);
@@ -79,5 +79,40 @@ describe.skipIf(!executablePath)("the audit of a site's panel", () => {
     expect(await panelPages(browser, origin, { access: `${origin}/admin/reset/rechaza`, email: "auditoria@example.com" })).toEqual([{ viewport: "panel", shots: [], problems: ["El panel no dejó elegir una contraseña con el enlace de acceso. La pantalla decía: «La contraseña es demasiado corta»."] }]);
     expect(await panelPages(browser, origin, { access: "https://otro.example.test/admin/reset/x", email: "auditoria@example.com" })).toEqual([{ viewport: "panel", shots: [], problems: ["El enlace de acceso al panel lleva a otro sitio."] }]);
     expect(await panelPages(browser, origin, { problem: "El panel no dio el enlace de acceso." })).toEqual([{ viewport: "panel", shots: [], problems: ["El panel no dio el enlace de acceso."] }]);
+  }, 60_000);
+});
+
+const QUIET = page(`<h1>Estudio quieto</h1><p>Una página que respeta la preferencia de movimiento reducido y no dibuja nada en 3D.</p><style>@keyframes gira { to { transform: rotate(360deg) } } .gira { width: 40px; height: 40px; background: #333; animation: gira 1s linear infinite } @media (prefers-reduced-motion: reduce) { .gira { animation: none } }</style><div class="gira"></div>`);
+const RESTLESS = page(`<h1>Estudio inquieto</h1><p>Una página que sigue girando aunque le pidan quietud y que depende de WebGL.</p><style>@keyframes gira { to { transform: rotate(360deg) } } .gira { width: 40px; height: 40px; background: #333; animation: gira 1s linear infinite }</style><div class="gira"></div><canvas></canvas><script>if (!document.querySelector("canvas").getContext("webgl2")) throw new Error("sin escena");</script>`);
+
+describe.skipIf(!executablePath)("the audit of a site's motion", () => {
+  let browser: Browser;
+  let server: Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ["--no-sandbox"] });
+    server = createServer((request, response) => response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(request.url === "/inquieto" ? RESTLESS : QUIET));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    await browser.close();
+    server.close();
+  });
+
+  it("finds nothing on a page that stays still and draws no 3D", async () => {
+    const reports = await motionPages(browser, origin, `${origin}/`);
+    expect(reports).toHaveLength(2);
+    expect(reports.flatMap((report) => report.problems)).toEqual([]);
+    expect(reports.every((report) => report.shots.length > 0)).toBe(true);
+  }, 60_000);
+
+  it("says what keeps moving with reduced motion and what breaks without WebGL", async () => {
+    const reports = await motionPages(browser, origin, `${origin}/inquieto`);
+    expect(reports).toHaveLength(3);
+    expect(reports[0]!.problems.join(" ")).toContain("se sigue moviendo");
+    const flat = reports.find((report) => report.viewport.includes(NO_WEBGL_VIEW))!;
+    expect(flat.problems.join(" ")).toContain("sin escena");
   }, 60_000);
 });
