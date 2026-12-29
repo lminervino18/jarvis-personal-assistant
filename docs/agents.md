@@ -110,7 +110,7 @@ All limits are enforced by the runner, not by prompts.
 | Limit | Default | Variable |
 | --- | --- | --- |
 | Concurrent runs | 1 | `AGENT_CONCURRENCY` (max 4) |
-| Turns per run | 20 planner, 80 executor, 40 reviewer | `AGENT_MAX_TURNS_*` |
+| Turns per run | 20 planner, 160 executor (80 until 2026-12-29: a site with a panel, roles and search did not fit and stopped mid-build), 40 reviewer | `AGENT_MAX_TURNS_*` |
 | Wall-clock per run | 30 min | `AGENT_RUN_TIMEOUT_MINUTES` |
 | Automatic fix rounds | 2 | `AGENT_MAX_FIX_ROUNDS` |
 | Attempts after transient failures | 3, with backoff of 30 s, 60 s and 120 s | `AGENT_MAX_ATTEMPTS` |

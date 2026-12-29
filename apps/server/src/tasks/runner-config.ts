@@ -49,7 +49,7 @@ const RunnerEnv = z.object({
   AGENT_EFFORT_EXECUTOR: EffortValue.default("medium"),
   AGENT_EFFORT_REVIEWER: EffortValue.default("medium"),
   AGENT_MAX_TURNS_PLANNER: z.coerce.number().int().min(1).max(100).default(20),
-  AGENT_MAX_TURNS_EXECUTOR: z.coerce.number().int().min(1).max(300).default(80),
+  AGENT_MAX_TURNS_EXECUTOR: z.coerce.number().int().min(1).max(300).default(160),
   AGENT_MAX_TURNS_REVIEWER: z.coerce.number().int().min(1).max(200).default(40),
   AGENT_RUN_TIMEOUT_MINUTES: z.coerce.number().int().min(1).max(240).default(30),
   AGENT_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
