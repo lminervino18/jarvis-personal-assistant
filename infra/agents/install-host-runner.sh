@@ -12,6 +12,7 @@ tag=${1:-}
 work=/srv/jarvis/work
 codex_home=/srv/jarvis/codex-home
 antigravity_home=/srv/jarvis/antigravity-home
+scratch=/srv/jarvis/tmp
 dir=/opt/jarvis-agents
 image="jarvis-agent-runner:$tag"
 source_dir=${JARVIS_DIR:-/opt/jarvis}
@@ -21,6 +22,9 @@ getent group jarvis-agents >/dev/null || groupadd --gid 10001 jarvis-agents
 id jarvis-agents >/dev/null 2>&1 || useradd --uid 10001 --gid 10001 --home-dir /var/lib/jarvis-agents --no-create-home --shell /usr/sbin/nologin jarvis-agents
 install -d -m 750 -o 10001 -g 10001 /srv/jarvis "$work"
 install -d -m 700 -o 10001 -g 10001 "$codex_home" "$antigravity_home"
+# The agents' temporary files live on disk: /tmp is memory, and one install of a product's dependencies fills it.
+rm -rf "$scratch"
+install -d -m 700 -o 10001 -g 10001 "$scratch"
 
 # Keep an account already linked through the previous named Docker volume.
 # Never print or copy these credentials into Git, the image, or public logs.
@@ -77,6 +81,7 @@ Environment=CODEX_HOME=/srv/jarvis/codex-home
 Environment=ANTIGRAVITY_HOME=/srv/jarvis/antigravity-home
 Environment=ANTIGRAVITY_BINARY=/opt/jarvis-agents/bin/agy
 Environment=HOME=/var/lib/jarvis-agents
+Environment=TMPDIR=/srv/jarvis/tmp
 Environment=AGENT_HEARTBEAT_FILE=/run/jarvis-agents/heartbeat
 Environment=PATH=/opt/jarvis-agents/bin:/usr/bin:/bin
 ExecStart=/opt/jarvis-agents/bin/node dist/agent-runner.js
@@ -86,7 +91,7 @@ RuntimeDirectory=jarvis-agents
 StateDirectory=jarvis-agents
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/srv/jarvis/work /srv/jarvis/codex-home /srv/jarvis/antigravity-home
+ReadWritePaths=/srv/jarvis/work /srv/jarvis/codex-home /srv/jarvis/antigravity-home /srv/jarvis/tmp
 TemporaryFileSystem=/run/containerd:ro
 ProtectHome=yes
 PrivateTmp=yes
