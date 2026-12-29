@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type Database from "better-sqlite3";
 import type { TokenCipher } from "../crypto/token-cipher.js";
 import { z } from "zod";
@@ -61,6 +62,9 @@ export function frameworkOf(work: string): string | undefined {
     return undefined;
   }
 }
+
+/** Cloudflare takes some seconds to accept a key it has just made: a build that started at once got «Unauthorized» from its bucket. */
+const KEY_SETTLE_MS = process.env.VITEST ? 0 : 30_000;
 
 export interface ProductUsage {
   database?: DatabaseUsage;
@@ -191,6 +195,7 @@ export class ProductResources {
     const key = await r2.createBucketKey(account, name, `producto-${name}`);
     state.bucketKey = key.id;
     this.save(name, state, now);
+    await sleep(KEY_SETTLE_MS);
     const shared = { S3_BUCKET: name, S3_ENDPOINT: r2Endpoint(account.accountId), S3_REGION: "auto", S3_ACCESS_KEY_ID: key.accessKeyId, S3_SECRET_ACCESS_KEY: key.secretAccessKey };
     return TARGETS.flatMap((target) => Object.entries({ ...shared, S3_PREFIX: PREFIX[target] }).map(([variable, value]) => ({ key: variable, value, target })));
   }
