@@ -108,6 +108,31 @@ interface Visited {
   links: string[];
 }
 
+const UNSEEN_WAIT_MS = 1_400;
+const UNSEEN = `(() => {
+  const gone = (el) => {
+    for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (Number(style.opacity) < 0.05 || style.visibility === "hidden") return true;
+      const inset = /^inset\\(([^)]*)\\)/.exec(style.clipPath);
+      if (inset && inset[1].split(" ").some((side) => side.trim() === "100%")) return true;
+    }
+    return false;
+  };
+  return [...document.querySelectorAll("h1, h2, h3")].filter((el) => {
+    const box = el.getBoundingClientRect();
+    return el.textContent.trim() && box.height >= 16 && box.width >= 40 && box.top >= 0 && box.bottom <= innerHeight && !el.closest("[aria-hidden=true], [hidden], dialog:not([open])") && gone(el);
+  }).map((el) => el.textContent.trim().replace(/\\s+/g, " ").slice(0, 60));
+})()`;
+
+/** Headings that are on screen and cannot be seen once every transition had time to end. */
+export async function unseen(page: Page): Promise<string[]> {
+  const read = async () => ((await page.evaluate(UNSEEN).catch(() => [])) as string[]) ?? [];
+  if ((await read()).length === 0) return [];
+  await page.waitForTimeout(UNSEEN_WAIT_MS);
+  return (await read()).map((title) => `Un título está en pantalla y no se ve («${title}»): quedó oculto esperando una animación que no arranca. No se observa el mismo elemento que se oculta con clip-path, escala u opacidad; se observa su contenedor.`);
+}
+
 const LINKS = `[...document.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"))`;
 
 async function visit(context: BrowserContext, { origin, url, indexable, viewport, width, load: measured, head, axe: checked, screens }: Visit): Promise<Visited> {
@@ -133,6 +158,7 @@ async function visit(context: BrowserContext, { origin, url, indexable, viewport
     if (!response?.ok()) throw new PageReviewError(`El sitio respondió ${response?.status() ?? "sin respuesta"}.`);
     await page.waitForTimeout(900);
     const shots: PageShot[] = [{ label: "inicio", png: await page.screenshot({ type: "png" }) }];
+    problems.push(...(await unseen(page)));
     problems.push(...(await audit(page)));
     if (measured) {
       const load = (await page.evaluate(LOAD).catch(() => undefined)) as { lcp: number; cls: number; bytes: number } | undefined;
@@ -152,6 +178,7 @@ async function visit(context: BrowserContext, { origin, url, indexable, viewport
         await page.evaluate(`window.scrollTo(0, ${index * screen})`);
         await page.waitForTimeout(500);
         shots.push({ label: `scroll ${Math.round(((index * screen) / total) * 100)} %`, png: await page.screenshot({ type: "png" }) });
+        problems.push(...(await unseen(page)));
       }
     }
     if (outside.size > 0) problems.push(`Pide recursos de otros sitios (${outside.size}), que hoy no se cargan: ${[...outside].slice(0, 3).join(", ")}. Servilos desde el propio sitio.`);

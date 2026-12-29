@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { browserPath } from "../studio/capture.js";
-import { motionPages, NO_WEBGL_VIEW, panelPages } from "./site-audit.js";
+import { motionPages, NO_WEBGL_VIEW, panelPages, unseen } from "./site-audit.js";
 
 const page = (body: string) => `<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panel</title></head><body>${body}</body></html>`;
 const CHOOSE = page(`<form onsubmit="event.preventDefault(); fetch('/api/reset', { method: 'POST' }).then(() => { location.href = '/admin'; })"><input type="password" name="password"><input type="password" name="confirm-password"><button type="submit">Guardar</button></form>`);
@@ -107,6 +107,17 @@ describe.skipIf(!executablePath)("the audit of a site's motion", () => {
     expect(reports.flatMap((report) => report.problems)).toEqual([]);
     expect(reports.every((report) => report.shots.length > 0)).toBe(true);
   }, 60_000);
+
+  it("names a heading that is on screen and never shows, and leaves alone one that does", async () => {
+    const context = await browser.newContext();
+    const tab = await context.newPage();
+    await tab.setContent(page(`<h1>Se ve</h1><h2 style="clip-path: inset(0 0 100% 0)">Recortado entero</h2><div style="opacity: 0"><h3>Dentro de algo transparente</h3></div><h2 style="opacity: 0; transition: opacity 0.3s" id="tarda">Tarda en aparecer</h2><script>setTimeout(() => { document.getElementById("tarda").style.opacity = "1"; }, 200);</script>`));
+    const problems = await unseen(tab);
+    await context.close();
+    expect(problems).toHaveLength(2);
+    expect(problems.join(" ")).toContain("Recortado entero");
+    expect(problems.join(" ")).toContain("Dentro de algo transparente");
+  }, 30_000);
 
   it("says what keeps moving with reduced motion and what breaks without WebGL", async () => {
     const reports = await motionPages(browser, origin, `${origin}/inquieto`);
