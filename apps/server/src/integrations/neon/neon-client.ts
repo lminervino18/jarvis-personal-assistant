@@ -14,7 +14,7 @@ const DATABASE = "neondb";
 
 const Auth = z.object({ account_id: z.string().min(1), auth_method: z.string() });
 const Project = z.object({ id: z.string().min(1), name: z.string() });
-const Branch = z.object({ id: z.string().min(1), name: z.string(), default: z.boolean().optional() });
+const Branch = z.object({ id: z.string().min(1), name: z.string(), default: z.boolean().optional(), logical_size: z.number().optional() });
 const Created = z.object({ project: Project });
 const Projects = z.object({ projects: z.array(Project) });
 const Branches = z.object({ branches: z.array(Branch) });
@@ -75,10 +75,12 @@ export class NeonClient {
   }
 
   async usage(key: string, project: string): Promise<DatabaseUsage> {
-    const { project: read } = Consumption.parse(await this.api(key, "GET", `/projects/${encodeURIComponent(project)}`));
+    const path = `/projects/${encodeURIComponent(project)}`;
+    const { project: read } = Consumption.parse(await this.api(key, "GET", path));
+    const { branches } = Branches.parse(await this.api(key, "GET", `${path}/branches`));
     return {
       computeSeconds: read.compute_time_seconds ?? 0,
-      storageBytes: read.synthetic_storage_size ?? 0,
+      storageBytes: read.synthetic_storage_size || branches.reduce((sum, branch) => sum + (branch.logical_size ?? 0), 0),
       transferBytes: read.data_transfer_bytes ?? 0,
       ...(read.consumption_period_start ? { since: read.consumption_period_start } : {}),
     };

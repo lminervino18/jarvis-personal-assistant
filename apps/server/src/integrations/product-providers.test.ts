@@ -133,11 +133,12 @@ describe("a product's database and bucket", () => {
   it("reads what a project's database and a bucket are using", async () => {
     const { providers, json } = setup({
       [`GET ${NEON}/projects/proj-1`]: () => json({ project: { id: "proj-1", name: "estudio-sur", compute_time_seconds: 5400, synthetic_storage_size: 31_000_000, data_transfer_bytes: 2048, consumption_period_start: "2026-12-01T00:00:00Z" } }),
-      [`GET ${NEON}/projects/proj-nuevo`]: () => json({ project: { id: "proj-nuevo", name: "nuevo" } }),
+      [`GET ${NEON}/projects/proj-nuevo`]: () => json({ project: { id: "proj-nuevo", name: "nuevo", synthetic_storage_size: 0 } }),
+      [`GET ${NEON}/projects/proj-nuevo/branches`]: () => json({ branches: [{ id: "br-main", name: "main", default: true, logical_size: 30_000_000 }, { id: "br-review", name: "revision", logical_size: 29_000_000 }] }),
       [`GET ${CLOUDFLARE}/r2/buckets/estudio-sur/usage`]: () => json({ result: { objectCount: "24", payloadSize: "461340", metadataSize: "696" } }),
     });
     expect(await providers.neon.usage(NEON_KEY, "proj-1")).toEqual({ computeSeconds: 5400, storageBytes: 31_000_000, transferBytes: 2048, since: "2026-12-01T00:00:00Z" });
-    expect(await providers.neon.usage(NEON_KEY, "proj-nuevo")).toEqual({ computeSeconds: 0, storageBytes: 0, transferBytes: 0 });
+    expect(await providers.neon.usage(NEON_KEY, "proj-nuevo")).toEqual({ computeSeconds: 0, storageBytes: 59_000_000, transferBytes: 0 });
     expect(await providers.r2.usage(R2, "estudio-sur")).toEqual({ objects: 24, bytes: 462036 });
   });
 
