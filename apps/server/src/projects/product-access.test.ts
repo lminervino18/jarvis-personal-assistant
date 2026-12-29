@@ -30,4 +30,15 @@ describe("asking a product for an access link", () => {
     const refused = setup(() => new Response("{}", { status: 401 }));
     await expect(refused.access.invite("estudio-sur", "https://estudio.example.test", PERSON)).rejects.toThrow(/401/);
   });
+
+  it("passes on what the product's panel holds, and says why when there is nothing to pass", async () => {
+    const content = { exportedAt: "2026-12-28T12:00:00.000Z", collections: { obras: [{ id: 1, titulo: "Casa de patio" }] } };
+    const { access, calls } = setup(() => Response.json(content));
+    expect(JSON.parse((await access.export("estudio-sur", "https://estudio.example.test/obras")).toString("utf8"))).toEqual(content);
+    expect(calls[0]?.url).toBe("https://estudio.example.test/api/ovante/exportar");
+    expect(calls[0]?.init?.headers).toMatchObject({ "x-ovante-key": "synthetic-access-key" });
+    await expect(setup(() => new Response("no", { status: 404 })).access.export("estudio-sur", "https://estudio.example.test")).rejects.toThrow(/antes de que existiera la exportación/);
+    await expect(setup(() => new Response("<html>")).access.export("estudio-sur", "https://estudio.example.test")).rejects.toThrow(/no es una exportación/);
+    await expect(setup(() => Response.json({}), "").access.export("estudio-sur", "https://estudio.example.test")).rejects.toThrow(/no tiene panel/);
+  });
 });

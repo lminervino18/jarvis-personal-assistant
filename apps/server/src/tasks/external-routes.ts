@@ -116,7 +116,7 @@ export function productState(task: Task, publications: readonly Publication[] = 
  * is built on the same repository and waits for approval again while production stays as it was.
  * Every order also carries JARVIS's art direction library, so the product is designed with it.
  */
-export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, access?: Pick<ProductAccess, "invite">, resources?: Pick<ProductResources, "usage">): void {
+export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, access?: Pick<ProductAccess, "invite" | "export">, resources?: Pick<ProductResources, "usage">): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } };
   const owned = (request: FastifyRequest): Task | undefined => {
@@ -207,6 +207,20 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     if (!task) return reply.code(404).send({ error: "not_found" });
     const outcome = await tasks.retire(task.id, new Date());
     return outcome.ok ? { ok: true } : reply.code(409).send({ error: outcome.code, message: outcome.message });
+  });
+
+  app.get("/api/external/products/:id/export", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    if (!task) return reply.code(404).send({ error: "not_found" });
+    const site = tasks.publications(task).findLast((publication) => publication.status === "published" && publication.url && publication.stage === "production")?.url;
+    if (!access || !site || task.target?.kind !== "new") return reply.code(409).send({ error: "invalid_state", message: "Solo se exporta el contenido de un producto publicado con panel." });
+    try {
+      return await reply.type("application/json; charset=utf-8").send(await access.export(task.target.name, site));
+    } catch (error) {
+      if (!(error instanceof AccessError)) throw error;
+      return reply.code(409).send({ error: "invalid_state", message: error.message });
+    }
   });
 
   for (const [action, suspended] of [["suspend", true], ["resume", false]] as const) {

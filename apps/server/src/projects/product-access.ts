@@ -2,12 +2,23 @@ import { z } from "zod";
 import type { ProductResources } from "./product-resources.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const EXPORT_TIMEOUT_MS = 90_000;
+const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
 const Answer = z.object({ url: z.string().url() });
 
 export interface Invitation {
   email: string;
   name: string;
   role: "admin" | "editor";
+}
+
+function isJsonObject(body: Buffer): boolean {
+  try {
+    const parsed: unknown = JSON.parse(body.toString("utf8"));
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
 }
 
 /** The product could not give the link; the message is safe to show. */
@@ -49,5 +60,25 @@ export class ProductAccess {
     const answer = Answer.safeParse(await response.json().catch(() => undefined));
     if (!answer.success || new URL(answer.data.url).origin !== origin) throw new AccessError("El producto respondió algo que no es un enlace de acceso propio.");
     return answer.data.url;
+  }
+
+  /**
+   * Everything a product's panel holds, as the JSON its own export route answers: what a customer who
+   * leaves takes with them. It is passed on as it comes and kept nowhere.
+   */
+  async export(product: string, site: string): Promise<Buffer> {
+    const key = this.resources.accessKey(product);
+    if (!key) throw new AccessError("Ese producto no tiene panel: todo su contenido está en el repositorio.");
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${new URL(site).origin}/api/ovante/exportar`, { headers: { "x-ovante-key": key }, redirect: "error", signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS) });
+    } catch {
+      throw new AccessError("El producto no respondió al pedido de exportación.");
+    }
+    if (response.status === 404) throw new AccessError("Este producto se construyó antes de que existiera la exportación: pedile como cambio que la agregue (ruta /api/ovante/exportar de la guía del panel).");
+    if (!response.ok) throw new AccessError(`El producto no aceptó el pedido de exportación (respondió ${response.status}).`);
+    const body = Buffer.from(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
+    if (body.length === 0 || body.length > MAX_EXPORT_BYTES || !isJsonObject(body)) throw new AccessError("El producto respondió algo que no es una exportación.");
+    return body;
   }
 }
