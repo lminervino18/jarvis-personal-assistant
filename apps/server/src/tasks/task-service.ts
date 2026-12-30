@@ -13,7 +13,7 @@ import { AUDIT_STALE_MS, auditNote, auditVerdict, shotStem } from "./preview-aud
 import { previousLive } from "./task-store.js";
 import type { Attachment, Publication, PublicationAudit, PublicationStage, Task, TaskKind, TaskPatch, TaskStore } from "./task-store.js";
 import type { ProjectInfo, WorkLayout } from "./workspace.js";
-import { safeFileName } from "./workspace.js";
+import { requestFileName, safeFileName } from "./workspace.js";
 
 export type TaskCard = Extract<Card, { kind: "task" }>;
 
@@ -149,17 +149,19 @@ export class TaskService {
     return attachment;
   }
 
-  feedback(ref: number, message: string, now: Date): TaskOutcome {
+  /** The owner's words for the next iteration; the files that come with them join the task's attachments. */
+  feedback(ref: number, message: string, now: Date, attachmentIds: readonly string[] = []): TaskOutcome {
     const task = this.store.getByRef(ref);
     if (!task) return this.notFound(ref);
     if (task.status === "cancelled") return { ok: false, code: "invalid_input", message: `La tarea #${ref} está cancelada.` };
-    const pendingFeedback = [...task.pendingFeedback, message];
+    if (task.status !== "queued" && task.status !== "running" && !OPEN_FOR_FEEDBACK.has(task.status)) return { ok: false, code: "invalid_input", message: "La tarea no acepta cambios ahora." };
+    const added = this.store.bindNewAttachments(task.id, attachmentIds).map((attachment) => `- ../request/files/${requestFileName(attachment)}`);
+    const pendingFeedback = [...task.pendingFeedback, added.length ? `${message}\n\nArchivos nuevos que acompañan este pedido (reemplazan a los anteriores del mismo nombre):\n${added.join("\n")}` : message];
     if (task.status === "queued" || task.status === "running") {
       this.store.update(task.id, { pendingFeedback }, now);
       this.store.addEvent(task.id, "feedback", "Pedido del dueño agendado para la próxima iteración.", false, now);
       return this.done(task.id, "Lo sumo a la próxima iteración.");
     }
-    if (!OPEN_FOR_FEEDBACK.has(task.status)) return { ok: false, code: "invalid_input", message: "La tarea no acepta cambios ahora." };
     const phase: TaskPhase = task.phase === "plan" || !task.spec ? "plan" : "execute";
     const patch: TaskPatch = { pendingFeedback, status: "queued", phase, fixRounds: 0, attempts: 0, blocker: null, notBefore: null, finishedAt: null };
     if (!this.store.update(task.id, patch, now, [task.status])) return this.changed(ref);

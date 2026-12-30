@@ -644,6 +644,16 @@ export class TaskStore {
     return rows.map((row) => ({ id: row.id, taskId: row.task_id, name: row.name, mediaType: row.media_type, size: row.size, sha256: row.sha256 }));
   }
 
+  /** Gives a task the files it does not hold yet, by name and content, and answers which ones were new. */
+  bindNewAttachments(taskId: string, ids: readonly string[]): Attachment[] {
+    const bind = this.db.prepare(
+      `UPDATE task_attachments SET task_id = ? WHERE id = ? AND task_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM task_attachments held WHERE held.task_id = ? AND held.name = task_attachments.name AND held.sha256 = task_attachments.sha256)`,
+    );
+    const bound = new Set(ids.filter((id) => bind.run(taskId, id, taskId).changes > 0));
+    return this.attachments(taskId).filter((attachment) => bound.has(attachment.id));
+  }
+
   unboundAttachments(ids: readonly string[]): string[] {
     return ids.filter((id) => this.db.prepare("SELECT 1 FROM task_attachments WHERE id = ? AND task_id IS NULL").get(id));
   }

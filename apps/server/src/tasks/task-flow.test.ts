@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Card, ToolResult, ToolSuccess } from "@jarvis/contracts";
@@ -434,6 +434,10 @@ describe("task tools and the untrusted-content policy", () => {
     expect(second.ok).toBe(false);
     const paths = await env.layout.prepare(task, env.service.attachments(task));
     expect(paths.request).toContain(task.id);
+    const later = env.service.saveAttachment({ name: "plantilla.tgz", mediaType: "application/gzip", data: Buffer.from("nueva") }, env.clock.now)!;
+    expect(env.service.feedback(task.ref, "Usá la plantilla nueva", env.clock.now, [later.id]).ok).toBe(true);
+    await env.layout.prepare(task, env.service.attachments(task));
+    expect(readFileSync(join(paths.request, "files", `${later.id.slice(0, 8)}-plantilla.tgz`), "utf8")).toBe("nueva");
   });
 
   it("returns the same task when an external source ingests the same reference twice", () => {

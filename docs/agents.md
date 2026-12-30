@@ -74,7 +74,7 @@ Phase rules:
    It returns pass, fail or unverified for each criterion, with evidence. The verdict is approve, changes or blocked.
 4. **Changes.** Up to `AGENT_MAX_FIX_ROUNDS` (default 2) automatic fix rounds. After that the task waits for the owner with the reviewer's summary.
 
-Owner feedback sent while a task runs is queued for the next iteration. If the reviewer approves while feedback is pending, the task goes back to execution instead of becoming `ready`.
+Owner feedback sent while a task runs is queued for the next iteration. A request for changes that Ovante sends for one of its products may bring files (`attachmentIds`): the ones the task does not hold yet, by name and content, join its attachments and are copied into `request/files` at the next run, so an older product can be corrected with today's guides and starting project. If the reviewer approves while feedback is pending, the task goes back to execution instead of becoming `ready`.
 
 ## Roles, models and tools
 

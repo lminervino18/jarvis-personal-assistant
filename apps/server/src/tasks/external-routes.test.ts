@@ -84,6 +84,24 @@ describe("products ordered by Ovante", () => {
     expect(store.require(id)).toMatchObject({ status: "queued", pendingFeedback: ["De 7 a 20"] });
   });
 
+  it("gives the agents the files a request for changes brings, once each", async () => {
+    const { app, store, auth, order } = await setup();
+    const id = (await order(ORDER)).json().id as string;
+    store.update(id, { status: "awaiting_owner", blocker: { kind: "question", message: "¿Me dejás la plantilla nueva?" } }, new Date());
+    const upload = async (body: string) =>
+      (await app.inject({ method: "POST", url: "/api/external/products/files?name=guia-tienda-plantilla.tgz", headers: { ...auth, "content-type": "application/gzip" }, payload: Buffer.from(body) })).json().id as string;
+    const [first, again] = [await upload("motor nuevo"), await upload("motor nuevo")];
+    const change = (attachmentIds: string[]) => app.inject({ method: "POST", url: `/api/external/products/${id}/feedback`, headers: auth, payload: { message: "Actualizá el motor", attachmentIds } });
+
+    const before = store.attachments(id).length;
+    expect((await change([first])).statusCode).toBe(202);
+    expect(store.attachments(id).map((attachment) => attachment.name)).toContain("guia-tienda-plantilla.tgz");
+    expect(store.require(id).pendingFeedback[0]).toContain(`../request/files/${first.slice(0, 8)}-guia-tienda-plantilla.tgz`);
+    expect((await change([again])).statusCode).toBe(202);
+    expect(store.attachments(id)).toHaveLength(before + 1);
+    expect(store.require(id).pendingFeedback[1]).toBe("Actualizá el motor");
+  });
+
   it("describes the product with the plan's goal, not with the last round's report", async () => {
     const { store, order } = await setup();
     const id = (await order(ORDER)).json().id as string;

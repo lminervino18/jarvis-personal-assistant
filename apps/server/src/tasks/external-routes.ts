@@ -25,7 +25,7 @@ const Order = z.object({
   attachmentIds: z.array(z.uuid()).max(60).default([]),
 });
 const Upload = z.object({ name: z.string().min(1).max(200) });
-const Feedback = z.object({ message: z.string().trim().min(1).max(4000) });
+const Feedback = z.object({ message: z.string().trim().min(1).max(4000), attachmentIds: z.array(z.uuid()).max(60).default([]) });
 const OwnDomain = z.object({ domain: z.string().regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){1,5}[a-z]{2,24}$/) });
 const Invite = z.object({ email: z.string().trim().email().max(200), name: z.string().trim().min(1).max(120), role: z.enum(["admin", "editor"]), stage: z.enum(["preview", "production"]).default("production") });
 const IdParams = z.object({ id: z.uuid() });
@@ -276,7 +276,7 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     const task = owned(request);
     const feedback = Feedback.safeParse(request.body);
     if (!task || !feedback.success) return reply.code(task ? 400 : 404).send({ error: task ? "bad_request" : "not_found" });
-    const outcome = tasks.feedback(task.ref, feedback.data.message, new Date());
+    const outcome = tasks.feedback(task.ref, feedback.data.message, new Date(), feedback.data.attachmentIds);
     return outcome.ok ? reply.code(202).send({ ok: true }) : reply.code(409).send({ error: outcome.code, message: outcome.message });
   });
 }

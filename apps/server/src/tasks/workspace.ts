@@ -56,6 +56,11 @@ export function safeFileName(name: string): string {
   return cleaned || "archivo";
 }
 
+/** The name an attachment takes in the task's `request/files` folder. */
+export function requestFileName(attachment: Pick<Attachment, "id" | "name">): string {
+  return `${attachment.id.slice(0, 8)}-${safeFileName(attachment.name)}`;
+}
+
 function firstLine(markdown: string): string {
   const line = markdown.split("\n").find((candidate) => candidate.trim().length > 0) ?? "";
   return line.replace(/^#+\s*/, "").trim().slice(0, 160);
@@ -119,11 +124,18 @@ export class WorkLayout {
 
   /**
    * Builds the task folder once: the request as written, its attachments, the project
-   * context and a git repository with a baseline commit. Calling it again is a no-op.
+   * context and a git repository with a baseline commit. Calling it again only adds the
+   * attachments the task received since.
    */
   async prepare(task: Task, attachments: readonly Attachment[]): Promise<TaskPaths> {
     const paths = this.paths(task.id);
     if (existsSync(join(paths.runner, "baseline"))) {
+      for (const attachment of attachments) {
+        const file = join(paths.request, "files", requestFileName(attachment));
+        if (existsSync(file)) continue;
+        mkdirSync(join(paths.request, "files"), { recursive: true });
+        cpSync(this.inboxPath(attachment.id), file);
+      }
       await this.restoreDependencies(task, paths);
       return paths;
     }
@@ -131,7 +143,7 @@ export class WorkLayout {
     for (const dir of [paths.request, paths.context, paths.runner]) mkdirSync(dir, { recursive: true });
 
     const files = attachments.map((attachment) => {
-      const name = `${attachment.id.slice(0, 8)}-${safeFileName(attachment.name)}`;
+      const name = requestFileName(attachment);
       mkdirSync(join(paths.request, "files"), { recursive: true });
       cpSync(this.inboxPath(attachment.id), join(paths.request, "files", name));
       return `- files/${name} (${attachment.mediaType}, ${attachment.size} bytes)`;
