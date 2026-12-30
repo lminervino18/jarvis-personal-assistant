@@ -12,7 +12,7 @@ import { frameworkOf, ProductResources, readNeeds, ResourceError, type ProductRe
 const ACCOUNT = { accountId: "0123456789abcdef0123456789abcdef", token: "cfat_synthetic" };
 const NOW = new Date("2026-12-28T12:00:00.000Z");
 
-function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucketFull?: boolean } = {}) {
+function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucketFull?: boolean; mail?: boolean } = {}) {
   const calls: string[] = [];
   const env: EnvVariable[][] = [];
   const projects: { name: string; framework?: string }[] = [];
@@ -21,6 +21,7 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucke
   const providers = {
     neonKey: () => (options.neon === false ? undefined : "napi_synthetic"),
     r2Account: () => (options.r2 === false ? undefined : ACCOUNT),
+    mail: () => (options.mail === false ? undefined : { apiKey: "re_synthetic", from: "pedidos@estudio.example" }),
     neon: {
       ensureProject: async (_key: string, name: string) => (calls.push(`neon project ${name}`), "proj-1"),
       defaultBranch: async () => "br-main",
@@ -81,6 +82,21 @@ describe("a product's own resources", () => {
     expect(resources.held("estudio-sur")).toMatchObject({ neonProject: "proj-1", bucket: "estudio-sur", bucketKey: "key-1", filesReady: true });
     expect(resources.accessKey("estudio-sur")).toBe(value(variables, "OVANTE_KEY", "preview"));
     expect(resources.held("estudio-sur")?.accessKey).not.toContain(value(variables, "OVANTE_KEY", "production"));
+  });
+
+  it("gives a product that sends mail the studio's Resend key and sender, again at each publication, and none when Resend is not connected", async () => {
+    const { resources, env } = setup();
+    await resources.provision("estudio-sur", { database: true, files: false, mail: true }, "nextjs", NOW);
+    await resources.provision("estudio-sur", { database: true, files: false, mail: true }, "nextjs", NOW);
+    for (const variables of env) {
+      expect([value(variables, "RESEND_API_KEY", "production"), value(variables, "RESEND_API_KEY", "preview")]).toEqual(["re_synthetic", "re_synthetic"]);
+      expect(value(variables, "MAIL_FROM", "production")).toBe("pedidos@estudio.example");
+    }
+    expect(env).toHaveLength(2);
+
+    const without = setup({ mail: false });
+    await without.resources.provision("estudio-sur", { database: true, files: false, mail: true }, "nextjs", NOW);
+    expect(value(without.env[0]!, "RESEND_API_KEY", "production")).toBeUndefined();
   });
 
   it("creates nothing twice and never changes a secret the product already runs with", async () => {
@@ -145,7 +161,7 @@ describe("what a product's repository asks for", () => {
     expect(frameworkOf(work)).toBeUndefined();
     writeFileSync(join(work, "ovante.json"), JSON.stringify({ resources: ["database"] }));
     writeFileSync(join(work, "package.json"), JSON.stringify({ dependencies: { next: "16.4.5", payload: "3.0.0" } }));
-    expect(readNeeds(work)).toEqual({ database: true, files: false });
+    expect(readNeeds(work)).toEqual({ database: true, files: false, mail: false });
     expect(frameworkOf(work)).toBe("nextjs");
     writeFileSync(join(work, "ovante.json"), JSON.stringify({ resources: ["cache"] }));
     expect(() => readNeeds(work)).toThrow(ResourceError);

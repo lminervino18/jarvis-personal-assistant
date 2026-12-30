@@ -7,7 +7,8 @@ describe("ProductProvidersGroup", () => {
     const html = renderToStaticMarkup(<ProductProvidersGroup initial={{ available: true, neon: null, r2: null }} />);
     expect(html).toContain("Conectar Neon");
     expect(html).toContain("Conectar Cloudflare R2");
-    expect(html.match(/Sin conectar/g)).toHaveLength(2);
+    expect(html).toContain("Conectar Resend");
+    expect(html.match(/Sin conectar/g)).toHaveLength(3);
   });
 
   it("shows a connected account by its name and never a field with its key", () => {

@@ -8,17 +8,21 @@ export interface ProductProviders {
   neon: string | null;
   /** The Cloudflare account id. */
   r2: string | null;
+  /** The address the products send their mail from. */
+  resend?: string | null;
 }
 
-type Provider = "neon" | "r2";
+type Provider = "neon" | "r2" | "resend";
 type State = "idle" | "busy" | "invalid" | "failed";
 
 const NEON_KEYS = "https://console.neon.tech/app/settings/api-keys";
 const CLOUDFLARE_TOKENS = "https://dash.cloudflare.com/?to=/:account/api-tokens";
+const RESEND_KEYS = "https://resend.com/api-keys";
 
 const PROVIDERS: Record<Provider, { name: string; what: string; glyph: RowGlyph; tone: RowTone; refused: string }> = {
   neon: { name: "Neon", what: "La base de datos de cada producto", glyph: "chip", tone: "green", refused: "Neon no aceptó esa clave. Tiene que ser una clave de la organización, no una personal." },
   r2: { name: "Cloudflare R2", what: "Las fotos y los archivos de cada producto", glyph: "devices", tone: "orange", refused: "Cloudflare no aceptó esos datos. Revisá el Account ID, que R2 esté activado y los dos permisos del token." },
+  resend: { name: "Resend", what: "Los correos que manda cada producto", glyph: "bell", tone: "violet", refused: "Resend no aceptó esos datos. Revisá la clave y que la dirección sea de un dominio verificado en esa cuenta." },
 };
 
 async function call(path: string, body?: unknown): Promise<{ status: number; data?: ProductProviders }> {
@@ -117,12 +121,14 @@ function ProviderCard({ provider, account, steps, ready, fields, body, onChange,
   );
 }
 
-/** Connects the studio's Neon and Cloudflare R2 accounts: each key is pasted here, stored encrypted and never shown again. */
+/** Connects the studio's Neon, Cloudflare R2 and Resend accounts: each key is pasted here, stored encrypted and never shown again. */
 export function ProductProvidersGroup({ initial }: { initial?: ProductProviders } = {}) {
   const [providers, setProviders] = useState<ProductProviders | "loading" | "failed">(initial ?? "loading");
   const [neonKey, setNeonKey] = useState("");
   const [accountId, setAccountId] = useState("");
   const [token, setToken] = useState("");
+  const [mailKey, setMailKey] = useState("");
+  const [mailFrom, setMailFrom] = useState("");
   useEffect(() => {
     if (initial) return;
     let alive = true;
@@ -172,6 +178,28 @@ export function ProductProvidersGroup({ initial }: { initial?: ProductProviders 
           <>
             <input aria-label="Account ID de Cloudflare" placeholder="Account ID" autoComplete="off" value={accountId} onChange={(event) => setAccountId(event.target.value)} />
             <input type="password" autoComplete="off" aria-label="Token de Cloudflare" placeholder="Pegá el token" value={token} onChange={(event) => setToken(event.target.value)} />
+          </>
+        }
+      />
+      <ProviderCard
+        provider="resend"
+        account={providers.resend ?? null}
+        ready={mailKey.trim().length >= 20 && /^\S+@\S+\.\S+$/.test(mailFrom.trim())}
+        body={() => ({ key: mailKey.trim(), from: mailFrom.trim() })}
+        onChange={setProviders}
+        onSent={() => setMailKey("")}
+        steps={
+          <>
+            <li>
+              En <a href={RESEND_KEYS} target="_blank" rel="noopener noreferrer">Resend › API keys</a> creá una clave con permiso «Sending access».
+            </li>
+            <li>Pegala acá con la dirección desde la que escriben los productos, de un dominio verificado en esa cuenta. Mando un correo de prueba a la casilla de prueba de Resend para comprobarla.</li>
+          </>
+        }
+        fields={
+          <>
+            <input type="email" aria-label="Dirección desde la que escriben los productos" placeholder="pedidos@tudominio.com" autoComplete="off" value={mailFrom} onChange={(event) => setMailFrom(event.target.value)} />
+            <input type="password" autoComplete="off" aria-label="Clave de Resend" placeholder="Pegá la clave" value={mailKey} onChange={(event) => setMailKey(event.target.value)} />
           </>
         }
       />

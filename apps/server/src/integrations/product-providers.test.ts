@@ -57,7 +57,7 @@ describe("the studio's Neon and R2 accounts", () => {
   it("keeps an organization key of Neon encrypted and never answers it back", async () => {
     const { app, db, providers } = setup();
     const response = await app.inject({ method: "POST", url: "/api/product-providers/neon", payload: { key: NEON_KEY } });
-    expect(response.json()).toEqual({ available: true, neon: "org-ovante-1", r2: null });
+    expect(response.json()).toEqual({ available: true, neon: "org-ovante-1", r2: null, resend: null });
     expect(response.body).not.toContain(NEON_KEY);
     expect(JSON.stringify(db.prepare("SELECT * FROM service_accounts").all())).not.toContain(NEON_KEY);
     expect(providers.neonKey()).toBe(NEON_KEY);
@@ -73,12 +73,27 @@ describe("the studio's Neon and R2 accounts", () => {
   it("keeps the Cloudflare key only when it is alive and R2 answers, and forgets it on disconnect", async () => {
     const { app, providers, calls } = setup();
     const connected = await app.inject({ method: "POST", url: "/api/product-providers/r2", payload: R2 });
-    expect(connected.json()).toEqual({ available: true, neon: null, r2: R2.accountId });
+    expect(connected.json()).toEqual({ available: true, neon: null, r2: R2.accountId, resend: null });
     expect(providers.r2Account()).toEqual(R2);
     expect(calls.map((call) => call.url)).toEqual([`${CLOUDFLARE}/tokens/verify`, `${CLOUDFLARE}/r2/buckets?per_page=1`]);
     const gone = await app.inject({ method: "POST", url: "/api/product-providers/r2/disconnect" });
-    expect(gone.json()).toEqual({ available: true, neon: null, r2: null });
+    expect(gone.json()).toEqual({ available: true, neon: null, r2: null, resend: null });
     expect(providers.r2Account()).toBeUndefined();
+  });
+
+  it("keeps the Resend key once a mail to Resend's sink is accepted from the sender, and refuses one that is not", async () => {
+    const send = "POST https://api.resend.com/emails";
+    const { app, providers, calls, json } = setup({ [send]: () => json({ id: "mail-1" }) });
+    const body = { key: "re_synthetic_key_0123456789abcdef", from: "pedidos@estudio.example" };
+    const connected = await app.inject({ method: "POST", url: "/api/product-providers/resend", payload: body });
+    expect(connected.json()).toEqual({ available: true, neon: null, r2: null, resend: "pedidos@estudio.example" });
+    expect(connected.body).not.toContain(body.key);
+    expect(calls[0]).toMatchObject({ url: "https://api.resend.com/emails", body: { from: body.from, to: "delivered@resend.dev" } });
+    expect(providers.mail()).toEqual({ apiKey: body.key, from: body.from });
+
+    const refusing = setup({ [send]: () => json({ message: "domain is not verified" }, 403) });
+    expect((await refusing.app.inject({ method: "POST", url: "/api/product-providers/resend", payload: body })).statusCode).toBe(400);
+    expect(refusing.providers.mail()).toBeUndefined();
   });
 
   it("says the key is wrong when Cloudflare refuses it and that the provider is down when it fails", async () => {

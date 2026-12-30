@@ -18,7 +18,7 @@ const REVIEW_BRANCH = "revision";
 const TARGETS = ["production", "preview"] as const;
 const PREFIX = { production: "produccion", preview: "revision" } as const;
 
-const Manifest = z.object({ resources: z.array(z.enum(["database", "files"])).default([]) });
+const Manifest = z.object({ resources: z.array(z.enum(["database", "files", "mail"])).default([]) });
 const State = z.object({
   neonProject: z.string().optional(),
   bucket: z.string().optional(),
@@ -32,6 +32,7 @@ type State = z.infer<typeof State>;
 export interface ProductNeeds {
   database: boolean;
   files: boolean;
+  mail?: boolean;
 }
 
 const context = (name: string) => `product-resources:${name}`;
@@ -47,9 +48,9 @@ export function readNeeds(work: string): ProductNeeds {
   try {
     manifest = Manifest.parse(JSON.parse(readFileSync(file, "utf8")));
   } catch {
-    throw new ResourceError(`${RESOURCES_FILE} no se puede leer: tiene que ser {"resources": ["database", "files"]} con los recursos que el producto usa.`);
+    throw new ResourceError(`${RESOURCES_FILE} no se puede leer: tiene que ser {"resources": ["database", "files", "mail"]} con los recursos que el producto usa.`);
   }
-  return { database: manifest.resources.includes("database"), files: manifest.resources.includes("files") };
+  return { database: manifest.resources.includes("database"), files: manifest.resources.includes("files"), mail: manifest.resources.includes("mail") };
 }
 
 /** The framework Vercel builds the project with, read from its dependencies. */
@@ -73,7 +74,7 @@ export interface ProductUsage {
 
 export interface ProductResourcesDeps {
   db: Database.Database;
-  providers: Pick<ProductProviders, "neon" | "r2" | "neonKey" | "r2Account">;
+  providers: Pick<ProductProviders, "neon" | "r2" | "neonKey" | "r2Account" | "mail">;
   vercel: Pick<VercelClient, "ensureProject" | "setEnv">;
   accounts: Pick<ServiceAccountStore, "token" | "get">;
   cipher: Pick<TokenCipher, "encrypt" | "decrypt">;
@@ -85,14 +86,16 @@ export interface ProductResourcesDeps {
  * only that bucket. Their addresses and keys go straight to the product's Vercel project as variables,
  * before its first deployment, with a secret to sign sessions (`APP_SECRET`), the one Vercel sends with the
  * product's scheduled calls (`CRON_SECRET`) and the key its own routes accept from the studio (`OVANTE_KEY`,
- * the only one kept here, encrypted). The agents never see them. Running it again
+ * the only one kept here, encrypted). A product that asks for `mail` also gets the studio's Resend key and
+ * sender (`RESEND_API_KEY`, `MAIL_FROM`) each time, so a rotated key reaches it at its next publication;
+ * without a connected Resend account it simply sends no mail. The agents never see them. Running it again
  * creates nothing twice. `product_resources` records what each product holds, so it can be taken down.
  */
 export class ProductResources {
   constructor(private readonly deps: ProductResourcesDeps) {}
 
   async provision(name: string, needs: ProductNeeds, framework: string | undefined, now: Date): Promise<void> {
-    if (!needs.database && !needs.files) return;
+    if (!needs.database && !needs.files && !needs.mail) return;
     const token = this.deps.accounts.token("vercel");
     if (!token) throw new ResourceError("Vercel no está conectado: el producto no tiene dónde recibir sus variables.");
     const team = this.deps.accounts.get("vercel")?.detail ?? undefined;
@@ -100,6 +103,8 @@ export class ProductResources {
     const variables: EnvVariable[] = [];
     if (needs.database) variables.push(...(await this.database(name, state, now)));
     if (needs.files) variables.push(...(await this.files(name, state, now)));
+    const mail = needs.mail ? this.deps.providers.mail() : undefined;
+    if (mail) variables.push(...TARGETS.flatMap((target) => [{ key: "RESEND_API_KEY", value: mail.apiKey, target }, { key: "MAIL_FROM", value: mail.from, target }]));
     const accessKey = state.accessKey ? undefined : randomBytes(32).toString("hex");
     if (accessKey) {
       variables.push(...TARGETS.map((target) => ({ key: "APP_SECRET", value: randomBytes(32).toString("hex"), target })));
