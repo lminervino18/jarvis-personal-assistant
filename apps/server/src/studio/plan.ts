@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { layerSource, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
-import { contrastRatio, resolveColor } from "@jarvis/video/studio";
+import { bandConflicts, contrastRatio, resolveColor } from "@jarvis/video/studio";
 
 /** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
 export const PROVISIONAL_STYLE: StudioStyle = {
@@ -83,6 +83,8 @@ export function totalMs(plan: StudioPlan): number {
 export interface PlanIssues {
   errors: string[];
   warnings: string[];
+  /** Layers that stand where the captions go; the planner is asked to move them, and only warned on its last try. */
+  band: string[];
 }
 
 function restingValue(track: Layer["x"]): number | undefined {
@@ -148,7 +150,18 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
     }
   }
   if (plan.captions.enabled && plan.audio.voice === "none") warnings.push("Subtítulos prendidos sin voz: no hay nada que subtitular.");
-  return { errors, warnings };
+  const band: string[] = [];
+  if (plan.captions.enabled && plan.audio.voice !== "none" && plan.captions.position === "bottom") {
+    for (const scene of plan.scenes) {
+      if (!scene.narration || scene.captions === false) continue;
+      const speech = scene.narration.delayMs + (scene.narration.text.length / 15) * 1000;
+      for (const id of bandConflicts(scene, size.width, size.height, { fromMs: scene.narration.delayMs, toMs: Math.min(scene.durationMs, speech) })) {
+        band.push(`Escena «${scene.id}»: «${id}» tapa la franja de los subtítulos (${plan.format === "vertical" ? "y 0.72 a 0.83" : "y 0.82 a 0.92"} del cuadro): subila, achicala o sacala de ahí mientras se habla.`);
+      }
+    }
+  }
+  warnings.push(...band);
+  return { errors, warnings, band };
 }
 
 /** Stable JSON: object keys sorted, so the same scene always hashes the same. */

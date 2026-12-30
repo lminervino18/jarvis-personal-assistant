@@ -151,3 +151,21 @@ describe("MusicLibrary", () => {
     expect(defaultQuery("bright", 112)).toContain("112 bpm");
   });
 });
+
+describe("takeTiming", () => {
+  const scenes = [scene("a", 3000), scene("b", 3000), scene("c", 2000)].map((item) => planOf([item]).scenes[0]!);
+  const take = (takeStartMs: number, from: number, to: number) => ({ path: "x", durationMs: 4000, words: [{ text: "hola", fromMs: from, toMs: to }], characters: 4, cached: false, engine: "e", takeStartMs });
+
+  it("starts each scene where its stretch of the take starts and ends it where the next one begins", async () => {
+    const { takeTiming } = await import("./studio-pipeline.js");
+    const timing = takeTiming(scenes, [take(0, 70, 1500), take(1800, 70, 1200), take(3400, 70, 900)], [0, 1, 2]);
+    expect(timing.get(0)).toEqual({ durationMs: 1800, delayMs: 0 });
+    expect(timing.get(1)).toEqual({ durationMs: 1600, delayMs: 0 });
+    expect(timing.get(2)!.durationMs).toBeGreaterThanOrEqual(2000);
+  });
+
+  it("leaves the plan alone when the voice did not come from one take", async () => {
+    const { takeTiming } = await import("./studio-pipeline.js");
+    expect(takeTiming(scenes, [{ ...take(0, 0, 1), takeStartMs: undefined as unknown as number }], [0]).size).toBe(0);
+  });
+});
