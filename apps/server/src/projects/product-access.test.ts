@@ -41,4 +41,35 @@ describe("asking a product for an access link", () => {
     await expect(setup(() => new Response("<html>")).access.export("estudio-sur", "https://estudio.example.test")).rejects.toThrow(/no es una exportación/);
     await expect(setup(() => Response.json({}), "").access.export("estudio-sur", "https://estudio.example.test")).rejects.toThrow(/no tiene panel/);
   });
+
+  it("reads a shop's own state with its key and passes on only what it knows", async () => {
+    const body = {
+      engine: "0.4.0",
+      shop: null,
+      schema: { missing: [], unknown: [] },
+      backgroundPass: { at: "2026-12-30T05:07:00.000Z", failed: [] },
+      paymentAccount: "connected",
+      ordersToReview: 0,
+      ordersToPrepare: 2,
+      stuckMessages: 1,
+      alerts: [...Array.from({ length: 24 }, () => "stuck_messages"), "x".repeat(90)],
+    };
+    const { access, calls } = setup(() => Response.json(body));
+    const state = await access.state("tienda-sur", "https://tienda.example.test/productos");
+    expect(state).toEqual({ engine: "0.4.0", shop: null, alerts: Array(20).fill("stuck_messages"), ordersToReview: 0, ordersToPrepare: 2, stuckMessages: 1, backgroundPassAt: "2026-12-30T05:07:00.000Z" });
+    expect(calls[0]?.url).toBe("https://tienda.example.test/api/ovante/estado");
+    expect(calls[0]?.init?.headers).toMatchObject({ "x-ovante-key": "synthetic-access-key" });
+    const long = setup(() => Response.json({ ...body, backgroundPass: null, alerts: ["x".repeat(90)] }));
+    expect(await long.access.state("tienda-sur", "https://tienda.example.test")).toMatchObject({ alerts: ["x".repeat(60)], backgroundPassAt: null });
+  });
+
+  it("answers nothing for a product that is not a shop, and says why a shop's state could not be read", async () => {
+    expect(await setup(() => new Response("no", { status: 404 })).access.state("estudio-sur", "https://estudio.example.test")).toBeUndefined();
+    const bare = setup(() => Response.json({}), "");
+    expect(await bare.access.state("estudio-sur", "https://estudio.example.test")).toBeUndefined();
+    expect(bare.calls).toHaveLength(0);
+    await expect(setup(() => new Response("{}", { status: 401 })).access.state("tienda-sur", "https://tienda.example.test")).rejects.toThrow(/401/);
+    await expect(setup(() => Response.json({ engine: "0.4.0", alerts: "stuck_messages" })).access.state("tienda-sur", "https://tienda.example.test")).rejects.toThrow(/no es su estado/);
+    await expect(setup(() => new Response("<html>")).access.state("tienda-sur", "https://tienda.example.test")).rejects.toThrow(AccessError);
+  });
 });

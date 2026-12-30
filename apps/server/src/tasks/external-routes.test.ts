@@ -22,7 +22,7 @@ afterEach(() => {
 
 type Audits = NonNullable<ConstructorParameters<typeof TaskService>[5]>;
 
-async function setup(audits?: Audits, shipper?: ProjectShipper, access?: ConstructorParameters<typeof TaskService>[6]) {
+async function setup(audits?: Audits, shipper?: ProjectShipper, access?: ConstructorParameters<typeof TaskService>[6], shops?: Parameters<typeof registerExternalProductRoutes>[4]) {
   const workDir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
   dirs.push(workDir);
   const store = new TaskStore(openMigratedDatabase(join(workDir, "work.db"), workMigrations));
@@ -34,7 +34,7 @@ async function setup(audits?: Audits, shipper?: ProjectShipper, access?: Constru
     },
   } as unknown as RepoProjects;
   const app = Fastify();
-  registerExternalProductRoutes(app, service, projects, KEY, undefined, { usage: async (name) => (name === "caido" ? Promise.reject(new ProviderError("neon", "unavailable", 503)) : { files: { objects: 6, bytes: 2000 } }) });
+  registerExternalProductRoutes(app, service, projects, KEY, shops, { usage: async (name) => (name === "caido" ? Promise.reject(new ProviderError("neon", "unavailable", 503)) : { files: { objects: 6, bytes: 2000 } }) });
   await app.ready();
   const auth = { authorization: `Bearer ${KEY}` };
   const order = (body: Record<string, unknown>, headers: Record<string, string> = auth) => app.inject({ method: "POST", url: "/api/external/products", headers, payload: body });
@@ -191,6 +191,42 @@ describe("products ordered by Ovante", () => {
     expect((await call("usage", "GET")).json()).toEqual({ files: { objects: 6, bytes: 2000 } });
     const down = (await order({ ...ORDER, ref: "pedido-sintetico-caido", name: "caido" })).json().id as string;
     expect((await app.inject({ method: "GET", url: `/api/external/products/${down}/usage`, headers: auth })).statusCode).toBe(502);
+  });
+
+  it("answers a published shop's own state, and nothing for what is not a shop in production", async () => {
+    const SHOP = { engine: "0.4.0", shop: "0.4.0", alerts: ["stuck_messages"], ordersToReview: 0, ordersToPrepare: 2, stuckMessages: 1, backgroundPassAt: "2026-12-30T05:07:00.000Z" };
+    const asked: string[] = [];
+    const shops = {
+      state: async (product: string, site: string) => {
+        asked.push(`${product} ${site}`);
+        if (product === "caida") throw new AccessError("La tienda no respondió al pedido de estado.");
+        return product === "sin-tienda" ? undefined : SHOP;
+      },
+    } as unknown as Parameters<typeof registerExternalProductRoutes>[4];
+    const { app, store, auth, order } = await setup(undefined, undefined, undefined, shops);
+    const publish = (id: string, stage: "preview" | "production", url: string) => {
+      const version = store.createPublication(id, "feat: tienda", new Date("2026-12-30T10:00:00Z"), "new", stage);
+      if (!version) throw new Error("no publication");
+      store.updatePublication(version.id, { status: "published", url }, new Date("2026-12-30T10:01:00Z"));
+    };
+    const state = (id: string, headers: Record<string, string> = auth) => app.inject({ method: "GET", url: `/api/external/products/${id}/state`, headers });
+    const id = (await order(ORDER)).json().id as string;
+    expect((await state(id, {})).statusCode).toBe(401);
+    expect((await state("3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11")).statusCode).toBe(404);
+    publish(id, "preview", "https://panaderia-prueba-abc.vercel.test");
+    expect((await state(id)).json()).toEqual({});
+    expect(asked).toHaveLength(0);
+    publish(id, "production", "https://panaderia.example.test");
+    expect((await state(id)).json()).toEqual(SHOP);
+    expect(asked).toEqual(["panaderia-prueba https://panaderia.example.test"]);
+    const plain = (await order({ ...ORDER, ref: "pedido-sintetico-sin-tienda", name: "sin-tienda" })).json().id as string;
+    publish(plain, "production", "https://sin-tienda.example.test");
+    expect((await state(plain)).json()).toEqual({});
+    const down = (await order({ ...ORDER, ref: "pedido-sintetico-caida", name: "caida" })).json().id as string;
+    publish(down, "production", "https://caida.example.test");
+    const failed = await state(down);
+    expect(failed.statusCode).toBe(502);
+    expect(failed.json()).toEqual({ error: "product", message: "La tienda no respondió al pedido de estado." });
   });
 
   it("publishes again only a product whose last publication failed", async () => {

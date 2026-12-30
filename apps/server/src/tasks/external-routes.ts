@@ -116,7 +116,7 @@ export function productState(task: Task, publications: readonly Publication[] = 
  * is built on the same repository and waits for approval again while production stays as it was.
  * Every order also carries JARVIS's art direction library, so the product is designed with it.
  */
-export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, access?: Pick<ProductAccess, "invite" | "export">, resources?: Pick<ProductResources, "usage">): void {
+export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskService, projects: RepoProjects, key: string, access?: Pick<ProductAccess, "invite" | "export" | "state">, resources?: Pick<ProductResources, "usage">): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } };
   const owned = (request: FastifyRequest): Task | undefined => {
@@ -243,6 +243,20 @@ export function registerExternalProductRoutes(app: FastifyInstance, tasks: TaskS
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
       return reply.code(502).send({ error: "provider", message: `${error.provider} no respondió cuánto usa este producto.` });
+    }
+  });
+
+  app.get("/api/external/products/:id/state", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const task = owned(request);
+    if (!task) return reply.code(404).send({ error: "not_found" });
+    const site = tasks.publications(task).findLast((publication) => publication.status === "published" && publication.url && publication.stage === "production")?.url;
+    if (!access || !site || task.target?.kind !== "new") return {};
+    try {
+      return (await access.state(task.target.name, site)) ?? {};
+    } catch (error) {
+      if (!(error instanceof AccessError)) throw error;
+      return reply.code(502).send({ error: "product", message: error.message });
     }
   });
 

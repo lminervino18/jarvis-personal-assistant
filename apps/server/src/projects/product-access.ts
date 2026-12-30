@@ -4,12 +4,36 @@ import type { ProductResources } from "./product-resources.js";
 const REQUEST_TIMEOUT_MS = 30_000;
 const EXPORT_TIMEOUT_MS = 90_000;
 const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
+const MAX_ALERTS = 20;
+const MAX_ALERT_CHARS = 60;
 const Answer = z.object({ url: z.string().url() });
+const count = z.number().int().nonnegative();
+const version = z.string().min(1).max(40);
+const State = z.object({
+  engine: version,
+  shop: version.nullable(),
+  alerts: z.array(z.string()),
+  ordersToReview: count,
+  ordersToPrepare: count,
+  stuckMessages: count,
+  backgroundPass: z.object({ at: z.iso.datetime() }).nullable(),
+});
 
 export interface Invitation {
   email: string;
   name: string;
   role: "admin" | "editor";
+}
+
+/** How a shop says it stands: its versions, what waits on someone and the alerts it raises by itself. */
+export interface ShopState {
+  engine: string;
+  shop: string | null;
+  alerts: string[];
+  ordersToReview: number;
+  ordersToPrepare: number;
+  stuckMessages: number;
+  backgroundPassAt: string | null;
 }
 
 function isJsonObject(body: Buffer): boolean {
@@ -80,5 +104,27 @@ export class ProductAccess {
     const body = Buffer.from(await response.arrayBuffer().catch(() => new ArrayBuffer(0)));
     if (body.length === 0 || body.length > MAX_EXPORT_BYTES || !isJsonObject(body)) throw new AccessError("El producto respondió algo que no es una exportación.");
     return body;
+  }
+
+  /**
+   * How a published shop says it stands, from its own state route; `undefined` when the product has no
+   * key or does not have the route (it is not a shop, or it was built before the route existed).
+   * Only the known fields are passed on, never the body as it came.
+   */
+  async state(product: string, site: string): Promise<ShopState | undefined> {
+    const key = this.resources.accessKey(product);
+    if (!key) return undefined;
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${new URL(site).origin}/api/ovante/estado`, { headers: { "x-ovante-key": key }, redirect: "error", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    } catch {
+      throw new AccessError("La tienda no respondió al pedido de estado.");
+    }
+    if (response.status === 404) return undefined;
+    if (!response.ok) throw new AccessError(`La tienda no aceptó el pedido de estado (respondió ${response.status}).`);
+    const answer = State.safeParse(await response.json().catch(() => undefined));
+    if (!answer.success) throw new AccessError("La tienda respondió algo que no es su estado.");
+    const { backgroundPass, alerts, ...state } = answer.data;
+    return { ...state, alerts: alerts.slice(0, MAX_ALERTS).map((alert) => alert.slice(0, MAX_ALERT_CHARS)), backgroundPassAt: backgroundPass?.at ?? null };
   }
 }
