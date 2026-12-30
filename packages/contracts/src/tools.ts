@@ -362,6 +362,8 @@ export const toolInputs = {
     /** A new project with its own repository and site, named with a short slug. */
     newProject: z.string().regex(/^[a-z0-9][a-z0-9-]{1,39}$/).optional(),
     attachmentIds: z.array(z.uuid()).max(10).optional(),
+    /** A deep web search: many sources, parallel researchers, hours instead of minutes. Used alone, without repo, project or newProject. */
+    research: z.boolean().optional(),
   },
   task_projects: {},
   task_list: {

@@ -34,6 +34,8 @@ export interface AgentRunRequest {
   outputSchema: z.ZodType;
   resumeSessionId?: string;
   signal: AbortSignal;
+  /** A deep search: more time and turns, researcher subagents and a reader that renders pages. */
+  research?: boolean;
   /** Workflow-specific JARVIS tools; implementations may ignore these only when unused. */
   dynamicTools?: AgentDynamicTool[];
 }

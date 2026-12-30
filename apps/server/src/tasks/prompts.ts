@@ -1,3 +1,4 @@
+import { isResearch, researchExecutorPrompt, researchPlannerPrompt, researchReviewerPrompt } from "./research.js";
 import type { ExecutionReport, ReviewResult, TaskEvidence, TaskSpec } from "./schemas.js";
 import type { Task } from "./task-store.js";
 
@@ -17,6 +18,7 @@ function criteriaList(spec: TaskSpec): string {
 export const plannerContinue = "Seguí donde quedaste y entregá el plan con el formato pedido.";
 
 export function plannerPrompt(task: Task): string {
+  if (isResearch(task)) return researchPlannerPrompt(task, SHARED_RULES);
   return `Sos el planificador de una tarea delegada. No modificás nada: solo leés y definís qué hay que entregar y cómo se verifica.
 
 ${SHARED_RULES}
@@ -41,6 +43,7 @@ const DESTINATION = `
 - Este trabajo va al repositorio de GitHub cuando el revisor lo aprueba. Ser del dueño no decide a qué rama va: deciden las instrucciones del repositorio (CLAUDE.md, AGENTS.md, CONTRIBUTING.md, README). En destination poné «base» si piden subir directo a la rama base, o «pull_request» si piden pull requests o no dicen nada, y en reason qué archivo lo dice y qué dice. Si GitHub protege la rama, va como pull request igual.`;
 
 export function executorPrompt(task: Task, spec: TaskSpec, guidance: string[], runsCommands = true): string {
+  if (isResearch(task)) return researchExecutorPrompt(task, spec, guidance, SHARED_RULES);
   const previousWork = task.iteration > 0 ? "\n\nEl trabajo de iteraciones anteriores ya está en la carpeta actual (git log y git diff lo muestran): corregí sobre eso, no empieces de cero." : "";
   const extra = guidance.length ? `\n\nIndicaciones para esta iteración (del dueño o del revisor):\n${guidance.map((line) => `- ${line}`).join("\n")}` : "";
   return `Sos el ejecutor de una tarea delegada. Trabajás solo dentro de la carpeta actual, que es un repositorio git propio de esta tarea.
@@ -74,6 +77,7 @@ function pendingChanges(task: Task): string {
 }
 
 export function reviewerPrompt(task: Task, spec: TaskSpec, report: ExecutionReport, evidence: TaskEvidence, diff: string, runsCommands = true): string {
+  if (isResearch(task)) return researchReviewerPrompt(task, spec, report, evidence, SHARED_RULES);
   return `Sos el revisor independiente de una tarea delegada. No hiciste el trabajo y no confiás en el resumen del ejecutor: lo verificás.
 
 ${SHARED_RULES}

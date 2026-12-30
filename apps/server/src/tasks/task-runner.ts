@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import type { TaskBlocker } from "@jarvis/contracts";
 import { retryableAgentErrors, type AgentBackend, type AgentRunRequest, type AgentRunResult } from "./agent-backend.js";
 import { executorPrompt, plannerContinue, plannerPrompt, reviewerPrompt, reviewFeedback } from "./prompts.js";
+import { isResearch } from "./research.js";
 import { ExecutionReport, ReviewResult, TaskSpec } from "./schemas.js";
 import type { Task, TaskPatch, TaskRun, TaskStore } from "./task-store.js";
 import type { TaskPaths, WorkLayout } from "./workspace.js";
@@ -241,6 +242,7 @@ export class TaskRunner {
     const result = await this.runAgent(task, run, {
       role: "planner",
       taskId: task.id,
+      ...(isResearch(task) ? { research: true } : {}),
       prompt: resumeSessionId ? answers.trimStart() || plannerContinue : plannerPrompt(task) + answers,
       dirs: this.dirs(paths),
       outputSchema: TaskSpec,
@@ -270,6 +272,7 @@ export class TaskRunner {
     const result = await this.runAgent(task, run, {
       role: "executor",
       taskId: task.id,
+      ...(isResearch(task) ? { research: true } : {}),
       prompt: executorPrompt(task, task.spec, guidance, this.deps.backend.runsCommands),
       dirs: this.dirs(paths),
       outputSchema: ExecutionReport,
@@ -316,6 +319,7 @@ export class TaskRunner {
       const result = await this.runAgent(task, run, {
         role: "reviewer",
         taskId: task.id,
+        ...(isResearch(task) ? { research: true } : {}),
         prompt: reviewerPrompt(task, task.spec, task.report, task.evidence, layout.reviewDiff(task.id, task.evidence, limits.diffChars), this.deps.backend.runsCommands),
         dirs: this.dirs(paths, reviewDir),
         outputSchema: ReviewResult,

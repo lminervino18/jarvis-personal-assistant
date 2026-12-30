@@ -5,6 +5,7 @@ import { createAgentPolicyHook, OUTPUT_TOOL } from "./agent-policy.js";
 import type { AgentBackend, AgentErrorCode, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
 import { handoff } from "./agent-provider-router.js";
 import { isClaudeQuotaError } from "./provider-interruption.js";
+import { RESEARCH_DOMAINS, RESEARCH_TIMEOUT_MS, RESEARCH_TURNS, RESEARCHER, RESEARCHER_PROMPT } from "./research.js";
 import { jsonSchemaOf } from "./schemas.js";
 
 export interface ClaudeAgentConfig {
@@ -167,7 +168,7 @@ export class ClaudeAgentBackend implements AgentBackend {
       stream.interrupt().catch(() => controller.abort());
       killTimer = setTimeout(() => controller.abort(), INTERRUPT_GRACE_MS);
     };
-    const timer = setTimeout(() => stop("timeout"), this.config.timeoutMs);
+    const timer = setTimeout(() => stop("timeout"), request.research ? Math.max(this.config.timeoutMs, RESEARCH_TIMEOUT_MS) : this.config.timeoutMs);
     const cancel = () => stop("cancelled");
     if (request.signal.aborted) cancel();
     request.signal.addEventListener("abort", cancel, { once: true });
@@ -207,6 +208,9 @@ export class ClaudeAgentBackend implements AgentBackend {
     const tools = ROLE_TOOLS[role].filter((tool) => config.bash || tool !== "Bash");
     const writable = role === "executor" ? [dirs.cwd] : role === "reviewer" ? [dirs.cwd] : [];
     const readable = [dirs.cwd, ...dirs.readable];
+    const research = request.research === true && role === "executor";
+    const maxTurns = request.research ? Math.max(config.maxTurns[role], RESEARCH_TURNS[role]) : config.maxTurns[role];
+    const allowedDomains = research ? [...config.allowedDomains, ...RESEARCH_DOMAINS] : [...config.allowedDomains];
     const hook = createAgentPolicyHook(
       {
         cwd: dirs.cwd,
@@ -214,7 +218,7 @@ export class ClaudeAgentBackend implements AgentBackend {
         readRoots: readable,
         writeRoots: role === "executor" ? [dirs.cwd] : [],
         forbiddenRoot: dirs.forbiddenRoot,
-        subagents: new Set(role === "executor" ? ["explorer"] : []),
+        subagents: new Set(role === "executor" ? (research ? ["explorer", RESEARCHER] : ["explorer"]) : []),
         isAllowedModel: (model) => this.isAllowedModel(model),
       },
       (tool, reason) => config.onDenied?.(role, tool, reason),
@@ -226,7 +230,7 @@ export class ClaudeAgentBackend implements AgentBackend {
       env: accountEnv(agentEnvironment(config, false), config.accounts?.configDir(account)),
       model: config.models[role],
       effort: config.effort[role],
-      maxTurns: config.maxTurns[role],
+      maxTurns,
       resume: request.resumeSessionId,
       persistSession: role !== "reviewer",
       systemPrompt: { type: "preset", preset: "claude_code" },
@@ -239,7 +243,20 @@ export class ClaudeAgentBackend implements AgentBackend {
       permissionMode: "dontAsk",
       agents:
         role === "executor"
-          ? { explorer: { description: "Exploración de solo lectura del repositorio", prompt: EXPLORER_PROMPT, tools: ["Read", "Glob", "Grep"], model: config.subagentModel, maxTurns: 15 } }
+          ? {
+              explorer: { description: "Exploración de solo lectura del repositorio", prompt: EXPLORER_PROMPT, tools: ["Read", "Glob", "Grep"], model: config.subagentModel, maxTurns: 15 },
+              ...(research
+                ? {
+                    [RESEARCHER]: {
+                      description: "Investiga una fuente o una zona en la web, paginando y leyendo cada ficha, y guarda sus hallazgos con la URL de cada uno",
+                      prompt: RESEARCHER_PROMPT,
+                      tools: ["WebSearch", "WebFetch", "Read", "Write", "Glob", "Grep"],
+                      model: config.subagentModel,
+                      maxTurns: 60,
+                    },
+                  }
+                : {}),
+            }
           : undefined,
       sandbox: {
         enabled: true,
@@ -247,7 +264,7 @@ export class ClaudeAgentBackend implements AgentBackend {
         autoAllowBashIfSandboxed: true,
         allowUnsandboxedCommands: false,
         enableWeakerNestedSandbox: config.weakerNestedSandbox,
-        network: { allowedDomains: [...config.allowedDomains] },
+        network: { allowedDomains },
         filesystem: { allowWrite: writable, denyRead: [dirs.forbiddenRoot], allowRead: readable },
       },
       hooks: { PreToolUse: [{ hooks: [hook] }] },

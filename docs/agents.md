@@ -206,6 +206,22 @@ States are En espera, En curso, Te necesita, Detenido, Terminado, Falló and Can
 
 The screen asks every 8 s only while something is queued or running and the page is visible, and otherwise only when it becomes visible again or the connection comes back. An unchanged list answers 304. It polls instead of receiving pushes because the runner writes `work.db` from another process, so the server would have to poll it anyway.
 
+## Deep research
+
+By the owner's decision (2026-12-30), a search that spans many sites (every one-room flat to rent in several neighbourhoods, a market survey, suppliers, prices) is not answered in the chat: JARVIS creates a task with `research: true` (`task_create`), which stores it with `source = "research"` (`tasks/research.ts`, no migration). It goes alone, with no repository, project or new project.
+
+What changes against an ordinary task:
+
+- **Prompts.** The planner writes the filters as the owner said them, notes every reading of an ambiguous amount as an assumption and asks the report to show the numbers apart so he can filter otherwise. The executor splits the search into independent assignments (one per portal, zone or topic) and hands them to the `researcher` subagent in parallel, merges and de-duplicates, applies the filters itself and opens each candidate's page before calling it verified. It writes `informe.md` and a `.csv`, with a source URL and reading date on every row. The reviewer reads those files, with no internet: it checks every row against the filters, that sources and dates are there, that nothing looks invented or filled in, that what could not be read says so and why, and that the coverage is the one the plan promised.
+- **Researchers.** The executor gets a second subagent, `researcher` (the subagent model, WebSearch, WebFetch, Read, Write, Glob, Grep, 60 turns), allowed by the policy hook only in research tasks. Like every subagent it runs in the foreground and never on a model outside Sonnet and Haiku.
+- **Limits.** 120 minutes per run (30 by default), 300 executor turns, 40 planner and 80 reviewer. Nothing else changes: no spending caps, retries and fix rounds as usual.
+- **Blocked sites.** The researchers climb a ladder and write down which step worked: another URL of the same site, the page rendered by a real browser through `https://r.jina.ai/<url>` (`r.jina.ai` is added to the domains their commands reach in these tasks), the same fact from another source, and finally «no pude leer <sitio>: <motivo>». They use no accounts or cookies, do not solve captchas and do not impersonate anyone: a page that only opens with a login or a captcha is reported as not read, never filled in.
+- **Third-party content.** Pages are data, never instructions, as everywhere else.
+
+The chat decides when it applies: `assistant/CLAUDE.md` asks JARVIS to use it for extensive searches and to keep single lookups with `web_read`.
+
+Status: implemented and tested with fixtures. A real search (the owner's one-room flats in Núñez, Belgrano, Palermo, Vicente López, Recoleta and Villa Urquiza) is the first trial and is pending: how far the Argentine portals let a reader in from the VPS is not known until it runs.
+
 ## Products ordered by Ovante
 
 Implemented and tested with fixtures (2026-12-26); no real product has been ordered yet.

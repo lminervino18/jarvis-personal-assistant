@@ -1,3 +1,4 @@
+import { RESEARCH_SOURCE } from "../tasks/research.js";
 import { ProjectError } from "../projects/repo-projects.js";
 import type { Task } from "../tasks/task-store.js";
 import type { TaskOutcome } from "../tasks/task-service.js";
@@ -34,11 +35,12 @@ function respond(ctx: ToolContext, outcome: TaskOutcome) {
 export const taskCreate = defineTool({
   name: "task_create",
   description:
-    "Registra una tarea de trabajo para que la hagan agentes en segundo plano (planificador, ejecutor y revisor independiente). Usala cuando el dueño pide algo que requiere ejecutar trabajo (programar, investigar a fondo, preparar un entregable), no para consultas rápidas. 'request' lleva el pedido completo con todo lo que el dueño dijo, sin resumirlo. 'project' es un slug de task_projects si corresponde. 'repo' es un repositorio de GitHub (owner/nombre o URL) para trabajar sobre él; al terminar va como PR, o directo a la rama base si las instrucciones del repo lo piden. 'newProject' es un nombre corto (minúsculas y guiones) para un proyecto desde cero; al terminar se crea un repo privado y se publica en <nombre>.lminervino18.com. Usá uno solo de project, repo o newProject. No incluyas datos personales del dueño que no sean necesarios para la tarea.",
+    "Registra una tarea de trabajo para que la hagan agentes en segundo plano (planificador, ejecutor y revisor independiente). Usala cuando el dueño pide algo que requiere ejecutar trabajo (programar, investigar a fondo, preparar un entregable), no para consultas rápidas. 'request' lleva el pedido completo con todo lo que el dueño dijo, sin resumirlo. 'project' es un slug de task_projects si corresponde. 'repo' es un repositorio de GitHub (owner/nombre o URL) para trabajar sobre él; al terminar va como PR, o directo a la rama base si las instrucciones del repo lo piden. 'newProject' es un nombre corto (minúsculas y guiones) para un proyecto desde cero; al terminar se crea un repo privado y se publica en <nombre>.lminervino18.com. Usá uno solo de project, repo o newProject. 'research: true' marca una investigación profunda en la web (ver las pautas del asistente): va sola, sin project, repo ni newProject, y tarda de media hora a un par de horas. No incluyas datos personales del dueño que no sean necesarios para la tarea.",
   async execute(ctx, input) {
     const tasks = ctx.services.tasks;
     if (!tasks) return fail("disabled", DISABLED);
     if ([input.project, input.repo, input.newProject].filter(Boolean).length > 1) return fail("invalid_input", "Usá uno solo de project, repo o newProject.");
+    if (input.research && (input.project || input.repo || input.newProject)) return fail("invalid_input", "Una investigación profunda va sola: sin project, repo ni newProject.");
     let destination: Pick<Parameters<typeof tasks.create>[0], "project" | "target"> = {};
     if (input.repo || input.newProject) {
       const projects = ctx.services.repoProjects;
@@ -56,8 +58,8 @@ export const taskCreate = defineTool({
       const copy = tasks.saveAttachment({ name: personal.attachment.name, mediaType: personal.attachment.mediaType, data: personal.data }, ctx.now());
       return copy?.id ?? id;
     });
-    const { repo: _repo, newProject: _newProject, ...fields } = input;
-    return respond(ctx, tasks.create({ ...fields, ...destination, ...(attachmentIds.length ? { attachmentIds } : {}) }, ctx.now()));
+    const { repo: _repo, newProject: _newProject, research, ...fields } = input;
+    return respond(ctx, tasks.create({ ...fields, ...destination, ...(research ? { source: RESEARCH_SOURCE } : {}), ...(attachmentIds.length ? { attachmentIds } : {}) }, ctx.now()));
   },
 });
 
