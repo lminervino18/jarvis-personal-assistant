@@ -56,6 +56,7 @@ import { registerTransferRoutes } from "./transfers/transfer-routes.js";
 import { RecordingVault } from "./voice/recording-vault.js";
 import { recoverRecordings } from "./voice/recording-recovery.js";
 import { TransferStore } from "./transfers/transfer-store.js";
+import { TransferGallery } from "./transfers/transfer-gallery.js";
 import { TransferPreviews } from "./transfers/transfer-previews.js";
 import { MediaConverter } from "./downloads/media-converter.js";
 import { MediaDownloader } from "./downloads/media-downloader.js";
@@ -223,6 +224,7 @@ const transfersDir = join(config.dataDir, "transfers");
 const transferPreviews = new TransferPreviews(transfersDir, defaultExec);
 const attachments = new AttachmentStore(db, join(config.dataDir, "attachments"));
 const mediaConverter = new MediaConverter({ timeoutMs: 2 * 3_600_000, exec: defaultExec });
+const transferGallery = new TransferGallery(transfersDir, mediaConverter, defaultExec);
 const transferSender = new TransferSender({
   db,
   store: transfers,
@@ -941,6 +943,7 @@ const app = await buildApp({
       ownerName: config.ownerDisplayName,
       freeBytes: () => readDiskUsage(config.dataDir).freeBytes,
       previews: transferPreviews,
+      gallery: transferGallery,
       attachments,
       ...(media ? { media } : {}),
       ...(mediaChoices ? { choices: mediaChoices } : {}),

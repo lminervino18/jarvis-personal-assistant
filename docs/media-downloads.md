@@ -76,7 +76,9 @@ Afterwards:
 
 ## Saving on the iPhone
 
-An installed web app on iOS cannot download files: the link goes nowhere. On phones the tiles and the viewer instead bring the original into the page and open the share sheet with the file (`navigator.share({ files })`). The share sheet offers «Guardar video», «Guardar en Archivos», WhatsApp and AirDrop. When the download took longer than iOS allows between the tap and the sheet, the button turns into «Guardar» and the next tap opens the sheet at once. Computers keep the plain download link.
+An installed web app on iOS cannot download files: the link goes nowhere. On phones the tiles and the viewer instead bring the original into the page and open the share sheet with the file (`navigator.share({ files })`). The share sheet offers «Guardar video», «Guardar en Archivos», WhatsApp and AirDrop. When the download took longer than iOS allows between the tap and the sheet, the button turns into «Guardar» and the next tap opens the sheet at once. Computers keep the plain download link and the exact original.
+
+What a phone brings is the gallery version (`GET /api/transfers/:id/gallery`, `transfers/transfer-gallery.ts`): the original itself when Photos keeps it (H.264/HEVC with AAC in MP4/MOV, JPEG, PNG, GIF, HEIC), otherwise a copy made once and kept beside the file (video through `MediaConverter.toIphone`, so only what does not fit is re-encoded; WebP, AVIF, BMP and TIFF photos as lossless PNG). The owner never chooses: the original stays in Archivos. Files over 150 MB still go through Safari to Archivos, since the app cannot hold them in memory.
 
 ## Sending
 

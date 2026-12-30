@@ -55,6 +55,8 @@ export interface TransfersState {
 }
 
 export const contentUrl = (id: string) => `/api/transfers/${id}/content`;
+/** What a phone saves to the gallery: the original when Photos keeps it, else a converted copy. */
+export const galleryUrl = (id: string) => `/api/transfers/${id}/gallery`;
 export const previewUrl = (id: string, size: "thumb" | "large") => `/api/transfers/${id}/preview?size=${size}`;
 
 async function json<T>(url: string, init: RequestInit = {}): Promise<T | null> {

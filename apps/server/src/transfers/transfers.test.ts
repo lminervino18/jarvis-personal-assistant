@@ -219,6 +219,20 @@ describe("share links", () => {
   });
 });
 
+describe("gallery copy", () => {
+  it("serves the original when no conversion is needed, to the owner only", async () => {
+    const env = await setup();
+    const data = Buffer.from("video-bytes");
+    await env.upload(OWNER, "viaje.mov", data);
+    const [item] = (await env.list()).items;
+    expect((await env.call(`/api/transfers/${item!.id}/gallery`)).status).toBe(401);
+    const answer = await env.call(`/api/transfers/${item!.id}/gallery`, { headers: OWNER });
+    expect(answer.status).toBe(200);
+    expect(Buffer.from(await answer.arrayBuffer()).equals(data)).toBe(true);
+    expect((await env.call("/api/transfers/nope/gallery", { headers: OWNER })).status).toBe(404);
+  });
+});
+
 describe("previews", () => {
   it("show photos and videos small, made once, without the original leaving the server", async () => {
     const env = await setup();

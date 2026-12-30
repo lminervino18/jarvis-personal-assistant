@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { contentUrl, type TransferFile } from "./api.js";
+import { galleryUrl, type TransferFile } from "./api.js";
 
 /**
  * Whether this device keeps files through the share sheet: on an iPhone (and most phones) a plain
@@ -25,9 +25,16 @@ export function isLarge(item: Pick<TransferFile, "size">): boolean {
   return item.size > LARGE_FILE_BYTES;
 }
 
-/** Downloads a Archivos file into the page, untouched, reporting how much arrived. */
+function headerName(response: Response): string | undefined {
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  if (encoded) return decodeURIComponent(encoded);
+  return /filename="?([^";]+)"?/i.exec(disposition)?.[1];
+}
+
+/** Brings a Archivos file into the page as the phone gallery takes it (the original when it already fits), reporting how much arrived. */
 export async function fetchFile(item: Pick<TransferFile, "id" | "name" | "mediaType">, onProgress: (fraction: number) => void): Promise<File> {
-  const response = await fetch(contentUrl(item.id), { credentials: "same-origin" });
+  const response = await fetch(galleryUrl(item.id), { credentials: "same-origin" });
   if (!response.ok || !response.body) throw new Error("download failed");
   const total = Number(response.headers.get("content-length")) || 0;
   let received = 0;
@@ -41,7 +48,8 @@ export async function fetchFile(item: Pick<TransferFile, "id" | "name" | "mediaT
     }),
   );
   const blob = await new Response(counted).blob();
-  return new File([blob], item.name, { type: item.mediaType || "application/octet-stream" });
+  const type = response.headers.get("content-type")?.split(";")[0] ?? "";
+  return new File([blob], headerName(response) ?? item.name, { type: type && type !== "application/octet-stream" ? type : item.mediaType || "application/octet-stream" });
 }
 
 export type SaveState = { phase: "idle" } | { phase: "preparing"; progress: number } | { phase: "ready" } | { phase: "saved" } | { phase: "failed" };
@@ -246,13 +254,6 @@ export function useSaveMany() {
  * Saves a file from a link of this server without leaving the page: on a phone it opens the share
  * sheet (Guardar imagen, Guardar en Archivos), elsewhere it downloads it. Resolves false when it failed.
  */
-function headerName(response: Response): string | undefined {
-  const disposition = response.headers.get("content-disposition") ?? "";
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-  if (encoded) return decodeURIComponent(encoded);
-  return /filename="?([^";]+)"?/i.exec(disposition)?.[1];
-}
-
 export async function saveFromUrl(url: string, wanted: string, mediaType?: string): Promise<boolean> {
   try {
     const response = await fetch(url, { credentials: "same-origin" });

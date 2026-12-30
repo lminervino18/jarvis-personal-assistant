@@ -16,6 +16,7 @@ import { Outbox } from "../worker/outbox.js";
 import { currentDownloadCard } from "../downloads/download-card.js";
 import type { MediaChoices } from "../downloads/media-choices.js";
 import type { MediaJob, MediaQueue } from "../downloads/media-queue.js";
+import type { GalleryVersion, TransferGallery } from "./transfer-gallery.js";
 import { previewKind, type PreviewSize, type TransferPreviews } from "./transfer-previews.js";
 import { UPLOAD_LINK_MAX_BYTES, type Transfer, type TransferStore, type UploadLink } from "./transfer-store.js";
 import { MAX_ZIP_BYTES, uniqueNames, zipSize, zipStream } from "./zip-stream.js";
@@ -56,6 +57,8 @@ export interface TransferRoutesDeps {
   freeBytes(): number;
   /** JPEG previews of photos and videos; without it files show only their name. */
   previews?: TransferPreviews;
+  /** The copy of photos and videos that the iPhone gallery keeps, for a phone's download. */
+  gallery?: TransferGallery;
   /** Downloads from YouTube, X or Instagram and conversions; undefined when yt-dlp is not installed. */
   media?: MediaQueue;
   /** YouTube videos proposed to the owner; a tap downloads one. */
@@ -177,14 +180,14 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     await tus.handle(request.raw, reply.raw);
   };
 
-  const sendFile = (request: FastifyRequest, reply: FastifyReply, transfer: Transfer) => {
-    const path = join(deps.dir, transfer.uploadId);
+  const sendFile = (request: FastifyRequest, reply: FastifyReply, transfer: Transfer, version?: GalleryVersion) => {
+    const path = version?.path ?? join(deps.dir, transfer.uploadId);
     const size = statSync(path).size;
     const range = parseRange(request.headers.range, size);
     const inlinePdf = transfer.mediaType === "application/pdf" && (request.query as { inline?: string } | undefined)?.inline === "1";
     reply
-      .header("Content-Type", PREVIEWABLE.test(transfer.mediaType) ? transfer.mediaType : "application/octet-stream")
-      .header("Content-Disposition", inlinePdf ? "inline" : contentDisposition(transfer.name))
+      .header("Content-Type", PREVIEWABLE.test(version?.mediaType ?? transfer.mediaType) ? (version?.mediaType ?? transfer.mediaType) : "application/octet-stream")
+      .header("Content-Disposition", inlinePdf ? "inline" : contentDisposition(version?.name ?? transfer.name))
       .header("Content-Security-Policy", inlinePdf ? "default-src 'none'; object-src 'self'; frame-ancestors 'self'; style-src 'unsafe-inline'" : "sandbox")
       .header("X-Content-Type-Options", "nosniff")
       .header("Cache-Control", "private, no-store")
@@ -240,6 +243,7 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
 
   const remove = async (transfer: Transfer) => {
     deps.previews?.remove(transfer.uploadId);
+    await deps.gallery?.remove(transfer.uploadId);
     await datastore.remove(transfer.uploadId).catch(() => undefined);
     store.markDeleted(transfer.id, now());
   };
@@ -264,6 +268,16 @@ export function registerTransferRoutes(app: FastifyInstance, helpers: RouteHelpe
     const params = IdParams.safeParse(request.params);
     const transfer = params.success ? store.get(params.data.id, now()) : undefined;
     return transfer ? sendFile(request, reply, transfer) : reply.code(404).send({ error: "not_found" });
+  });
+
+  /** What a phone saves to the gallery: the original when it already fits, else its converted copy. */
+  app.get("/api/transfers/:id/gallery", async (request, reply) => {
+    if (!helpers.requireOwner(request)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const transfer = params.success ? store.get(params.data.id, now()) : undefined;
+    if (!transfer) return reply.code(404).send({ error: "not_found" });
+    const version = await deps.gallery?.get(transfer, join(deps.dir, transfer.uploadId));
+    return sendFile(request, reply, transfer, version);
   });
 
   app.get("/api/transfers/:id/preview", async (request, reply) => {
