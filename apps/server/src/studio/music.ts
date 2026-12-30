@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Cue, MusicKind, Scene, SfxKind, StudioPlan } from "@jarvis/contracts";
 import type { Exec } from "../videos/video-qa.js";
@@ -43,6 +43,7 @@ function folderOf(root: string, query: string, free: boolean): string {
 }
 
 interface TrackMeta {
+  free?: boolean;
   title: string;
   trackMs: number;
   grid: BeatGrid | undefined;
@@ -60,15 +61,21 @@ export class MusicLibrary {
   async prepare(input: { query: string; free: boolean; durationMs: number; plannedBpm: number }, signal?: AbortSignal): Promise<MusicBed | undefined> {
     const folder = folderOf(this.root, input.query, input.free);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const meta = await this.track(folder, input, signal);
+    let dir = folder;
+    const meta = await this.track(folder, input, signal).catch((error: unknown) => {
+      const kept = this.anyKept(input);
+      if (!kept) throw error;
+      dir = kept.dir;
+      return kept.meta;
+    });
     if (!meta?.grid || meta.grid.confidence < MIN_CONFIDENCE) return undefined;
     const { grid } = meta;
     const { startMs } = bestStart(grid, input.durationMs, meta.trackMs);
     const speed = this.speed(grid.bpm, input.plannedBpm);
-    const raw = join(folder, `bed-${meta.trackMs}-${Math.round(startMs)}-${Math.round(input.durationMs)}-${speed.toFixed(3)}.f32`);
+    const raw = join(dir, `bed-${meta.trackMs}-${Math.round(startMs)}-${Math.round(input.durationMs)}-${speed.toFixed(3)}.f32`);
     if (!existsSync(raw)) {
       const seconds = (input.durationMs / 1000 + 2) * speed;
-      await this.exec("ffmpeg", ["-v", "error", "-y", "-ss", (startMs / 1000).toFixed(3), "-t", seconds.toFixed(3), "-i", join(folder, "track.mp3"), "-af", `atempo=${speed.toFixed(4)}`, "-ac", "1", "-ar", String(SOUND_RATE), "-f", "f32le", `${raw}.part`]);
+      await this.exec("ffmpeg", ["-v", "error", "-y", "-ss", (startMs / 1000).toFixed(3), "-t", seconds.toFixed(3), "-i", join(dir, "track.mp3"), "-af", `atempo=${speed.toFixed(4)}`, "-ac", "1", "-ar", String(SOUND_RATE), "-f", "f32le", `${raw}.part`]);
       renameSync(`${raw}.part`, raw);
     }
     const bytes = readFileSync(raw);
@@ -76,6 +83,21 @@ export class MusicLibrary {
     let beatMs = grid.beatMs / speed;
     while (beatMs < MIN_CUT_BEAT_MS) beatMs *= 2;
     return { data, title: meta.title, bpm: 60_000 / beatMs, beatMs };
+  }
+
+  /** When YouTube cannot be reached, the newest track already kept that fits the video and has the same license. */
+  private anyKept(input: { free: boolean; durationMs: number }): { meta: TrackMeta; dir: string } | undefined {
+    if (!existsSync(this.root)) return undefined;
+    const found: { meta: TrackMeta; dir: string; at: number }[] = [];
+    for (const name of readdirSync(this.root)) {
+      const dir = join(this.root, name);
+      const metaPath = join(dir, "meta.json");
+      if (!existsSync(metaPath) || !existsSync(join(dir, "track.mp3"))) continue;
+      const meta = JSON.parse(readFileSync(metaPath, "utf8")) as TrackMeta;
+      if (meta.grid && meta.grid.confidence >= MIN_CONFIDENCE && meta.trackMs > input.durationMs + 1500 && (meta.free ?? true) === input.free) found.push({ meta, dir, at: statSync(metaPath).mtimeMs });
+    }
+    const newest = found.sort((a, b) => b.at - a.at)[0];
+    return newest ? { meta: newest.meta, dir: newest.dir } : undefined;
   }
 
   /** The playback speed that brings the track's tempo toward the planned one, a few percent at most so it still sounds natural. */
@@ -98,7 +120,7 @@ export class MusicLibrary {
     const bytes = readFileSync(pcm);
     const samples = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength - (bytes.byteLength % 4)));
     rmSync(pcm, { force: true });
-    const meta: TrackMeta = { title: fetched.title.slice(0, 120), trackMs: Math.round((samples.length / ANALYSIS_RATE) * 1000), grid: analyzeBeats(samples) };
+    const meta: TrackMeta = { free: input.free, title: fetched.title.slice(0, 120), trackMs: Math.round((samples.length / ANALYSIS_RATE) * 1000), grid: analyzeBeats(samples) };
     writeFileSync(metaPath, JSON.stringify(meta), { mode: 0o600 });
     return meta;
   }

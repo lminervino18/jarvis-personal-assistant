@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { ModelProviderId, ModelRuntime } from "@jarvis/contracts";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { openMigratedDatabase } from "./db/database.js";
+import { warpHealer } from "./downloads/warp-control.js";
 import { MediaDownloader } from "./downloads/media-downloader.js";
 import { EDIT_LEASE_MS, EditPipeline } from "./edits/edit-pipeline.js";
 import { EditStore } from "./edits/edit-store.js";
@@ -146,7 +147,7 @@ const musicDownloader =
         cacheDir: join(dataDir, "yt-dlp-cache"),
         maxBytes: 200 * 1024 ** 2,
         timeoutMs: 10 * 60_000,
-        ...(process.env.YTDLP_YOUTUBE_PROXY ? { youtubeProxy: process.env.YTDLP_YOUTUBE_PROXY } : {}),
+        ...(process.env.YTDLP_YOUTUBE_PROXY ? { youtubeProxy: process.env.YTDLP_YOUTUBE_PROXY, heal: warpHealer(process.env.YTDLP_WARP_CONTROL ?? "http://warp:40001") } : {}),
         ...(process.env.YTDLP_COOKIES_FILE ? { cookiesFile: process.env.YTDLP_COOKIES_FILE } : {}),
       })
     : undefined;

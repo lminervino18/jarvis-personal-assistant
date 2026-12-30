@@ -123,9 +123,8 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
         const on = i === active;
         const pop = on ? 1 + 0.12 * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
         return (
-          <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", transform: `scale(${pop})`, color: props.captions.style !== "clean" && on ? accent : "#fff", ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
+          <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", marginRight: i < group.words.length - 1 ? size * 0.28 : 0, transform: `scale(${pop})`, color: props.captions.style !== "clean" && on ? accent : "#fff", ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
             {word.text}
-            {i < group.words.length - 1 ? " " : ""}
           </span>
         );
       })}
