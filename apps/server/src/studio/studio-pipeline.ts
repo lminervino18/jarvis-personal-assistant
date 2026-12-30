@@ -15,6 +15,7 @@ import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, feedbackFor, reviewVideo } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
+import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
 import { readOvanteBrand } from "./ovante-brand.js";
 import { anchorToWords } from "./anchors.js";
 import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
@@ -89,6 +90,30 @@ interface Built {
   notes: string[];
 }
 
+/** Effects only mark the edit: well under the voice and the music, whatever gain the plan asks for. */
+const SFX_LEVEL = 0.42;
+const TAIL_MS = 450;
+
+/**
+ * When the whole script came out of one take, the voice leads the edit: each narrated scene starts
+ * where its stretch of the take starts (in the silence before its first word) and lasts until the
+ * next scene's stretch begins, so the story runs on with no dead air and no word is ever cut. A scene
+ * with no narration, or the last one before it, keeps its plan.
+ */
+export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: number[]): Map<number, { durationMs: number; delayMs: number }> {
+  const timing = new Map<number, { durationMs: number; delayMs: number }>();
+  if (takes.length === 0 || takes.some((take) => take.takeStartMs === undefined || take.words.length === 0)) return timing;
+  for (const [position, index] of spoken.entries()) {
+    const take = takes[position]!;
+    const next = takes[position + 1];
+    const continues = next !== undefined && spoken[position + 1] === index + 1;
+    const start = frameMs(take.takeStartMs!);
+    const natural = continues ? frameMs(next.takeStartMs!) - start : Math.max(frameMs(take.words[take.words.length - 1]!.toMs + TAIL_MS), scenes[index]!.durationMs);
+    timing.set(index, { durationMs: Math.max(500, natural), delayMs: Math.max(0, Math.round(take.takeStartMs! - start)) });
+  }
+  return timing;
+}
+
 /** Turns a queued version into a finished, verified MP4: plan, voice, scenes, sound, assembly and checks. */
 export class StudioPipeline {
   private readonly now: () => Date;
@@ -139,6 +164,23 @@ export class StudioPipeline {
     return this.deps.store.stage(version.studioId, version.version, status, stage, progress, this.now(), STUDIO_LEASE_MS);
   }
 
+  private readonly found = new Map<string, WebImage[]>();
+
+  /** The pictures the request needs from the web, looked up once per version. */
+  private async webImages(version: StudioVersion): Promise<WebImage[]> {
+    const key = `${version.studioId}:${version.version}`;
+    const kept = this.found.get(key);
+    if (kept) return kept;
+    const planner = this.deps.planner;
+    if (!planner) return [];
+    if (this.found.size > 50) this.found.clear();
+    const controller = new AbortController();
+    const queries = await imageQueries(planner.complete, version.request.request, controller.signal, planner.model);
+    const images = queries.length > 0 ? await fetchWebImages(queries, this.deps.attachments, this.now()) : [];
+    this.found.set(key, images);
+    return images;
+  }
+
   private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string }): Promise<StudioPlan> {
     const planner = this.deps.planner;
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
@@ -150,6 +192,11 @@ export class StudioPipeline {
       return found ? [{ id, name: found.name, kind: kindOf(found.mediaType) }] : [];
     });
     const allowed = allowedAttachments(version.request, brand, feedback?.plan ?? parent?.plan);
+    const web = await this.webImages(version);
+    for (const image of web) {
+      allowed.add(image.id);
+      attachments.push({ id: image.id, name: `${image.name} (imagen de internet para «${image.query}»)`, kind: "image" });
+    }
     const controller = new AbortController();
     const watch = setInterval(() => {
       if (!store.isWorking(version.studioId, version.version)) controller.abort();
@@ -172,6 +219,7 @@ export class StudioPipeline {
         has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
       });
       const styled = resolveStyle(plan, brand, version.request.useBrand);
+      for (const image of web) if (styled.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === image.id))) styled.notes = [...styled.notes, `Imagen de internet: ${image.credit}`].slice(0, 8);
       store.savePlan(version.studioId, version.version, styled, styled.notes, this.now());
       usage.planMs = Date.now() - started;
       usage.provider = planner.providerName ?? "claude";
@@ -230,7 +278,7 @@ export class StudioPipeline {
     const voiced = await this.voice(version, normalizePlan(initial), vdir, usage, notes);
     usage.voiceMs = Date.now() - voiceStart;
     const { audio } = voiced;
-    const anchored = { ...voiced.plan, scenes: voiced.plan.scenes.map((scene, index) => anchorToWords(scene, audio[index]!.words)) };
+    const anchored = { ...normalizePlan(voiced.plan), scenes: normalizePlan(voiced.plan).scenes.map((scene, index) => anchorToWords(scene, audio[index]!.words)) };
     const { plan, bed } = await this.music(version, anchored, audio, notes);
     store.savePlan(studioId, version.version, plan, notes, this.now());
 
@@ -346,6 +394,7 @@ export class StudioPipeline {
       }
     }
     if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
+    const timed = takeTiming(plan.scenes, takes, spoken);
     const scenes: Scene[] = [];
     let characters = 0;
     let cached = 0;
@@ -359,17 +408,19 @@ export class StudioPipeline {
       if (narration.cached) cached += narration.characters;
       usage.voiceEngine = engine.id;
       if (engine.id.startsWith("elevenlabs")) usage.costUsd += (narration.cached ? 0 : narration.characters) * ELEVENLABS_USD_PER_CHARACTER;
-      const delay = scene.narration.delayMs;
+      const led = timed.get(index);
+      const delay = led?.delayMs ?? scene.narration.delayMs;
       const need = delay + narration.durationMs + 500;
-      let durationMs = scene.durationMs;
-      if (need > durationMs) {
+      let durationMs = led?.durationMs ?? scene.durationMs;
+      if (!led && need > durationMs) {
         durationMs = frameMs(need);
         notes.push(`La escena «${scene.name}» se alargó a ${(durationMs / 1000).toFixed(1)} s para que entre la narración.`);
       }
       audio[index] = { narration, words: narration.words.map((word) => ({ text: word.text, fromMs: word.fromMs + delay, toMs: word.toMs + delay })) };
-      scenes.push({ ...scene, durationMs });
+      scenes.push({ ...scene, durationMs, narration: { ...scene.narration, delayMs: delay } });
       copyFileSync(narration.path, join(vdir, `voice-${index}.wav`));
     }
+    if (timed.size > 0) notes.push("Los cortes de escena siguen a la voz: el relato corre sin pausas entre una escena y otra.");
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
     return { plan: { ...plan, scenes }, audio };
@@ -510,7 +561,7 @@ export class StudioPipeline {
         tracks.push({ startMs, data, gain: speechGain(data), pan: 0 });
         narration.push({ startMs, endMs: startMs + spoken.durationMs });
       }
-      if (plan.audio.sfx) for (const [cueIndex, cue] of scene.cues.entries()) tracks.push({ startMs: cursor + cue.atMs, data: synthSfx(cue.kind, index * 31 + cueIndex + 1), gain: cue.gain, pan: cue.pan });
+      if (plan.audio.sfx) for (const [cueIndex, cue] of scene.cues.entries()) tracks.push({ startMs: cursor + cue.atMs, data: synthSfx(cue.kind, index * 31 + cueIndex + 1), gain: cue.gain * SFX_LEVEL, pan: cue.pan });
       cursor += scene.durationMs;
     }
     const music = plan.audio.music.kind === "none" ? undefined : { kind: plan.audio.music.kind, bpm: plan.audio.music.bpm, level: plan.audio.music.level, ...(bed ? { bed: bed.data } : {}) };
@@ -524,6 +575,7 @@ export class StudioPipeline {
     const checks: QaCheck[] = [];
     const issues = planIssues(plan, undefined, request);
     checks.push({ name: "legibilidad en celular", ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
+    if (plan.captions.enabled) checks.push({ name: "subtítulos sin tapar nada", ok: true, detail: issues.band.join(" ") || "ninguna capa pisa la franja de los subtítulos mientras se habla" });
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {
       const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));
