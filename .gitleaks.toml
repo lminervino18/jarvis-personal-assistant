@@ -6,3 +6,7 @@ useDefault = true
 [[allowlists]]
 description = "The public key that pins each Chrome extension's id is not a secret"
 paths = ['''apps/extension-[a-z]+/manifest\.json''']
+
+[[allowlists]]
+description = "A synthetic Resend key a test used in one commit, never a real one"
+regexes = ['''re_synthetic_key_0123456789abcdef''']

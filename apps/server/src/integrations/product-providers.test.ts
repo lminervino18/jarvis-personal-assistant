@@ -84,7 +84,7 @@ describe("the studio's Neon and R2 accounts", () => {
   it("keeps the Resend key once a mail to Resend's sink is accepted from the sender, and refuses one that is not", async () => {
     const send = "POST https://api.resend.com/emails";
     const { app, providers, calls, json } = setup({ [send]: () => json({ id: "mail-1" }) });
-    const body = { key: "re_synthetic_key_0123456789abcdef", from: "pedidos@estudio.example" };
+    const body = { key: "synthetic-resend-key-for-tests", from: "pedidos@estudio.example" };
     const connected = await app.inject({ method: "POST", url: "/api/product-providers/resend", payload: body });
     expect(connected.json()).toEqual({ available: true, neon: null, r2: null, resend: "pedidos@estudio.example" });
     expect(connected.body).not.toContain(body.key);
