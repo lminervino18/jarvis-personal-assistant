@@ -288,10 +288,10 @@ async function recordOne(browser: Browser, capture: Capture, url: string, demoBa
         const detail = error instanceof Error ? error.message.split("\n")[0] : "falló";
         throw new CaptureError(`captura «${capture.id}», paso ${index + 1} (${step.do}): ${detail}`);
       }
-      if (recorder.elapsed() > capture.durationMs) throw new CaptureError(`captura «${capture.id}»: los pasos tardan más que la grabación (${capture.durationMs / 1000} s); acortá los pasos o alargá durationMs`);
     }
-    await sleep(Math.max(0, capture.durationMs - recorder.elapsed()));
-    await recorder.finish(capture.durationMs, output, deps.exec);
+    const total = Math.max(capture.durationMs, Math.ceil(recorder.elapsed()) + 400);
+    await sleep(Math.max(0, total - recorder.elapsed()));
+    await recorder.finish(total, output, deps.exec);
     return output;
   } finally {
     await context.close().catch(() => undefined);

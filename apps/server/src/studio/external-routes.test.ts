@@ -43,7 +43,7 @@ describe("external studio routes", () => {
     const created = await call("POST", "/api/external/studio", { request: "Anuncio vertical de 20 segundos para una pizzería", format: "vertical" });
     expect(created.statusCode).toBe(201);
     const { id } = created.json() as { id: string };
-    expect(studio.version(id)).toMatchObject({ status: "queued", request: { useBrand: false, reviewFirst: false } });
+    expect(studio.version(id)).toMatchObject({ status: "queued", request: { useBrand: true, reviewFirst: false } });
     expect((await call("GET", `/api/external/studio/${id}`)).json()).toMatchObject({ status: "queued" });
     expect((await call("GET", `/api/external/studio/${id}/video`)).statusCode).toBe(404);
     await call("POST", "/api/external/studio", { request: "segundo video" });

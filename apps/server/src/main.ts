@@ -113,6 +113,7 @@ import { registerAttachmentRoutes } from "./attachments/attachment-routes.js";
 import { DesignIdentityStore } from "./design/identity-store.js";
 import { DesignReviewQueue } from "./design/review-queue.js";
 import { StudioStore } from "./studio/studio-store.js";
+import { ensureOvanteLogo } from "./studio/ovante-logo.js";
 import { registerExternalStudioRoutes, UPLOAD_KEEP_DAYS, UPLOAD_PREFIX } from "./studio/external-routes.js";
 import { VoiceCatalog } from "./studio/voice-catalog.js";
 import { registerStudioRoutes } from "./studio/studio-routes.js";
@@ -974,6 +975,7 @@ const app = await buildApp({
     }, 15 * 60_000).unref();
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
+    if (process.env.OVANTE_VIDEO_KEY) ensureOvanteLogo(join(config.dataDir, "studio"), attachments, new Date());
     if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.STUDIO_VOICE_MODEL || "eleven_v3", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
     if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY, productAccess, productResources);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);

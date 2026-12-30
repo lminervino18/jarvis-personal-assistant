@@ -15,6 +15,7 @@ import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, feedbackFor, reviewVideo } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
+import { readOvanteBrand } from "./ovante-brand.js";
 import { anchorToWords } from "./anchors.js";
 import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
@@ -142,7 +143,7 @@ export class StudioPipeline {
     const planner = this.deps.planner;
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
     const store = this.deps.store;
-    const brand = store.brand();
+    const brand = store.get(version.studioId)?.ownerName === EXTERNAL_SOURCE ? readOvanteBrand(this.deps.studioDir, this.deps.attachments) : store.brand();
     const parent = version.parentVersion ? store.version(version.studioId, version.parentVersion) : undefined;
     const attachments = version.request.attachmentIds.flatMap((id) => {
       const found = this.deps.attachments.get(id);
