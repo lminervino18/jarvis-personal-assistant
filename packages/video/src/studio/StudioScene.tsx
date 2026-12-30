@@ -1,6 +1,7 @@
 import type { Layer, Scene, StudioPalette, Transition } from "@jarvis/contracts";
 import { useEffect, useState } from "react";
 import { AbsoluteFill, cancelRender, continueRender, delayRender, useCurrentFrame } from "remotion";
+import { captionLane } from "./caption-lane.js";
 import { captionGroups, groupAt } from "./captions.js";
 import { DeviceView } from "./devices.js";
 import { loadStudioFonts } from "./fonts.js";
@@ -90,38 +91,44 @@ function Transitions({ scene, palette, width, height, tMs, durationMs }: { scene
 function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number; stage: Stage }) {
   if (!props.captions.enabled || props.scene.captions === false || props.words.length === 0) return null;
   const vertical = props.height > props.width;
-  const groups = captionGroups(props.words, vertical ? 20 : 34, vertical ? 4 : 6);
+  const groups = captionGroups(props.words, vertical ? 18 : 30, vertical ? 3 : 5);
   const group = groupAt(groups, tMs);
   if (!group) return null;
-  const size = (vertical ? 5.6 : 5.2) * (stage.vmin / 100);
-  const y = props.captions.position === "bottom" ? (vertical ? 0.74 : 0.84) : props.captions.position === "top" ? 0.16 : 0.5;
+  const spoken = { fromMs: props.words[0]!.fromMs, toMs: props.words[props.words.length - 1]!.toMs };
+  const lane = captionLane(props.scene, props.width, props.height, props.captions.position, spoken);
+  const size = (vertical ? 6.2 : 5.2) * (stage.vmin / 100);
   const active = group.words.findIndex((word) => tMs >= word.fromMs && tMs < word.toMs);
-  const rise = ease("out", Math.min(1, (tMs - group.fromMs + 40) / 160));
-  const clean = props.captions.style === "clean";
+  const rise = ease("out", Math.min(1, (tMs - group.fromMs + 40) / 140));
+  const clean = props.captions.style === "clean" || lane.plate;
+  const accent = resolveColor("accent", props.style.palette);
   return (
     <div
       style={{
         position: "absolute",
         left: props.width * 0.5,
-        top: props.height * y,
+        top: props.height * lane.y,
         width: props.width * 0.86,
-        transform: `translate(-50%, -50%) translateY(${(1 - rise) * size * 0.4}px)`,
+        transform: `translate(-50%, -50%) translateY(${(1 - rise) * size * 0.35}px) scale(${0.92 + 0.08 * rise})`,
         opacity: rise,
         textAlign: "center",
         fontFamily: `"${props.style.fonts.display}", sans-serif`,
-        fontWeight: clean ? 600 : 800,
+        fontWeight: clean ? 700 : 800,
         fontSize: size,
-        lineHeight: 1.12,
+        lineHeight: 1.14,
         color: "#fff",
-        ...(clean ? { background: "rgba(0,0,0,0.58)", borderRadius: size * 0.4, padding: `${size * 0.28}px ${size * 0.5}px`, width: "fit-content", maxWidth: props.width * 0.9, left: "50%" } : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
+        ...(clean ? { background: "rgba(0,0,0,0.62)", borderRadius: size * 0.42, padding: `${size * 0.26}px ${size * 0.55}px`, width: "fit-content", maxWidth: props.width * 0.9, left: "50%" } : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
       }}
     >
-      {group.words.map((word, i) => (
-        <span key={`${word.fromMs}-${i}`} style={{ color: props.captions.style !== "clean" && i === active ? resolveColor("accent", props.style.palette) : "#fff", ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
-          {word.text}
-          {i < group.words.length - 1 ? " " : ""}
-        </span>
-      ))}
+      {group.words.map((word, i) => {
+        const on = i === active;
+        const pop = on ? 1 + 0.12 * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
+        return (
+          <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", transform: `scale(${pop})`, color: props.captions.style !== "clean" && on ? accent : "#fff", ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
+            {word.text}
+            {i < group.words.length - 1 ? " " : ""}
+          </span>
+        );
+      })}
     </div>
   );
 }

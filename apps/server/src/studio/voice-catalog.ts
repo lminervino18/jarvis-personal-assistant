@@ -1,3 +1,4 @@
+import { expressiveSettings } from "../videos/narrator.js";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -129,7 +130,7 @@ export class VoiceCatalog {
   }
 
   private speak(voiceId: string, speech: string): Promise<Response> {
-    return this.call("POST", `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_64`, { text: speech, model_id: this.settings.model, language_code: this.settings.languageCode });
+    return this.call("POST", `/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_64`, { text: speech, model_id: this.settings.model, language_code: this.settings.languageCode, voice_settings: expressiveSettings(this.settings.model) });
   }
 
   private async add(owner: string, voiceId: string): Promise<void> {

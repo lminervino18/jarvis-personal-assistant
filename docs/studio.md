@@ -8,9 +8,9 @@ Genera y edita videos a partir de un pedido en lenguaje natural. Vive en `apps/s
 
 1. `studio_create` guarda el pedido (formato, duración, voz, subtítulos, música, adjuntos). El worker lo toma y un modelo escribe un **plan JSON declarativo** (guion + línea de tiempo: escenas, capas, cámara, transiciones, texto, narración, audio). El modelo nunca escribe código: usa un vocabulario cerrado, así lo que se ejecuta está aislado por construcción (sin secretos, sin archivos, con límites de tiempo y recursos del contenedor).
 2. El plan se valida antes de renderizar (`planIssues`: tamaños legibles en celular, contraste, bordes, narración que no entra, adjuntos que existen). Con `reviewFirst` el video queda en borrador hasta `studio_approve`.
-3. Voz: ElevenLabs (tiempos exactos de palabra), natural o con el efecto de JARVIS. Sin ElevenLabs configurado el video sale sin narración y se avisa; si falla en medio de un video (por ejemplo sin créditos), esa versión falla con el motivo. Si una escena queda corta para su narración se alarga y se avisa.
+3. Voz: ElevenLabs (tiempos exactos de palabra), natural o con el efecto de JARVIS. Desde 2026-12-30 (pedido del dueño: los reels sonaban flojos) el estudio usa `eleven_v3` (`STUDIO_VOICE_MODEL`; si falla, `eleven_multilingual_v2`) con ajustes expresivos, y graba **todo el guion en una sola toma** (`Narrator.narrateScript`) para que el tono y el ritmo corran de punta a punta; después corta la toma en un tramo por escena en los silencios, ajustado a sus palabras. Si la toma no coincide con el guion, graba escena por escena. Sin ElevenLabs configurado el video sale sin narración y se avisa; si falla en medio de un video (por ejemplo sin créditos), esa versión falla con el motivo. Si una escena queda corta para su narración se alarga y se avisa.
 4. Cada escena se renderiza sola a un MP4 mudo. Su clave es un hash de la escena, el formato, la paleta, las fuentes, los subtítulos y los archivos usados: la misma clave se reutiliza. Por eso un cambio («cambiá el cierre») solo vuelve a renderizar lo que cambió y el inicio queda idéntico (se verifica cuadro por cuadro).
-5. Se concatena, se mezcla el sonido (voz, música y efectos sintetizados por código, con ducking y limitador) y se exporta MP4 H.264 + AAC con `faststart`. Control de calidad: compatibilidad iPhone, resolución, fluidez, duración, cuadros negros, saturación, sonido y legibilidad.
+5. Se concatena, se mezcla el sonido (voz, música real y efectos sintetizados por código, con ducking y limitador) y se exporta MP4 H.264 + AAC con `faststart`. Control de calidad: compatibilidad iPhone, resolución, fluidez, duración, cuadros negros, saturación, sonido y legibilidad.
 6. Se guarda en Creaciones (transferencias), se avisa en el chat y aparece en Proyectos. Cada cambio es una versión nueva; las anteriores se conservan.
 
 ## Motores
@@ -19,6 +19,17 @@ Genera y edita videos a partir de un pedido en lenguaje natural. Vive en `apps/s
 - 3D: rasterizador propio sobre canvas (`Product3d.tsx`) con auriculares procedurales, texturas, órbita de cámara, sombra y reflejo. Se eligió porque no se pudo sumar three.js al lockfile.
 - Video generado por IA (cámara real): no está en el estudio; sigue en `ai_video_create`, que cuesta créditos y pide autorización con la estimación.
 - Modelo que interpreta: Claude por el `ProviderRouter` (rol `planner`, `STUDIO_MODEL` para cambiarlo). Astra no existe en este servidor.
+
+## Música real y sincronía (2026-12-30)
+
+Pedido del dueño: la música sintetizada por código sonaba genérica. Ahora `audio.music` lleva `query` (palabras de búsqueda) y `free` (por defecto true).
+
+- `studio/music-youtube.ts` busca en YouTube con yt-dlp (el del contenedor `video`, por el mismo túnel WARP que las descargas) con tres búsquedas de música libre («royalty free», «Audio Library free to use», «NCS copyright free»), descarta mezclas de horas, vivos y letras, exige una marca de uso libre cuando `free` es true y baja la mejor como MP3. Con `free` false (el dueño nombró una canción y dijo que no importa el copyright, o el video no se monetiza) busca el tema tal cual. Elegir una pista con copyright para un video que se monetiza o publica un negocio no se hace por defecto.
+- `studio/beats.ts` lee el pulso de la pista (flujo espectral, autocorrelación, fase con los graves, primer tiempo del compás) y elige el tramo más fuerte que empieza en un compás. `studio/music.ts` guarda cada pista con su análisis (`studio/music/<hash>`), la acelera o frena hasta un 6 % hacia el `bpm` del plan y corta el tramo a 48 kHz.
+- `snapToBeats` mueve el final de cada escena al golpe más cercano (sin acortar una escena por debajo de lo que dura su voz) y los efectos: un `hit` cae en el golpe, un `whoosh` o un `riser` llegan a su pico en el golpe. El largo total no cambia. Los efectos con `atWord` no se tocan.
+- `atWord` (capas y efectos, `studio/anchors.ts`): la capa o el efecto entra cuando se dice esa palabra de la narración, y los tiempos de la capa se corren con ella. Se resuelve después de grabar la voz, antes de renderizar.
+- Si no hay pista, falla la búsqueda o no tiene pulso, suena la música sintetizada de antes y la nota del video lo dice. La clave de ElevenLabs de este servidor no tiene el permiso `music_generation` ni `sound_generation` (probado 2026-12-30): si se habilita, la música generada de ElevenLabs (licencia comercial) puede ser otra fuente.
+- Subtítulos (`packages/video/src/studio/caption-lane.ts`): por escena se estima el espacio que ocupan las capas mientras se habla y los subtítulos van a la primera franja libre (fuera del 8 % de arriba y del 18 % de abajo de la interfaz del celular); si no hay ninguna, van sobre una placa oscura. Grupos de tres palabras en vertical, la palabra activa crece y se pinta con el acento.
 
 ## Marca
 

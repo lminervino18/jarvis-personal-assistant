@@ -841,3 +841,11 @@ describe("fitsIphone", () => {
     expect(fitsIphone(probe("h264", "aac"), "mkv")).toBe(false);
   });
 });
+
+describe("search results", () => {
+  it("reads the printed results and skips what is not one", async () => {
+    const { readSearchResults } = await import("./media-downloader.js");
+    const printed = ['[found] {"id": "abcdefghijk", "title": "Track (No Copyright)", "duration": 183, "channel": "Audio Library"}', "[found] {bad", '[found] {"id": "x", "title": "n", "duration": 5}', '[found] {"id": "lmnopqrstuv", "title": "Live", "duration": null}', "noise"].join("\n");
+    expect(readSearchResults(printed)).toEqual([{ id: "abcdefghijk", title: "Track (No Copyright)", seconds: 183, channel: "Audio Library" }]);
+  });
+});

@@ -248,6 +248,18 @@ export function synthMusic(kind: Exclude<MusicKind, "none">, bpm: number, durati
   return out;
 }
 
+/** A real track cut to the video's length: it comes in at once on its downbeat and leaves with a fade that follows the end of the video. */
+function shapeBed(bed: Float32Array, length: number): Float32Array {
+  const out = new Float32Array(length);
+  const fadeIn = samples(40);
+  const fadeOut = Math.min(length, samples(1100));
+  for (let i = 0; i < length; i++) {
+    const value = bed[i] ?? 0;
+    out[i] = value * Math.min(1, i / fadeIn) * Math.min(1, (length - i) / fadeOut);
+  }
+  return out;
+}
+
 function rms(buffer: Float32Array): number {
   if (buffer.length === 0) return 0;
   let sum = 0;
@@ -283,7 +295,7 @@ export interface Mix {
   durationMs: number;
   narration: { startMs: number; endMs: number }[];
   tracks: MixTrack[];
-  music?: { kind: Exclude<MusicKind, "none">; bpm: number; level: number };
+  music?: { kind: Exclude<MusicKind, "none">; bpm: number; level: number; bed?: Float32Array };
 }
 
 export interface MixResult {
@@ -311,14 +323,14 @@ export function writeMix(mix: Mix, path: string): MixResult {
     }
   };
   if (mix.music) {
-    const bed = synthMusic(mix.music.kind, mix.music.bpm, mix.durationMs);
+    const bed = mix.music.bed ? shapeBed(mix.music.bed, n) : synthMusic(mix.music.kind, mix.music.bpm, mix.durationMs);
     const target = db(-23) * (0.35 + mix.music.level * 1.3);
     const gain = rms(bed) > 0 ? target / rms(bed) : 0;
     const ducking = new Float32Array(n).fill(1);
     for (const span of mix.narration) {
       const from = samples(Math.max(0, span.startMs - 80));
       const to = Math.min(n, samples(span.endMs + 120));
-      for (let i = from; i < to; i++) ducking[i] = 0.4;
+      for (let i = from; i < to; i++) ducking[i] = mix.music.bed ? 0.33 : 0.4;
     }
     let smooth = 1;
     const attack = 1 - Math.exp(-1 / (SOUND_RATE * 0.05));

@@ -51,6 +51,7 @@ const Common = {
   orbit: Orbit.optional().describe("Si lo tiene, x e y salen de la órbita"),
   fromMs: Ms.optional().describe("Desde cuándo existe en la escena (por defecto 0)"),
   toMs: Ms.optional().describe("Hasta cuándo existe (por defecto el final)"),
+  atWord: z.string().trim().min(1).max(40).optional().describe("Una palabra de la narración de esta escena (tal cual se dice): la capa entra justo cuando se pronuncia y sus tiempos se corren con ella; fromMs y las claves de tiempo cuentan desde ese momento como si fuera el inicio de la capa"),
   x: Track.optional().describe("Posición horizontal del centro, de 0 (izquierda) a 1 (derecha); 0.5 es el centro"),
   y: Track.optional().describe("Posición vertical del centro, de 0 (arriba) a 1 (abajo)"),
   scale: Track.optional(),
@@ -176,7 +177,7 @@ export const Background = z.object({
 
 export const SfxKind = z.enum(["whoosh", "hit", "pop", "riser", "click", "shimmer", "boom", "tick", "swell", "chime", "snap"]);
 export type SfxKind = z.infer<typeof SfxKind>;
-export const Cue = z.object({ atMs: Ms, kind: SfxKind, gain: z.number().min(0).max(1).default(0.8), pan: z.number().min(-1).max(1).default(0) });
+export const Cue = z.object({ atMs: Ms, atWord: z.string().trim().min(1).max(40).optional().describe("Una palabra de la narración: el efecto suena cuando se dice (reemplaza a atMs)"), kind: SfxKind, gain: z.number().min(0).max(1).default(0.8), pan: z.number().min(-1).max(1).default(0) });
 
 export const Transition = z.object({
   kind: z.enum(["cut", "fade", "flash", "wipe-left", "wipe-right", "wipe-up", "iris"]),
@@ -298,7 +299,15 @@ export const StudioPlan = z.object({
   captures: z.array(Capture).max(4).default([]).describe("Grabaciones de aplicaciones reales; todas arrancan juntas"),
   audio: z.object({
     voice: StudioVoice.default("none"),
-    music: z.object({ kind: MusicKind.default("none"), bpm: z.number().int().min(60).max(180).default(110), level: z.number().min(0).max(1).default(0.5) }).default({ kind: "none", bpm: 110, level: 0.5 }),
+    music: z
+      .object({
+        kind: MusicKind.default("none"),
+        bpm: z.number().int().min(60).max(180).default(110),
+        level: z.number().min(0).max(1).default(0.5),
+        query: z.string().trim().min(3).max(100).optional().describe("Palabras para buscar en YouTube la pista real: género, ánimo, instrumentos y «instrumental»; o el tema y el artista cuando el dueño pidió una canción"),
+        free: z.boolean().default(true).describe("true: solo música libre de derechos (sin copyright). false solo si el dueño pidió una canción conocida y el video no se monetiza"),
+      })
+      .default({ kind: "none", bpm: 110, level: 0.5, free: true }),
     sfx: z.boolean().default(true),
   }),
   captions: z.object({ enabled: z.boolean().default(false), style: CaptionStyle.default("bold"), position: z.enum(["bottom", "center", "top"]).default("bottom") }).default({ enabled: false, style: "bold", position: "bottom" }),

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { ModelProviderId, ModelRuntime } from "@jarvis/contracts";
 import { AttachmentStore } from "./attachments/attachment-store.js";
 import { openMigratedDatabase } from "./db/database.js";
+import { MediaDownloader } from "./downloads/media-downloader.js";
 import { EDIT_LEASE_MS, EditPipeline } from "./edits/edit-pipeline.js";
 import { EditStore } from "./edits/edit-store.js";
 import { run } from "./edits/media.js";
@@ -14,6 +15,8 @@ import { ClaudeAgentRuntime } from "./runtime/claude-runtime.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
 import { ProviderRouter } from "./runtime/provider-router.js";
 import { ProviderSettingsStore, ProviderStateStore } from "./runtime/provider-routes.js";
+import { MusicLibrary } from "./studio/music.js";
+import { YoutubeMusic } from "./studio/music-youtube.js";
 import { STUDIO_LEASE_MS, StudioPipeline } from "./studio/studio-pipeline.js";
 import { StudioStore } from "./studio/studio-store.js";
 import { StudioVoices, voiceSettingsFromEnv } from "./studio/voice.js";
@@ -135,6 +138,18 @@ const editor = editorRouter
     })
   : undefined;
 
+const ytdlpBin = process.env.YTDLP_BIN;
+const musicDownloader =
+  ytdlpBin && existsSync(ytdlpBin)
+    ? new MediaDownloader({
+        bin: ytdlpBin,
+        cacheDir: join(dataDir, "yt-dlp-cache"),
+        maxBytes: 200 * 1024 ** 2,
+        timeoutMs: 10 * 60_000,
+        ...(process.env.YTDLP_YOUTUBE_PROXY ? { youtubeProxy: process.env.YTDLP_YOUTUBE_PROXY } : {}),
+        ...(process.env.YTDLP_COOKIES_FILE ? { cookiesFile: process.env.YTDLP_COOKIES_FILE } : {}),
+      })
+    : undefined;
 const studioStore = new StudioStore(db);
 const studio = new StudioPipeline({
   db,
@@ -154,6 +169,7 @@ const studio = new StudioPipeline({
       }
     : {}),
   voices: new StudioVoices(voiceSettingsFromEnv(process.env), join(dataDir, "studio", "voice")),
+  ...(musicDownloader ? { music: new MusicLibrary(join(dataDir, "studio", "music"), new YoutubeMusic(musicDownloader), defaultExec) } : {}),
   exec: defaultExec,
   bundleDir: env.VIDEO_BUNDLE_DIR,
   studioDir: join(dataDir, "studio"),

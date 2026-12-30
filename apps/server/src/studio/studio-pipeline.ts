@@ -15,10 +15,13 @@ import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, feedbackFor, reviewVideo } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
+import { anchorToWords } from "./anchors.js";
+import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
 import { assemble, checkStudioFile, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration } from "./voice.js";
+import { SpeechUnavailableError } from "../voice/types.js";
 
 export const STUDIO_LEASE_MS = 10 * 60_000;
 const RENDER_TIMEOUT_MS = 90 * 60_000;
@@ -38,6 +41,8 @@ export interface StudioPipelineDeps {
   /** Without a model, versions that need a plan fail with a clear reason. */
   planner?: PlannerDeps & { providerName?: string };
   voices: StudioVoices;
+  /** Real tracks for the music; without it the music is the bed made of code. */
+  music?: MusicLibrary;
   exec: Exec;
   bundleDir: string;
   studioDir: string;
@@ -199,7 +204,7 @@ export class StudioPipeline {
     await lightVersion(this.deps.exec, final, light, plan.format === "vertical");
     const cover = join(vdir, "thumbnail.jpg");
     await thumbnail(this.deps.exec, final, cover, this.coverAt(plan));
-    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), plan.format === "vertical" ? 20 : 34, plan.format === "vertical" ? 4 : 6));
+    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), plan.format === "vertical" ? 18 : 30, plan.format === "vertical" ? 3 : 5));
     const srt = join(vdir, "subtitles.srt");
     writeFileSync(srt, groupsToSrt(groups));
     usage.verifyMs = Date.now() - verifyStart;
@@ -221,8 +226,11 @@ export class StudioPipeline {
 
     if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.voice)) throw new Error("cancelled");
     const voiceStart = Date.now();
-    const { plan, audio } = await this.voice(version, normalizePlan(initial), vdir, usage, notes);
+    const voiced = await this.voice(version, normalizePlan(initial), vdir, usage, notes);
     usage.voiceMs = Date.now() - voiceStart;
+    const { audio } = voiced;
+    const anchored = { ...voiced.plan, scenes: voiced.plan.scenes.map((scene, index) => anchorToWords(scene, audio[index]!.words)) };
+    const { plan, bed } = await this.music(version, anchored, audio, notes);
     store.savePlan(studioId, version.version, plan, notes, this.now());
 
     const captured = await this.captures(version, plan, dir);
@@ -291,7 +299,7 @@ export class StudioPipeline {
 
     if (!this.advance(version, "mix", "Mezclando el sonido", STUDIO_STAGE_STARTS.mix)) throw new Error("cancelled");
     const mixStart = Date.now();
-    const mix = this.mix(plan, audio, vdir);
+    const mix = this.mix(plan, audio, vdir, bed);
     usage.mixMs = Date.now() - mixStart;
 
     if (!this.advance(version, "verify", "Armando el MP4 y revisándolo", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
@@ -321,19 +329,30 @@ export class StudioPipeline {
       notes.push("No hay una voz configurada en el servidor: el video salió sin narración.");
       return { plan: { ...plan, audio: { ...plan.audio, voice: "none" } }, audio };
     }
+    const spoken = plan.scenes.flatMap((scene, index) => (scene.narration ? [index] : []));
+    let takes: StudioNarration[];
+    try {
+      takes = await engine.narrateScript(spoken.map((index) => plan.scenes[index]!.narration!.text));
+    } catch (error) {
+      if (error instanceof SpeechUnavailableError) throw new StudioError(error.message);
+      takes = [];
+      for (const index of spoken) {
+        try {
+          takes.push(await engine.narrate(plan.scenes[index]!.narration!.text));
+        } catch (failure) {
+          throw new StudioError(failure instanceof Error ? failure.message : "No pude grabar la voz.");
+        }
+      }
+    }
+    if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
     const scenes: Scene[] = [];
     let characters = 0;
     let cached = 0;
     for (const [index, scene] of plan.scenes.entries()) {
-      if (!scene.narration) {
+      const narration = takes[spoken.indexOf(index)];
+      if (!scene.narration || !narration) {
         scenes.push(scene);
         continue;
-      }
-      let narration: StudioNarration;
-      try {
-        narration = await engine.narrate(scene.narration.text);
-      } catch (error) {
-        throw new StudioError(error instanceof Error ? error.message : "No pude grabar la voz.");
       }
       characters += narration.characters;
       if (narration.cached) cached += narration.characters;
@@ -349,7 +368,6 @@ export class StudioPipeline {
       audio[index] = { narration, words: narration.words.map((word) => ({ text: word.text, fromMs: word.fromMs + delay, toMs: word.toMs + delay })) };
       scenes.push({ ...scene, durationMs });
       copyFileSync(narration.path, join(vdir, `voice-${index}.wav`));
-      if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.voice + ((index + 1) / plan.scenes.length) * (STUDIO_STAGE_STARTS.render - STUDIO_STAGE_STARTS.voice))) throw new Error("cancelled");
     }
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
@@ -456,7 +474,30 @@ export class StudioPipeline {
     return { built, notes };
   }
 
-  private mix(plan: StudioPlan, audio: SceneAudio[], vdir: string): { path: string } | undefined {
+  /** Finds the real track for the music and moves the cuts and effects onto its beats; without one the bed made of code plays. */
+  private async music(version: StudioVersion, plan: StudioPlan, audio: SceneAudio[], notes: string[]): Promise<{ plan: StudioPlan; bed?: MusicBed }> {
+    const { music } = plan.audio;
+    if (music.kind === "none" || !this.deps.music) return { plan };
+    if (!this.advance(version, "voice", "Buscando la música", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
+    let bed: MusicBed | undefined;
+    try {
+      bed = await this.deps.music.prepare({ query: music.query ?? defaultQuery(music.kind, music.bpm), free: music.free, durationMs: totalMs(plan) + 2000, plannedBpm: music.bpm });
+    } catch (error) {
+      this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "music" }, "studio music not found");
+    }
+    if (!bed) {
+      notes.push("No pude conseguir una pista de música real: usé la música generada por código.");
+      return { plan };
+    }
+    const needs = plan.scenes.map((scene, index) => {
+      const spoken = audio[index]?.narration;
+      return spoken && scene.narration ? scene.narration.delayMs + spoken.durationMs + 350 : 0;
+    });
+    notes.push(`Música: «${bed.title}» (de YouTube; revisá su licencia o atribución si hace falta), a ${Math.round(bed.bpm)} pulsos por minuto; los cortes y los efectos caen en sus golpes.`);
+    return { plan: snapToBeats(plan, bed.beatMs, needs), bed };
+  }
+
+  private mix(plan: StudioPlan, audio: SceneAudio[], vdir: string, bed?: MusicBed): { path: string } | undefined {
     const tracks: MixTrack[] = [];
     const narration: { startMs: number; endMs: number }[] = [];
     let cursor = 0;
@@ -471,7 +512,7 @@ export class StudioPipeline {
       if (plan.audio.sfx) for (const [cueIndex, cue] of scene.cues.entries()) tracks.push({ startMs: cursor + cue.atMs, data: synthSfx(cue.kind, index * 31 + cueIndex + 1), gain: cue.gain, pan: cue.pan });
       cursor += scene.durationMs;
     }
-    const music = plan.audio.music.kind === "none" ? undefined : { kind: plan.audio.music.kind, bpm: plan.audio.music.bpm, level: plan.audio.music.level };
+    const music = plan.audio.music.kind === "none" ? undefined : { kind: plan.audio.music.kind, bpm: plan.audio.music.bpm, level: plan.audio.music.level, ...(bed ? { bed: bed.data } : {}) };
     if (tracks.length === 0 && !music) return undefined;
     const path = join(vdir, "mix.wav");
     writeMix({ durationMs: totalMs(plan), narration, tracks, ...(music ? { music } : {}) }, path);

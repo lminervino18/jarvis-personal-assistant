@@ -128,6 +128,14 @@ export interface MediaDownloaderOptions {
   spawnFn?: typeof spawn;
 }
 
+/** One result of a YouTube search, as the list shows it. */
+export interface SearchResult {
+  id: string;
+  title: string;
+  seconds: number;
+  channel: string;
+}
+
 /** Downloads one video, or only its audio, with yt-dlp; ffmpeg merges and converts the streams. */
 export class MediaDownloader {
   constructor(private readonly options: MediaDownloaderOptions) {}
@@ -211,6 +219,74 @@ export class MediaDownloader {
       }
     }
     throw new DownloadError(last);
+  }
+
+  /** The first results of a YouTube search with their length, read from the list without opening any video. */
+  async search(query: string, count: number, dir: string, signal: AbortSignal): Promise<SearchResult[]> {
+    let last: DownloadFailure = "failed";
+    for (const proxy of this.routes("YouTube")) {
+      try {
+        return await this.readSearch(query, count, dir, proxy, signal);
+      } catch (error) {
+        const reason = error instanceof DownloadError ? error.reason : "failed";
+        if (!RECOVERABLE.has(reason)) throw error;
+        last = reason;
+      }
+    }
+    throw new DownloadError(last);
+  }
+
+  private readSearch(query: string, count: number, dir: string, proxy: string | undefined, signal: AbortSignal): Promise<SearchResult[]> {
+    if (signal.aborted) return Promise.reject(new DownloadError("cancelled"));
+    const spawnFn = this.options.spawnFn ?? spawn;
+    const args = [
+      `ytsearch${count}:${query.replace(/\s+/g, " ")}`,
+      "--use-extractors",
+      EXTRACTORS.YouTube,
+      "--flat-playlist",
+      "--no-warnings",
+      "--color",
+      "never",
+      "--js-runtimes",
+      "node",
+      "--cache-dir",
+      this.options.cacheDir,
+      "--socket-timeout",
+      "15",
+      "--extractor-retries",
+      "1",
+      "--print",
+      "[found] %(.{id,title,duration,channel})j",
+      ...(proxy ? ["--proxy", proxy] : []),
+    ];
+    return new Promise((resolve, reject) => {
+      const child = spawnFn(this.options.bin, args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+      let printed = "";
+      let errors = "";
+      let ended: DownloadFailure | undefined;
+      const stop = (reason: DownloadFailure) => {
+        ended = reason;
+        child.kill("SIGKILL");
+      };
+      const timer = setTimeout(() => stop("timeout"), INFO_TIMEOUT_MS);
+      const onAbort = () => stop("cancelled");
+      signal.addEventListener("abort", onAbort, { once: true });
+      child.stdout?.on("data", (chunk: Buffer) => {
+        printed = (printed + chunk.toString("utf8")).slice(-200_000);
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        errors = (errors + chunk.toString("utf8")).slice(-8000);
+      });
+      child.on("error", () => stop("failed"));
+      child.on("close", () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        if (ended) return reject(new DownloadError(ended));
+        const found = readSearchResults(printed);
+        if (found.length > 0) return resolve(found);
+        reject(new DownloadError(failureOf(errors)));
+      });
+    });
   }
 
   /** Arguments that only read a video's title, description and subtitles; nothing is downloaded. */
@@ -343,4 +419,21 @@ export class MediaDownloader {
       });
     });
   }
+}
+
+/** The results `search` printed, one per line; anything that is not a well-formed result is skipped. */
+export function readSearchResults(printed: string): SearchResult[] {
+  const results: SearchResult[] = [];
+  for (const line of printed.split("\n")) {
+    if (!line.startsWith("[found] ")) continue;
+    try {
+      const item = JSON.parse(line.slice(8)) as { id?: unknown; title?: unknown; duration?: unknown; channel?: unknown };
+      if (typeof item.id === "string" && /^[A-Za-z0-9_-]{6,20}$/.test(item.id) && typeof item.duration === "number") {
+        results.push({ id: item.id, title: typeof item.title === "string" ? item.title.slice(0, 160) : "", seconds: item.duration, channel: typeof item.channel === "string" ? item.channel.slice(0, 80) : "" });
+      }
+    } catch {
+      continue;
+    }
+  }
+  return results;
 }

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { wordsFromCharacters, type TimedWord } from "@jarvis/video/timeline";
 import { DEFAULT_ROBOTIC_INTENSITY } from "../voice/engine-tts.js";
 import { elevenLabsFailure } from "../voice/elevenlabs-tts.js";
-import { encodeWav, toBytes, toSamples } from "../voice/pcm.js";
+import { decodeWav, encodeWav, toBytes, toSamples } from "../voice/pcm.js";
 import { RoboticEffect } from "../voice/robotic-effect.js";
 import { sanitizeForSpeech } from "../voice/sanitizer.js";
 
@@ -17,9 +17,25 @@ export interface NarratorSettings {
   model: string;
   languageCode: string;
   effectIntensity: number;
+  /** How the voice acts; the models take different values, so each caller picks the ones its model understands. */
+  voiceSettings?: VoiceSettings;
   baseUrl?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
+}
+
+export interface VoiceSettings {
+  stability?: number;
+  similarity_boost?: number;
+  style?: number;
+  speed?: number;
+  use_speaker_boost?: boolean;
+}
+
+/** The settings that make a narrator sound like a person telling something: lively, not read out. v3 only takes 0, 0.5 or 1 as stability. */
+export function expressiveSettings(model: string): VoiceSettings {
+  if (/v3/.test(model)) return { stability: 0.5, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
+  return { stability: 0.38, similarity_boost: 0.8, style: 0.45, speed: 1.04, use_speaker_boost: true };
 }
 
 /** One narrated stretch, stored as a WAV with the real time of every word. */
@@ -83,6 +99,34 @@ export class Narrator {
   async narrate(text: string, signal?: AbortSignal): Promise<Narration> {
     const speech = sanitizeForSpeech(text);
     if (!speech) throw new Error("nothing to narrate");
+    return this.take(speech, signal);
+  }
+
+  /**
+   * Narrates several stretches in one take, so the tone, the speed and the breathing run through the
+   * whole piece, and cuts the take back into one stretch per text at the silences between them.
+   * Each stretch comes tight: it starts just before its first word and ends just after its last.
+   */
+  async narrateScript(texts: readonly string[], signal?: AbortSignal): Promise<Narration[]> {
+    const parts = texts.map((text) => closeSentence(sanitizeForSpeech(text)));
+    if (parts.some((part) => !part)) throw new Error("nothing to narrate");
+    const whole = await this.take(parts.join(" "), signal);
+    const counts = parts.map((part) => part.split(/\s+/).length);
+    if (counts.reduce((sum, count) => sum + count, 0) !== whole.words.length) throw new Error("the take does not match its script");
+    const samples = toSamples(readWavBytes(whole.path));
+    const bounds = sliceBounds(whole.words, counts, samples.length / SAMPLE_RATE * 1000);
+    return parts.map((part, index) => {
+      const { fromMs, toMs, words } = bounds[index]!;
+      const key = createHash("sha256").update(`${basename(whole.file)}:${index}:${fromMs}:${toMs}`).digest("hex").slice(0, 32);
+      const file = `${key}.wav`;
+      const path = join(this.cacheDir, file);
+      const piece = samples.slice(Math.round((fromMs / 1000) * SAMPLE_RATE), Math.round((toMs / 1000) * SAMPLE_RATE));
+      writeFileSync(path, encodeWav(toBytes(piece), SAMPLE_RATE), { mode: 0o600 });
+      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: words.map((word) => ({ ...word, startMs: word.startMs - fromMs, endMs: word.endMs - fromMs })), characters: part.length, cached: whole.cached };
+    });
+  }
+
+  private async take(speech: string, signal?: AbortSignal): Promise<Narration> {
     const key = this.key(speech);
     const file = `${key}.wav`;
     const path = join(this.cacheDir, file);
@@ -104,21 +148,57 @@ export class Narrator {
   }
 
   private key(speech: string): string {
-    const { voiceId, model, languageCode, effectIntensity } = this.settings;
-    return createHash("sha256").update(JSON.stringify({ speech, voiceId, model, languageCode, effectIntensity, seed: SEED, rate: SAMPLE_RATE })).digest("hex").slice(0, 32);
+    const { voiceId, model, languageCode, effectIntensity, voiceSettings } = this.settings;
+    return createHash("sha256").update(JSON.stringify({ speech, voiceId, model, languageCode, effectIntensity, voiceSettings, seed: SEED, rate: SAMPLE_RATE })).digest("hex").slice(0, 32);
   }
 
   private async request(text: string, signal?: AbortSignal): Promise<TimestampsResponse> {
-    const { apiKey, voiceId, model, languageCode, baseUrl = "https://api.elevenlabs.io", timeoutMs = 60_000 } = this.settings;
+    const { apiKey, voiceId, model, languageCode, voiceSettings, baseUrl = "https://api.elevenlabs.io", timeoutMs = 60_000 } = this.settings;
     const url = `${baseUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=pcm_${SAMPLE_RATE}`;
     const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
     const response = await (this.settings.fetch ?? fetch)(url, {
       method: "POST",
       headers: { "xi-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({ text, model_id: model, ...(acceptsLanguageCode(model) ? { language_code: languageCode } : {}), seed: SEED }),
+      body: JSON.stringify({ text, model_id: model, ...(acceptsLanguageCode(model) ? { language_code: languageCode } : {}), ...(voiceSettings ? { voice_settings: voiceSettings } : {}), seed: SEED }),
       signal: AbortSignal.any(signals),
     });
     if (!response.ok) throw await elevenLabsFailure(response, "elevenlabs with-timestamps failed");
     return (await response.json()) as TimestampsResponse;
   }
+}
+
+/** A stretch of speech ends like a sentence, so the voice lets its tone fall before the next one. */
+function closeSentence(text: string): string {
+  return text && !/[.!?…:;]$/.test(text) ? `${text}.` : text;
+}
+
+function readWavBytes(path: string): Uint8Array {
+  return decodeWav(new Uint8Array(readFileSync(path))).pcm;
+}
+
+const LEAD_MS = 70;
+const TAIL_MS = 140;
+
+interface Slice {
+  fromMs: number;
+  toMs: number;
+  words: TimedWord[];
+}
+
+/** Where each stretch of a take starts and ends: around its own words, never past the middle of the silence next to another. */
+export function sliceBounds(words: readonly TimedWord[], counts: readonly number[], totalMs: number): Slice[] {
+  const result: Slice[] = [];
+  let at = 0;
+  for (const count of counts) {
+    const own = words.slice(at, at + count);
+    const before = words[at - 1];
+    const after = words[at + count];
+    at += count;
+    const first = own[0]!;
+    const last = own[own.length - 1]!;
+    const fromMs = Math.max(0, before ? Math.max((before.endMs + first.startMs) / 2, first.startMs - LEAD_MS) : first.startMs - LEAD_MS);
+    const toMs = Math.min(totalMs, after ? Math.min((last.endMs + after.startMs) / 2, last.endMs + TAIL_MS) : last.endMs + TAIL_MS);
+    result.push({ fromMs: Math.round(fromMs), toMs: Math.round(toMs), words: own });
+  }
+  return result;
 }
