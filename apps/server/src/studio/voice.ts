@@ -18,8 +18,6 @@ export interface StudioNarration {
   characters: number;
   cached: boolean;
   engine: string;
-  /** For a stretch cut from one take of the whole script: where it starts inside that take. */
-  takeStartMs?: number;
 }
 
 export interface VoiceEngine {
@@ -29,7 +27,7 @@ export interface VoiceEngine {
   narrateScript(texts: readonly string[], signal?: AbortSignal): Promise<StudioNarration[]>;
 }
 
-const FALLBACK_MODEL = "eleven_v3";
+const FALLBACK_MODEL = "eleven_multilingual_v2";
 
 function studioNarration(narration: Narration, engine: string): StudioNarration {
   return {
@@ -39,7 +37,6 @@ function studioNarration(narration: Narration, engine: string): StudioNarration 
     characters: narration.characters,
     cached: narration.cached,
     engine,
-    ...(narration.takeStartMs !== undefined ? { takeStartMs: narration.takeStartMs } : {}),
   };
 }
 
@@ -86,7 +83,7 @@ export function voiceSettingsFromEnv(env: NodeJS.ProcessEnv): VoiceSettings {
   const voiceId = env.STUDIO_VOICE_ID || env.ELEVENLABS_VOICE_ID;
   return {
     ...(env.ELEVENLABS_API_KEY
-      ? { elevenLabs: { apiKey: env.ELEVENLABS_API_KEY, voiceId, model: env.STUDIO_VOICE_MODEL || "eleven_multilingual_v2", fallbackModel: FALLBACK_MODEL, languageCode: env.VOICE_LANGUAGE || "es", roboticIntensity: Number.isFinite(intensity) ? Math.min(Math.max(intensity, 0), 1) : DEFAULT_ROBOTIC_INTENSITY } }
+      ? { elevenLabs: { apiKey: env.ELEVENLABS_API_KEY, voiceId, model: env.STUDIO_VOICE_MODEL || "eleven_v3", fallbackModel: FALLBACK_MODEL, languageCode: env.VOICE_LANGUAGE || "es", roboticIntensity: Number.isFinite(intensity) ? Math.min(Math.max(intensity, 0), 1) : DEFAULT_ROBOTIC_INTENSITY } }
       : {}),
   };
 }

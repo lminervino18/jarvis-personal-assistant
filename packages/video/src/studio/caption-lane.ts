@@ -17,9 +17,6 @@ export interface Lane {
 
 const DEVICE_RATIO: Record<DeviceKind, number> = { iphone: 2.05, android: 2.1, tablet: 1.4, macbook: 0.66, monitor: 0.62, browser: 0.62 };
 const STEP_MS = 200;
-
-/** Where the captions sit when nothing is in the way: the band every plan keeps free (center of the band, as a fraction of the height). */
-export const CAPTION_BAND = { vertical: 0.775, horizontal: 0.87 } as const;
 const MAX_FREE_OVERLAP = 0.08;
 
 function area(box: Box): number {
@@ -84,14 +81,14 @@ export function layerBox(layer: Layer, tMs: number, width: number, height: numbe
  * preferred bands that stays clear of every layer while the scene speaks, kept out of the top
  * and bottom stripes the phone's own buttons cover.
  */
-export function captionLane(scene: Scene, width: number, height: number, position: "bottom" | "center" | "top", range: { fromMs: number; toMs: number }, lines = 1): Lane {
+export function captionLane(scene: Scene, width: number, height: number, position: "bottom" | "center" | "top", range: { fromMs: number; toMs: number }, lines = 2): Lane {
   const vertical = height > width;
   const size = (vertical ? 6.2 : 5.2) * (Math.min(width, height) / 100);
   const boxHeight = size * 1.15 * lines + size * 0.5;
   const boxWidth = width * 0.86;
   const order = vertical
-    ? { bottom: [CAPTION_BAND.vertical, 0.69, 0.22, 0.14, 0.5, 0.42], center: [0.5, 0.62, 0.7, 0.22, 0.14], top: [0.16, 0.24, 0.7, 0.62, 0.5] }[position]
-    : { bottom: [CAPTION_BAND.horizontal, 0.15, 0.5], center: [0.5, 0.85, 0.15], top: [0.13, 0.85, 0.5] }[position];
+    ? { bottom: [0.7, 0.62, 0.22, 0.14, 0.5, 0.42], center: [0.5, 0.62, 0.7, 0.22, 0.14], top: [0.16, 0.24, 0.7, 0.62, 0.5] }[position]
+    : { bottom: [0.85, 0.15, 0.5], center: [0.5, 0.85, 0.15], top: [0.13, 0.85, 0.5] }[position];
   const times: number[] = [];
   for (let t = range.fromMs; t <= range.toMs; t += STEP_MS) times.push(t);
   times.push(range.toMs);
@@ -111,21 +108,4 @@ export function captionLane(scene: Scene, width: number, height: number, positio
     if (worst < best.score) best = { y, score: worst };
   }
   return { y: best.y, plate: best.score > MAX_FREE_OVERLAP };
-}
-
-/** The layers that stand in the captions' band while the scene speaks, so a plan can be asked to move them. */
-export function bandConflicts(scene: Scene, width: number, height: number, range: { fromMs: number; toMs: number }): string[] {
-  const vertical = height > width;
-  const size = (vertical ? 6.2 : 5.2) * (Math.min(width, height) / 100);
-  const boxHeight = size * 1.15 + size * 0.5;
-  const y = (vertical ? CAPTION_BAND.vertical : CAPTION_BAND.horizontal) * height;
-  const caption: Box = { x: width * 0.07, y: y - boxHeight / 2, w: width * 0.86, h: boxHeight };
-  const found = new Set<string>();
-  for (let t = Math.max(range.fromMs, 700); t <= range.toMs; t += STEP_MS) {
-    for (const layer of scene.layers) {
-      const box = layerBox(layer, t, width, height);
-      if (box && overlap(caption, box) / area(caption) > 0.12) found.add(layer.id);
-    }
-  }
-  return [...found];
 }

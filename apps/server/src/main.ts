@@ -976,7 +976,7 @@ const app = await buildApp({
     registerVideoRoutes(instance, helpers, videos, attachments, videosDir, (input) => sendVideo(services, input, new Date()));
     registerStudioRoutes(instance, helpers, studio);
     if (process.env.OVANTE_VIDEO_KEY) ensureOvanteLogo(join(config.dataDir, "studio"), attachments, new Date());
-    if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.STUDIO_VOICE_MODEL || "eleven_multilingual_v2", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
+    if (process.env.OVANTE_VIDEO_KEY) registerExternalStudioRoutes(instance, studio, attachments, process.env.OVANTE_VIDEO_KEY, process.env.ELEVENLABS_API_KEY ? new VoiceCatalog({ apiKey: process.env.ELEVENLABS_API_KEY, model: process.env.STUDIO_VOICE_MODEL || "eleven_v3", languageCode: process.env.VOICE_LANGUAGE || "es" }, join(config.dataDir, "studio", "voice-samples")) : undefined);
     if (process.env.OVANTE_VIDEO_KEY && tasks && repoProjects && config.tasks) registerExternalProductRoutes(instance, tasks, repoProjects, process.env.OVANTE_VIDEO_KEY, productAccess, productResources);
     if (services.apps) registerAppRoutes(instance, helpers, services.apps);
     if (publications) registerPublicationRoutes(instance, helpers, publications);

@@ -47,8 +47,6 @@ export interface Narration {
   words: TimedWord[];
   characters: number;
   cached: boolean;
-  /** For a stretch cut from a longer take: where it starts inside that take. */
-  takeStartMs?: number;
 }
 
 /** JARVIS's ElevenLabs voice from the environment (same voice, model and effect as calls), or nothing when it is not configured. */
@@ -124,7 +122,7 @@ export class Narrator {
       const path = join(this.cacheDir, file);
       const piece = samples.slice(Math.round((fromMs / 1000) * SAMPLE_RATE), Math.round((toMs / 1000) * SAMPLE_RATE));
       writeFileSync(path, encodeWav(toBytes(piece), SAMPLE_RATE), { mode: 0o600 });
-      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: words.map((word) => ({ ...word, startMs: word.startMs - fromMs, endMs: word.endMs - fromMs })), characters: part.length, cached: whole.cached, takeStartMs: fromMs };
+      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: words.map((word) => ({ ...word, startMs: word.startMs - fromMs, endMs: word.endMs - fromMs })), characters: part.length, cached: whole.cached };
     });
   }
 

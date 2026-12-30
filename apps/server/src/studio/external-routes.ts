@@ -19,7 +19,6 @@ const Upload = z.object({ name: z.string().trim().min(1).max(120), mediaType: z.
 const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
 const Sample = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/), text: z.string().trim().min(2).max(MAX_SAMPLE_CHARS), publicOwnerId: z.string().regex(/^[A-Za-z0-9]{10,80}$/).optional() });
 const IdParams = z.object({ id: z.uuid() });
-const Revision = z.object({ instruction: z.string().trim().min(3).max(3000), keepScenes: z.array(z.string().max(40)).max(30).default([]) });
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
@@ -92,30 +91,6 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     if (!params.success || !version) return reply.code(404).send({ error: "not_found" });
     const ready = studio.latestReady(params.data.id);
     return { status: version.status, stage: version.stage, progress: version.progress, ...(version.error ? { error: version.error } : {}), ...(ready ? { title: ready.plan?.title ?? studio.get(params.data.id)?.title, durationMs: ready.durationMs } : {}) };
-  });
-
-  app.get("/api/external/studio/:id/plan", limit, async (request, reply) => {
-    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
-    const params = IdParams.safeParse(request.params);
-    const ready = params.success && studio.get(params.data.id)?.ownerName === SOURCE ? studio.latestReady(params.data.id) : undefined;
-    if (!ready?.plan) return reply.code(404).send({ error: "not_found" });
-    return { version: ready.version, notes: ready.notes, scenes: ready.plan.scenes.map((scene) => ({ id: scene.id, name: scene.name, durationMs: scene.durationMs, narration: scene.narration?.text })), music: ready.plan.audio.music, captions: ready.plan.captions };
-  });
-
-  app.post("/api/external/studio/:id/revise", limit, async (request, reply) => {
-    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
-    const params = IdParams.safeParse(request.params);
-    const body = Revision.safeParse(request.body);
-    if (!params.success || !body.success) return reply.code(400).send({ error: "bad_request" });
-    if (studio.get(params.data.id)?.ownerName !== SOURCE) return reply.code(404).send({ error: "not_found" });
-    const current = studio.version(params.data.id);
-    const parent = studio.latestReady(params.data.id) ?? current;
-    if (!parent?.plan) return reply.code(409).send({ error: "not_ready" });
-    if (body.data.keepScenes.some((id) => !parent.plan?.scenes.some((scene) => scene.id === id))) return reply.code(400).send({ error: "bad_scene" });
-    if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && item.id !== params.data.id && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const brief = `${parent.request.request}\n\nCambio pedido sobre la versión ${parent.version}: ${body.data.instruction}`.slice(0, 4000);
-    const next = studio.revise(params.data.id, { request: { ...parent.request, request: brief, reviewFirst: false }, review: false, instruction: body.data.instruction, parentVersion: parent.version, keep: body.data.keepScenes }, new Date());
-    return next ? reply.code(201).send({ id: params.data.id, version: next.version }) : reply.code(404).send({ error: "not_found" });
   });
 
   app.get("/api/external/studio/:id/video", limit, async (request, reply) => {

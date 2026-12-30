@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { CompletionRequest, RuntimeFile, StudioPlan } from "@jarvis/contracts";
 import type { Exec } from "../videos/video-qa.js";
 
-const MAX_FRAMES = 12;
+const MAX_FRAMES = 10;
 
 const Verdict = z.object({
   ok: z.boolean(),
@@ -24,7 +24,6 @@ export interface ReviewFrame {
 const SYSTEM = `Sos director de arte y control de calidad de videos comerciales para redes (formato celular). Te paso cuadros reales del video terminado, en orden, cada uno con su escena y su segundo. Los mirás como lo vería un cliente en el celular, sin audio.
 
 Buscá solo problemas reales que se vean en los cuadros:
-- subtítulos (letras grandes blancas con borde oscuro, abajo) que tapen un celular, un texto o un dato, o que queden pegados al borde o a la barra de botones del celular;
 - texto cortado por el borde, tapado por otro elemento o demasiado chico para leerlo en un celular;
 - poco contraste entre texto y fondo;
 - elementos superpuestos sin intención o desalineados;
@@ -40,7 +39,7 @@ export async function extractFrames(exec: Exec, video: string, dir: string, plan
   const wanted: { sceneId: string; atMs: number }[] = [];
   let cursor = 0;
   for (const scene of plan.scenes) {
-    const points = scene.durationMs > 3200 ? [0.3, 0.6, 0.85] : [0.55];
+    const points = scene.durationMs > 3200 ? [0.3, 0.85] : [0.7];
     for (const point of points) wanted.push({ sceneId: scene.id, atMs: Math.round(cursor + scene.durationMs * point) });
     cursor += scene.durationMs;
   }
