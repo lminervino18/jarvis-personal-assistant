@@ -58,7 +58,7 @@ describe("Narrator.narrateScript", () => {
 
   it("asks once for the whole script and hands back one tight stretch per text", async () => {
     const bodies: Record<string, unknown>[] = [];
-    const takes = await narrator(bodies).narrateScript(["Hola Loren.", "Todo bien."]);
+    const takes = await narrator(bodies).narrateScript([{ text: "Hola Loren." }, { text: "Todo bien." }]);
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({ text, model_id: "eleven_v3", voice_settings: { stability: 0.5 } });
     expect(takes).toHaveLength(2);
@@ -71,25 +71,25 @@ describe("Narrator.narrateScript", () => {
 
   it("ends a text without a stop with one so the voice lets its tone fall", async () => {
     const bodies: Record<string, unknown>[] = [];
-    await narrator(bodies).narrateScript(["Hola Loren", "Todo bien"]).catch(() => undefined);
+    await narrator(bodies).narrateScript([{ text: "Hola Loren" }, { text: "Todo bien" }]).catch(() => undefined);
     expect(bodies[0]).toMatchObject({ text: "Hola Loren. Todo bien." });
   });
 
   it("keeps the comma of a phrase that goes on in the next scene", async () => {
     const bodies: Record<string, unknown>[] = [];
-    await narrator(bodies).narrateScript(["Hola Loren,", "Todo bien"]).catch(() => undefined);
+    await narrator(bodies).narrateScript([{ text: "Hola Loren," }, { text: "Todo bien" }]).catch(() => undefined);
     expect(bodies[0]).toMatchObject({ text: "Hola Loren, Todo bien." });
   });
 
   it("sends v4 only the settings it has", async () => {
     const bodies: Record<string, unknown>[] = [];
-    await narrator(bodies, "eleven_v4").narrateScript(["Hola Loren.", "Todo bien."]);
+    await narrator(bodies, "eleven_v4").narrateScript([{ text: "Hola Loren." }, { text: "Todo bien." }]);
     expect(bodies[0]).toMatchObject({ model_id: "eleven_v4", language_code: "es" });
     expect(Object.keys(bodies[0]!.voice_settings as object).sort()).toEqual(["similarity_boost", "stability"]);
   });
 
   it("refuses a take whose words do not match the script", async () => {
-    await expect(narrator([]).narrateScript(["Uno", "dos tres cuatro cinco"])).rejects.toThrow("does not match");
+    await expect(narrator([]).narrateScript([{ text: "Uno" }, { text: "dos tres cuatro cinco" }])).rejects.toThrow("does not match");
   });
 });
 
@@ -106,7 +106,7 @@ describe("StudioVoices", () => {
     }) as typeof fetch;
     try {
       const voices = new StudioVoices({ elevenLabs: { apiKey: "k", voiceId: "v", model: "eleven_v3", fallbackModel: "eleven_multilingual_v2", languageCode: "es", roboticIntensity: 0.4 } }, temp());
-      const takes = await voices.choose("natural")!.narrateScript(["Hola."]);
+      const takes = await voices.choose("natural")!.narrateScript([{ text: "Hola." }]);
       expect(takes).toHaveLength(1);
       expect(urls).toEqual(["eleven_v3", "eleven_multilingual_v2"]);
     } finally {

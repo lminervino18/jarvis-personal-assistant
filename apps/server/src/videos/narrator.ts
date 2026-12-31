@@ -7,6 +7,7 @@ import { elevenLabsFailure } from "../voice/elevenlabs-tts.js";
 import { decodeWav, encodeWav, toBytes, toSamples } from "../voice/pcm.js";
 import { RoboticEffect } from "../voice/robotic-effect.js";
 import { sanitizeForSpeech } from "../voice/sanitizer.js";
+import { shownWords, speechText, type PronunciationRule, type SpokenLine } from "./speech-line.js";
 
 const SAMPLE_RATE = 24000;
 const SEED = 1234;
@@ -19,6 +20,8 @@ export interface NarratorSettings {
   effectIntensity: number;
   /** How the voice acts; the models take different values, so each caller picks the ones its model understands. */
   voiceSettings?: VoiceSettings;
+  /** Words this voice has to say differently from how they are written. */
+  pronunciations?: readonly PronunciationRule[];
   baseUrl?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
@@ -33,8 +36,8 @@ export interface VoiceSettings {
 }
 
 /** The settings that make a narrator sound like a person telling something: lively, not read out. v3 only takes 0, 0.5 or 1 as stability, and v4 has no style or speed. */
-export function expressiveSettings(model: string): VoiceSettings {
-  if (/v4/.test(model)) return { stability: 0.5, similarity_boost: 0.75 };
+export function expressiveSettings(model: string, stability = 0.5): VoiceSettings {
+  if (/v4/.test(model)) return { stability, similarity_boost: 0.75 };
   if (/v3/.test(model)) return { stability: 0.5, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
   return { stability: 0.38, similarity_boost: 0.8, style: 0.45, speed: 1.04, use_speaker_boost: true };
 }
@@ -110,14 +113,14 @@ export class Narrator {
    * whole piece, and cuts the take back into one stretch per text at the silences between them.
    * Each stretch comes tight: it starts just before its first word and ends just after its last.
    */
-  async narrateScript(texts: readonly string[], signal?: AbortSignal): Promise<Narration[]> {
-    const parts = texts.map((text) => closeSentence(sanitizeForSpeech(text)));
-    if (parts.some((part) => !part)) throw new Error("nothing to narrate");
-    const whole = await this.take(parts.join(" "), signal);
-    const counts = parts.map((part) => part.split(/\s+/).length);
-    if (counts.reduce((sum, count) => sum + count, 0) !== whole.words.length) throw new Error("the take does not match its script");
+  async narrateScript(lines: readonly SpokenLine[], options: { take?: number; signal?: AbortSignal } = {}): Promise<Narration[]> {
+    const parts = lines.map((line) => speechText(line, this.settings.pronunciations ?? [], this.settings.model));
+    if (parts.some((part) => part.shown.length === 0)) throw new Error("nothing to narrate");
+    const whole = await this.take(parts.map((part) => part.said).join(" "), options.signal, SEED + (options.take ?? 0));
+    const wholeWords = shownWords(whole.words, parts);
+    const counts = parts.map((part) => part.shown.length);
     const samples = toSamples(readWavBytes(whole.path));
-    const bounds = sliceBounds(whole.words, counts, samples.length / SAMPLE_RATE * 1000);
+    const bounds = sliceBounds(wholeWords, counts, samples.length / SAMPLE_RATE * 1000);
     return parts.map((part, index) => {
       const { fromMs, toMs, words } = bounds[index]!;
       const key = createHash("sha256").update(`${basename(whole.file)}:${index}:${fromMs}:${toMs}`).digest("hex").slice(0, 32);
@@ -125,12 +128,12 @@ export class Narrator {
       const path = join(this.cacheDir, file);
       const piece = samples.slice(Math.round((fromMs / 1000) * SAMPLE_RATE), Math.round((toMs / 1000) * SAMPLE_RATE));
       writeFileSync(path, encodeWav(toBytes(piece), SAMPLE_RATE), { mode: 0o600 });
-      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: words.map((word) => ({ ...word, startMs: word.startMs - fromMs, endMs: word.endMs - fromMs })), characters: part.length, cached: whole.cached, takeStartMs: fromMs };
+      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: words.map((word) => ({ ...word, startMs: word.startMs - fromMs, endMs: word.endMs - fromMs })), characters: part.said.length, cached: whole.cached, takeStartMs: fromMs };
     });
   }
 
-  private async take(speech: string, signal?: AbortSignal): Promise<Narration> {
-    const key = this.key(speech);
+  private async take(speech: string, signal?: AbortSignal, seed = SEED): Promise<Narration> {
+    const key = this.key(speech, seed);
     const file = `${key}.wav`;
     const path = join(this.cacheDir, file);
     const metaPath = join(this.cacheDir, `${key}.json`);
@@ -138,7 +141,7 @@ export class Narrator {
       const meta = JSON.parse(readFileSync(metaPath, "utf8")) as { durationMs: number; words: TimedWord[] };
       return { file, path, ...meta, characters: speech.length, cached: true };
     }
-    const response = await this.request(speech, signal);
+    const response = await this.request(speech, signal, seed);
     const alignment = response.alignment;
     if (!response.audio_base64 || !alignment?.characters.length) throw new Error("elevenlabs returned no audio or alignment");
     const samples = new RoboticEffect(SAMPLE_RATE, this.settings.effectIntensity).process(toSamples(Buffer.from(response.audio_base64, "base64")));
@@ -150,29 +153,24 @@ export class Narrator {
     return { file, path, durationMs, words, characters: speech.length, cached: false };
   }
 
-  private key(speech: string): string {
+  private key(speech: string, seed: number): string {
     const { voiceId, model, languageCode, effectIntensity, voiceSettings } = this.settings;
-    return createHash("sha256").update(JSON.stringify({ speech, voiceId, model, languageCode, effectIntensity, voiceSettings, seed: SEED, rate: SAMPLE_RATE })).digest("hex").slice(0, 32);
+    return createHash("sha256").update(JSON.stringify({ speech, voiceId, model, languageCode, effectIntensity, voiceSettings, seed, rate: SAMPLE_RATE })).digest("hex").slice(0, 32);
   }
 
-  private async request(text: string, signal?: AbortSignal): Promise<TimestampsResponse> {
+  private async request(text: string, signal: AbortSignal | undefined, seed: number): Promise<TimestampsResponse> {
     const { apiKey, voiceId, model, languageCode, voiceSettings, baseUrl = "https://api.elevenlabs.io", timeoutMs = 60_000 } = this.settings;
     const url = `${baseUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=pcm_${SAMPLE_RATE}`;
     const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
     const response = await (this.settings.fetch ?? fetch)(url, {
       method: "POST",
       headers: { "xi-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({ text, model_id: model, ...(acceptsLanguageCode(model) ? { language_code: languageCode } : {}), ...(voiceSettings ? { voice_settings: voiceSettings } : {}), seed: SEED }),
+      body: JSON.stringify({ text, model_id: model, ...(acceptsLanguageCode(model) ? { language_code: languageCode } : {}), ...(voiceSettings ? { voice_settings: voiceSettings } : {}), seed }),
       signal: AbortSignal.any(signals),
     });
     if (!response.ok) throw await elevenLabsFailure(response, "elevenlabs with-timestamps failed");
     return (await response.json()) as TimestampsResponse;
   }
-}
-
-/** A stretch of speech ends like a sentence, so the voice lets its tone fall, unless a comma says the next one goes on with it. */
-function closeSentence(text: string): string {
-  return text && !/[.!?…:;,]$/.test(text) ? `${text}.` : text;
 }
 
 function readWavBytes(path: string): Uint8Array {

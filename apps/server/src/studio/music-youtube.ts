@@ -8,7 +8,9 @@ const FREE_WORDS = /no copyright|copyright[- ]free|royalty[- ]free|free to use|f
 const GOOD_WORDS = /instrumental|background|beat|groove|upbeat|vibe|no vocals|without vocals/i;
 const BAD_WORDS = /\b(mix|hour|hours|live|reaction|tutorial|playlist|podcast|lyrics?|letra|karaoke|full album|compilation|1 hour|10 hours|slowed|reverb|8d|nightcore|loop)\b|\d+\s*h(ours?)?\b/i;
 
-function score(result: SearchResult, free: boolean, minSeconds: number): number {
+const CALM_WORDS = /lo-?fi|chill|sleep|relax|calm|meditat|ambient|study|sad\b|soft piano/i;
+
+function score(result: SearchResult, free: boolean, minSeconds: number, query: string): number {
   if (result.seconds < minSeconds || result.seconds > MAX_SECONDS) return -Infinity;
   const text = `${result.title} ${result.channel}`;
   if (BAD_WORDS.test(result.title)) return -Infinity;
@@ -17,15 +19,16 @@ function score(result: SearchResult, free: boolean, minSeconds: number): number 
   let value = 0;
   if (licensed) value += 3;
   if (GOOD_WORDS.test(text)) value += 2;
+  if (CALM_WORDS.test(text) && !CALM_WORDS.test(query)) value -= 4;
   if (result.seconds >= 60 && result.seconds <= 300) value += 1;
   return value;
 }
 
-/** The result worth downloading: long enough, not a mix or a live, and with a free-use mark when the music has to be free. */
-export function pickTrack(results: SearchResult[], free: boolean, minSeconds: number): SearchResult | undefined {
+/** The result worth downloading: long enough, not a mix or a live, not a calm track when nobody asked for calm, and with a free-use mark when the music has to be free. */
+export function pickTrack(results: SearchResult[], free: boolean, minSeconds: number, query = ""): SearchResult | undefined {
   let best: { result: SearchResult; value: number } | undefined;
   for (const result of results) {
-    const value = score(result, free, minSeconds);
+    const value = score(result, free, minSeconds, query);
     if (Number.isFinite(value) && (!best || value > best.value)) best = { result, value };
   }
   return best?.result;
@@ -50,7 +53,7 @@ export class YoutubeMusic implements MusicSource {
         if (signal.aborted) throw error;
       }
     }
-    const chosen = pickTrack(results, request.free, request.minSeconds);
+    const chosen = pickTrack(results, request.free, request.minSeconds, request.query);
     if (!chosen) throw new Error("no fitting track found");
     const file = await this.downloader.run({ source: "link", target: `https://www.youtube.com/watch?v=${chosen.id}`, site: "YouTube", format: "mp3" }, dir, () => undefined, signal);
     return { path: file.path, title: file.title || chosen.title };

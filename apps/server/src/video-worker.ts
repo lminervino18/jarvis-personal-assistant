@@ -20,6 +20,7 @@ import { MusicLibrary } from "./studio/music.js";
 import { YoutubeMusic } from "./studio/music-youtube.js";
 import { STUDIO_LEASE_MS, StudioPipeline } from "./studio/studio-pipeline.js";
 import { StudioStore } from "./studio/studio-store.js";
+import { PronunciationStore } from "./studio/pronunciations.js";
 import { StudioVoices, voiceSettingsFromEnv } from "./studio/voice.js";
 import { TransferStore } from "./transfers/transfer-store.js";
 import { narratorFromEnv } from "./videos/narrator.js";
@@ -169,6 +170,8 @@ const studio = new StudioPipeline({
         },
       }
     : {}),
+  ...(stt instanceof OpenAiCompatibleStt ? { transcriber: stt } : {}),
+  pronunciations: new PronunciationStore(db),
   voices: new StudioVoices(voiceSettingsFromEnv(process.env), join(dataDir, "studio", "voice")),
   ...(musicDownloader ? { music: new MusicLibrary(join(dataDir, "studio", "music"), new YoutubeMusic(musicDownloader), defaultExec) } : {}),
   exec: defaultExec,

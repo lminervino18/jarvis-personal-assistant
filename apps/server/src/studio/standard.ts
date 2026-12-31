@@ -1,0 +1,21 @@
+/** The quality bar of every video: the one who writes the plan, the one who corrects it and the one who judges the result read the same text. */
+export const QUALITY_STANDARD = `## Estándar de calidad del estudio (vale para todos los videos)
+VOZ Y GUION
+- Suena a una persona de Buenos Aires contándole algo a alguien, no a un aviso leído. Se puede decir de un tirón sin trabarse.
+- Hay contraste de largo entre oraciones y como mucho dos preguntas; cada pregunta se responde enseguida.
+- Cada frase aporta algo nuevo y concreto. Si sirve para cualquier empresa, está mal.
+- La primera frase frena el scroll sola, sin contexto. La última dice una única acción.
+COMPOSICIÓN
+- El cuadro se usa entero: el elemento principal ocupa entre el 45 % y el 75 % de la zona libre. Un celular chico flotando en un fondo vacío, o media pantalla sin nada, está mal.
+- Un solo foco por escena, con jerarquía clara: algo grande, algo que lo apoya y nada más. Alineaciones y márgenes iguales de una escena a otra.
+- Las escenas vecinas cambian de plano, de escala o de disposición. Dos escenas seguidas con el mismo celular centrado y un título arriba están mal.
+- Ningún texto toca el borde de su caja: la caja le deja por lo menos medio alto de letra a cada lado, también con la palabra más larga que va a mostrar.
+ESTÉTICA
+- La paleta se usa con intención: fondos que cambian entre escenas dentro de la marca, un acento escaso y siempre en lo importante. Todo el video sobre el mismo fondo plano está mal.
+- Las interfaces dibujadas parecen un producto real: contenido creíble del rubro, espaciado parejo, estados y detalles. Rectángulos vacíos, renglones de relleno o un círculo suelto en una pantalla están mal.
+- Contraste de por lo menos 4.5 entre cualquier texto que haya que leer y lo que tiene justo detrás.
+MOVIMIENTO Y SONIDO
+- Cada movimiento explica algo o marca una palabra. Entradas de 250 a 600 ms, con salida suave; nada aparece de golpe ni queda congelado más de 3 s.
+- La música empuja lo que se cuenta: en un reel comercial, enérgica y con percusión (105 a 128 bpm); tranquila solo si el pedido es emocional, premium o minimalista. Nunca lo-fi, para dormir ni de meditación en un aviso.
+MARCA
+- Se reconoce por colores, tipografías y tono, no por repetir el logo. El cierre queda quieto y legible.`;

@@ -5,7 +5,8 @@ import { z } from "zod";
 import { parsePublicUrl } from "../web/safe-fetch.js";
 import { CatalogError, MAX_SAMPLE_CHARS, type VoiceCatalog } from "./voice-catalog.js";
 import { IMAGE_TYPES, type AttachmentStore } from "../attachments/attachment-store.js";
-import { EXTERNAL_SOURCE, type StudioStore } from "./studio-store.js";
+import { EXTERNAL_SOURCE, type StudioStore, type StudioVersion } from "./studio-store.js";
+import { PronunciationInput, type PronunciationStore } from "./pronunciations.js";
 import { applyEdits, DIRECT_EDIT, EditError, PlanEdit, untouchedScenes } from "./edits.js";
 
 const MAX_OPEN = 3;
@@ -15,7 +16,7 @@ export const UPLOAD_PREFIX = "ovante-";
 export const UPLOAD_KEEP_DAYS = 14;
 const SOURCE = EXTERNAL_SOURCE;
 const OPEN = new Set(["queued", "planning", "draft", "voice", "render", "mix", "verify"]);
-const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true, voiceId: true, attachmentIds: true, captions: true, music: true }).extend({ voice: z.enum(["natural", "none"]).optional() });
+const Order = StudioRequest.pick({ request: true, format: true, durationSeconds: true, apps: true, voiceId: true, voiceProfile: true, client: true, attachmentIds: true, captions: true, music: true }).extend({ voice: z.enum(["natural", "none"]).optional() });
 const Upload = z.object({ name: z.string().trim().min(1).max(120), mediaType: z.string().refine((type) => IMAGE_TYPES.has(type)), data: z.string().min(4) });
 const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
 const Sample = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/), text: z.string().trim().min(2).max(MAX_SAMPLE_CHARS), publicOwnerId: z.string().regex(/^[A-Za-z0-9]{10,80}$/).optional() });
@@ -30,8 +31,12 @@ function authorized(request: FastifyRequest, key: string): boolean {
   return given !== undefined && timingSafeEqual(digest(given), digest(key));
 }
 
+function qualityOf({ qa }: StudioVersion) {
+  return { passed: qa?.passed ?? false, ...(qa?.score !== undefined ? { score: qa.score } : {}), problems: qa?.checks.filter((check) => !check.ok).map((check) => ({ name: check.name, detail: check.detail, grave: check.grave ?? false })) ?? [] };
+}
+
 /** The studio's videos on request of another system of the owner (Ovante's Marketing), with its own key and no access to anything else. */
-export function registerExternalStudioRoutes(app: FastifyInstance, studio: StudioStore, attachments: AttachmentStore, key: string, catalog?: VoiceCatalog): void {
+export function registerExternalStudioRoutes(app: FastifyInstance, studio: StudioStore, attachments: AttachmentStore, pronunciations: PronunciationStore, key: string, catalog?: VoiceCatalog): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 
@@ -87,13 +92,43 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     });
   }
 
+  app.get("/api/external/pronunciations", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    return pronunciations.list();
+  });
+
+  app.put("/api/external/pronunciations", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const input = PronunciationInput.safeParse(request.body);
+    if (!input.success) return reply.code(400).send({ error: "bad_request", message: "Escribí una sola palabra y cómo se dice, sin corchetes." });
+    pronunciations.save(input.data, new Date());
+    return pronunciations.list();
+  });
+
+  app.delete("/api/external/pronunciations", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const input = PronunciationInput.pick({ client: true, word: true }).safeParse(request.query);
+    if (!input.success) return reply.code(400).send({ error: "bad_request" });
+    pronunciations.remove(input.data.client, input.data.word);
+    return pronunciations.list();
+  });
+
+  app.post("/api/external/studio/:id/approve", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const ready = params.success && studio.get(params.data.id)?.ownerName === SOURCE ? studio.latestReady(params.data.id) : undefined;
+    if (!ready) return reply.code(404).send({ error: "not_found" });
+    studio.release(ready.studioId, ready.version, new Date());
+    return { id: ready.studioId, version: ready.version };
+  });
+
   app.get("/api/external/studio/:id", limit, async (request, reply) => {
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
     const params = IdParams.safeParse(request.params);
     const version = params.success && studio.get(params.data.id)?.ownerName === SOURCE ? studio.version(params.data.id) : undefined;
     if (!params.success || !version) return reply.code(404).send({ error: "not_found" });
     const ready = studio.latestReady(params.data.id);
-    return { status: version.status, stage: version.stage, progress: version.progress, ...(version.error ? { error: version.error } : {}), ...(ready ? { title: ready.plan?.title ?? studio.get(params.data.id)?.title, durationMs: ready.durationMs, quality: { passed: ready.qa?.passed ?? false, problems: ready.qa?.checks.filter((check) => !check.ok).map((check) => ({ name: check.name, detail: check.detail })) ?? [] } } : {}) };
+    return { status: version.held ? "review" : version.status, stage: version.stage, progress: version.progress, ...(version.error ? { error: version.error } : {}), ...(ready ? { title: ready.plan?.title ?? studio.get(params.data.id)?.title, durationMs: ready.durationMs, quality: qualityOf(ready) } : {}) };
   });
 
   app.get("/api/external/studio/:id/plan", limit, async (request, reply) => {
@@ -107,7 +142,7 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
       startMs += scene.durationMs;
       return { id: scene.id, name: scene.name, startMs: at, durationMs: scene.durationMs, narration: scene.narration?.text, texts: scene.layers.flatMap((layer) => (layer.type === "text" ? [{ layer: layer.id, text: layer.text }] : [])) };
     });
-    return { version: ready.version, title: ready.plan.title, format: ready.plan.format, notes: ready.notes, voice: ready.plan.audio.voice, scenes, music: ready.plan.audio.music, captions: ready.plan.captions };
+    return { version: ready.version, title: ready.plan.title, format: ready.plan.format, notes: ready.notes, voice: ready.plan.audio.voice, profile: ready.plan.audio.profile, quality: qualityOf(ready), scenes, music: ready.plan.audio.music, captions: ready.plan.captions };
   });
 
   app.post("/api/external/studio/:id/edit", limit, async (request, reply) => {

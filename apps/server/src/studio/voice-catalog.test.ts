@@ -53,7 +53,7 @@ describe("voice catalog", () => {
   it("cuts a long text to the sample limit", async () => {
     const { catalog, calls } = catalogWith(() => new Response(Buffer.from("mp3")));
     await catalog.sample({ voiceId: "voz1234567", text: "a".repeat(900) });
-    expect((calls[0]?.body as { text: string }).text).toHaveLength(300);
+    expect((calls[0]?.body as { text: string }).text).toBe(`${"a".repeat(300)}.`);
   });
 
   it("adds a library voice only when ElevenLabs does not know it, and says why when it cannot", async () => {

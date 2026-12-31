@@ -26,7 +26,9 @@ export interface StudioFiles {
 
 export interface StudioQa {
   passed: boolean;
-  checks: { name: string; ok: boolean; detail: string }[];
+  checks: { name: string; ok: boolean; detail: string; grave?: boolean }[];
+  /** The art director's score, 0 to 100, when the review could be made. */
+  score?: number;
 }
 
 /** What a version cost and how it was made, measured by the worker. */
@@ -68,6 +70,8 @@ export interface StudioVersion {
   review: boolean;
   plan?: StudioPlan;
   status: StudioStatus;
+  /** Finished with a grave problem: it waits for a person to approve it. */
+  held: boolean;
   stage: string;
   progress: number;
   attempts: number;
@@ -99,6 +103,7 @@ interface VersionRow {
   parent_version: number | null;
   keep_json: string | null;
   review: number;
+  held: number;
   plan_json: string | null;
   status: StudioStatus;
   stage: string;
@@ -135,6 +140,7 @@ function toVersion(row: VersionRow): StudioVersion {
     review: row.review === 1,
     ...(row.plan_json ? { plan: StudioPlan.parse(parseStored(row.plan_json)) } : {}),
     status: row.status,
+    held: row.held === 1,
     stage: row.stage,
     progress: row.progress,
     attempts: row.attempts,
@@ -277,9 +283,17 @@ export class StudioStore {
   }
 
   finish(studioId: string, version: number, result: { files: StudioFiles; qa: StudioQa; usage: StudioUsage; durationMs: number }, now: Date): boolean {
+    const held = result.qa.checks.some((check) => !check.ok && check.grave);
     const changes = this.db
-      .prepare(`UPDATE studio_versions SET status = 'ready', stage = 'Listo', progress = 1, files_json = ?, qa_json = ?, usage_json = ?, duration_ms = ?, lease_until = NULL, updated_at = ? WHERE studio_id = ? AND version = ? AND status IN ('planning', 'voice', 'render', 'mix', 'verify')`)
-      .run(JSON.stringify(result.files), JSON.stringify(result.qa), JSON.stringify(result.usage), result.durationMs, now.toISOString(), studioId, version).changes;
+      .prepare(`UPDATE studio_versions SET status = 'ready', held = ?, stage = ?, progress = 1, files_json = ?, qa_json = ?, usage_json = ?, duration_ms = ?, lease_until = NULL, updated_at = ? WHERE studio_id = ? AND version = ? AND status IN ('planning', 'voice', 'render', 'mix', 'verify')`)
+      .run(held ? 1 : 0, held ? "Para revisar" : "Listo", JSON.stringify(result.files), JSON.stringify(result.qa), JSON.stringify(result.usage), result.durationMs, now.toISOString(), studioId, version).changes;
+    if (changes) this.touch(studioId, now);
+    return changes > 0;
+  }
+
+  /** A person watched a held version and lets it out. */
+  release(studioId: string, version: number, now: Date): boolean {
+    const changes = this.db.prepare("UPDATE studio_versions SET held = 0, stage = 'Listo', updated_at = ? WHERE studio_id = ? AND version = ? AND status = 'ready' AND held = 1").run(now.toISOString(), studioId, version).changes;
     if (changes) this.touch(studioId, now);
     return changes > 0;
   }
@@ -338,6 +352,7 @@ export class StudioStore {
       title: version.plan?.title ?? studio.title,
       format: version.plan?.format ?? version.request.format ?? "vertical",
       status: version.status,
+      ...(version.held ? { held: true } : {}),
       stage: version.stage,
       progress: version.progress,
       ...(version.durationMs !== undefined ? { durationMs: version.durationMs } : {}),

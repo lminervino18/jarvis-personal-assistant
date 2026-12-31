@@ -210,9 +210,19 @@ export const Product3d = z.object({
   texture: z.enum(["leather", "knit", "carbon", "smooth"]).default("leather"),
 });
 
+/** How the whole video is told: each profile sets the voice's acting and how the script is written. */
+export const VoiceProfile = z.enum(["conversacional", "comercial", "energico", "institucional", "premium", "storytelling", "explicativo", "tecnologico", "emocional", "minimalista"]);
+export type VoiceProfile = z.infer<typeof VoiceProfile>;
+
+/** The intention of one stretch of the narration; it directs the voice and is never read out or shown. */
+export const VoiceTone = z.enum(["cercano", "curioso", "entusiasta", "confiado", "serio", "calido", "sorprendido", "complice"]);
+export type VoiceTone = z.infer<typeof VoiceTone>;
+
 export const SceneNarration = z.object({
   text: z.string().trim().min(1).max(500).describe("Lo que se dice en esta escena, en español rioplatense"),
   delayMs: Ms.default(250).describe("Cuándo empieza a hablar dentro de la escena"),
+  tone: VoiceTone.optional().describe("Intención de este tramo, solo cuando cambia respecto del perfil de voz (dos o tres escenas por video como mucho)"),
+  take: z.number().int().min(1).max(50).optional().describe("Lo maneja el servidor: qué toma de voz se usa"),
 });
 
 export type Transition = z.infer<typeof Transition>;
@@ -299,6 +309,7 @@ export const StudioPlan = z.object({
   captures: z.array(Capture).max(4).default([]).describe("Grabaciones de aplicaciones reales; todas arrancan juntas"),
   audio: z.object({
     voice: StudioVoice.default("none"),
+    profile: VoiceProfile.default("conversacional").describe("Cómo está contado todo el video"),
     music: z
       .object({
         kind: MusicKind.default("none"),
@@ -322,6 +333,8 @@ export const StudioRequest = z.object({
   durationSeconds: z.number().min(3).max(STUDIO_MAX_SECONDS).optional(),
   voice: StudioVoice.optional(),
   voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/).optional().describe("Voz de ElevenLabs distinta de la de JARVIS, elegida por quien pide el video"),
+  voiceProfile: VoiceProfile.optional().describe("Cómo se cuenta el video, si quien lo pide lo eligió"),
+  client: z.string().trim().min(1).max(60).optional().describe("Cliente para el que es el video: usa también sus pronunciaciones"),
   captions: z.boolean().optional(),
   music: MusicKind.optional(),
   reviewFirst: z.boolean().default(false).describe("Armar el guion y esperar el visto bueno antes de renderizar"),
@@ -350,6 +363,7 @@ export const StudioCard = z.object({
   title: z.string().max(80),
   format: StudioFormat,
   status: StudioStatus,
+  held: z.boolean().optional().describe("Terminado pero sin pasar su propia revisión: espera a una persona"),
   stage: z.string().max(80),
   progress: z.number().min(0).max(1),
   durationMs: z.number().int().nonnegative().optional(),

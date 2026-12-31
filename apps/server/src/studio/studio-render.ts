@@ -137,6 +137,8 @@ export interface QaCheck {
   name: string;
   ok: boolean;
   detail: string;
+  /** A failure that keeps the video from going out until a person approves it. */
+  grave?: boolean;
 }
 
 interface Probe {
@@ -158,14 +160,14 @@ export async function checkStudioFile(input: StudioQaInput): Promise<QaCheck[]> 
   const audio = probe.streams?.find((stream) => stream.codec_type === "audio");
   const profileOk = ["High", "Main", "Constrained Baseline", "Baseline", "100", "77", "66", "578"].includes(video?.profile ?? "");
   const compatible = video?.codec_name === "h264" && video.pix_fmt === "yuv420p" && profileOk && (!input.expectAudio || audio?.codec_name === "aac");
-  checks.push({ name: "compatible con iPhone", ok: Boolean(compatible), detail: `${video?.codec_name ?? "sin video"} ${video?.profile ?? ""} ${video?.pix_fmt ?? ""}, audio ${audio?.codec_name ?? "ninguno"}` });
-  checks.push({ name: "resolución", ok: video?.width === input.width && video.height === input.height, detail: `${video?.width ?? 0}x${video?.height ?? 0} (esperado ${input.width}x${input.height})` });
+  checks.push({ name: "compatible con iPhone", grave: true, ok: Boolean(compatible), detail: `${video?.codec_name ?? "sin video"} ${video?.profile ?? ""} ${video?.pix_fmt ?? ""}, audio ${audio?.codec_name ?? "ninguno"}` });
+  checks.push({ name: "resolución", grave: true, ok: video?.width === input.width && video.height === input.height, detail: `${video?.width ?? 0}x${video?.height ?? 0} (esperado ${input.width}x${input.height})` });
   const expectedFrames = Math.round((input.durationMs / 1000) * input.fps);
   const frames = Number(video?.nb_read_frames ?? 0);
   const fps = rate(video?.avg_frame_rate);
-  checks.push({ name: "fluidez", ok: frames === expectedFrames && Math.abs(fps - input.fps) < 0.05 && rate(video?.r_frame_rate) === rate(video?.avg_frame_rate), detail: `${frames} cuadros a ${fps.toFixed(2)} fps (esperado ${expectedFrames})` });
+  checks.push({ name: "fluidez", grave: true, ok: frames === expectedFrames && Math.abs(fps - input.fps) < 0.05 && rate(video?.r_frame_rate) === rate(video?.avg_frame_rate), detail: `${frames} cuadros a ${fps.toFixed(2)} fps (esperado ${expectedFrames})` });
   const durationMs = Number(probe.format?.duration ?? 0) * 1000;
-  checks.push({ name: "duración", ok: Math.abs(durationMs - input.durationMs) < 120, detail: `${(durationMs / 1000).toFixed(2)} s (esperado ${(input.durationMs / 1000).toFixed(2)} s)` });
+  checks.push({ name: "duración", grave: true, ok: Math.abs(durationMs - input.durationMs) < 120, detail: `${(durationMs / 1000).toFixed(2)} s (esperado ${(input.durationMs / 1000).toFixed(2)} s)` });
   const black = (await exec("ffmpeg", ["-v", "info", "-i", file, "-vf", "blackdetect=d=0.05:pix_th=0.03:pic_th=0.97", "-an", "-f", "null", "-"])).stderr;
   const blackCount = [...black.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].filter((span) => {
     const from = Number(span[1]);
@@ -173,13 +175,13 @@ export async function checkStudioFile(input: StudioQaInput): Promise<QaCheck[]> 
     const fadeAtEdge = to - from <= 0.3 && (from <= 0.01 || to >= durationMs / 1000 - 0.05);
     return !fadeAtEdge;
   }).length;
-  checks.push({ name: "sin cuadros negros", ok: blackCount === 0, detail: blackCount ? `${blackCount} tramos negros` : "ninguno" });
+  checks.push({ name: "sin cuadros negros", grave: true, ok: blackCount === 0, detail: blackCount ? `${blackCount} tramos negros` : "ninguno" });
   if (input.expectAudio) {
     const { lufs, truePeakDb } = await measureLoudness(exec, file);
     checks.push({ name: "sin saturación", ok: truePeakDb <= MAX_TRUE_PEAK_DB, detail: `pico real ${truePeakDb} dBTP` });
     checks.push({ name: "volumen para redes", ok: Math.abs(lufs - TARGET_LUFS) <= 2, detail: `${lufs} LUFS (objetivo ${TARGET_LUFS})` });
     const audioMs = Number(audio?.duration ?? 0) * 1000;
-    checks.push({ name: "audio y video igual de largos", ok: Math.abs(audioMs - input.durationMs) < 150, detail: `audio ${(audioMs / 1000).toFixed(2)} s` });
+    checks.push({ name: "audio y video igual de largos", grave: true, ok: Math.abs(audioMs - input.durationMs) < 150, detail: `audio ${(audioMs / 1000).toFixed(2)} s` });
   }
   return checks;
 }

@@ -69,7 +69,7 @@ export function StudioCard({ card: initial }: { card: StudioCardData }) {
       <p className="card-kicker">Estudio · versión {card.version}</p>
       <h3 className="card-title">{card.title}</h3>
       <p className="card-status" data-status={card.status} role="status">
-        {STATUS[card.status]}
+        {card.held ? "Para revisar: no pasó su propia revisión" : STATUS[card.status]}
         {card.status === "ready" && card.durationMs ? ` · ${seconds(card.durationMs)}` : ""}
         {working ? ` · ${Math.round(card.progress * 100)} %` : ""}
       </p>
@@ -112,6 +112,11 @@ export function StudioCard({ card: initial }: { card: StudioCardData }) {
         </p>
       )}
       <div className="card-actions">
+        {card.held && (
+          <button type="button" className="button" onClick={() => void act("approve")}>
+            Aprobar igual
+          </button>
+        )}
         {card.status === "draft" && (
           <button type="button" className="button primary" onClick={() => void act("approve")}>
             Aprobar y renderizar

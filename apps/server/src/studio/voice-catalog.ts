@@ -1,4 +1,5 @@
 import { expressiveSettings } from "../videos/narrator.js";
+import { speechText, type PronunciationRule } from "../videos/speech-line.js";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ export class VoiceCatalog {
   private prunedAt = 0;
 
   constructor(
-    private readonly settings: { apiKey: string; model: string; languageCode: string },
+    private readonly settings: { apiKey: string; model: string; languageCode: string; pronunciations?: () => readonly PronunciationRule[] },
     private readonly cacheDir: string,
     private readonly request: typeof fetch = fetch,
   ) {}
@@ -83,7 +84,7 @@ export class VoiceCatalog {
 
   /** An MP3 of the text in that voice; a library voice is added to the account the first time it is heard. */
   sample(input: { voiceId: string; text: string; publicOwnerId?: string }, now = new Date()): Promise<Buffer> {
-    const speech = input.text.trim().slice(0, MAX_SAMPLE_CHARS);
+    const speech = speechText({ text: input.text.trim().slice(0, MAX_SAMPLE_CHARS) }, this.settings.pronunciations?.() ?? [], this.settings.model).said;
     const key = createHash("sha256").update(JSON.stringify({ speech, voice: input.voiceId, model: this.settings.model, language: this.settings.languageCode })).digest("hex").slice(0, 32);
     const path = join(this.cacheDir, `${key}.mp3`);
     if (existsSync(path)) return Promise.resolve(readFileSync(path));

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { layerSource, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
-import { bandConflicts, contrastRatio, resolveColor } from "@jarvis/video/studio";
+import { bandConflicts, contrastRatio, layerBox, resolveColor } from "@jarvis/video/studio";
 
 /** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
 export const PROVISIONAL_STYLE: StudioStyle = {
@@ -70,6 +70,7 @@ export function applyRequest(plan: StudioPlan, request: StudioRequest): StudioPl
     audio: {
       ...plan.audio,
       ...(request.voice ? { voice: request.voice } : {}),
+      ...(request.voiceProfile ? { profile: request.voiceProfile } : {}),
       music: { ...plan.audio.music, ...(request.music ? { kind: request.music } : {}) },
     },
     captions: { ...plan.captions, ...(request.captions !== undefined ? { enabled: request.captions } : {}) },
@@ -90,6 +91,27 @@ export interface PlanIssues {
 function restingValue(track: Layer["x"]): number | undefined {
   if (track === undefined) return undefined;
   return typeof track === "number" ? track : [...track].sort((a, b) => a.t - b.t).at(-1)?.v;
+}
+
+const MIN_CONTRAST = 3;
+
+/** The color right behind a text once everything is in place; nothing when it is over a picture or a device, which the visual review judges. */
+function behind(scene: Scene, layer: Layer, plan: StudioPlan): string | undefined {
+  const { width, height } = STUDIO_SIZES[plan.format];
+  const at = Math.max(0, Math.min(scene.durationMs, layer.toMs ?? scene.durationMs) - 1);
+  const own = layerBox(layer, at, width, height);
+  if (!own) return undefined;
+  const x = own.x + own.w / 2;
+  const y = own.y + own.h / 2;
+  for (const other of scene.layers.slice(0, scene.layers.indexOf(layer)).reverse()) {
+    if (other.type === "text" || other.type === "path") continue;
+    const box = layerBox(other, at, width, height);
+    if (!box || x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
+    if (other.type !== "shape") return undefined;
+    if (other.shape === "line" || other.shape === "ring" || other.fill === "none") continue;
+    return resolveColor(other.fill, plan.style.palette);
+  }
+  return resolveColor(scene.background.colors[0] ?? "bg", plan.style.palette);
 }
 
 /** Checks a plan before it is rendered: what would break, and what would look bad on a phone. */
@@ -114,7 +136,6 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
     if (ids.has(scene.id)) errors.push(`La escena «${scene.id}» está repetida.`);
     ids.add(scene.id);
     const layerIds = new Set<string>();
-    const bg = resolveColor(scene.background.colors[0] ?? "bg", plan.style.palette);
     for (const layer of scene.layers) {
       if (layerIds.has(layer.id)) errors.push(`Escena «${scene.id}»: la capa «${layer.id}» está repetida.`);
       layerIds.add(layer.id);
@@ -129,8 +150,9 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
       if (layer.type !== "text") continue;
       if (layer.size < 3.2) errors.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» es demasiado chico para leerlo en un celular (mínimo 3.2).`);
       const color = resolveColor(layer.color, plan.style.palette);
-      if (/^#[0-9a-f]{6}$/i.test(color) && /^#[0-9a-f]{6}$/i.test(bg) && contrastRatio(color, bg) < 2.2 && !layer.outline && scene.layers.every((other) => other.type !== "shape" || other.fromMs === undefined)) {
-        warnings.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» tiene poco contraste con el fondo.`);
+      const bg = behind(scene, layer, plan);
+      if (bg && /^#[0-9a-f]{6}$/i.test(color) && /^#[0-9a-f]{6}$/i.test(bg) && contrastRatio(color, bg) < MIN_CONTRAST && !layer.outline) {
+        warnings.push(`Escena «${scene.id}»: «${layer.text.slice(0, 24)}» tiene poco contraste con lo que tiene detrás.`);
       }
       const x = restingValue(layer.x) ?? 0.5;
       const y = restingValue(layer.y) ?? 0.5;

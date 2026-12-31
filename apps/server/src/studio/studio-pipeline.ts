@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -12,7 +13,7 @@ import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
-import { extractFrames, feedbackFor, reviewWithRetry } from "./review.js";
+import { extractFrames, feedbackFor, reviewWithRetry, type ReviewVerdict } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
@@ -23,15 +24,22 @@ import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./m
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
 import { assemble, checkStudioFile, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
-import type { StudioVoices, StudioNarration } from "./voice.js";
+import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
 import { SpeechUnavailableError } from "../voice/types.js";
+import { critiquePlan } from "./critique.js";
+import type { PronunciationStore } from "./pronunciations.js";
+import { hearNarration, matchSpeech, MIN_LIKENESS, type SpeechTranscriber } from "./speech-check.js";
+import { directedLines } from "./voice-direction.js";
 
 export const STUDIO_LEASE_MS = 10 * 60_000;
 const RENDER_TIMEOUT_MS = 90 * 60_000;
 const ELEVENLABS_USD_PER_CHARACTER = 0.00008;
 const CAPTURE_ENGINE = "capture-1";
 const CAPTURE_RETRIES = 2;
-const REVIEW_ROUNDS = 2;
+const REVIEW_ROUNDS = 8;
+const REVIEW_BUDGET_MS = 90 * 60_000;
+const REVIEW_WAITS_MS = [60_000, 3 * 60_000, 5 * 60_000];
+const VOICE_TAKES = 4;
 
 /** A failure the owner fixes by changing the request; a retry would end the same way. */
 export class StudioError extends Error {}
@@ -44,6 +52,10 @@ export interface StudioPipelineDeps {
   /** Without a model, versions that need a plan fail with a clear reason. */
   planner?: PlannerDeps & { providerName?: string };
   voices: StudioVoices;
+  /** Listens to the narration to check it says the script. */
+  transcriber?: SpeechTranscriber;
+  /** How the voice says the words it gets wrong. */
+  pronunciations?: Pick<PronunciationStore, "rulesFor">;
   /** Real tracks for the music; without it the music is the bed made of code. */
   music?: MusicLibrary;
   exec: Exec;
@@ -54,6 +66,7 @@ export interface StudioPipelineDeps {
   render?: typeof renderScenes;
   capture?: typeof recordCaptures;
   outline?: typeof outlineOf;
+  wait?: (ms: number) => Promise<unknown>;
   now?: () => Date;
 }
 
@@ -79,6 +92,8 @@ interface SceneAudio {
 }
 
 interface Built {
+  /** Whether the voice says the script, when it could be heard. */
+  speech?: QaCheck;
   plan: StudioPlan;
   audio: SceneAudio[];
   scenes: SceneRender[];
@@ -119,17 +134,59 @@ interface SavedVoice {
   text: string;
   engine: string;
   voiceId: string | null;
+  model?: string;
+  take?: number;
   durationMs: number;
   characters: number;
   words: StudioNarration["words"];
 }
 
-const REVIEW_CHECK = "revisión visual";
+const REVIEW_CHECK = "dirección de arte";
+const SPEECH_CHECK = "la voz dice el guion";
 
 interface Reviewed {
   built: Built;
+  checks: QaCheck[];
   notes: string[];
-  check?: QaCheck;
+  score?: number;
+}
+
+interface Judged {
+  built: Built;
+  checks: QaCheck[];
+  verdict?: ReviewVerdict;
+}
+
+const graves = (verdict: ReviewVerdict) => verdict.issues.filter((issue) => issue.severity === "grave").length;
+
+function isBetter(next: ReviewVerdict, best: ReviewVerdict): boolean {
+  if (next.ok !== best.ok) return next.ok;
+  return graves(next) !== graves(best) ? graves(next) < graves(best) : (next.score ?? 0) > (best.score ?? 0);
+}
+
+/** A grave failure that was measured weighs as much as one the art director saw, so it is mended in the same loop. */
+function withFailures(verdict: ReviewVerdict, checks: readonly QaCheck[]): ReviewVerdict {
+  const failures = checks
+    .filter((check) => !check.ok && check.grave)
+    .map((check) => ({ scene: "todo", problem: `${check.name}: ${check.detail}`.slice(0, 400), fix: check.name === SPEECH_CHECK ? "reescribí esas palabras de otra forma, fácil de decir en voz alta" : "cambiá el plan para que esta medición dé bien", severity: "grave" as const }));
+  return failures.length > 0 ? { ...verdict, ok: false, issues: [...failures, ...verdict.issues] } : verdict;
+}
+
+/** On a direct edit only the scenes it touches are judged, and only a grave problem stops it: the rest was already accepted. */
+function editVerdict(verdict: ReviewVerdict, kept: readonly string[]): ReviewVerdict {
+  const issues = verdict.issues.filter((issue) => !kept.includes(issue.scene));
+  return { ...verdict, issues, ok: issues.every((issue) => issue.severity !== "grave") };
+}
+
+/** Takes from a corrected plan only how the edited scenes look: what is said, how long it lasts and the other scenes stay. */
+function onlyLooks(current: StudioPlan, fixed: StudioPlan, kept: readonly string[]): StudioPlan {
+  return {
+    ...current,
+    scenes: current.scenes.map((scene) => {
+      const next = fixed.scenes.find((item) => item.id === scene.id);
+      return next && !kept.includes(scene.id) ? { ...scene, layers: next.layers, background: next.background } : scene;
+    }),
+  };
 }
 
 /** The spoken scenes whose captions have no clear band and end up over another element. */
@@ -163,7 +220,7 @@ export class StudioPipeline {
       let plan = version.plan;
       if (!plan) {
         const planned = await this.plan(version, usage);
-        plan = planned;
+        plan = version.parentVersion ? planned : await this.polish(version, usage, planned);
       }
       if (version.review) {
         if (this.deps.store.hold(studioId, version.version, this.now())) this.notifyDraft(version, plan);
@@ -179,7 +236,7 @@ export class StudioPipeline {
           plan = await this.plan(version, usage, { plan, instruction: `La grabación de la aplicación falló: ${error.message}. Corregí los pasos de esa captura (los textos tienen que ser exactamente los que se ven en pantalla) o usá otra forma de mostrarla.` });
         }
       }
-      if (this.deps.store.finish(studioId, version.version, result, this.now())) this.notifyReady(version, result.durationMs, result.qa.passed ? [] : result.qa.checks.filter((check) => !check.ok).map((check) => `${check.name}: ${check.detail}`));
+      if (this.deps.store.finish(studioId, version.version, result, this.now())) this.notifyReady(version, result.durationMs, result.qa.checks.filter((check) => !check.ok));
       this.deps.log.info({ studioId, version: version.version, ...result.usage }, "studio ready");
     } catch (error) {
       const message = error instanceof Error ? error.message : "error desconocido";
@@ -209,6 +266,22 @@ export class StudioPipeline {
     const images = queries.length > 0 ? await fetchWebImages(queries, this.deps.attachments, this.now()) : [];
     this.found.set(key, images);
     return images;
+  }
+
+  /** A creative director reads a new plan before anything is recorded, and the planner mends what falls short. */
+  private async polish(version: StudioVersion, usage: StudioUsage, planned: StudioPlan): Promise<StudioPlan> {
+    if (!this.deps.planner || process.env.STUDIO_REVIEW === "off") return planned;
+    if (!this.advance(version, "planning", "El director creativo revisa el guion", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
+    try {
+      const instruction = await critiquePlan(this.deps.planner, { request: version.request.request, plan: planned, signal: new AbortController().signal });
+      if (!instruction) return planned;
+      if (!this.advance(version, "planning", "Mejorando el guion y el diseño", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
+      return await this.plan(version, usage, { plan: planned, instruction });
+    } catch (error) {
+      if (error instanceof Error && error.message === "cancelled") throw error;
+      this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "critique" }, "studio plan critique skipped");
+      return planned;
+    }
   }
 
   private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string }): Promise<StudioPlan> {
@@ -244,7 +317,7 @@ export class StudioPipeline {
         request: version.request,
         ...(brand ? { brand } : {}),
         attachments,
-        ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
+        ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
         has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
       });
@@ -267,18 +340,16 @@ export class StudioPipeline {
     const { store } = this.deps;
     const { studioId } = version;
     let built = await this.build(version, initial, dir, vdir, usage);
-    const reviews: Reviewed = this.editParent(version) ? { built, notes: ["Edición directa: solo se volvió a dibujar lo que cambió y no se pasó por la revisión automática."] } : await this.reviewLoop(version, built, dir, vdir, usage);
+    const reviews = await this.reviewLoop(version, built, dir, vdir, usage);
     built = reviews.built;
     this.keepVoices(dirname(built.final), vdir);
-    const { plan, audio, states, mix, final, size, durationMs } = built;
+    const { plan, audio, states, final, durationMs } = built;
     if (reviews.notes.length > 0) {
       built.notes.push(...reviews.notes);
       store.savePlan(studioId, version.version, plan, built.notes, this.now());
     }
     const verifyStart = Date.now();
-    const checks = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
-    checks.push(...this.planChecks(plan, audio, version.request));
-    if (reviews.check) checks.push(reviews.check);
+    const { checks } = reviews;
     const same = await this.startCheck(version, states, final, vdir);
     if (same) checks.push(same);
     const light = join(vdir, "light.mp4");
@@ -295,7 +366,7 @@ export class StudioPipeline {
     usage.bytes = files.size ?? statSync(final).size;
     rmSync(light, { force: true });
     rmSync(join(vdir, "concat.txt"), { force: true });
-    return { files, qa: { passed: checks.every((check) => check.ok), checks }, usage, durationMs: Math.round(durationMs) };
+    return { files, qa: { passed: checks.every((check) => check.ok), checks, ...(reviews.score !== undefined ? { score: reviews.score } : {}) }, usage, durationMs: Math.round(durationMs) };
   }
 
   private async build(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage): Promise<Built> {
@@ -388,7 +459,7 @@ export class StudioPipeline {
     const durationMs = scenes.reduce((sum, scene) => sum + (scene.props.durationInFrames / STUDIO_FPS) * 1000, 0);
     const final = join(vdir, "final.mp4");
     await assemble(this.deps.exec, scenes.map((scene) => segmentPath(segmentsDir, scene.key)), mix?.path, final, vdir);
-    return { plan, audio, scenes, states, mix, final, size, durationMs, segmentsDir, notes };
+    return { plan, audio, scenes, states, mix, final, size, durationMs, segmentsDir, notes, ...(voiced.speech ? { speech: voiced.speech } : {}) };
   }
 
   /** The version a direct edit comes from: its voice, scenes and recordings are reused as they were. */
@@ -424,11 +495,11 @@ export class StudioPipeline {
   }
 
   /** Records the narration of every scene, lengthening a scene when its voice would be cut. */
-  private async voice(version: StudioVersion, plan: StudioPlan, vdir: string, usage: StudioUsage, notes: string[]): Promise<{ plan: StudioPlan; audio: SceneAudio[] }> {
+  private async voice(version: StudioVersion, plan: StudioPlan, vdir: string, usage: StudioUsage, notes: string[]): Promise<{ plan: StudioPlan; audio: SceneAudio[]; speech?: QaCheck }> {
     const wanted = plan.audio.voice !== "none" && plan.scenes.some((scene) => scene.narration);
     const audio: SceneAudio[] = plan.scenes.map(() => ({ words: [] }));
     if (!wanted) return { plan, audio };
-    const engine = this.deps.voices.choose(plan.audio.voice, version.request.voiceId);
+    const engine = this.deps.voices.choose(plan.audio.voice, version.request.voiceId, { profile: plan.audio.profile, pronunciations: this.deps.pronunciations?.rulesFor(version.request.client) ?? [] });
     if (!engine) {
       notes.push("No hay una voz configurada en el servidor: el video salió sin narración.");
       return { plan: { ...plan, audio: { ...plan.audio, voice: "none" } }, audio };
@@ -436,46 +507,23 @@ export class StudioPipeline {
     const spoken = plan.scenes.flatMap((scene, index) => (scene.narration ? [index] : []));
     const parent = this.editParent(version);
     const parentDir = parent ? join(vdir, "..", `v${parent.version}`) : undefined;
-    const kept = new Map<number, { meta: SavedVoice; path: string }>();
-    if (parentDir) {
-      for (const index of spoken) {
-        const scene = plan.scenes[index]!;
-        const found = this.savedVoice(parentDir, scene.id);
-        if (found && found.meta.text === scene.narration!.text && found.meta.engine === engine.id && found.meta.voiceId === (version.request.voiceId ?? null)) kept.set(index, found);
-      }
-    }
-    let takes: StudioNarration[];
-    const aloneNote: string[] = [];
+    const kept = parentDir ? this.keptVoices(plan, spoken, parentDir, engine) : new Map<number, { meta: SavedVoice; path: string }>();
+    const alone: string[] = [];
+    let takes: StudioNarration[] = [];
+    let speech: QaCheck | undefined;
     if (kept.size > 0) {
-      takes = [];
-      for (const index of spoken) {
+      for (const [position, index] of spoken.entries()) {
         const saved = kept.get(index);
         if (saved) {
-          takes.push({ path: saved.path, durationMs: saved.meta.durationMs, words: saved.meta.words, characters: saved.meta.characters, cached: true, engine: engine.id });
+          takes.push({ path: saved.path, durationMs: saved.meta.durationMs, words: saved.meta.words, characters: saved.meta.characters, cached: true, engine: engine.id, ...(saved.meta.model ? { model: saved.meta.model } : {}) });
           continue;
         }
-        try {
-          takes.push(await engine.narrate(plan.scenes[index]!.narration!.text));
-          aloneNote.push(plan.scenes[index]!.name);
-        } catch (failure) {
-          if (failure instanceof SpeechUnavailableError) throw new StudioError(failure.message);
-          throw new StudioError(failure instanceof Error ? failure.message : "No pude grabar la voz.");
-        }
+        takes.push(await this.recordAlone(engine, plan, spoken, position));
+        alone.push(plan.scenes[index]!.name);
       }
+      if (alone.length > 0) speech = (await this.hear(plan, spoken, takes)).check;
     } else {
-      try {
-        takes = await engine.narrateScript(spoken.map((index) => plan.scenes[index]!.narration!.text));
-      } catch (error) {
-        if (error instanceof SpeechUnavailableError) throw new StudioError(error.message);
-        takes = [];
-        for (const index of spoken) {
-          try {
-            takes.push(await engine.narrate(plan.scenes[index]!.narration!.text));
-          } catch (failure) {
-            throw new StudioError(failure instanceof Error ? failure.message : "No pude grabar la voz.");
-          }
-        }
-      }
+      ({ takes, speech } = await this.recordScript(engine, plan, spoken));
     }
     if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
     const timed = kept.size > 0 ? new Map<number, { durationMs: number; delayMs: number }>() : takeTiming(plan.scenes, takes, spoken);
@@ -506,14 +554,77 @@ export class StudioPipeline {
       scenes.push({ ...scene, durationMs, narration: { ...scene.narration, delayMs: delay } });
       copyFileSync(narration.path, join(vdir, `voice-${index}.wav`));
       copyFileSync(narration.path, join(vdir, `voice-${scene.id}.wav`));
-      const saved: SavedVoice = { text: scene.narration.text, engine: engine.id, voiceId: version.request.voiceId ?? null, durationMs: narration.durationMs, characters: narration.characters, words: narration.words };
+      const saved: SavedVoice = { text: scene.narration.text, engine: engine.id, voiceId: engine.voiceId, model: narration.model ?? engine.model, ...(scene.narration.take ? { take: scene.narration.take } : {}), durationMs: narration.durationMs, characters: narration.characters, words: narration.words };
       writeFileSync(join(vdir, `voice-${scene.id}.json`), JSON.stringify(saved), { mode: 0o600 });
     }
     if (timed.size > 0) notes.push("Los cortes de escena siguen a la voz: el relato corre sin pausas entre una escena y otra.");
-    if (aloneNote.length > 0) notes.push(`La voz de ${aloneNote.map((name) => `«${name}»`).join(", ")} se grabó aparte; el resto de la voz quedó como estaba.`);
+    if (alone.length > 0) notes.push(`La voz de ${alone.map((name) => `«${name}»`).join(", ")} se grabó de nuevo, con las frases vecinas de contexto; el resto de la voz quedó como estaba.`);
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
-    return { plan: { ...plan, scenes }, audio };
+    return { plan: { ...plan, scenes }, audio, ...(speech ? { speech } : {}) };
+  }
+
+  /** The recordings of the version an edit comes from. When a phrase has to be recorded, the ones of another voice or model are left out, so the video never mixes two. */
+  private keptVoices(plan: StudioPlan, spoken: number[], parentDir: string, engine: VoiceEngine): Map<number, { meta: SavedVoice; path: string }> {
+    const same = new Map<number, { meta: SavedVoice; path: string }>();
+    for (const index of spoken) {
+      const { id, narration } = plan.scenes[index]!;
+      const found = this.savedVoice(parentDir, id);
+      if (found && found.meta.engine === engine.id && found.meta.text === narration!.text && (found.meta.take ?? 0) === (narration!.take ?? 0)) same.set(index, found);
+    }
+    if (same.size === spoken.length) return same;
+    return new Map([...same].filter(([, { meta }]) => meta.voiceId === engine.voiceId && meta.model === engine.model));
+  }
+
+  /** Records one stretch together with its neighbours, so it keeps the tone of the story, and hands back only its part. */
+  private async recordAlone(engine: VoiceEngine, plan: StudioPlan, spoken: number[], position: number): Promise<StudioNarration> {
+    const from = Math.max(0, position - 1);
+    const scenes = spoken.slice(from, position + 2).map((index) => plan.scenes[index]!);
+    const own = position - from;
+    try {
+      const takes = await engine.narrateScript(directedLines(scenes, plan.audio.profile), { take: scenes[own]!.narration!.take ?? 0 });
+      const { path, durationMs, words, cached, engine: id, model } = takes[own]!;
+      return { path, durationMs, words, cached, engine: id, ...(model ? { model } : {}), characters: takes.reduce((sum, take) => sum + take.characters, 0) };
+    } catch (failure) {
+      throw new StudioError(failure instanceof Error ? failure.message : "No pude grabar la voz.");
+    }
+  }
+
+  /** Records the whole script in one take, and again while what is heard is not the script; the closest take stays. */
+  private async recordScript(engine: VoiceEngine, plan: StudioPlan, spoken: number[]): Promise<{ takes: StudioNarration[]; speech: QaCheck | undefined }> {
+    const lines = directedLines(plan.scenes, plan.audio.profile);
+    let first: StudioNarration[];
+    try {
+      first = await engine.narrateScript(lines);
+    } catch (error) {
+      if (error instanceof SpeechUnavailableError) throw new StudioError(error.message);
+      const takes: StudioNarration[] = [];
+      for (const position of spoken.keys()) takes.push(await this.recordAlone(engine, plan, spoken, position));
+      return { takes, speech: (await this.hear(plan, spoken, takes)).check };
+    }
+    let best = { takes: first, ...(await this.hear(plan, spoken, first)) };
+    for (let take = 1; take < VOICE_TAKES && best.likeness !== undefined && best.likeness < MIN_LIKENESS; take += 1) {
+      const takes = await engine.narrateScript(lines, { take }).catch(() => undefined);
+      if (!takes) break;
+      const next = { takes, ...(await this.hear(plan, spoken, takes)) };
+      if ((next.likeness ?? 0) > best.likeness) best = next;
+    }
+    return { takes: best.takes, speech: best.check };
+  }
+
+  /** Transcribes the narration and compares it with the script. How each word is stressed is still for a person to hear. */
+  private async hear(plan: StudioPlan, spoken: number[], takes: StudioNarration[]): Promise<{ likeness?: number; check?: QaCheck }> {
+    if (!this.deps.transcriber) return {};
+    try {
+      const script = spoken.map((index) => plan.scenes[index]!.narration!.text).join(" ");
+      const { likeness, missing, extra } = matchSpeech(script, await hearNarration(this.deps.transcriber, takes));
+      const ok = likeness >= MIN_LIKENESS;
+      const differences = [...(missing.length ? [`no se oye: ${missing.slice(0, 6).join(", ")}`] : []), ...(extra.length ? [`se oye de más: ${extra.slice(0, 6).join(", ")}`] : [])].join("; ");
+      return { likeness, check: { name: SPEECH_CHECK, ok, grave: true, detail: `coincide en un ${Math.round(likeness * 100)} % con lo que se escucha${differences ? ` (${differences})` : ""}; la acentuación la confirma una persona` } };
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "hear" }, "studio speech check skipped");
+      return { check: { name: SPEECH_CHECK, ok: false, detail: "no se pudo escuchar de forma automática" } };
+    }
   }
 
   /** Records the plan's applications, or reuses the recordings an earlier version of the same spec made. */
@@ -572,53 +683,95 @@ export class StudioPipeline {
     return { map, digests };
   }
 
-  /** Looks at frames of the finished video and, when something is wrong, has the planner fix it and renders again (at most twice; a review that cannot run never blocks the video). */
+  /**
+   * Reviews the finished video and mends it on its own, again and again, until it passes: always from the best build so
+   * far, and designing the failing scenes anew when a correction does not improve it. The rounds and the time have a
+   * limit, so a video nobody can fix ends up held for a person instead of going out or looping forever.
+   */
   private async reviewLoop(version: StudioVersion, first: Built, dir: string, vdir: string, usage: StudioUsage): Promise<Reviewed> {
     const planner = this.deps.planner;
-    const notes: string[] = [];
+    if (!planner || process.env.STUDIO_REVIEW === "off") return { built: first, checks: await this.inspect(version, first), notes: [] };
+    const deadline = Date.now() + REVIEW_BUDGET_MS;
+    let best: Judged | undefined;
     let built = first;
-    let check: QaCheck | undefined;
-    if (!planner || process.env.STUDIO_REVIEW === "off") return { built, notes };
-    for (let round = 1; round <= REVIEW_ROUNDS; round += 1) {
-      if (!this.advance(version, "verify", `Revisando el video cuadro por cuadro (${round} de ${REVIEW_ROUNDS})`, STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
-      const controller = new AbortController();
-      let verdict: Awaited<ReturnType<typeof reviewWithRetry>>;
-      try {
-        const frames = await extractFrames(this.deps.exec, built.final, vdir, built.plan);
-        verdict = await reviewWithRetry(planner, { frames, plan: built.plan, signal: controller.signal });
-      } catch (error) {
-        this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review skipped");
-        check = { name: REVIEW_CHECK, ok: false, detail: "no se pudo hacer: hay que mirarlo a mano" };
-        notes.push("La revisión visual automática no se pudo hacer esta vez.");
+    let rounds = 0;
+    let stalled = 0;
+    while (rounds < REVIEW_ROUNDS) {
+      rounds += 1;
+      if (!this.advance(version, "verify", rounds === 1 ? "El director de arte mira el video" : `Mirando la corrección ${rounds - 1}`, STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
+      const checks = await this.inspect(version, built);
+      const seen = await this.judge(version, planner, built, vdir);
+      if (!seen) {
+        best ??= { built, checks };
         break;
       }
-      if (verdict.ok) {
-        check = { name: REVIEW_CHECK, ok: true, detail: "sin problemas a la vista" };
-        notes.push(round === 1 ? "Revisión visual automática: sin problemas." : `Revisión visual automática: corregido en ${round - 1} vuelta(s) y sin problemas.`);
-        break;
-      }
-      check = { name: REVIEW_CHECK, ok: false, detail: verdict.issues.map((issue) => issue.problem).slice(0, 3).join("; ") };
-      if (round === REVIEW_ROUNDS) {
-        notes.push(`Revisión visual: quedaron observaciones sin resolver: ${verdict.issues.map((issue) => issue.problem).slice(0, 3).join("; ")}.`);
-        break;
-      }
-      const before = built;
-      try {
-        const fixed = await this.plan(version, usage, { plan: before.plan, instruction: feedbackFor(verdict) });
-        const folder = join(vdir, `fix-${round}`);
-        mkdirSync(folder, { recursive: true, mode: 0o700 });
-        built = await this.build(version, fixed, dir, folder, usage);
-      } catch (error) {
-        if (error instanceof Error && error.message === "cancelled") throw error;
-        this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "fix" }, "studio review fix failed");
-        notes.push("La revisión visual encontró observaciones, pero no se pudieron corregir sola: se entregó la versión anterior.");
-        built = before;
-        this.deps.store.savePlan(version.studioId, version.version, before.plan, before.notes, this.now());
-        this.deps.store.saveScenes(version.studioId, version.version, before.states, totalMs(before.plan), this.now());
-        break;
-      }
+      const judged = { built, checks, verdict: withFailures(this.editParent(version) ? editVerdict(seen, version.keep ?? []) : seen, checks) };
+      const better = !best?.verdict || isBetter(judged.verdict, best.verdict);
+      stalled = better ? 0 : stalled + 1;
+      if (better) best = judged;
+      if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || Date.now() > deadline) break;
+      const fixed = await this.mend(version, best!, dir, join(vdir, `fix-${rounds}`), usage, stalled > 0);
+      if (fixed) built = fixed;
+      else stalled += 1;
     }
-    return { built, notes, ...(check ? { check } : {}) };
+    const chosen = best!;
+    this.restore(version, chosen.built);
+    if (!chosen.verdict) {
+      return { ...chosen, notes: ["El director de arte no pudo mirar el video esta vez: hay que revisarlo a mano."], checks: [...chosen.checks, { name: REVIEW_CHECK, ok: false, grave: true, detail: "no se pudo hacer: hay que mirarlo a mano" }] };
+    }
+    const { ok, score, issues } = chosen.verdict;
+    const mark = score !== undefined ? `${score} puntos de 100` : "sin puntaje";
+    const pending = issues.toSorted((a, b) => Number(b.severity === "grave") - Number(a.severity === "grave")).map((issue) => issue.problem).slice(0, 4).join("; ");
+    const tries = rounds > 1 ? `, después de ${rounds - 1} ${rounds === 2 ? "corrección automática" : "correcciones automáticas"}` : "";
+    return {
+      built: chosen.built,
+      notes: [`Dirección de arte: ${mark}${tries}.${pending ? ` ${ok ? "Para mejorar" : "Sin resolver"}: ${pending}.` : ""}`.slice(0, 300)],
+      checks: [...chosen.checks, { name: REVIEW_CHECK, ok, grave: true, detail: `${mark}${tries}${pending ? `: ${pending}` : ""}` }],
+      ...(score !== undefined ? { score } : {}),
+    };
+  }
+
+  /** Has the planner correct a build and makes it again; nothing when that try failed, so the loop can take another way. */
+  private async mend(version: StudioVersion, from: Judged, dir: string, folder: string, usage: StudioUsage, stuck: boolean): Promise<Built | undefined> {
+    if (!this.advance(version, "planning", stuck ? "Rediseñando las escenas que no pasaron" : "Corrigiendo lo que no pasó la revisión", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
+    try {
+      const planned = await this.plan(version, usage, { plan: from.built.plan, instruction: feedbackFor(from.verdict!, stuck) });
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      return await this.build(version, this.editParent(version) ? onlyLooks(from.built.plan, planned, version.keep ?? []) : planned, dir, folder, usage);
+    } catch (error) {
+      if (error instanceof Error && error.message === "cancelled") throw error;
+      this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "fix" }, "studio review fix failed");
+      return undefined;
+    }
+  }
+
+  /** What can be measured on a build without a model: the file, the plan and whether the voice says the script. */
+  private async inspect(version: StudioVersion, built: Built): Promise<QaCheck[]> {
+    const { plan, audio, mix, final, size, durationMs, speech } = built;
+    const file = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
+    return [...file, ...this.planChecks(plan, audio, version.request), ...(speech ? [speech] : [])];
+  }
+
+  /** The art director's verdict; when the model is not available it waits and asks again, for a video is not approved unseen. */
+  private async judge(version: StudioVersion, planner: PlannerDeps, built: Built, vdir: string): Promise<ReviewVerdict | undefined> {
+    const frames = await extractFrames(this.deps.exec, built.final, vdir, built.plan);
+    for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
+      try {
+        return await reviewWithRetry(planner, { frames, plan: built.plan, signal: new AbortController().signal });
+      } catch (error) {
+        this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");
+      }
+      if (waitMs === 0) break;
+      if (!this.advance(version, "verify", "Esperando al director de arte", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
+      await (this.deps.wait ?? sleep)(waitMs);
+    }
+    return undefined;
+  }
+
+  /** Leaves the stored plan and scenes as those of the build that is delivered. */
+  private restore(version: StudioVersion, built: Built): void {
+    this.deps.store.savePlan(version.studioId, version.version, built.plan, built.notes, this.now());
+    this.deps.store.saveScenes(version.studioId, version.version, built.states, totalMs(built.plan), this.now());
   }
 
   /** Finds the real track for the music and moves the cuts and effects onto its beats; without one the bed made of code plays. */
@@ -671,15 +824,15 @@ export class StudioPipeline {
   private planChecks(plan: StudioPlan, audio: SceneAudio[], request: StudioVersion["request"]): QaCheck[] {
     const checks: QaCheck[] = [];
     const issues = planIssues(plan, undefined, request);
-    checks.push({ name: "legibilidad en celular", ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
+    checks.push({ name: "legibilidad en celular", grave: issues.errors.length > 0, ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
     if (plan.captions.enabled) {
       const covered = coveringCaptions(plan, audio);
-      checks.push({ name: "subtítulos sin tapar nada", ok: covered.length === 0, detail: covered.length ? `no queda una franja libre en: ${covered.join(", ")}` : "todas las escenas habladas tienen una franja libre" });
+      checks.push({ name: "subtítulos sin tapar nada", grave: true, ok: covered.length === 0, detail: covered.length ? `no queda una franja libre en: ${covered.join(", ")}` : "todas las escenas habladas tienen una franja libre" });
     }
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {
       const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));
-      checks.push({ name: "voz y subtítulos sincronizados", ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (medidos por la voz)` });
+      checks.push({ name: "voz y subtítulos sincronizados", grave: true, ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (medidos por la voz)` });
     }
     return checks;
   }
@@ -695,7 +848,7 @@ export class StudioPipeline {
     if (same === 0) return { name: "inicio igual a la versión anterior", ok: true, detail: "no hay escenas iniciales sin cambios para comparar" };
     const frames = states.slice(0, same).reduce((sum, scene) => sum + frameCount(scene.durationMs), 0);
     const result = await sameStart(this.deps.exec, before, final, frames);
-    return { name: "inicio igual a la versión anterior", ok: result.same, detail: result.same ? `${same} escena(s), ${frames} cuadros idénticos a la v${version.parentVersion}` : `difiere en el cuadro ${result.firstDifference ?? 0} de ${frames}` };
+    return { name: "inicio igual a la versión anterior", ok: result.same, grave: true, detail: result.same ? `${same} escena(s), ${frames} cuadros idénticos a la v${version.parentVersion}` : `difiere en el cuadro ${result.firstDifference ?? 0} de ${frames}` };
   }
 
   private saveFiles(version: StudioVersion, plan: StudioPlan, final: string, light: string, cover: string, srt: string | undefined): StudioFiles {
@@ -723,11 +876,15 @@ export class StudioPipeline {
     this.notify(version, "draft", `Guion de «${plan.title}» (${formatDuration(totalMs(plan))}, ${plan.format}):\n${outline}\nDecime si lo apruebo o qué cambio.`, card ? [card] : [], "El guion de tu video está listo para revisar.");
   }
 
-  private notifyReady(version: StudioVersion, durationMs: number, problems: string[]): void {
+  private notifyReady(version: StudioVersion, durationMs: number, problems: QaCheck[]): void {
     const card = this.deps.store.card(version.studioId, version.version);
-    const title = card?.title ?? "video";
-    const warn = problems.length > 0 ? ` No quedó perfecto: ${problems.join("; ")}.` : "";
-    this.notify(version, "ready", `Listo el video «${title}» (${formatDuration(durationMs)}, versión ${version.version}).${warn}`, card ? [card] : [], "Tu video está listo.");
+    const name = `«${card?.title ?? "video"}» (${formatDuration(durationMs)}, versión ${version.version})`;
+    const detail = problems.map((check) => `${check.name}: ${check.detail}`).join("; ");
+    if (problems.some((check) => check.grave)) {
+      this.notify(version, "ready", `El video ${name} quedó para revisar: ${detail}. Miralo y decime si lo aprobás o qué cambio.`, card ? [card] : [], "Un video quedó para revisar.");
+      return;
+    }
+    this.notify(version, "ready", `Listo el video ${name}.${detail ? ` No quedó perfecto: ${detail}.` : ""}`, card ? [card] : [], "Tu video está listo.");
   }
 
   private notifyFailed(version: StudioVersion, error: string): void {

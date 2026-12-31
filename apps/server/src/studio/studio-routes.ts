@@ -25,7 +25,7 @@ export function registerStudioRoutes(app: FastifyInstance, helpers: RouteHelpers
     if (query.data.version !== version.version) return reply.code(409).send({ error: "Hay una versión más nueva de este video.", card: studio.card(params.data.id) });
     const now = new Date();
     const { id, action } = params.data;
-    const done = action === "cancel" ? studio.cancel(id, version.version, now) : action === "retry" ? studio.retry(id, version.version, now) : studio.approve(id, version.version, now);
+    const done = action === "cancel" ? studio.cancel(id, version.version, now) : action === "retry" ? studio.retry(id, version.version, now) : version.held ? studio.release(id, version.version, now) : studio.approve(id, version.version, now);
     if (!done) return reply.code(409).send({ error: "No se puede en este estado.", card: studio.card(id) });
     return studio.card(id);
   });

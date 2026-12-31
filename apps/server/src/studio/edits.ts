@@ -8,6 +8,7 @@ export const DIRECT_EDIT = "Edición directa";
 export const PlanEdit = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), scene: z.string().max(40), layer: z.string().max(40), text: z.string().trim().min(1).max(160) }),
   z.object({ type: z.literal("narration"), scene: z.string().max(40), text: z.string().trim().max(500) }),
+  z.object({ type: z.literal("voice"), scene: z.string().max(40) }),
   z.object({ type: z.literal("music"), kind: MusicKind.optional(), query: z.string().trim().min(3).max(100).optional(), level: z.number().min(0).max(1).optional(), free: z.boolean().optional() }),
   z.object({ type: z.literal("captions"), enabled: z.boolean().optional(), style: CaptionStyle.optional(), position: z.enum(["bottom", "center", "top"]).optional() }),
   z.object({ type: z.literal("remove"), scene: z.string().max(40) }),
@@ -60,6 +61,12 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
         scene.narration = { delayMs: 150, ...scene.narration, text: edit.text };
         touched.add(edit.scene);
       }
+    } else if (edit.type === "voice") {
+      const scene = sceneOf(plan, edit.scene);
+      if (!scene.narration || plan.audio.voice === "none") throw new EditError(`La escena «${edit.scene}» no tiene voz para regrabar.`);
+      scene.narration = { ...scene.narration, take: Math.min(50, (scene.narration.take ?? 0) + 1) };
+      summary.push(`voz de «${edit.scene}» regrabada`);
+      touched.add(edit.scene);
     } else if (edit.type === "music") {
       const music = { ...plan.audio.music, ...(edit.kind ? { kind: edit.kind } : {}), ...(edit.query ? { query: edit.query } : {}), ...(edit.level !== undefined ? { level: edit.level } : {}), ...(edit.free !== undefined ? { free: edit.free } : {}) };
       if (JSON.stringify(music) !== JSON.stringify(plan.audio.music)) {

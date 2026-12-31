@@ -8,6 +8,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { StudioPlan } from "@jarvis/contracts";
 import { registerExternalStudioRoutes } from "./external-routes.js";
+import { PronunciationStore } from "./pronunciations.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
 import { StudioStore } from "./studio-store.js";
 import { VoiceCatalog } from "./voice-catalog.js";
@@ -26,8 +27,8 @@ async function setup() {
   const attachments = new AttachmentStore(db, join(dir, "attachments"));
   const app = Fastify();
   await app.register(fastifyRateLimit, { global: false });
-  registerExternalStudioRoutes(app, studio, attachments, KEY);
-  const call = (method: "GET" | "POST", url: string, body?: unknown, key: string | null = KEY) =>
+  registerExternalStudioRoutes(app, studio, attachments, new PronunciationStore(db), KEY);
+  const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: unknown, key: string | null = KEY) =>
     app.inject({ method, url, ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}), ...(body === undefined ? {} : { payload: body as object }) });
   return { call, studio, attachments, db };
 }
@@ -96,7 +97,7 @@ describe("external studio routes", () => {
     const dir = mkdtempSync(join(tmpdir(), "jarvis-external-"));
     dirs.push(dir);
     const db = openMigratedDatabase(join(dir, "jarvis.db"));
-    expect(() => registerExternalStudioRoutes(app, new StudioStore(db), new AttachmentStore(db, join(dir, "a")), "corta")).toThrow();
+    expect(() => registerExternalStudioRoutes(app, new StudioStore(db), new AttachmentStore(db, join(dir, "a")), new PronunciationStore(db), "corta")).toThrow();
   });
 
   it("lists voices and makes samples only with the key, and never lets a video use JARVIS's effect", async () => {
@@ -107,7 +108,7 @@ describe("external studio routes", () => {
     const fake = (async (url: string) => (url.includes("/shared-voices") ? new Response(JSON.stringify({ voices: [{ voice_id: "voz1234567", name: "Lucía", gender: "female" }] })) : new Response(Buffer.from("mp3")))) as unknown as typeof fetch;
     const app = Fastify();
     await app.register(fastifyRateLimit, { global: false });
-    registerExternalStudioRoutes(app, studio, new AttachmentStore(db, join(dir, "a")), KEY, new VoiceCatalog({ apiKey: KEY, model: "m", languageCode: "es" }, join(dir, "samples"), fake));
+    registerExternalStudioRoutes(app, studio, new AttachmentStore(db, join(dir, "a")), new PronunciationStore(db), KEY, new VoiceCatalog({ apiKey: KEY, model: "m", languageCode: "es" }, join(dir, "samples"), fake));
     const headers = { authorization: `Bearer ${KEY}` };
     expect((await app.inject({ method: "GET", url: "/api/external/voices?gender=female" })).statusCode).toBe(401);
     expect((await app.inject({ method: "GET", url: "/api/external/voices?gender=female", headers })).json()).toMatchObject([{ id: "voz1234567", name: "Lucía" }]);
@@ -119,6 +120,29 @@ describe("external studio routes", () => {
     expect(studio.version(id)?.request).toMatchObject({ voice: "natural", voiceId: "voz1234567" });
     expect((await app.inject({ method: "POST", url: "/api/external/studio", headers, payload: { request: "anuncio robótico", voice: "jarvis" } })).statusCode).toBe(400);
   });
+
+  it("holds a video with a grave problem until somebody approves it", async () => {
+    const { call, studio } = await setup();
+    const { id } = (await call("POST", "/api/external/studio", { request: "reel de prueba" })).json() as { id: string };
+    studio.claimNext(new Date(), 600_000);
+    const check = { name: "dirección de arte", ok: false, grave: true, detail: "60 puntos de 100" };
+    studio.finish(id, 1, { files: {}, qa: { passed: false, checks: [check], score: 60 }, usage: { engine: "x", costUsd: 0 }, durationMs: 5000 }, new Date());
+    expect((await call("GET", `/api/external/studio/${id}`)).json()).toMatchObject({ status: "review", quality: { passed: false, score: 60, problems: [{ grave: true }] } });
+    expect((await call("POST", `/api/external/studio/${id}/approve`)).statusCode).toBe(200);
+    expect((await call("GET", `/api/external/studio/${id}`)).json()).toMatchObject({ status: "ready" });
+  });
+
+  it("keeps the pronunciations of everyone and of each client", async () => {
+    const { call, db } = await setup();
+    await call("PUT", "/api/external/pronunciations", { word: "Web", say: "ueb" });
+    await call("PUT", "/api/external/pronunciations", { client: "Pizzería Luna", word: "web", say: "güeb" });
+    expect((await call("PUT", "/api/external/pronunciations", { word: "dos palabras", say: "x" })).statusCode).toBe(400);
+    expect((await call("PUT", "/api/external/pronunciations", { word: "web", say: "[shouting]" })).statusCode).toBe(400);
+    const rules = new PronunciationStore(db);
+    expect([rules.rulesFor(), rules.rulesFor("pizzería luna")]).toEqual([[{ word: "web", say: "ueb" }], [{ word: "web", say: "güeb" }]]);
+    expect((await call("DELETE", "/api/external/pronunciations?word=web")).json()).toHaveLength(1);
+  });
+
   it("shows the parts of a finished video and edits one of them as a new version", async () => {
     const { call, studio, db } = await setup();
     const { id } = (await call("POST", "/api/external/studio", { request: "reel de prueba" })).json() as { id: string };

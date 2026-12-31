@@ -35,7 +35,7 @@ function summary(store: StudioStore, version: StudioVersion, includePlan: boolea
     studioId: version.studioId,
     title: version.plan?.title ?? store.get(version.studioId)?.title,
     version: version.version,
-    status: version.status,
+    status: version.held ? "para_revisar" : version.status,
     stage: version.stage,
     progress: Math.round(version.progress * 100),
     ...(version.durationMs !== undefined ? { duration: seconds(version.durationMs) } : {}),
@@ -126,12 +126,17 @@ export const studioStatus = defineTool({
 
 export const studioApprove = defineTool({
   name: "studio_approve",
-  description: "Aprueba el guion de un video que quedó esperando el visto bueno (reviewFirst) para que el estudio lo renderice. Para pedir cambios al guion usá studio_revise.",
+  description: "Aprueba el guion de un video que quedó esperando el visto bueno (reviewFirst) para que el estudio lo renderice, o un video terminado que quedó «para revisar» por un problema grave, solo cuando el dueño lo vio y dice que está bien. Para pedir cambios al guion usá studio_revise.",
   async execute(ctx, input) {
     const store = ctx.services.studio;
     if (!store) return fail("disabled", DISABLED);
     const version = store.version(input.studioId);
     if (!version) return fail("not_found", "No encuentro ese video.");
+    if (version.held && store.release(input.studioId, version.version, ctx.now())) {
+      const card = store.card(input.studioId, version.version);
+      if (card) ctx.emitCard(card);
+      return ok(SOURCE, [{ studioId: input.studioId, version: version.version, status: "ready" }]);
+    }
     if (version.status !== "draft") return fail("invalid_input", "Ese video no está esperando aprobación.");
     if (!store.approve(input.studioId, version.version, ctx.now())) return fail("invalid_input", "Ese video ya no está esperando aprobación.");
     const card = store.card(input.studioId, version.version);

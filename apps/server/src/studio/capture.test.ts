@@ -99,14 +99,14 @@ describe("visual review", () => {
     expect(seen).toBe(1);
     expect(verdict.ok).toBe(false);
     expect(feedbackFor(verdict)).toContain("Escena «cliente»: el título tapa el celular");
-    const good = await reviewVideo({ complete: async () => '{"ok": true}' }, { frames: [{ sceneId: "cliente", atMs: 1, path: frame }], plan: pizzeriaPlan(), signal: new AbortController().signal });
-    expect(good).toEqual({ ok: true, issues: [] });
+    const good = await reviewVideo({ complete: async () => '{"scores": {"gancho": 9}, "issues": []}' }, { frames: [{ sceneId: "cliente", atMs: 1, path: frame }], plan: pizzeriaPlan(), signal: new AbortController().signal });
+    expect(good).toEqual({ ok: true, score: 90, issues: [] });
   });
 
   it("asks again once when the first answer is not a verdict", async () => {
     let calls = 0;
     const input = { frames: [], plan: pizzeriaPlan(), signal: new AbortController().signal };
-    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"ok": true}') }, input)).toEqual({ ok: true, issues: [] });
+    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"scores": {"gancho": 9}, "issues": []}') }, input)).toEqual({ ok: true, score: 90, issues: [] });
     calls = 0;
     await expect(reviewWithRetry({ complete: async () => ((calls += 1), "no puedo") }, input)).rejects.toThrow();
     expect(calls).toBe(2);

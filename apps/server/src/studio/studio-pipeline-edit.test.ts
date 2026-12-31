@@ -43,13 +43,11 @@ function setup() {
   };
   const engine: VoiceEngine = {
     id: "fake",
-    narrate: async (text) => {
-      spoken.push(`solo:${text}`);
-      return narrated(text);
-    },
-    narrateScript: async (texts) => {
-      spoken.push(`toma:${texts.join("|")}`);
-      return texts.map((text, index) => narrated(text, index * 2000));
+    voiceId: "v",
+    model: "m",
+    narrateScript: async (lines) => {
+      spoken.push(lines.map((line) => line.text).join("|"));
+      return lines.map(({ text }, index) => narrated(text, index * 2000));
     },
   };
   const log = { info: () => undefined, warn: () => undefined };
@@ -66,22 +64,37 @@ const claim = (store: StudioStore) => store.claimNext(new Date(), 600_000)!;
 const finished = { files: {}, qa: { passed: true, checks: [] }, usage: { engine: "x", costUsd: 0 }, durationMs: 5000 };
 
 describe("a direct edit in the pipeline", () => {
-  it("records the whole script once, then only the scene whose narration changed", async () => {
+  it("records the whole script once, then only the changed scene with its neighbour for context", async () => {
     const { dir, store, spoken, voice } = setup();
     store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
     const first = claim(store);
     const studioDir = join(dir, "studio", first.studioId);
     const done = await voice(first, join(studioDir, "v1"), plan());
-    expect(spoken).toEqual(["toma:Hola a todos|Nos vemos pronto"]);
+    expect(spoken).toEqual(["Hola a todos|Nos vemos pronto"]);
 
     store.finish(first.studioId, 1, finished, new Date());
     const edited = applyEdits(done.plan, [{ type: "narration", scene: "dos", text: "Nos vemos mañana" }]);
     store.revise(first.studioId, { request, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: x`, parentVersion: 1, keep: ["uno"] }, new Date());
     const working = claim(store);
     const again = await voice(working, join(studioDir, "v2"), edited.plan);
-    expect(spoken.slice(1)).toEqual(["solo:Nos vemos mañana"]);
+    expect(spoken.slice(1)).toEqual(["Hola a todos|Nos vemos mañana"]);
     expect(again.plan.scenes[0]).toEqual(done.plan.scenes[0]);
     expect(again.audio[0]!.words).toEqual(done.audio[0]!.words);
+  });
+
+  it("records a scene again when asked, without touching the others", async () => {
+    const { dir, store, spoken, voice } = setup();
+    store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(store);
+    const studioDir = join(dir, "studio", first.studioId);
+    const done = await voice(first, join(studioDir, "v1"), plan());
+    store.finish(first.studioId, 1, finished, new Date());
+    const edited = applyEdits(done.plan, [{ type: "voice", scene: "dos" }]);
+    expect(edited.plan.scenes[1]!.narration!.take).toBe(1);
+    store.revise(first.studioId, { request, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: x`, parentVersion: 1, keep: ["uno"] }, new Date());
+    const again = await voice(claim(store), join(studioDir, "v2"), edited.plan);
+    expect(spoken).toHaveLength(2);
+    expect(again.plan.scenes[0]).toEqual(done.plan.scenes[0]);
   });
 
   it("records nothing when only a text changed", async () => {
