@@ -1,5 +1,5 @@
-import type { Scene, StudioPlan } from "@jarvis/contracts";
-import { evalTrack } from "@jarvis/video/studio";
+import { STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
+import { captionGroups, captionLimits, evalTrack, groupAt, type SceneWord } from "@jarvis/video/studio";
 
 const MAX_FRAMES = 16;
 const STEP_MS = 60;
@@ -26,22 +26,46 @@ function unfinished(scene: Scene, tMs: number): number {
   return cost;
 }
 
-/** The instants to look at, in milliseconds of the whole video: every scene has at least one, taken where it is settled and not in the middle of an entrance. */
-export function reviewMoments(plan: StudioPlan): { sceneId: string; atMs: number }[] {
+export interface ReviewMoment {
+  sceneId: string;
+  atMs: number;
+  /** The caption on screen at that instant, empty when none belongs there; absent when the timing of the voice is not known. */
+  caption?: string;
+}
+
+/** What the captions of a scene say at one of its instants. */
+function captionAt(plan: StudioPlan, scene: Scene, words: readonly SceneWord[]): (tMs: number) => string {
+  if (!plan.captions.enabled || scene.captions === false || words.length === 0) return () => "";
+  const { width, height } = STUDIO_SIZES[plan.format];
+  const groups = captionGroups([...words], captionLimits(height > width));
+  return (tMs) => groupAt(groups, tMs)?.words.map((word) => word.text).join(" ") ?? "";
+}
+
+/**
+ * The instants to look at, in milliseconds of the whole video: every scene has at least one, taken where it is settled and not in the
+ * middle of an entrance. With the words of each scene, the ones with captions are also seen while somebody speaks.
+ */
+export function reviewMoments(plan: StudioPlan, words?: readonly (readonly SceneWord[])[]): ReviewMoment[] {
   const count = plan.scenes.length;
   const most = count * 3 <= MAX_FRAMES ? 3 : count * 2 <= MAX_FRAMES ? 2 : 1;
-  const moments: { sceneId: string; atMs: number }[] = [];
+  const moments: ReviewMoment[] = [];
   let cursor = 0;
-  for (const scene of plan.scenes) {
+  for (const [index, scene] of plan.scenes.entries()) {
+    const caption = captionAt(plan, scene, words?.[index] ?? []);
+    const settled = (from: number, to: number, fits: (tMs: number) => boolean = () => true) => {
+      let best: { atMs: number; cost: number } | undefined;
+      for (let t = from; t <= to; t += STEP_MS) {
+        const cost = fits(t) ? unfinished(scene, t) : Infinity;
+        if (cost < Infinity && cost <= (best?.cost ?? Infinity)) best = { atMs: t, cost };
+      }
+      return best?.atMs;
+    };
     const end = scene.durationMs - (scene.transitionOut?.ms ?? 0);
     const windows = WINDOWS[(scene.durationMs > 2200 ? most : 1) as 1 | 2 | 3];
-    for (const [from, to] of windows) {
-      let best = { atMs: 0, cost: Infinity };
-      for (let t = Math.min(end, scene.durationMs * from); t <= Math.min(end, scene.durationMs * to); t += STEP_MS) {
-        const cost = unfinished(scene, t);
-        if (cost <= best.cost) best = { atMs: t, cost };
-      }
-      moments.push({ sceneId: scene.id, atMs: Math.round(cursor + best.atMs) });
+    const times = windows.map(([from, to]) => settled(Math.min(end, scene.durationMs * from), Math.min(end, scene.durationMs * to)) ?? 0);
+    const speaking = times.some(caption) ? undefined : settled(0, end, (tMs) => caption(tMs) !== "");
+    for (const t of [...times, ...(speaking === undefined ? [] : [speaking])].toSorted((a, b) => a - b)) {
+      moments.push({ sceneId: scene.id, atMs: Math.round(cursor + t), ...(words ? { caption: caption(t) } : {}) });
     }
     cursor += scene.durationMs;
   }

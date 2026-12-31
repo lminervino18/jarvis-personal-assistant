@@ -13,7 +13,7 @@ import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
-import { extractFrames, reviewWithRetry, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
+import { extractFrames, reviewTwice, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
 import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
@@ -39,7 +39,7 @@ const RENDER_TIMEOUT_MS = 90 * 60_000;
 const ELEVENLABS_USD_PER_CHARACTER = 0.00008;
 const CAPTURE_ENGINE = "capture-1";
 const CAPTURE_RETRIES = 2;
-const REVIEW_ROUNDS = 8;
+const REVIEW_ROUNDS = 20;
 const REVIEW_BUDGET_MS = 90 * 60_000;
 const WAITING_STAGE = "Esperando cupo de la IA: sigue solo";
 const QUOTA_WAIT_MS = 60_000;
@@ -320,9 +320,10 @@ export class StudioPipeline {
     } catch (error) {
       const message = error instanceof Error ? error.message : "error desconocido";
       if (message === "cancelled") return;
-      const status = this.deps.store.fail(studioId, version.version, message, !(error instanceof StudioError), this.now());
+      const shown = error instanceof StudioError ? message : completionFailure(error) ? "La IA no respondió y el video quedó sin hacer. Pedilo de nuevo en un rato." : "Algo falló al hacer el video. Pedilo de nuevo.";
+      const status = this.deps.store.fail(studioId, version.version, shown, !(error instanceof StudioError), this.now());
       this.deps.log.warn({ studioId, version: version.version, status, err: message.slice(0, 200) }, "studio failed");
-      if (status === "failed") this.notifyFailed(version, message);
+      if (status === "failed") this.notifyFailed(version, shown);
     }
   }
 
@@ -975,10 +976,10 @@ export class StudioPipeline {
   /** The art director's verdict; when the model is not available it waits and asks again, for a video is not approved unseen. */
   private async judge(version: StudioVersion, planner: PlannerDeps, built: Built, folder: string, earlier?: EarlierReview): Promise<{ verdict: ReviewVerdict; frames: ReviewFrame[] } | undefined> {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const frames = await extractFrames(this.deps.exec, built.final, folder, built.plan);
+    const frames = await extractFrames(this.deps.exec, built.final, folder, built.plan, built.audio.map((item) => item.words));
     for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
       try {
-        const verdict = await reviewWithRetry(planner, { frames, plan: built.plan, request: version.request.request, pictures: (await this.materials(version)).pictures ?? [], ...(earlier ? { earlier } : {}), signal: new AbortController().signal });
+        const verdict = await reviewTwice(planner, { frames, plan: built.plan, request: version.request.request, pictures: (await this.materials(version)).pictures ?? [], ...(earlier ? { earlier } : {}), signal: new AbortController().signal });
         return { verdict: earlier ? settledVerdict(verdict, earlier, built.plan.scenes.map((scene) => scene.id)) : verdict, frames };
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");

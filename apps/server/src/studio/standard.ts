@@ -6,7 +6,7 @@ VOZ Y GUION
 - Cada frase aporta algo nuevo y concreto. Si sirve para cualquier empresa, está mal.
 - La primera frase frena el scroll sola, sin contexto. La última cierra la idea con una sola acción, la que pidieron.
 - Si el pedido trae el guion escrito, se respeta: mismas ideas, mismas frases y mismo cierre. Solo se pule lo que traba al decirlo. Nunca se agrega una llamada a la acción, un dato ni un canal de contacto que no pidieron.
-- Con voz hay subtítulos, salvo que pidan lo contrario.
+- Con voz hay subtítulos, salvo que pidan lo contrario. La escena cuyo título ya muestra las mismas palabras que se dicen va con captions en false: nunca la misma frase dos veces en pantalla.
 - Lo que se cuenta es lo mismo de punta a punta: un nombre, una hora, un precio o un pedido no cambia de una escena a otra ni entre lo que se dice y lo que se ve.
 - Todo lo que hay que leer se llega a leer: cada pantalla o texto dura por lo menos 2 segundos, y más si tiene varias cosas.
 COMPOSICIÓN

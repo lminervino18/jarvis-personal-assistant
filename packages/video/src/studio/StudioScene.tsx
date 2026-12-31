@@ -1,7 +1,7 @@
 import type { Layer, Scene, StudioPalette, Transition } from "@jarvis/contracts";
 import { useEffect, useState } from "react";
 import { AbsoluteFill, cancelRender, continueRender, delayRender, useCurrentFrame } from "remotion";
-import { captionColors } from "./caption-colors.js";
+import { captionColors, plateColor } from "./caption-colors.js";
 import { captionLane } from "./caption-lane.js";
 import { captionGroups, captionLimits, groupAt } from "./captions.js";
 import { DeviceView } from "./devices.js";
@@ -117,7 +117,7 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
         fontSize: size,
         lineHeight: 1.14,
         color: colors.text,
-        ...(clean ? { background: "rgba(0,0,0,0.62)", borderRadius: size * 0.42, padding: `${size * 0.26}px ${size * 0.55}px`, width: "fit-content", maxWidth: props.width * 0.9, left: "50%" } : colors.dark ? {} : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
+        ...(clean ? { background: plateColor(props.style.palette), borderRadius: size * 0.42, padding: `${size * 0.26}px ${size * 0.55}px`, width: "fit-content", maxWidth: props.width * 0.9, left: "50%" } : colors.dark ? {} : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
       }}
     >
       {group.words.map((word, i) => {

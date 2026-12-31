@@ -6,7 +6,7 @@ import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
 import { applyRequest, planIssues, PROVISIONAL_STYLE } from "./plan.js";
 import { retryable } from "./planner.js";
-import { reviewVideo } from "./review.js";
+import { reviewTwice, reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
 import { directedLines } from "./voice-direction.js";
 
@@ -33,6 +33,17 @@ describe("the art director", () => {
     let prompt = "";
     await reviewVideo({ complete: async (request) => ((prompt = request.prompt), JSON.stringify({ scores: { gancho: 9 } })) }, { frames: [], plan, request: "cerrá con @estudio.ejemplo", signal });
     expect(prompt).toContain("cerrá con @estudio.ejemplo");
+  });
+
+  it("averages two looks and keeps a grave problem only one saw when the pictures confirm it", async () => {
+    const grave = { scene: "dos", problem: "falta el subtítulo", fix: "f", severity: "grave" };
+    const twice = async (check: string) => {
+      const looks = [{ scores: { gancho: 8 }, issues: [grave] }, { scores: { gancho: 9 }, issues: [] }].map((look) => JSON.stringify(look));
+      return reviewTwice({ complete: async (request) => (request.system.includes("Verificás reclamos") ? check : looks.shift()!) }, { frames: [], plan, signal });
+    };
+    expect(await twice('{"ciertos": []}')).toMatchObject({ ok: true, score: 85, issues: [] });
+    expect(await twice('{"ciertos": [1]}')).toMatchObject({ ok: false, score: 85, issues: [grave] });
+    expect(await twice("no puedo")).toMatchObject({ ok: false, issues: [grave] });
   });
 
   it("keeps a review with many or long complaints, the grave ones first", async () => {

@@ -84,11 +84,11 @@ describe("the correction loop", () => {
   });
 
   it("stops at its limit with the best one, and never calls it approved", async () => {
-    const { run, scopes } = setup([50, 70, 60, 60, 60, 60, 60, 60, 60]);
+    const { run, scopes } = setup([50, 70, ...Array<number>(20).fill(60)]);
     const result = await run();
     expect(result.built.tag).toBe(1);
     expect(result.checks.at(-1)).toMatchObject({ ok: false, grave: true });
-    expect(scopes).toHaveLength(7);
+    expect(scopes).toHaveLength(19);
   });
 });
 
@@ -124,5 +124,17 @@ describe("reviewMoments", () => {
     const moments = reviewMoments(long);
     expect(new Set(moments.map((moment) => moment.sceneId)).size).toBe(10);
     for (const [i, moment] of moments.entries()) expect(moment.atMs - i * 3000).toBeGreaterThanOrEqual(2200);
+  });
+
+  it("looks at a spoken scene while its caption is on, and says where none belongs", () => {
+    const spoken = StudioPlan.parse({ ...plan, captions: { enabled: true }, scenes: [{ id: "uno", name: "Uno", durationMs: 4000 }, { id: "dos", name: "Dos", durationMs: 4000, captions: false }] });
+    const words = [{ text: "Hola", fromMs: 100, toMs: 500 }, { text: "Juan.", fromMs: 500, toMs: 900 }];
+    const moments = reviewMoments(spoken, [words, words]);
+    const first = moments.filter((moment) => moment.sceneId === "uno");
+    expect(first[0]).toMatchObject({ caption: "Hola Juan." });
+    expect(first[0]!.atMs).toBeLessThan(1200);
+    expect(first.at(-1)).toMatchObject({ caption: "" });
+    expect(moments.filter((moment) => moment.sceneId === "dos").every((moment) => moment.caption === "")).toBe(true);
+    expect(reviewMoments(spoken).every((moment) => moment.caption === undefined)).toBe(true);
   });
 });

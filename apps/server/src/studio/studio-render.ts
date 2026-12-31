@@ -7,7 +7,7 @@ import type { Exec } from "../videos/video-qa.js";
 export const STUDIO_COMPOSITION_ID = "studio-scene";
 
 /** Name of the engine that makes the frames, part of every scene's identity: a new engine re-renders everything. */
-export const RENDER_ENGINE = "remotion-4.0.549+raster-3d-5";
+export const RENDER_ENGINE = "remotion-4.0.549+raster-3d-6";
 
 export interface SceneRender {
   key: string;

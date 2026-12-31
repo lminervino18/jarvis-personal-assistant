@@ -1,6 +1,6 @@
 import { Scene, StudioPalette } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
-import { captionColors } from "./caption-colors.js";
+import { captionColors, plateColor } from "./caption-colors.js";
 import { sceneClashes } from "./collisions.js";
 
 const scene = (layers: unknown[]) => Scene.parse({ id: "uno", name: "Uno", durationMs: 4000, layers });
@@ -41,5 +41,10 @@ describe("captionColors", () => {
   it("uses the accent only where it reads", () => {
     expect(on("#000000").accent).toBe("#c98a1b");
     expect(on("#ece5d8").accent).toBe(on("#ece5d8").text);
+  });
+
+  it("makes the plate with the darkest color of the brand, and never with a light one", () => {
+    expect(plateColor(palette)).toBe("#6b1f35");
+    expect(plateColor({ bg: "#ffffff", ink: "#c98a1b", accent: "#ece5d8", accent2: "#ece5d8", paper: "#ffffff" })).toBe("#1d1916");
   });
 });
