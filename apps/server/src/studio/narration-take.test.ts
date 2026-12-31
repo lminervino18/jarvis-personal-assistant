@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Narrator, expressiveSettings, sliceBounds } from "../videos/narrator.js";
+import { Narrator, expressiveSettings, quietSpans, sliceBounds } from "../videos/narrator.js";
 import { StudioVoices } from "./voice.js";
 
 const dirs: string[] = [];
@@ -38,6 +38,22 @@ describe("sliceBounds", () => {
     const [one, two] = sliceBounds(close, [1, 1], 1200);
     expect(one!.toMs).toBe(550);
     expect(two!.fromMs).toBe(550);
+  });
+});
+
+describe("the real silences of a take", () => {
+  const tone = (ms: number, level: number) => Array.from({ length: ms * 24 }, (_, i) => Math.round(Math.sin(i / 6) * level));
+  const samples = Int16Array.from([...tone(100, 0), ...tone(900, 8000), ...tone(300, 20), ...tone(800, 8000), ...tone(200, 0)]);
+
+  it("finds them against how loud the voice is", () => {
+    expect(quietSpans(samples, 24000)).toEqual([{ fromMs: 0, toMs: 100 }, { fromMs: 1000, toMs: 1300 }, { fromMs: 2100, toMs: 2300 }]);
+  });
+
+  it("cuts there although the reported times fall on the voice", () => {
+    const words = [{ text: "uno.", startMs: 150, endMs: 850 }, { text: "Dos.", startMs: 890, endMs: 1900 }];
+    const [one, two] = sliceBounds(words, [1, 1], 2300, quietSpans(samples, 24000));
+    expect(one).toMatchObject({ fromMs: 30, toMs: 1140 });
+    expect(two).toMatchObject({ fromMs: 1230, toMs: 2240 });
   });
 });
 

@@ -119,9 +119,11 @@ function behind(scene: Scene, layer: Layer, plan: StudioPlan): string | undefine
   return resolveColor(scene.background.colors[0] ?? "bg", plan.style.palette);
 }
 
-const SPOKEN_CHARS_PER_SECOND = 14;
+const SPOKEN_CHARS_PER_SECOND = 17;
 const MIN_READING_MS = 1800;
-const MAX_SILENCE = 0.4;
+const MAX_SILENCE = 0.3;
+/** The longest air after a phrase that still sounds like one person telling something. */
+const MAX_HOLD_MS = 1000;
 
 /** How long each scene will last once it is recorded: a narrated one lasts what its phrase takes plus the air it asks for. */
 function expectedScenes(plan: StudioPlan): number[] {
@@ -153,6 +155,9 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   const silence = plan.audio.voice === "none" ? 0 : plan.scenes.reduce((sum, scene) => sum + (scene.narration?.holdMs ?? 0), 0);
   if (silence > total * MAX_SILENCE) {
     warnings.push(`Hay demasiado silencio: la voz calla ${(silence / 1000).toFixed(1)} s de ${(total / 1000).toFixed(1)}. Escribí más guion con algo concreto que contar (otro paso, un ejemplo, un beneficio) en vez de estirar narration.holdMs; si el pedido da el guion textual, no lo cambies y hacé el video más corto.`);
+  }
+  for (const [index, scene] of plan.scenes.entries()) {
+    if (plan.audio.voice !== "none" && plan.scenes[index + 1]?.narration && (scene.narration?.holdMs ?? 0) > MAX_HOLD_MS) warnings.push(`Escena «${scene.id}»: la voz se corta demasiado (narration.holdMs ${scene.narration!.holdMs}): dejalo en ${MAX_HOLD_MS} o menos y, si falta duración, contá algo más.`);
   }
   for (const [index, ms] of expectedScenes(plan).entries()) {
     const scene = plan.scenes[index]!;
@@ -205,7 +210,7 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
       if (last && last.t > scene.durationMs + 1) warnings.push(`Escena «${scene.id}»: la cámara 3D termina después de la escena.`);
     }
     if (scene.narration) {
-      const speech = (scene.narration.text.length / 15) * 1000 + scene.narration.delayMs;
+      const speech = (scene.narration.text.length / SPOKEN_CHARS_PER_SECOND) * 1000 + scene.narration.delayMs;
       if (plan.audio.voice === "none") warnings.push(`Escena «${scene.id}»: tiene narración pero la voz está apagada.`);
       else if (speech > scene.durationMs * 1.25) warnings.push(`Escena «${scene.id}»: la narración probablemente dura más que la escena y se va a extender.`);
     }
@@ -215,7 +220,7 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   if (plan.captions.enabled && plan.audio.voice !== "none" && plan.captions.position === "bottom") {
     for (const scene of plan.scenes) {
       if (!scene.narration || scene.captions === false) continue;
-      const speech = scene.narration.delayMs + (scene.narration.text.length / 15) * 1000;
+      const speech = scene.narration.delayMs + (scene.narration.text.length / SPOKEN_CHARS_PER_SECOND) * 1000;
       for (const id of bandConflicts(scene, size.width, size.height, { fromMs: scene.narration.delayMs, toMs: Math.min(scene.durationMs, speech) })) {
         band.push(`Escena «${scene.id}»: «${id}» tapa la franja de los subtítulos (${plan.format === "vertical" ? "y 0.72 a 0.83" : "y 0.82 a 0.92"} del cuadro)${reaches(scene, id, size)}: subila, achicala o sacala de ahí mientras se habla.`);
       }

@@ -7,7 +7,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
 import { reviewMoments } from "./review-frames.js";
-import { bestOfEach, scenesToFix, StudioPipeline } from "./studio-pipeline.js";
+import { bestOfEach, scenesToFix, silentGaps, StudioPipeline } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -114,6 +114,15 @@ describe("a correction", () => {
     expect(joined.frames).toEqual([frame("uno", 1), frame("dos", 2)]);
     expect(joined.plan.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["uno viejo", "dos nuevo", "tres viejo"]);
     expect(joined.verdict.issues.map((item) => item.problem)).toEqual(["uno leve", "tres leve", "dos leve"]);
+  });
+});
+
+describe("silentGaps", () => {
+  it("names the scenes that leave the voice silent before the next phrase, but not the closing", () => {
+    const scenes = StudioPlan.parse({ ...plan, scenes: ["uno", "dos", "tres"].map((id) => ({ id, name: id, durationMs: 3000 })) }).scenes;
+    const until = (toMs: number) => [{ text: "x", fromMs: 100, toMs }];
+    expect(silentGaps(scenes, [until(800), until(2600), until(500)])).toEqual([{ id: "uno", ms: 2300 }]);
+    expect(silentGaps(scenes, [until(800), [], until(500)])).toEqual([]);
   });
 });
 

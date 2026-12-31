@@ -2,6 +2,7 @@
 export const QUALITY_STANDARD = `## Estándar de calidad del estudio (vale para todos los videos)
 VOZ Y GUION
 - Suena a una persona de Buenos Aires contándole algo a alguien, no a un aviso leído. Se puede decir de un tirón sin trabarse.
+- La voz corre seguida: entre una frase y la siguiente calla menos de un segundo. Un hueco más largo suena a voz entrecortada, y se arregla contando algo más o acortando la escena.
 - Hay contraste de largo entre oraciones y como mucho dos preguntas; cada pregunta se responde enseguida.
 - Cada frase aporta algo nuevo y concreto. Si sirve para cualquier empresa, está mal.
 - La primera frase frena el scroll sola, sin contexto. La última cierra la idea con una sola acción, la que pidieron.

@@ -44,7 +44,7 @@ export const CRAFT = `## Reglas de contenido
 ## Sonido y voz
 - "audio.voice": natural (voz humana), jarvis (voz de Jarvis) o none. Con narración y sin pedido contrario: natural. "audio.sfx" true: efectos con "cues" por escena (whoosh, hit, pop, riser, click, shimmer, boom, tick, swell, chime, snap) alineados a los golpes visuales: un golpe en cada entrada fuerte, un whoosh en cada barrido, un riser antes de un cambio grande. Un cue puede llevar "atWord" (una palabra de la narración de esa escena): suena justo cuando se dice.
 - "audio.music": es música REAL de YouTube, no un sintetizador. kind (pulse, ambient, tension, bright, minimal) dice el ánimo; "query" son las palabras para encontrar la pista: género, ánimo, instrumentos y «instrumental» (por ejemplo "upbeat modern pop instrumental funky bass", "warm lofi chill hop beat", "cinematic inspiring corporate piano build"); sin voz cantada. "bpm" es el tempo que querés (90 a 128 en redes; el servidor ajusta la pista hasta un 6%). "free" true (lo normal): solo música libre de derechos, necesaria si el video se monetiza o lo publica un negocio. "free" false solo si el dueño nombró una canción o un artista y dijo que no importa el copyright: en ese caso "query" es «tema artista». Sin pedido, música en todo reel, anuncio y video de redes, a nivel bajo (level 0.3 a 0.5) y con un ánimo que acompañe lo que se dice; el servidor mueve los cortes de escena y los efectos para que caigan en los golpes de la pista, así que no pongas música en explicativos de voz sola salvo que se pida.
-- "narration": {text, delayMs}. Calculá unos 14 caracteres por segundo y que entre en la duración de la escena, dejando respiro al final. Si el video lleva subtítulos, "captions": {enabled: true, style: bold|clean|karaoke, position}. Los subtítulos salen de la narración.
+- "narration": {text, delayMs}. Calculá unos 17 caracteres por segundo y que entre en la duración de la escena, dejando respiro al final. Si el video lleva subtítulos, "captions": {enabled: true, style: bold|clean|karaoke, position}. Los subtítulos salen de la narración.
 
 ## Dirección de reels y videos de redes (se mira en un celular, con el sonido puesto)
 - Gancho en los primeros 1.2 s: una imagen o una frase que frene el scroll, sin logo ni presentación. Nada de arrancar en negro ni con la marca.
@@ -88,7 +88,7 @@ Para mostrar un producto digital NO inventes pantallas: grabalo funcionando.
 ## Dirección de la voz
 - "audio.profile" elige cómo se cuenta todo el video y también cómo se escribe el guion. Si las opciones explícitas traen uno, usá ese. Sin otro motivo, conversacional.
 ${profilesForPlanner()}
-- "narration.holdMs" es el aire después de una frase (0 a 4000 ms): la voz calla y la imagen y la música siguen. Usalo donde hay algo para ver o leer (una pantalla, una lista, un resultado) y para llegar a la duración pedida sin inventar frases. Sin él, la escena siguiente arranca apenas termina la frase. Repartilo: ninguna pausa larga sin que algo pase en pantalla, y entre todas menos del 40 % del video: si falta duración, falta guion.
+- "narration.holdMs" es el aire después de una frase (0 a 1000 ms): la voz calla y la imagen y la música siguen. Usalo donde hay algo para ver o leer (una pantalla, una lista, un resultado), nunca para estirar el video: más de un segundo callada suena a voz entrecortada. Sin él, la escena siguiente arranca apenas termina la frase. Repartilo: ninguna pausa larga sin que algo pase en pantalla, y entre todas menos del 30 % del video: si falta duración, falta guion. Si el guion viene dado y es corto para la duración pedida, manda el guion y el video dura menos.
 - "narration.tone" marca un tramo que cambia de intención (cercano, curioso, entusiasta, confiado, serio, calido, sorprendido, complice): úsalo en dos o tres escenas como mucho, y solo si cambia de verdad. No lo pongas si no hace falta.
 - En la narración van solo las palabras que se dicen y que después se leen en los subtítulos: nada de indicaciones entre corchetes o paréntesis, fonética ni mayúsculas para enfatizar. La pronunciación la corrige el servidor con su diccionario. No uses "take".
 
@@ -113,7 +113,7 @@ function problemsOf(error: unknown): string[] {
 
 /** What a new try can mend although it would render: covered captions, unreadable texts and a length nobody asked for. */
 export function retryable(issues: PlanIssues): string[] {
-  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|demasiado silencio|poco contraste|pasa muy rápido|se pisan|recorta los costados|queda tapado|se sale de la caja/.test(warning))];
+  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|demasiado silencio|la voz se corta demasiado|poco contraste|pasa muy rápido|se pisan|recorta los costados|queda tapado|se sale de la caja/.test(warning))];
 }
 
 export class PlanFailure extends Error {

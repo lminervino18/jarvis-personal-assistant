@@ -120,15 +120,15 @@ export class Narrator {
     const wholeWords = shownWords(whole.words, parts);
     const counts = parts.map((part) => part.shown.length);
     const samples = toSamples(readWavBytes(whole.path));
-    const bounds = sliceBounds(wholeWords, counts, samples.length / SAMPLE_RATE * 1000);
+    const bounds = sliceBounds(wholeWords, counts, (samples.length / SAMPLE_RATE) * 1000, quietSpans(samples, SAMPLE_RATE));
     return parts.map((part, index) => {
-      const { fromMs, toMs, words } = bounds[index]!;
-      const key = createHash("sha256").update(`${basename(whole.file)}:${index}:${fromMs}:${toMs}`).digest("hex").slice(0, 32);
+      const { fromMs, toMs } = bounds[index]!;
+      const key = createHash("sha256").update(`${basename(whole.file)}:${index}:${fromMs}:${toMs}:soft`).digest("hex").slice(0, 32);
       const file = `${key}.wav`;
       const path = join(this.cacheDir, file);
-      const piece = samples.slice(Math.round((fromMs / 1000) * SAMPLE_RATE), Math.round((toMs / 1000) * SAMPLE_RATE));
+      const piece = softened(samples.slice(Math.round((fromMs / 1000) * SAMPLE_RATE), Math.round((toMs / 1000) * SAMPLE_RATE)));
       writeFileSync(path, encodeWav(toBytes(piece), SAMPLE_RATE), { mode: 0o600 });
-      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: words.map((word) => ({ ...word, startMs: word.startMs - fromMs, endMs: word.endMs - fromMs })), characters: part.said.length, cached: whole.cached, takeStartMs: fromMs };
+      return { file, path, durationMs: Math.round((piece.length / SAMPLE_RATE) * 1000), words: ownWords(bounds[index]!), characters: part.said.length, cached: whole.cached, takeStartMs: fromMs };
     });
   }
 
@@ -186,20 +186,94 @@ interface Slice {
   words: TimedWord[];
 }
 
-/** Where each stretch of a take starts and ends: around its own words, never past the middle of the silence next to another. */
-export function sliceBounds(words: readonly TimedWord[], counts: readonly number[], totalMs: number): Slice[] {
-  const result: Slice[] = [];
-  let at = 0;
-  for (const count of counts) {
-    const own = words.slice(at, at + count);
-    const before = words[at - 1];
-    const after = words[at + count];
-    at += count;
-    const first = own[0]!;
-    const last = own[own.length - 1]!;
-    const fromMs = Math.max(0, before ? Math.max((before.endMs + first.startMs) / 2, first.startMs - LEAD_MS) : first.startMs - LEAD_MS);
-    const toMs = Math.min(totalMs, after ? Math.min((last.endMs + after.startMs) / 2, last.endMs + TAIL_MS) : last.endMs + TAIL_MS);
-    result.push({ fromMs: Math.round(fromMs), toMs: Math.round(toMs), words: own });
+/** A stretch of a take where nobody speaks. */
+export interface Quiet {
+  fromMs: number;
+  toMs: number;
+}
+
+const QUIET_FRAME_MS = 10;
+const QUIET_BELOW_DB = 30;
+const MIN_QUIET_MS = 60;
+
+/** The silences that are really in the sound, against how loud this voice speaks. */
+export function quietSpans(samples: Int16Array, sampleRate: number): Quiet[] {
+  const size = Math.round((sampleRate * QUIET_FRAME_MS) / 1000);
+  const levels = Array.from({ length: Math.floor(samples.length / size) }, (_, frame) => {
+    let sum = 0;
+    for (let i = frame * size; i < (frame + 1) * size; i += 1) sum += samples[i]! ** 2;
+    return Math.sqrt(sum / size);
+  });
+  const loud = levels.toSorted((a, b) => a - b)[Math.floor(levels.length * 0.9)] ?? 0;
+  const limit = loud * 10 ** (-QUIET_BELOW_DB / 20);
+  const spans: Quiet[] = [];
+  let from: number | undefined;
+  for (let frame = 0; frame <= levels.length; frame += 1) {
+    if (frame < levels.length && levels[frame]! < limit) from ??= frame;
+    else if (from !== undefined) {
+      if ((frame - from) * QUIET_FRAME_MS >= MIN_QUIET_MS) spans.push({ fromMs: from * QUIET_FRAME_MS, toMs: frame * QUIET_FRAME_MS });
+      from = undefined;
+    }
   }
-  return result;
+  return spans;
+}
+
+const MAX_DRIFT_MS = 300;
+
+/** The silence that separates two words: the one at, or closest to, where their reported times say it is. */
+function silenceAt(quiet: readonly Quiet[], atMs: number): Quiet | undefined {
+  const away = (span: Quiet) => Math.max(span.fromMs - atMs, atMs - span.toMs, 0);
+  return quiet.filter((span) => away(span) <= MAX_DRIFT_MS).toSorted((a, b) => away(a) - away(b))[0];
+}
+
+/**
+ * Where each stretch of a take starts and ends: in the real silence between its words and the next ones, because the reported times
+ * drift enough to cut a syllable. Without a silence there, around its own words and never past the middle between two stretches.
+ */
+export function sliceBounds(words: readonly TimedWord[], counts: readonly number[], totalMs: number, quiet: readonly Quiet[] = []): Slice[] {
+  const cuts: { endMs: number; startMs: number }[] = [];
+  let at = 0;
+  for (const count of counts.slice(0, -1)) {
+    at += count;
+    const last = words[at - 1]!;
+    const next = words[at]!;
+    const between = (last.endMs + next.startMs) / 2;
+    const silence = silenceAt(quiet, between);
+    const middle = silence ? (silence.fromMs + silence.toMs) / 2 : between;
+    cuts.push({ endMs: Math.min(middle, (silence?.fromMs ?? last.endMs) + TAIL_MS), startMs: Math.max(middle, (silence?.toMs ?? next.startMs) - LEAD_MS) });
+  }
+  const opening = quiet[0]?.fromMs === 0 ? quiet[0].toMs : quiet.length > 0 ? 0 : Infinity;
+  const ending = quiet.at(-1);
+  const heardUntil = ending && ending.toMs >= totalMs - QUIET_FRAME_MS * 2 ? ending.fromMs : quiet.length > 0 ? totalMs : 0;
+  const starts = [Math.max(0, Math.min(words[0]!.startMs, opening) - LEAD_MS), ...cuts.map((cut) => cut.startMs)];
+  const ends = [...cuts.map((cut) => cut.endMs), Math.min(totalMs, Math.max(words.at(-1)!.endMs, heardUntil) + TAIL_MS)];
+  at = 0;
+  return counts.map((count, index) => {
+    const own = words.slice(at, at + count);
+    at += count;
+    return { fromMs: Math.round(starts[index]!), toMs: Math.round(ends[index]!), words: own };
+  });
+}
+
+const MIN_WORD_MS = 20;
+
+/** The words of a stretch in its own time, inside it even when their reported times fall a little out. */
+function ownWords({ fromMs, toMs, words }: Slice): TimedWord[] {
+  const length = toMs - fromMs;
+  return words.map((word) => {
+    const startMs = Math.min(Math.max(0, word.startMs - fromMs), length - MIN_WORD_MS);
+    return { ...word, startMs, endMs: Math.min(length, Math.max(startMs + MIN_WORD_MS, word.endMs - fromMs)) };
+  });
+}
+
+const FADE_MS = 5;
+
+/** Softens both ends of a cut so it never clicks. */
+function softened(piece: Int16Array): Int16Array {
+  const length = Math.min(Math.round((SAMPLE_RATE * FADE_MS) / 1000), piece.length >> 1);
+  for (let i = 0; i < length; i += 1) {
+    piece[i] = Math.round((piece[i]! * i) / length);
+    piece[piece.length - 1 - i] = Math.round((piece[piece.length - 1 - i]! * i) / length);
+  }
+  return piece;
 }

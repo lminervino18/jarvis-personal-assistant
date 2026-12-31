@@ -138,7 +138,17 @@ export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: nu
   return timing;
 }
 
-const MAX_AIR_MS = 900;
+/** The narrated scenes that leave the voice silent too long before the next phrase, with how long. */
+export function silentGaps(scenes: readonly Scene[], words: readonly (readonly SceneWord[])[]): { id: string; ms: number }[] {
+  return scenes.flatMap((scene, index) => {
+    const said = words[index]?.at(-1);
+    const next = words[index + 1]?.[0];
+    const ms = said && next ? scene.durationMs - said.toMs + next.fromMs : 0;
+    return ms > MAX_GAP_MS ? [{ id: scene.id, ms }] : [];
+  });
+}
+
+const MAX_AIR_MS = 600;
 const ENDS_SENTENCE = /[.!?…]["»)]?$/;
 
 /** Spreads the time a narrated video is short of what was asked as air after its sentences, where it sounds natural and lets the picture be read. */
@@ -177,11 +187,14 @@ interface SavedVoice {
 const REVIEW_CHECK = "dirección de arte";
 const SPEECH_CHECK = "la voz dice el guion";
 const FROZEN_CHECK = "sin tramos congelados";
+const FLOW_CHECK = "la voz corre seguida";
+const MAX_GAP_MS = 1500;
 const MAX_FROZEN_SECONDS = 4;
 const FAILURE_FIXES: Record<string, string> = {
   [SPEECH_CHECK]: "reescribí esas palabras de otra forma, fácil de decir en voz alta",
   [FROZEN_CHECK]: "acortá durationMs hasta que quede quieta menos de 3 s, o dale vida con un movimiento lento de cámara o un elemento que entre después",
-  "duración pedida": "si quedó corto, subí durationMs en las escenas donde hay algo para ver o leer (sin agregar palabras que no pidieron); si quedó largo, bajá durationMs donde sobre aire o acortá frases",
+  [FLOW_CHECK]: "bajá durationMs y narration.holdMs de esas escenas hasta que la voz calle menos de un segundo antes de la frase siguiente; no estires otras para compensar",
+  "duración pedida": "si quedó largo, bajá durationMs donde sobre aire o acortá frases; si quedó corto, sumá una frase con algo concreto, salvo que el guion venga dado; nunca lo estires con silencio",
 };
 
 interface Reviewed {
@@ -1051,7 +1064,7 @@ export class StudioPipeline {
     if (request.durationSeconds) {
       const seconds = totalMs(plan) / 1000;
       const off = Math.abs(seconds - request.durationSeconds) / request.durationSeconds;
-      checks.push({ name: "duración pedida", ok: off <= 0.2, grave: off > 0.3, detail: `dura ${seconds.toFixed(1)} s y se pidieron ${request.durationSeconds} s` });
+      checks.push({ name: "duración pedida", ok: off <= 0.2, grave: off > 0.3 && (seconds > request.durationSeconds || plan.audio.voice === "none"), detail: `dura ${seconds.toFixed(1)} s y se pidieron ${request.durationSeconds} s` });
     }
     if (plan.captions.enabled) {
       const covered = coveringCaptions(plan, audio);
@@ -1060,6 +1073,8 @@ export class StudioPipeline {
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {
       const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));
+      const gaps = silentGaps(plan.scenes, audio.map((item) => item.words));
+      checks.push({ name: FLOW_CHECK, grave: true, ok: gaps.length === 0, ...(gaps.length ? { scenes: gaps.map((gap) => gap.id) } : {}), detail: gaps.length ? `la voz se corta entre frases: ${gaps.map((gap) => `«${gap.id}» deja ${(gap.ms / 1000).toFixed(1)} s callados`).join(", ")}` : "sin huecos largos entre frases" });
       checks.push({ name: "voz y subtítulos sincronizados", grave: true, ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (medidos por la voz)` });
     }
     return checks;
