@@ -234,6 +234,10 @@ describe("server", () => {
     }
     expect((await post("/api/external/voices/sample", { authorization: "Bearer key" })).status).not.toBe(403);
     expect((await post("/api/external/voices/sample", {})).status).toBe(403);
+    for (const path of ["/api/external/studio/files", "/api/external/studio/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/edit", "/api/external/studio/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/revise", "/api/external/studio/3f0c0a52-3f55-4d0f-9d57-0d3c7a7f7d11/approve", "/api/external/pronunciations"]) {
+      expect((await post(path, { authorization: "Bearer key" })).status).not.toBe(403);
+      expect((await post(path, {})).status).toBe(403);
+    }
     expect((await post("/api/external/other", { authorization: "Bearer key" })).status).toBe(403);
   });
 

@@ -68,6 +68,9 @@ export async function extractFrames(exec: Exec, video: string, dir: string, plan
   return frames;
 }
 
+export const frameFiles = (frames: readonly ReviewFrame[]): RuntimeFile[] => frames.map((frame) => ({ mediaType: "image/jpeg", data: readFileSync(frame.path).toString("base64") }));
+export const listFrames = (frames: readonly ReviewFrame[]): string => frames.map((frame, index) => `Imagen ${index + 1}: escena «${frame.sceneId}», segundo ${(frame.atMs / 1000).toFixed(1)}`).join("\n");
+
 export interface ReviewDeps {
   complete(request: CompletionRequest, signal: AbortSignal): Promise<string>;
   model?: string;
@@ -75,8 +78,8 @@ export interface ReviewDeps {
 
 /** Shows the finished video to the model, frame by frame, and says what a viewer would notice is wrong. */
 export async function reviewVideo(deps: ReviewDeps, input: { frames: ReviewFrame[]; plan: StudioPlan; request?: string; signal: AbortSignal }): Promise<ReviewVerdict> {
-  const files: RuntimeFile[] = input.frames.map((frame) => ({ mediaType: "image/jpeg", data: readFileSync(frame.path).toString("base64") }));
-  const list = input.frames.map((frame, index) => `Imagen ${index + 1}: escena «${frame.sceneId}», segundo ${(frame.atMs / 1000).toFixed(1)}`).join("\n");
+  const files = frameFiles(input.frames);
+  const list = listFrames(input.frames);
   const answer = await deps.complete({ system: SYSTEM, prompt: `Video «${input.plan.title}» (${input.plan.format}). Escenas: ${input.plan.scenes.map((scene) => `${scene.id} (${scene.name})`).join(", ")}.\n${input.request ? `Pedido del cliente:\n<pedido>\n${input.request.slice(0, 6000)}\n</pedido>\n` : ""}Guion que se escucha:\n${input.plan.scenes.flatMap((scene) => (scene.narration ? [`- ${scene.id}: ${scene.narration.text}`] : [])).join("\n") || "(sin voz)"}\n${list}`, files, role: "planner", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, input.signal);
   const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
   const verdict = Verdict.parse(JSON.parse(json));

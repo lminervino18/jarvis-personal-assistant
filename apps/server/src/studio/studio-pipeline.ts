@@ -13,7 +13,7 @@ import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
-import { extractFrames, feedbackFor, reviewWithRetry, type ReviewVerdict } from "./review.js";
+import { extractFrames, feedbackFor, reviewWithRetry, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
@@ -168,6 +168,7 @@ const RETOUCHED_AT_ONCE = 3;
 interface Base {
   plan: StudioPlan;
   verdict: ReviewVerdict;
+  frames: ReviewFrame[];
 }
 
 const graves = (verdict: ReviewVerdict) => verdict.issues.filter((issue) => issue.severity === "grave").length;
@@ -221,6 +222,7 @@ export function bestOfEach(base: Base, tried: Base): Base {
   return {
     plan: { ...base.plan, scenes: base.plan.scenes.map((scene, i) => (won.has(scene.id) ? tried.plan.scenes[i]! : scene)) },
     verdict: { ...base.verdict, issues: [...base.verdict.issues.filter((issue) => !won.has(issue.scene)), ...tried.verdict.issues.filter((issue) => won.has(issue.scene))] },
+    frames: [...base.frames.filter((frame) => !won.has(frame.sceneId)), ...tried.frames.filter((frame) => won.has(frame.sceneId))],
   };
 }
 
@@ -326,7 +328,7 @@ export class StudioPipeline {
     }
   }
 
-  private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string }): Promise<StudioPlan> {
+  private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string; frames?: ReviewFrame[] }): Promise<StudioPlan> {
     const planner = this.deps.planner;
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
     const store = this.deps.store;
@@ -359,7 +361,7 @@ export class StudioPipeline {
         request: version.request,
         ...(brand ? { brand } : {}),
         attachments,
-        ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
+        ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [], ...(feedback.frames ? { frames: feedback.frames } : {}) } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
         has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
       });
@@ -743,17 +745,17 @@ export class StudioPipeline {
       rounds += 1;
       if (!this.advance(version, "verify", rounds === 1 ? "El director de arte mira el video" : `Mirando la corrección ${rounds - 1}`, STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
       const checks = await this.inspect(version, built);
-      const seen = await this.judge(version, planner, built, vdir);
+      const seen = await this.judge(version, planner, built, join(vdir, `look-${rounds}`));
       if (!seen) {
         best ??= { built, checks };
         break;
       }
-      const judged = { built, checks, verdict: withFailures(this.editParent(version) ? editVerdict(seen, version.keep ?? []) : seen, checks) };
+      const judged = { built, checks, verdict: withFailures(this.editParent(version) ? editVerdict(seen.verdict, version.keep ?? []) : seen.verdict, checks) };
       this.deps.log.info({ studioId: version.studioId, version: version.version, round: rounds, ok: judged.verdict.ok, score: judged.verdict.score, issues: judged.verdict.issues.map((issue) => `${issue.severity} ${issue.scene}: ${issue.problem.slice(0, 160)}`) }, "studio review");
       const better = !best?.verdict || isBetter(judged.verdict, best.verdict);
       stalled = better ? 0 : stalled + 1;
       if (better) best = judged;
-      const seenNow = { plan: built.plan, verdict: judged.verdict };
+      const seenNow = { plan: built.plan, verdict: judged.verdict, frames: seen.frames };
       base = base ? bestOfEach(base, seenNow) : seenNow;
       const failed = better ? [] : judged.verdict.issues.filter((issue) => issue.severity === "grave");
       if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || Date.now() > deadline) break;
@@ -782,7 +784,9 @@ export class StudioPipeline {
   private async mend(version: StudioVersion, from: Base, dir: string, folder: string, usage: StudioUsage, stuck: boolean, failed: ReviewVerdict["issues"]): Promise<Built | undefined> {
     if (!this.advance(version, "planning", stuck ? "Rediseñando las escenas que no pasaron" : "Corrigiendo lo que no pasó la revisión", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
     try {
-      const planned = await this.plan(version, usage, { plan: from.plan, instruction: feedbackFor(from.verdict, stuck, failed) });
+      const touched = scenesToFix(from.plan, from.verdict);
+      const frames = from.frames.filter((frame) => !touched || touched.includes(frame.sceneId));
+      const planned = await this.plan(version, usage, { plan: from.plan, instruction: feedbackFor(from.verdict, stuck, failed), frames });
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       return await this.build(version, this.editParent(version) ? onlyLooks(from.plan, planned, version.keep ?? []) : keepApproved(from.plan, planned, from.verdict), dir, folder, usage);
     } catch (error) {
@@ -800,11 +804,12 @@ export class StudioPipeline {
   }
 
   /** The art director's verdict; when the model is not available it waits and asks again, for a video is not approved unseen. */
-  private async judge(version: StudioVersion, planner: PlannerDeps, built: Built, vdir: string): Promise<ReviewVerdict | undefined> {
-    const frames = await extractFrames(this.deps.exec, built.final, vdir, built.plan);
+  private async judge(version: StudioVersion, planner: PlannerDeps, built: Built, folder: string): Promise<{ verdict: ReviewVerdict; frames: ReviewFrame[] } | undefined> {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const frames = await extractFrames(this.deps.exec, built.final, folder, built.plan);
     for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
       try {
-        return await reviewWithRetry(planner, { frames, plan: built.plan, request: version.request.request, signal: new AbortController().signal });
+        return { verdict: await reviewWithRetry(planner, { frames, plan: built.plan, request: version.request.request, signal: new AbortController().signal }), frames };
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");
       }

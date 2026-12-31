@@ -51,12 +51,13 @@ export interface RouteHelpers {
 }
 
 const EXTENSION_BEARER_ROUTES = /^\/api\/extension\/(agent|transcribe|speak|meetings|meetings\/[^/?]+\/(segments|video|complete))(\?|$)/;
-const EXTERNAL_BEARER_ROUTES = /^\/api\/external\/(studio|voices\/sample|products|products\/files|products\/[^/?]+\/(feedback|approve|republish|restore|retire|suspend|resume|usage|export|domain|invite))(\?|$)/;
+const EXTERNAL_BEARER_ROUTES = /^\/api\/external\/(studio|studio\/files|studio\/[^/?]+\/(approve|edit|revise)|pronunciations|voices\/sample|products|products\/files|products\/[^/?]+\/(feedback|approve|republish|restore|retire|suspend|resume|usage|export|domain|invite))(\?|$)/;
 
 /** Calls that carry their own key and come from outside a browser page of JARVIS, so they have no origin to check. */
 function isKeyedCall(request: FastifyRequest): boolean {
   const keyed = EXTENSION_BEARER_ROUTES.test(request.url) || EXTERNAL_BEARER_ROUTES.test(request.url);
-  return request.method !== "DELETE" && keyed && /^Bearer\s+\S+$/i.test(request.headers.authorization ?? "");
+  const deletable = request.url.startsWith("/api/external/pronunciations");
+  return (request.method !== "DELETE" || deletable) && keyed && /^Bearer\s+\S+$/i.test(request.headers.authorization ?? "");
 }
 
 const LoginBody = z.object({ password: z.string().min(1).max(200) });

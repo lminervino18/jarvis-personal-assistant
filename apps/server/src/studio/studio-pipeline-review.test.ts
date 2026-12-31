@@ -18,6 +18,8 @@ afterEach(() => {
 const plan = StudioPlan.parse({ title: "Reel", format: "vertical", style: PROVISIONAL_STYLE, audio: { voice: "none" }, scenes: [{ id: "uno", name: "Uno", durationMs: 2000, layers: [{ id: "t", type: "text", text: "Hola", size: 10 }] }] });
 type Loop = { reviewLoop(...args: unknown[]): Promise<{ built: { tag: number }; checks: { name: string; ok: boolean }[]; score?: number }> };
 
+const frame = (sceneId: string, atMs = 0) => ({ sceneId, atMs, path: `${sceneId}.jpg` });
+
 function setup(scores: (number | undefined)[], failures: number[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-review-"));
   dirs.push(dir);
@@ -29,16 +31,17 @@ function setup(scores: (number | undefined)[], failures: number[] = []) {
   const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "a")), voices: {} as never, planner: { complete: async () => "" }, exec: (async () => ({ stdout: "", stderr: "" })) as never, bundleDir: dir, studioDir: dir, wait, log: { info: () => undefined, warn: () => undefined } });
   const inner = pipeline as unknown as Record<string, unknown>;
   const instructions: string[] = [];
+  const looked: number[][] = [];
   const build = (tag: number) => ({ tag, plan, notes: [], states: [], final: join(dir, "final.mp4") });
   let made = 0;
   inner.inspect = async (_version: unknown, built: { tag: number }) => [{ name: "resolución", grave: true, ok: !failures.includes(built.tag), detail: "x" }];
   inner.judge = async (_version: unknown, _planner: unknown, built: { tag: number }) => {
     const score = scores[built.tag];
-    return score === undefined ? undefined : { ok: score >= 75, score, issues: score >= 75 ? [] : [{ scene: "uno", problem: "vacía", fix: "agrandar", severity: "leve" }] };
+    return score === undefined ? undefined : { frames: [frame("uno", built.tag)], verdict: { ok: score >= 75, score, issues: score >= 75 ? [] : [{ scene: "uno", problem: "vacía", fix: "agrandar", severity: "leve" }] } };
   };
-  inner.plan = async (_version: unknown, _usage: unknown, feedback: { instruction: string }) => (instructions.push(feedback.instruction), plan);
+  inner.plan = async (_version: unknown, _usage: unknown, feedback: { instruction: string; frames: { atMs: number }[] }) => (instructions.push(feedback.instruction), looked.push(feedback.frames.map((item) => item.atMs)), plan);
   inner.build = async () => build((made += 1));
-  return { run: () => (pipeline as unknown as Loop).reviewLoop(version, build(0), dir, dir, { engine: "x", costUsd: 0 }), instructions };
+  return { run: () => (pipeline as unknown as Loop).reviewLoop(version, build(0), dir, dir, { engine: "x", costUsd: 0 }), instructions, looked };
 }
 
 describe("the correction loop", () => {
@@ -58,6 +61,12 @@ describe("the correction loop", () => {
     const { run, instructions } = setup([60, 55, 90], [1]);
     await run();
     expect(instructions.map((text) => text.includes("no repitas esto"))).toEqual([false, true]);
+  });
+
+  it("shows the one who corrects how the scene looks today", async () => {
+    const { run, looked } = setup([50, 82]);
+    await run();
+    expect(looked).toEqual([[0]]);
   });
 
   it("mends a measured failure even when the pictures are fine", async () => {
@@ -99,9 +108,10 @@ describe("a correction", () => {
   it("keeps the best look of each scene, so a worse try still adds what it did well", () => {
     const issue = (scene: string, severity: "grave" | "leve") => ({ scene, severity, problem: `${scene} ${severity}`, fix: "f" });
     const joined = bestOfEach(
-      { plan: scenes("viejo"), verdict: { ok: false, score: 74, issues: [issue("uno", "leve"), issue("dos", "grave"), issue("tres", "leve")] } },
-      { plan: scenes("nuevo"), verdict: { ok: false, score: 60, issues: [issue("uno", "grave"), issue("dos", "leve"), issue("tres", "leve")] } },
+      { plan: scenes("viejo"), verdict: { ok: false, score: 74, issues: [issue("uno", "leve"), issue("dos", "grave"), issue("tres", "leve")] }, frames: [frame("uno", 1), frame("dos", 1)] },
+      { plan: scenes("nuevo"), verdict: { ok: false, score: 60, issues: [issue("uno", "grave"), issue("dos", "leve"), issue("tres", "leve")] }, frames: [frame("uno", 2), frame("dos", 2)] },
     );
+    expect(joined.frames).toEqual([frame("uno", 1), frame("dos", 2)]);
     expect(joined.plan.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["uno viejo", "dos nuevo", "tres viejo"]);
     expect(joined.verdict.issues.map((item) => item.problem)).toEqual(["uno leve", "tres leve", "dos leve"]);
   });
