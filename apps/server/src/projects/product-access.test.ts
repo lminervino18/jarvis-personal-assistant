@@ -56,9 +56,11 @@ describe("asking a product for an access link", () => {
     };
     const { access, calls } = setup(() => Response.json(body));
     const state = await access.state("tienda-sur", "https://tienda.example.test/productos");
-    expect(state).toEqual({ engine: "0.4.0", shop: null, alerts: Array(20).fill("stuck_messages"), ordersToReview: 0, ordersToPrepare: 2, stuckMessages: 1, backgroundPassAt: "2026-12-30T05:07:00.000Z" });
+    expect(state).toEqual({ engine: "0.4.0", shop: null, alerts: Array(20).fill("stuck_messages"), ordersToReview: 0, ordersToPrepare: 2, stuckMessages: 1, backgroundPassAt: "2026-12-30T05:07:00.000Z", extensions: [] });
     expect(calls[0]?.url).toBe("https://tienda.example.test/api/ovante/estado");
     expect(calls[0]?.init?.headers).toMatchObject({ "x-ovante-key": "synthetic-access-key" });
+    const custom = setup(() => Response.json({ ...body, extensions: [{ name: "b2b", version: "0.1.0", installed: "0.1.0", missing: [] }] }));
+    expect(await custom.access.state("tienda-sur", "https://tienda.example.test")).toMatchObject({ extensions: [{ name: "b2b", version: "0.1.0" }] });
     const long = setup(() => Response.json({ ...body, backgroundPass: null, alerts: ["x".repeat(90)] }));
     expect(await long.access.state("tienda-sur", "https://tienda.example.test")).toMatchObject({ alerts: ["x".repeat(60)], backgroundPassAt: null });
   });

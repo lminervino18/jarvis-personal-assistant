@@ -6,6 +6,7 @@ const EXPORT_TIMEOUT_MS = 90_000;
 const MAX_EXPORT_BYTES = 40 * 1024 * 1024;
 const MAX_ALERTS = 20;
 const MAX_ALERT_CHARS = 60;
+const MAX_EXTENSIONS = 20;
 const Answer = z.object({ url: z.string().url() });
 const count = z.number().int().nonnegative();
 const version = z.string().min(1).max(40);
@@ -17,6 +18,7 @@ const State = z.object({
   ordersToPrepare: count,
   stuckMessages: count,
   backgroundPass: z.object({ at: z.iso.datetime() }).nullable(),
+  extensions: z.array(z.object({ name: z.string().min(1).max(40), version: version.nullable() })).default([]),
 });
 
 export interface Invitation {
@@ -34,6 +36,8 @@ export interface ShopState {
   ordersToPrepare: number;
   stuckMessages: number;
   backgroundPassAt: string | null;
+  /** What the shop adds to its engine, each with its version. */
+  extensions: { name: string; version: string | null }[];
 }
 
 function isJsonObject(body: Buffer): boolean {
@@ -124,7 +128,7 @@ export class ProductAccess {
     if (!response.ok) throw new AccessError(`La tienda no aceptó el pedido de estado (respondió ${response.status}).`);
     const answer = State.safeParse(await response.json().catch(() => undefined));
     if (!answer.success) throw new AccessError("La tienda respondió algo que no es su estado.");
-    const { backgroundPass, alerts, ...state } = answer.data;
-    return { ...state, alerts: alerts.slice(0, MAX_ALERTS).map((alert) => alert.slice(0, MAX_ALERT_CHARS)), backgroundPassAt: backgroundPass?.at ?? null };
+    const { backgroundPass, alerts, extensions, ...state } = answer.data;
+    return { ...state, alerts: alerts.slice(0, MAX_ALERTS).map((alert) => alert.slice(0, MAX_ALERT_CHARS)), backgroundPassAt: backgroundPass?.at ?? null, extensions: extensions.slice(0, MAX_EXTENSIONS) };
   }
 }
