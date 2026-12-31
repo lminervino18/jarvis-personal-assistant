@@ -5,7 +5,7 @@ import { createAgentPolicyHook, OUTPUT_TOOL } from "./agent-policy.js";
 import type { AgentBackend, AgentErrorCode, AgentRole, AgentRunRequest, AgentRunResult } from "./agent-backend.js";
 import { handoff } from "./agent-provider-router.js";
 import { isClaudeQuotaError } from "./provider-interruption.js";
-import { RESEARCH_DOMAINS, RESEARCH_TIMEOUT_MS, RESEARCH_TURNS, RESEARCHER, RESEARCHER_PROMPT } from "./research.js";
+import { RESEARCH_TIMEOUT_MS, RESEARCH_TURNS, RESEARCHER, RESEARCHER_PROMPT } from "./research.js";
 import { jsonSchemaOf } from "./schemas.js";
 
 export interface ClaudeAgentConfig {
@@ -17,6 +17,8 @@ export interface ClaudeAgentConfig {
   /** Model families agents may use, e.g. ["sonnet", "haiku"]. Anything else stops the task. */
   allowedFamilies: readonly string[];
   allowedDomains: readonly string[];
+  /** Where the browser keeps the owner's saved sessions and login requests; agents read and write it through `jbrowse`. */
+  browserDir?: string;
   /** Without a working sandbox, agents can still run with file tools only. */
   bash: boolean;
   sandboxRequired: boolean;
@@ -205,12 +207,14 @@ export class ClaudeAgentBackend implements AgentBackend {
   private options(account: string, request: AgentRunRequest, controller: AbortController): Options {
     const { config } = this;
     const { role, dirs } = request;
-    const tools = ROLE_TOOLS[role].filter((tool) => config.bash || tool !== "Bash");
+    const webReviewer = request.research === true && role === "reviewer" ? ["WebSearch", "WebFetch"] : [];
+    const tools = [...ROLE_TOOLS[role], ...webReviewer].filter((tool) => config.bash || tool !== "Bash");
+    const browser = config.browserDir && config.bash && role !== "planner" ? [config.browserDir] : [];
     const writable = role === "executor" ? [dirs.cwd] : role === "reviewer" ? [dirs.cwd] : [];
     const readable = [dirs.cwd, ...dirs.readable];
     const research = request.research === true && role === "executor";
     const maxTurns = request.research ? Math.max(config.maxTurns[role], RESEARCH_TURNS[role]) : config.maxTurns[role];
-    const allowedDomains = research ? [...config.allowedDomains, ...RESEARCH_DOMAINS] : [...config.allowedDomains];
+    const allowedDomains = [...config.allowedDomains];
     const hook = createAgentPolicyHook(
       {
         cwd: dirs.cwd,
@@ -227,7 +231,7 @@ export class ClaudeAgentBackend implements AgentBackend {
       abortController: controller,
       cwd: dirs.cwd,
       additionalDirectories: dirs.readable,
-      env: accountEnv(agentEnvironment(config, false), config.accounts?.configDir(account)),
+      env: { ...accountEnv(agentEnvironment(config, false), config.accounts?.configDir(account)), JARVIS_TASK_ID: request.taskId, ...(config.browserDir ? { JARVIS_BROWSER_DIR: config.browserDir } : {}) },
       model: config.models[role],
       effort: config.effort[role],
       maxTurns,
@@ -250,7 +254,7 @@ export class ClaudeAgentBackend implements AgentBackend {
                     [RESEARCHER]: {
                       description: "Investiga una fuente o una zona en la web, paginando y leyendo cada ficha, y guarda sus hallazgos con la URL de cada uno",
                       prompt: RESEARCHER_PROMPT,
-                      tools: ["WebSearch", "WebFetch", "Read", "Write", "Glob", "Grep"],
+                      tools: ["WebSearch", "WebFetch", "Read", "Write", "Glob", "Grep", ...(config.bash ? ["Bash"] : [])],
                       model: config.subagentModel,
                       maxTurns: 60,
                     },
@@ -265,7 +269,7 @@ export class ClaudeAgentBackend implements AgentBackend {
         allowUnsandboxedCommands: false,
         enableWeakerNestedSandbox: config.weakerNestedSandbox,
         network: { allowedDomains },
-        filesystem: { allowWrite: writable, denyRead: [dirs.forbiddenRoot], allowRead: readable },
+        filesystem: { allowWrite: [...writable, ...browser], denyRead: [dirs.forbiddenRoot], allowRead: [...readable, ...browser] },
       },
       hooks: { PreToolUse: [{ hooks: [hook] }] },
       outputFormat: { type: "json_schema", schema: jsonSchemaOf(request.outputSchema) },

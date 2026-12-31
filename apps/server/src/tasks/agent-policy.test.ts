@@ -133,9 +133,11 @@ describe("agent model guard", () => {
     expect(() => loadRunnerConfig({ WORK_DIR: workDir, NODE_ENV: "production" })).toThrow(/AGENT_CLAUDE_CODE_OAUTH_TOKEN/);
   });
 
-  it("lets agent commands reach package registries and GitHub unless the network is set empty", () => {
+  it("lets agent commands reach the whole internet unless the network is set empty", () => {
     const open = loadRunnerConfig({ WORK_DIR: "/tmp/w" });
-    expect(open.agent.allowedDomains).toEqual(expect.arrayContaining(["registry.npmjs.org", "pypi.org", "github.com", "*.githubusercontent.com"]));
+    expect(open.agent.allowedDomains).toEqual(expect.arrayContaining(["*.com", "*.ar", "*.io", "*.zz"]));
+    expect(open.agent.allowedDomains).not.toContain("*");
+    expect(open.agent.browserDir).toBe("/tmp/w/browser");
     expect(loadRunnerConfig({ WORK_DIR: "/tmp/w", AGENT_ALLOWED_DOMAINS: "" }).agent.allowedDomains).toEqual([]);
   });
 });

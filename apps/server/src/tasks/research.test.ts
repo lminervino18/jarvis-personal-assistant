@@ -79,7 +79,7 @@ describe("research prompts", () => {
     const research = created(RESEARCH_SOURCE);
     expect(plannerPrompt(research)).toContain("investigación profunda");
     expect(executorPrompt(research, spec, [])).toContain(`"${RESEARCHER}"`);
-    expect(executorPrompt(research, spec, [])).toContain("r.jina.ai");
+    expect(executorPrompt(research, spec, [])).toContain("jbrowse text");
     expect(reviewerPrompt(research, spec, report, evidence, "")).toContain("fila por fila");
   });
 
@@ -120,13 +120,11 @@ describe("researcher subagents", () => {
     expect(Object.keys(deep.agents ?? {}).sort()).toEqual(["explorer", RESEARCHER]);
     expect(deep.agents?.[RESEARCHER]?.tools).toEqual(expect.arrayContaining(["WebSearch", "WebFetch", "Write"]));
     expect(deep.maxTurns).toBe(300);
-    expect(deep.sandbox.network.allowedDomains).toContain("r.jina.ai");
+    expect(deep.agents?.[RESEARCHER]?.tools).toContain("Bash");
     const plain = options(request(false));
     expect(Object.keys(plain.agents ?? {})).toEqual(["explorer"]);
     expect(plain.maxTurns).toBe(160);
-    expect(plain.sandbox.network.allowedDomains).toEqual(["github.com"]);
     expect(options(request(true, "reviewer")).agents).toBeUndefined();
-    expect(options(request(true, "reviewer")).sandbox.network.allowedDomains).toEqual(["github.com"]);
   });
 
   it("lets the policy delegate to the researcher only when it is declared", () => {

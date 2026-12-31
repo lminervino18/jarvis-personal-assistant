@@ -30,7 +30,8 @@ export class TaskNotifier {
       const task = this.tasks.get(event.taskId);
       if (task && task.source !== OVANTE_SOURCE) {
         const chat: ChatPayload = { text: event.message, cards: [taskCard(task, this.tasks.publication(task.id))] };
-        const push: PushNotification = { title: NOTIFICATION_TITLE, body: event.message, tag: `task:${task.id}`, url: "/", category: event.kind === "approval" ? "approvals" : "agents" };
+        const login = event.kind === "login" ? /\((\/login-remoto\/[a-f0-9]{24})\)/.exec(event.message)?.[1] : undefined;
+        const push: PushNotification = { title: NOTIFICATION_TITLE, body: login ? event.message.replace(/: \[[^\]]*\]\(.*$/, "") : event.message, tag: `task:${task.id}`, url: login ?? "/", category: event.kind === "approval" ? "approvals" : "agents" };
         this.outbox.enqueue({ kind: "chat_message", dedupeKey: `task-event:${event.id}:chat`, payload: chat }, now);
         this.outbox.enqueue({ kind: "push", dedupeKey: `task-event:${event.id}:push`, payload: push }, now);
       }

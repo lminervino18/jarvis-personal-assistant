@@ -10,6 +10,7 @@ import { browserLocation } from "./conversation/browser-location.js";
 import { Session } from "./conversation/session.js";
 import { demoTransport } from "./demo/demo-server.js";
 import { Conversation } from "./ui/Conversation.js";
+import { loginRoute, RemoteLogin } from "./ui/RemoteLogin.js";
 import { PublicDownload, PublicUpload, publicRoute } from "./ui/PublicPages.js";
 import { registerServiceWorker } from "./pwa/register.js";
 import { preventZoom } from "./pwa/no-zoom.js";
@@ -94,9 +95,12 @@ function createDemoSession(): Session {
 }
 
 const shared = publicRoute(window.location.pathname);
+const remoteLogin = loginRoute(window.location.pathname);
 
 if (shared) {
   root.render(<StrictMode>{shared.page === "upload" ? <PublicUpload token={shared.token} /> : <PublicDownload token={shared.token} />}</StrictMode>);
+} else if (remoteLogin) {
+  root.render(<StrictMode><RemoteLogin id={remoteLogin} /></StrictMode>);
 } else {
   root.render(<StrictMode>{demo ? <Conversation session={createDemoSession()} demo /> : <App session={createSession()} />}</StrictMode>);
   if (!demo) {

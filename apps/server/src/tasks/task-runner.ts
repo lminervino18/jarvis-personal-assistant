@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import type { TaskBlocker } from "@jarvis/contracts";
 import { retryableAgentErrors, type AgentBackend, type AgentRunRequest, type AgentRunResult } from "./agent-backend.js";
 import { executorPrompt, plannerContinue, plannerPrompt, reviewerPrompt, reviewFeedback } from "./prompts.js";
-import { isResearch } from "./research.js";
+import { isResearch, RESEARCH_FIX_ROUNDS } from "./research.js";
 import { ExecutionReport, ReviewResult, TaskSpec } from "./schemas.js";
 import type { Task, TaskPatch, TaskRun, TaskStore } from "./task-store.js";
 import type { TaskPaths, WorkLayout } from "./workspace.js";
@@ -252,8 +252,9 @@ export class TaskRunner {
     const spec = result.error ? undefined : TaskSpec.safeParse(result.output);
     if (!spec?.success) return this.handleFailure(task, run, this.invalid(result));
 
-    const questions = spec.data.blockingQuestions;
-    const planned: TaskPatch = { spec: spec.data, plannerSessionId: result.sessionId ?? null };
+    const research = isResearch(task);
+    const questions = research ? [] : spec.data.blockingQuestions;
+    const planned: TaskPatch = { spec: research ? { ...spec.data, blockingQuestions: [] } : spec.data, plannerSessionId: result.sessionId ?? null };
     if (questions.length > 0) {
       this.block(task, run, planned, { kind: "question", message: questions.join("\n") }, "necesita una respuesta tuya", { spec: spec.data });
       return;
@@ -303,7 +304,7 @@ export class TaskRunner {
       this.block(task, run, { ...patch, phase: "execute" }, { kind: "approval", message: `${approval.description} (lo pediste revisar: «${approval.ownerAsked}»)`, approvalId }, "necesita tu aprobación");
       return;
     }
-    if (report.data.status === "blocked") {
+    if (report.data.status === "blocked" && !isResearch(task)) {
       const message = report.data.questions.join("\n") || report.data.summary;
       this.block(task, run, { ...patch, phase: "execute" }, { kind: "question", message }, "necesita una respuesta tuya");
       return;
@@ -335,9 +336,11 @@ export class TaskRunner {
         this.advance(task, run, { review: verdict, phase: "execute", fixRounds: 0 }, "reviewed", "Revisión aprobada, pero hay pedidos nuevos del dueño.");
       } else if (verdict.verdict === "approve") {
         this.settle(task, run, { review: verdict, phase: null, status: "ready", blocker: null }, "ready", `La tarea #${task.ref} está lista para revisar.`);
-      } else if (verdict.verdict === "blocked") {
+      } else if (isResearch(task) && task.fixRounds >= RESEARCH_FIX_ROUNDS) {
+        this.settle(task, run, { review: verdict, phase: null, status: "ready", blocker: null }, "ready", `La tarea #${task.ref} está lista para revisar.`);
+      } else if (verdict.verdict === "blocked" && !isResearch(task)) {
         this.block(task, run, { review: verdict, phase: "execute" }, { kind: "question", message: verdict.summary }, "necesita una respuesta tuya");
-      } else if (task.fixRounds < limits.maxFixRounds) {
+      } else if (task.fixRounds < (isResearch(task) ? RESEARCH_FIX_ROUNDS : limits.maxFixRounds)) {
         const fixRounds = task.fixRounds + 1;
         const fresh = fixRounds > limits.maxResumedFixRounds ? { executorSessionId: null } : {};
         this.advance(task, run, { review: verdict, phase: "execute", fixRounds, ...fresh }, "changes_requested", "El revisor pidió cambios; se corrige.");

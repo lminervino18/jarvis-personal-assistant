@@ -16,20 +16,14 @@ const flag = (fallback: "true" | "false") =>
     .default(fallback)
     .transform((value) => value === "true" || value === "1");
 const EffortValue = z.enum(["low", "medium", "high", "xhigh", "max"]);
-/** Hosts that agent commands may reach by default: package registries and GitHub. Web research goes through WebSearch and WebFetch. */
-export const DEFAULT_AGENT_DOMAINS = [
-  "registry.npmjs.org",
-  "*.npmjs.org",
-  "registry.yarnpkg.com",
-  "*.yarnpkg.com",
-  "jsr.io",
-  "*.jsr.io",
-  "pypi.org",
-  "*.pythonhosted.org",
-  "github.com",
-  "*.github.com",
-  "*.githubusercontent.com",
-];
+const GENERIC_TLDS = ["com", "net", "org", "edu", "gov", "info", "biz", "io", "ai", "app", "dev", "co", "xyz", "online", "site", "store", "shop", "tech", "cloud", "me", "tv", "cc", "club", "pro", "mobi", "name", "ws"];
+const COUNTRY_TLDS = Array.from({ length: 26 * 26 }, (_, index) => String.fromCharCode(97 + Math.floor(index / 26)) + String.fromCharCode(97 + (index % 26)));
+/**
+ * Agents reach the whole internet (owner's decision, 2026-12-31): the sandbox matches a host by exact name or by a
+ * `*.suffix` pattern, so every top-level domain gets a pattern. A bare `*` is left out on purpose: it could also reach Docker service names and internal addresses.
+ */
+export const OPEN_INTERNET_DOMAINS = [...GENERIC_TLDS, ...COUNTRY_TLDS].map((entry) => `*.${entry}`);
+export const DEFAULT_AGENT_DOMAINS = OPEN_INTERNET_DOMAINS;
 
 const ModelName = z.string().regex(/^(claude-)?(sonnet|haiku)[a-z0-9.-]*$/i, "agents only run on Sonnet or Haiku models");
 
@@ -104,6 +98,7 @@ export function loadRunnerConfig(env: NodeJS.ProcessEnv = process.env): RunnerCo
       maxTurns: roles(parsed.AGENT_MAX_TURNS_PLANNER, parsed.AGENT_MAX_TURNS_EXECUTOR, parsed.AGENT_MAX_TURNS_REVIEWER),
       timeoutMs: parsed.AGENT_RUN_TIMEOUT_MINUTES * 60_000,
       allowedFamilies: AGENT_MODEL_FAMILIES,
+      browserDir: join(workDir, "browser"),
       allowedDomains: parsed.AGENT_ALLOWED_DOMAINS.split(",").map((domain) => domain.trim()).filter(Boolean),
       bash: parsed.AGENT_BASH,
       sandboxRequired,

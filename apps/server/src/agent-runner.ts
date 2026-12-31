@@ -7,6 +7,8 @@ import { AppBuilder } from "./apps/app-builder.js";
 import { AppStore } from "./apps/app-store.js";
 import { BuildChatStore } from "./build-chat/build-chat-store.js";
 import { BuildSessions } from "./build-chat/build-sessions.js";
+import { LoginHost } from "./browser/login-host.js";
+import { LoginStore } from "./browser/login-store.js";
 import { OpsSpool } from "./ops/server-ops.js";
 import { agentEnvironment, ClaudeAgentBackend } from "./tasks/claude-agent-backend.js";
 import { CodexAgentBackend } from "./tasks/codex-agent-backend.js";
@@ -112,6 +114,16 @@ const apps = new AppBuilder({
   health: backend.health,
 });
 
+const logins = new LoginHost({
+  store: new LoginStore(join(config.workDir, "browser")),
+  log: logger,
+  notify: (request, path) => {
+    if (!request.taskId || !taskStore.get(request.taskId)) return;
+    const reason = request.reason ? ` (${request.reason})` : "";
+    taskStore.addEvent(request.taskId, "login", `Necesito que entres a ${request.site}${reason} para seguir: [abrir el navegador](${path})`, true, new Date(), { loginId: request.id });
+  },
+});
+
 const heartbeatFile = process.env.AGENT_HEARTBEAT_FILE ?? "/tmp/agent-runner-heartbeat";
 const heartbeat = setInterval(() => writeFileSync(heartbeatFile, String(Date.now())), config.limits.pollMs);
 writeFileSync(heartbeatFile, String(Date.now()));
@@ -119,7 +131,7 @@ writeFileSync(heartbeatFile, String(Date.now()));
 const shutdown = async (signal: string) => {
   logger.info({ signal }, "agent runner shutting down");
   clearInterval(heartbeat);
-  await Promise.all([runner.stop(), build.stop(), apps.stop()]);
+  await Promise.all([runner.stop(), build.stop(), apps.stop(), logins.stop()]);
   db.close();
   process.exit(0);
 };
@@ -140,3 +152,4 @@ logger.info(
 runner.start();
 build.start();
 apps.start();
+logins.start();

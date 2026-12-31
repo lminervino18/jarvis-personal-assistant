@@ -8042,3 +8042,56 @@ a.pill-button {
   border-radius: 12px;
   background: #fff;
 }
+
+.remote-login-card {
+  display: grid;
+  gap: 12px;
+  width: min(900px, 100%);
+  margin: auto;
+}
+
+.remote-login-card h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.remote-login-card p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: 14px;
+}
+
+.remote-login-view {
+  width: 100%;
+  aspect-ratio: 1280 / 900;
+  object-fit: contain;
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.remote-login-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.remote-login-row .button {
+  min-height: 44px;
+}
+
+.remote-login-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 16px;
+}

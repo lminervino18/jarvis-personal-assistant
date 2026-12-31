@@ -123,10 +123,13 @@ CMD ["node", "dist/video-worker.js"]
 FROM runtime AS agent-runner
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git bubblewrap socat \
+ && apt-get install -y --no-install-recommends git bubblewrap socat chromium fonts-liberation \
  && rm -rf /var/lib/apt/lists/* \
- && npm install --global --no-fund --no-audit pnpm@10.34.5
-ENV WORK_DIR=/work \
+ && npm install --global --no-fund --no-audit pnpm@10.34.5 \
+ && printf '#!/bin/sh\nexec node /app/dist/browser/browse-cli.js "$@"\n' > /usr/local/bin/jbrowse \
+ && chmod 755 /usr/local/bin/jbrowse
+ENV BROWSER_EXECUTABLE=/usr/bin/chromium \
+    WORK_DIR=/work \
     AGENT_HEARTBEAT_FILE=/tmp/agent-runner-heartbeat
 USER jarvis
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

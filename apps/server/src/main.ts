@@ -158,6 +158,8 @@ import { loadVapidConfig } from "./push/vapid.js";
 import { AgentsStatusSource } from "./tasks/agents-status.js";
 import { registerExternalProductRoutes } from "./tasks/external-routes.js";
 import { registerTaskRoutes } from "./tasks/task-routes.js";
+import { registerBrowserRoutes } from "./browser/browser-routes.js";
+import { LoginStore } from "./browser/login-store.js";
 import { TaskService, type TaskOutcome } from "./tasks/task-service.js";
 import { TaskStore } from "./tasks/task-store.js";
 import { WorkLayout } from "./tasks/workspace.js";
@@ -930,6 +932,7 @@ const app = await buildApp({
     registerNotificationSettingsRoutes(instance, helpers, new NotificationSettingsStore(join(config.dataDir, NOTIFICATION_SETTINGS_FILE)), new Outbox(db));
     registerProviderRoutes(instance, helpers, providerRouter, providerSettings, codexAccount, pendingTurns, antigravityAccount, config.tasks ? join(config.tasks.workDir, "ai-agent-provider-state.json") : undefined);
     if (tasks && workLayout && config.tasks) registerTaskRoutes(instance, helpers, tasks, workLayout, config.tasks.maxAttachmentBytes);
+    if (config.tasks) registerBrowserRoutes(instance, helpers, new LoginStore(join(config.tasks.workDir, "browser")));
     const taskStore = workDb ? new TaskStore(workDb) : undefined;
     const projectSources = { videos, studio, edits, ...(pages ? { pages } : {}), ...(services.apps ? { apps: services.apps } : {}), ...(taskStore ? { tasks: taskStore } : {}) };
     registerProjectRoutes(instance, helpers, {
