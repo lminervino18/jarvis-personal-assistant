@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { Background, Capture, Layer, StudioPlan, type Scene, type StudioRequest } from "@jarvis/contracts";
-import { allowedAttachments, applyRequest, normalizePlan, planIssues } from "./plan.js";
+import { Background, Capture, Layer, Scene, StudioPlan, type StudioRequest } from "@jarvis/contracts";
+import { applyEdits, PlanEdit } from "./edits.js";
+import { allowedAttachments, normalizePlan, planIssues } from "./plan.js";
 import { retryable, type PlannerDeps } from "./planner.js";
 import { frameFiles, listFrames, MIN_SCORE, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { QUALITY_STANDARD } from "./standard.js";
@@ -18,18 +19,26 @@ export const Retouch = z.discriminatedUnion("do", [
   z.object({ do: z.literal("add"), scene: Name, layer: Layer, before: Name.optional().describe("Id de la capa que queda por encima; sin él, la nueva va arriba de todo") }),
   z.object({ do: z.literal("remove"), scene: Name, layer: Name }),
   z.object({ do: z.literal("capture"), capture: Capture }),
+  z.object({ do: z.literal("edit"), change: PlanEdit }),
+  z.object({ do: z.literal("insert"), scene: Scene, after: Name.optional().describe("Sin él, la escena nueva va primera") }),
   z.object({ do: z.literal("redesign"), scene: Name, background: Background.optional(), layers: z.array(Layer).min(1).max(48) }),
 ]);
 export type Retouch = z.infer<typeof Retouch>;
 
 const Answer = z.object({ edits: z.array(Retouch).min(1).max(60) });
+const Replan = z.object({ replan: z.string().min(1) });
 const SCHEMA = JSON.stringify(z.toJSONSchema(Answer, { io: "input", unrepresentable: "any" }));
 
 /** The scenes a correction may touch, and the ones that small changes could not save and have to be designed again. */
 export interface RetouchScope {
   touched?: string[];
   redesign: string[];
+  /** A person asked for the change, so it may also reach the voice, the music, the captions and which scenes there are. */
+  asked?: string;
 }
+
+/** The change needs a whole new plan: another format, another idea or most of the script. */
+export class NeedsReplan extends Error {}
 
 function merged<T extends object>(value: T, props: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries({ ...value, ...props }).filter(([, item]) => item !== null && item !== undefined));
@@ -54,10 +63,19 @@ function setScene(scene: Scene, props: Record<string, unknown>): Scene {
 
 /** Applies the retouches to a plan and leaves identical everything they do not name. */
 export function applyRetouches(plan: StudioPlan, edits: readonly Retouch[], scope: RetouchScope): StudioPlan {
-  const next = structuredClone(plan);
+  let next = structuredClone(plan);
   for (const edit of edits) {
     if (edit.do === "capture") {
       next.captures = [...next.captures.filter((capture) => capture.id !== edit.capture.id), edit.capture];
+      continue;
+    }
+    if (edit.do === "edit" || edit.do === "insert") {
+      if (scope.asked === undefined) throw new Error(`«${edit.do}» solo se usa cuando lo pide el cliente.`);
+      if (edit.do === "edit") {
+        const target = "scene" in edit.change ? edit.change.scene : undefined;
+        if (target && scope.touched && !scope.touched.includes(target)) throw new Error(`La escena «${target}» no se toca.`);
+        next = applyEdits(next, [edit.change]).plan;
+      } else next.scenes.splice(edit.after ? next.scenes.findIndex((scene) => scene.id === edit.after) + 1 : 0, 0, edit.scene);
       continue;
     }
     const index = next.scenes.findIndex((scene) => scene.id === edit.scene);
@@ -65,7 +83,7 @@ export function applyRetouches(plan: StudioPlan, edits: readonly Retouch[], scop
     if (!scene) throw new Error(`No hay una escena «${edit.scene}».`);
     if (scope.touched && !scope.touched.includes(edit.scene)) throw new Error(`La escena «${edit.scene}» ya está bien: no la toques.`);
     if (edit.do === "redesign") {
-      if (!scope.redesign.includes(edit.scene)) throw new Error(`La escena «${edit.scene}» se arregla con retoques, no se rediseña.`);
+      if (scope.asked === undefined && !scope.redesign.includes(edit.scene)) throw new Error(`La escena «${edit.scene}» se arregla con retoques, no se rediseña.`);
       next.scenes[index] = { ...scene, layers: edit.layers, ...(edit.background ? { background: edit.background } : {}) };
       continue;
     }
@@ -106,7 +124,12 @@ Retoques:
 - shift: corre una capa entera, con su animación.
 - add, remove: agrega o saca una capa.
 - capture: cambia los pasos de una grabación de pantalla o agrega una.
-- redesign: escribe de nuevo todas las capas de una escena. Solo para las que te digo que se rediseñan.
+- redesign: escribe de nuevo todas las capas de una escena. Solo para las que te digo que se rediseñan, o si lo que pide el cliente no se logra de otra forma.
+
+Cuando el cambio lo pide el cliente:
+- Hacé todo lo que pide y nada más. Lo que no nombra se queda como está, aunque vos lo harías distinto.
+- También podés usar "edit" (la voz de una frase con "narration", regrabar con "voice", la música con "music", los subtítulos con "captions", sacar una escena con "remove") e "insert" (una escena nueva). Si cambiás lo que dice una frase, cambiá también el texto en pantalla que la acompaña.
+- Solo si es imposible con retoques (otro formato, otra idea, casi todo el guion nuevo), contestá {"replan": "por qué"}.
 
 ${QUALITY_STANDARD}
 
@@ -116,7 +139,8 @@ ${SCHEMA}`;
 export interface RetouchInput extends RetouchScope {
   request: StudioRequest;
   plan: StudioPlan;
-  verdict: ReviewVerdict;
+  /** What a review found; without it the change is the one that was asked for. */
+  verdict?: ReviewVerdict;
   frames: ReviewFrame[];
   /** The retouches that were already tried on each scene and did not make it better. */
   tried: ReadonlyMap<string, Retouch[]>;
@@ -126,23 +150,24 @@ export interface RetouchInput extends RetouchScope {
 function describe(input: RetouchInput): string {
   const { plan, verdict, touched, redesign, tried } = input;
   const open = plan.scenes.filter((scene) => !touched || touched.includes(scene.id));
-  const issues = verdict.issues.filter((issue) => !touched || touched.includes(issue.scene));
-  const scores = Object.entries(verdict.scores ?? {}).toSorted(([, a], [, b]) => a - b);
+  const issues = (verdict?.issues ?? []).filter((issue) => !touched || touched.includes(issue.scene));
+  const scores = Object.entries(verdict?.scores ?? {}).toSorted(([, a], [, b]) => a - b);
   const past = [...tried].filter(([id]) => !touched || touched.includes(id));
   return [
     `Pedido del cliente:\n${input.request.request}`,
     `Video: ${plan.format}, paleta ${JSON.stringify(plan.style.palette)}, tipografías ${JSON.stringify(plan.style.fonts)}, subtítulos ${JSON.stringify(plan.captions)}.`,
-    `Escenas en orden: ${plan.scenes.map((scene) => `${scene.id} (${(scene.durationMs / 1000).toFixed(1)} s${scene.narration ? `, se dice: «${scene.narration.text}»` : ""})`).join("; ")}.`,
+    `Música: ${JSON.stringify(plan.audio.music)}. Voz: ${plan.audio.voice}, perfil ${plan.audio.profile}.\nEscenas en orden: ${plan.scenes.map((scene) => `${scene.id} (${(scene.durationMs / 1000).toFixed(1)} s${scene.narration ? `, se dice: «${scene.narration.text}»` : ""})`).join("; ")}.`,
     ...(plan.captures.length > 0 ? [`Grabaciones de pantalla:\n${JSON.stringify(plan.captures)}`] : []),
     `Escenas que podés tocar, como están hoy:\n${open.map((scene) => JSON.stringify(scene)).join("\n")}`,
-    `Problemas a resolver${verdict.score !== undefined ? ` (el video tiene ${verdict.score} de 100 y hace falta ${MIN_SCORE}${scores.length > 0 ? `; por criterio, de peor a mejor: ${scores.map(([name, value]) => `${name} ${value}`).join(", ")}` : ""})` : ""}:\n${issues.map((issue) => `- [${issue.severity}] Escena «${issue.scene}»: ${issue.problem}${issue.fix ? ` Sugerencia: ${issue.fix}` : ""}`).join("\n")}`,
+    ...(input.asked !== undefined ? [`Lo que pide cambiar el cliente:\n${input.asked}`] : []),
+    ...(verdict ? [`Problemas a resolver${verdict.score !== undefined ? ` (el video tiene ${verdict.score} de 100 y hace falta ${MIN_SCORE}${scores.length > 0 ? `; por criterio, de peor a mejor: ${scores.map(([name, value]) => `${name} ${value}`).join(", ")}` : ""})` : ""}:\n${issues.map((issue) => `- [${issue.severity}] Escena «${issue.scene}»: ${issue.problem}${issue.fix ? ` Sugerencia: ${issue.fix}` : ""}`).join("\n")}`] : []),
     ...(past.length > 0 ? [`Esto ya se probó y NO alcanzó, buscá otra causa:\n${past.map(([id, edits]) => `- «${id}»: ${JSON.stringify(edits).slice(0, 2500)}`).join("\n")}`] : []),
     ...(redesign.length > 0 ? [`Los retoques no alcanzaron en: ${redesign.join(", ")}. Rediseñalas con "redesign": otra composición, más simple, con pocos elementos grandes, bien separados y con mucho contraste, que siga contando lo mismo.`] : []),
     ...(input.frames.length > 0 ? [`Así se ven hoy:\n${listFrames(input.frames)}`] : []),
   ].join("\n\n");
 }
 
-const touches = (edits: readonly Retouch[]): string[] => [...new Set(edits.flatMap((edit) => (edit.do === "capture" ? [] : [edit.scene])))];
+const touches = (edits: readonly Retouch[]): string[] => [...new Set(edits.flatMap((edit) => (edit.do === "capture" || edit.do === "edit" ? [] : [edit.do === "insert" ? edit.scene.id : edit.scene])))];
 
 /** Has the model mend a finished video with a few retouches, and sends them back while the result breaks something. */
 export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promise<{ plan: StudioPlan; edits: Retouch[] }> {
@@ -157,14 +182,18 @@ export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promi
     const images = frameFiles(input.frames);
     const answer = await deps.complete({ system: SYSTEM, prompt, ...(images.length > 0 ? { files: images } : {}), role: "planner", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, input.signal);
     try {
-      const { edits } = Answer.parse(JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)));
-      const fixed = applyRequest(normalizePlan(applyRetouches(plan, edits, input)), request);
+      const json: unknown = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
+      const replan = Replan.safeParse(json);
+      if (input.asked !== undefined && replan.success) throw new NeedsReplan(replan.data.replan);
+      const { edits } = Answer.parse(json);
+      const fixed = normalizePlan(applyRetouches(plan, edits, input));
       const issues = check(fixed);
       const changed = touches(edits);
       const worse = retryable(issues).filter((issue) => !issue.startsWith("Pediste") && (!before.has(issue) || changed.some((id) => issue.includes(`«${id}»`))));
       problems = [...issues.errors, ...(attempt < ATTEMPTS ? worse : [])];
       if (problems.length === 0) return { plan: fixed, edits };
     } catch (error) {
+      if (error instanceof NeedsReplan) throw error;
       problems = error instanceof z.ZodError ? error.issues.slice(0, 8).map((issue) => `${issue.path.join(".") || "respuesta"}: ${issue.message}`) : [error instanceof Error ? error.message : "no es un JSON válido"];
     }
     prompt = `${base}\n\nTus retoques anteriores:\n${answer.slice(0, 20_000)}\n\nNo sirven así:\n- ${problems.join("\n- ")}\nDevolvé la lista completa de retoques corregida, siempre sobre el plan de arriba.`;

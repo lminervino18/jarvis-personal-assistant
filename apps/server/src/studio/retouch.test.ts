@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StudioPlan, type CompletionRequest } from "@jarvis/contracts";
 import { planIssues, PROVISIONAL_STYLE } from "./plan.js";
-import { applyRetouches, retouchPlan, type RetouchInput } from "./retouch.js";
+import { applyRetouches, NeedsReplan, retouchPlan, type RetouchInput } from "./retouch.js";
 import { settledVerdict, type ReviewVerdict } from "./review.js";
 import { airToReach } from "./studio-pipeline.js";
 import type { StudioNarration } from "./voice.js";
@@ -72,6 +72,24 @@ describe("the one who retouches", () => {
     expect(fixed.scenes[1]!.layers[0]).toMatchObject({ w: 56 });
     expect(asked[0]!.prompt).toContain("la pantalla está cortada");
     expect(asked[0]!.prompt).not.toContain('"id":"uno"');
+  });
+
+  it("does what a person asks for, also with the voice and the music, and leaves the rest", async () => {
+    const before = { ...plan(), audio: { ...plan().audio, voice: "natural" as const } };
+    const edits = [{ do: "edit", change: { type: "narration", scene: "dos", text: "Eligen el horario y listo." } }, { do: "edit", change: { type: "music", query: "happy funk instrumental" } }];
+    let prompt = "";
+    const { verdict, touched, ...asked } = input({ plan: before, asked: "Que la segunda diga otra cosa" });
+    expect([verdict, touched]).toBeDefined();
+    const { plan: after } = await retouchPlan({ complete: async (request) => ((prompt = request.prompt), JSON.stringify({ edits })) }, asked);
+    expect(prompt).toContain("Que la segunda diga otra cosa");
+    expect(after.scenes[0]).toEqual(before.scenes[0]);
+    expect(after.scenes[1]!.narration!.text).toBe("Eligen el horario y listo.");
+    expect(after.audio.music.query).toBe("happy funk instrumental");
+  });
+
+  it("asks for a new plan only when a person's change cannot be done otherwise, and never touches the voice on its own", async () => {
+    await expect(retouchPlan({ complete: async () => '{"replan":"es otro formato"}' }, input({ asked: "Pasalo a horizontal" }))).rejects.toThrow(NeedsReplan);
+    expect(() => applyRetouches(plan(), [{ do: "edit", change: { type: "music", kind: "none" } }], all)).toThrow("solo se usa cuando lo pide");
   });
 
   it("knows what was already tried", async () => {

@@ -14,7 +14,7 @@ import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, reviewWithRetry, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
-import { retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
+import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
 import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
@@ -290,8 +290,7 @@ export class StudioPipeline {
     try {
       let plan = version.plan;
       if (!plan) {
-        const planned = await this.plan(version, usage);
-        plan = version.parentVersion ? planned : await this.polish(version, usage, planned);
+        plan = version.parentVersion ? await this.revise(version, usage, vdir) : await this.polish(version, usage, await this.plan(version, usage));
       }
       if (version.review) {
         if (this.deps.store.hold(studioId, version.version, this.now())) this.notifyDraft(version, plan);
@@ -323,6 +322,39 @@ export class StudioPipeline {
   }
 
   private readonly found = new Map<string, WebImage[]>();
+
+  /** Makes the change a person asked for as retouches of the version they saw; only what cannot be done that way is planned again. */
+  private async revise(version: StudioVersion, usage: StudioUsage, vdir: string): Promise<StudioPlan> {
+    const parent = this.parentOf(version);
+    if (!parent?.plan || !version.instruction || !this.deps.planner) return this.plan(version, usage);
+    if (!this.advance(version, "planning", "Viendo qué hay que cambiar", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
+    const started = Date.now();
+    try {
+      const { plan: before } = parent;
+      const video = this.deliveredVideo(parent, vdir);
+      const folder = join(vdir, "look-0");
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
+      const frames = video ? await extractFrames(this.deps.exec, video, folder, before) : [];
+      const touched = version.keep?.length ? before.scenes.map((scene) => scene.id).filter((id) => !version.keep!.includes(id)) : undefined;
+      const { plan, edits } = await retouchPlan(this.deps.planner, { request: version.request, plan: before, asked: version.instruction, ...(touched ? { touched } : {}), redesign: [], frames, tried: new Map(), signal: new AbortController().signal });
+      this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => edit.do) }, "studio revision retouched");
+      this.deps.store.savePlan(version.studioId, version.version, plan, plan.notes, this.now());
+      usage.planMs = Date.now() - started;
+      return plan;
+    } catch (error) {
+      this.deps.log.warn({ studioId: version.studioId, replan: error instanceof NeedsReplan, err: error instanceof Error ? error.message.slice(0, 200) : "revise" }, "studio revision planned again");
+      return this.plan(version, usage);
+    }
+  }
+
+  /** The file a person got of a finished version, which may be one of its corrections. */
+  private deliveredVideo(parent: StudioVersion, vdir: string): string | undefined {
+    const stored = parent.files.full ? this.deps.attachments.read(parent.files.full) : undefined;
+    if (!stored) return undefined;
+    const path = join(vdir, "before.mp4");
+    writeFileSync(path, stored.data, { mode: 0o600 });
+    return path;
+  }
 
   /** The pictures the request needs from the web, looked up once per version. */
   private async webImages(version: StudioVersion): Promise<WebImage[]> {
@@ -440,7 +472,7 @@ export class StudioPipeline {
     return { files, qa: { passed: checks.every((check) => check.ok), checks, ...(reviews.score !== undefined ? { score: reviews.score } : {}) }, usage, durationMs: Math.round(durationMs) };
   }
 
-  private async build(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, source = this.editSource(version, vdir)): Promise<Built> {
+  private async build(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, source = this.revisionSource(version, initial, vdir)): Promise<Built> {
     const { store } = this.deps;
     const { studioId } = version;
     const parentPlanIssues = planIssues(initial, { has: (id) => Boolean(this.deps.attachments.get(id)) }, version.request);
@@ -453,7 +485,7 @@ export class StudioPipeline {
     usage.voiceMs = Date.now() - voiceStart;
     const { audio } = voiced;
     const anchored = { ...normalizePlan(voiced.plan), scenes: normalizePlan(voiced.plan).scenes.map((scene, index) => anchorToWords(scene, audio[index]!.words)) };
-    const { plan, bed } = await this.music(version, anchored, audio, notes, source);
+    const { plan, bed } = await this.music(version, anchored, audio, notes, voiced.fresh ? undefined : source);
     store.savePlan(studioId, version.version, plan, notes, this.now());
 
     const captured = await this.captures(version, plan, dir, source !== undefined);
@@ -533,16 +565,32 @@ export class StudioPipeline {
     return { plan, audio, scenes, states, mix, final, size, durationMs, segmentsDir, notes, ...(voiced.speech ?? source?.speech ? { speech: voiced.speech ?? source?.speech } : {}) };
   }
 
-  /** What a direct edit starts from, laid out as any other correction. */
-  private editSource(version: StudioVersion, vdir: string): Source | undefined {
-    const parent = this.editParent(version);
-    return parent?.plan ? { folders: [join(vdir, "..", `v${parent.version}`)], plan: parent.plan, keepCuts: true } : undefined;
+  private parentOf(version: StudioVersion): StudioVersion | undefined {
+    return version.parentVersion ? this.deps.store.version(version.studioId, version.parentVersion) : undefined;
   }
 
-  /** The version a direct edit comes from: its voice, scenes and recordings are reused as they were. */
-  private editParent(version: StudioVersion): StudioVersion | undefined {
-    if (!version.instruction?.startsWith(DIRECT_EDIT) || !version.parentVersion) return undefined;
-    return this.deps.store.version(version.studioId, version.parentVersion);
+  private isDirectEdit(version: StudioVersion): boolean {
+    return Boolean(version.parentVersion && version.instruction?.startsWith(DIRECT_EDIT));
+  }
+
+  /** What a new version of a video starts from: its voice, scenes and recordings are reused, unless it says something else altogether. */
+  private revisionSource(version: StudioVersion, plan: StudioPlan, vdir: string): Source | undefined {
+    const before = this.parentOf(version)?.plan;
+    if (!before) return undefined;
+    const source = { folders: [join(vdir, "..", `v${version.parentVersion}`)], plan: before };
+    if (this.isDirectEdit(version)) return { ...source, keepCuts: true };
+    const said = new Map(before.scenes.map((scene) => [scene.id, scene.narration?.text]));
+    const same = plan.scenes.filter((scene) => said.has(scene.id) && said.get(scene.id) === scene.narration?.text).length;
+    return before.format === plan.format && same * 2 >= plan.scenes.length ? source : undefined;
+  }
+
+  /** The scenes of a new version that were already accepted in the one before: they are not judged or touched again. */
+  private accepted(version: StudioVersion, plan: StudioPlan, vdir: string): string[] | undefined {
+    const source = this.revisionSource(version, plan, vdir);
+    if (!source) return undefined;
+    if (this.isDirectEdit(version)) return version.keep ?? [];
+    const before = new Map(source.plan.scenes.map((scene) => [scene.id, canonical(scene)]));
+    return plan.scenes.filter((scene) => before.get(scene.id) === canonical(scene)).map((scene) => scene.id);
   }
 
   private savedVoice(parentDir: string, sceneId: string): { meta: SavedVoice; path: string } | undefined {
@@ -572,7 +620,7 @@ export class StudioPipeline {
   }
 
   /** Records the narration of every scene, lengthening a scene when its voice would be cut. */
-  private async voice(version: StudioVersion, plan: StudioPlan, vdir: string, usage: StudioUsage, notes: string[], source = this.editSource(version, vdir)): Promise<{ plan: StudioPlan; audio: SceneAudio[]; speech?: QaCheck }> {
+  private async voice(version: StudioVersion, plan: StudioPlan, vdir: string, usage: StudioUsage, notes: string[], source = this.revisionSource(version, plan, vdir)): Promise<{ plan: StudioPlan; audio: SceneAudio[]; speech?: QaCheck; fresh?: boolean }> {
     const wanted = plan.audio.voice !== "none" && plan.scenes.some((scene) => scene.narration);
     const audio: SceneAudio[] = plan.scenes.map(() => ({ words: [] }));
     if (!wanted) return { plan, audio };
@@ -639,7 +687,7 @@ export class StudioPipeline {
     if (alone.length > 0) notes.push(`La voz de ${alone.map((name) => `«${name}»`).join(", ")} se grabó de nuevo, con las frases vecinas de contexto; el resto de la voz quedó como estaba.`);
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
-    return { plan: { ...plan, scenes }, audio, ...(speech ? { speech } : {}) };
+    return { plan: { ...plan, scenes }, audio, ...(speech ? { speech } : {}), fresh: kept.size === 0 };
   }
 
   /** The recordings of what a change comes from. When a phrase has to be recorded, the ones of another voice or model are left out, so the video never mixes two. */
@@ -671,9 +719,10 @@ export class StudioPipeline {
   /** Records the whole script in one take, and again while what is heard is not the script; the closest take stays. */
   private async recordScript(engine: VoiceEngine, plan: StudioPlan, spoken: number[]): Promise<{ takes: StudioNarration[]; speech: QaCheck | undefined }> {
     const lines = directedLines(plan.scenes, plan.audio.profile);
+    const asked = VOICE_TAKES * Math.max(0, ...spoken.map((index) => plan.scenes[index]!.narration!.take ?? 0));
     let first: StudioNarration[];
     try {
-      first = await engine.narrateScript(lines);
+      first = await engine.narrateScript(lines, { take: asked });
     } catch (error) {
       if (error instanceof SpeechUnavailableError) throw new StudioError(error.message);
       const takes: StudioNarration[] = [];
@@ -682,7 +731,7 @@ export class StudioPipeline {
     }
     let best = { takes: first, ...(await this.hear(plan, spoken, first)) };
     for (let take = 1; take < VOICE_TAKES && best.likeness !== undefined && best.likeness < MIN_LIKENESS; take += 1) {
-      const takes = await engine.narrateScript(lines, { take }).catch(() => undefined);
+      const takes = await engine.narrateScript(lines, { take: asked + take }).catch(() => undefined);
       if (!takes) break;
       const next = { takes, ...(await this.hear(plan, spoken, takes)) };
       if ((next.likeness ?? 0) > best.likeness) best = next;
@@ -775,6 +824,7 @@ export class StudioPipeline {
     let built = first;
     let rounds = 0;
     let earlier: EarlierReview | undefined;
+    const accepted = this.accepted(version, first.plan, vdir);
     const folders = [dirname(first.final)];
     const tried = new Map<string, Retouch[]>();
     const misses = new Map<string, number>();
@@ -787,7 +837,7 @@ export class StudioPipeline {
         best ??= { built, checks };
         break;
       }
-      const judged = { built, checks, verdict: withFailures(this.editParent(version) ? editVerdict(seen.verdict, version.keep ?? []) : seen.verdict, checks) };
+      const judged = { built, checks, verdict: withFailures(accepted ? editVerdict(seen.verdict, accepted) : seen.verdict, checks) };
       this.deps.log.info({ studioId: version.studioId, version: version.version, round: rounds, ok: judged.verdict.ok, score: judged.verdict.score, issues: judged.verdict.issues.map((issue) => `${issue.severity} ${issue.scene}: ${issue.problem.slice(0, 160)}`) }, "studio review");
       if (!best?.verdict || isBetter(judged.verdict, best.verdict)) best = judged;
       const seenNow = { plan: built.plan, verdict: judged.verdict, frames: seen.frames };
@@ -805,7 +855,7 @@ export class StudioPipeline {
       while (!mended && rounds < REVIEW_ROUNDS && Date.now() <= deadline) {
         const stuck = (touched ?? []).filter((id) => (misses.get(id) ?? 0) >= RETOUCHES_BEFORE_REDESIGN).slice(0, 1);
         folder = join(vdir, `fix-${rounds}`);
-        mended = await this.mend(version, planner, from, { ...(touched ? { touched } : {}), redesign: stuck }, tried, { folders: [...folders], plan: from.plan, ...(best!.built.speech ? { speech: best!.built.speech } : {}) }, dir, folder, usage);
+        mended = await this.mend(version, planner, from, { ...(touched ? { touched } : {}), redesign: stuck }, tried, { folders: [...folders], plan: from.plan, ...(best!.built.speech ? { speech: best!.built.speech } : {}) }, dir, folder, usage, accepted);
         for (const id of touched ?? []) misses.set(id, (misses.get(id) ?? 0) + 1);
         if (mended) break;
         rounds += 1;
@@ -814,7 +864,7 @@ export class StudioPipeline {
       if (!mended) break;
       built = mended.built;
       folders.unshift(folder);
-      for (const edit of mended.edits) if (edit.do !== "capture") tried.set(edit.scene, [...(tried.get(edit.scene) ?? []), edit]);
+      for (const edit of mended.edits) if ("scene" in edit && typeof edit.scene === "string") tried.set(edit.scene, [...(tried.get(edit.scene) ?? []), edit]);
       earlier = { verdict: from.verdict, changed: changedScenes(from.plan, built.plan) };
     }
     const chosen = best!;
@@ -835,16 +885,16 @@ export class StudioPipeline {
   }
 
   /** Has the editor retouch a build and makes only what changed; nothing when that try failed, so the loop can take another way. */
-  private async mend(version: StudioVersion, planner: PlannerDeps, from: Base, scope: RetouchScope, tried: ReadonlyMap<string, Retouch[]>, source: Source, dir: string, folder: string, usage: StudioUsage): Promise<{ built: Built; edits: Retouch[] } | undefined> {
+  private async mend(version: StudioVersion, planner: PlannerDeps, from: Base, scope: RetouchScope, tried: ReadonlyMap<string, Retouch[]>, source: Source, dir: string, folder: string, usage: StudioUsage, accepted?: string[]): Promise<{ built: Built; edits: Retouch[] } | undefined> {
     const names = from.plan.scenes.filter((scene) => scope.touched?.includes(scene.id)).map((scene) => `«${scene.name}»`);
     const doing = scope.redesign.length > 0 ? "Rediseñando" : "Retocando";
     if (!this.advance(version, "planning", `${doing} ${names.join(", ") || "lo que no pasó la revisión"}`.slice(0, 120), STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
     try {
       const frames = from.frames.filter((frame) => !scope.touched || scope.touched.includes(frame.sceneId));
       const { plan, edits } = await retouchPlan(planner, { ...scope, request: version.request, plan: from.plan, verdict: from.verdict, frames, tried, signal: new AbortController().signal });
-      this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => (edit.do === "capture" ? `capture ${edit.capture.id}` : `${edit.do} ${edit.scene}${"layer" in edit && edit.layer ? `/${typeof edit.layer === "string" ? edit.layer : edit.layer.id}` : ""}`)) }, "studio retouches");
+      this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => (!("scene" in edit) || typeof edit.scene !== "string" ? edit.do : `${edit.do} ${edit.scene}${"layer" in edit && edit.layer ? `/${typeof edit.layer === "string" ? edit.layer : edit.layer.id}` : ""}`)) }, "studio retouches");
       mkdirSync(folder, { recursive: true, mode: 0o700 });
-      const built = await this.build(version, this.editParent(version) ? onlyLooks(from.plan, plan, version.keep ?? []) : plan, dir, folder, usage, source);
+      const built = await this.build(version, accepted ? onlyLooks(from.plan, plan, accepted) : plan, dir, folder, usage, source);
       return { built, edits };
     } catch (error) {
       if (error instanceof Error && error.message === "cancelled") throw error;
@@ -905,7 +955,7 @@ export class StudioPipeline {
     });
     notes.push(`Música: «${bed.title}» (de YouTube; revisá su licencia o atribución si hace falta), a ${Math.round(bed.bpm)} pulsos por minuto; los cortes y los efectos caen en sus golpes.`);
     const lengths = (item: StudioPlan) => item.scenes.map((scene) => scene.durationMs).join();
-    const same = source && JSON.stringify({ ...source.plan.audio.music, level: 0 }) === JSON.stringify({ ...plan.audio.music, level: 0 }) && (source.keepCuts || lengths(source.plan) === lengths(plan));
+    const same = source && (source.keepCuts || (JSON.stringify({ ...source.plan.audio.music, level: 0 }) === JSON.stringify({ ...plan.audio.music, level: 0 }) && lengths(source.plan) === lengths(plan)));
     return { plan: same ? plan : snapToBeats(plan, bed.beatMs, needs), bed };
   }
 
@@ -955,14 +1005,15 @@ export class StudioPipeline {
   /** For a revision: the stretch of unchanged scenes at the start must show the same pictures as the version it came from. */
   private async startCheck(version: StudioVersion, states: StudioSceneState[], final: string, vdir: string): Promise<QaCheck | undefined> {
     if (!version.parentVersion) return undefined;
-    const parent = this.deps.store.version(version.studioId, version.parentVersion);
-    const before = join(vdir, "..", `v${version.parentVersion}`, "final.mp4");
-    if (!parent || !existsSync(before) || parent.scenes.length === 0) return undefined;
+    const parent = this.parentOf(version);
+    const before = parent && this.deliveredVideo(parent, vdir);
+    if (!parent || !before || parent.scenes.length === 0) return undefined;
     let same = 0;
     while (same < states.length && same < parent.scenes.length && states[same]!.key === parent.scenes[same]!.key) same++;
     if (same === 0) return { name: "inicio igual a la versión anterior", ok: true, detail: "no hay escenas iniciales sin cambios para comparar" };
     const frames = states.slice(0, same).reduce((sum, scene) => sum + frameCount(scene.durationMs), 0);
     const result = await sameStart(this.deps.exec, before, final, frames);
+    rmSync(before, { force: true });
     return { name: "inicio igual a la versión anterior", ok: result.same, grave: true, detail: result.same ? `${same} escena(s), ${frames} cuadros idénticos a la v${version.parentVersion}` : `difiere en el cuadro ${result.firstDifference ?? 0} de ${frames}` };
   }
 

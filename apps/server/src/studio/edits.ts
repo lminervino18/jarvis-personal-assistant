@@ -1,4 +1,4 @@
-import { MusicKind, CaptionStyle, type StudioPlan } from "@jarvis/contracts";
+import { MusicKind, CaptionStyle, VoiceProfile, type StudioPlan } from "@jarvis/contracts";
 import { z } from "zod";
 import { normalizePlan, planIssues } from "./plan.js";
 
@@ -8,7 +8,7 @@ export const DIRECT_EDIT = "Edición directa";
 export const PlanEdit = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), scene: z.string().max(40), layer: z.string().max(40), text: z.string().trim().min(1).max(160) }),
   z.object({ type: z.literal("narration"), scene: z.string().max(40), text: z.string().trim().max(500) }),
-  z.object({ type: z.literal("voice"), scene: z.string().max(40) }),
+  z.object({ type: z.literal("voice"), scene: z.string().max(40).optional().describe("Sin escena se graba de nuevo toda la voz"), profile: VoiceProfile.optional(), voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/).optional() }),
   z.object({ type: z.literal("music"), kind: MusicKind.optional(), query: z.string().trim().min(3).max(100).optional(), level: z.number().min(0).max(1).optional(), free: z.boolean().optional() }),
   z.object({ type: z.literal("captions"), enabled: z.boolean().optional(), style: CaptionStyle.optional(), position: z.enum(["bottom", "center", "top"]).optional() }),
   z.object({ type: z.literal("remove"), scene: z.string().max(40) }),
@@ -22,8 +22,8 @@ export interface EditedPlan {
   plan: StudioPlan;
   /** Ids of the scenes whose own content changed. */
   touched: string[];
-  /** Whether the music changes: the cuts then follow the new beat and every scene is drawn again. */
-  musicChanged: boolean;
+  /** Another voice for the whole video, when one was chosen. */
+  voiceId?: string;
   summary: string[];
   warnings: string[];
 }
@@ -39,7 +39,7 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
   let plan = structuredClone(previous);
   const touched = new Set<string>();
   const summary: string[] = [];
-  let musicChanged = false;
+  let voiceId: string | undefined;
   for (const edit of edits) {
     if (edit.type === "text") {
       const layer = sceneOf(plan, edit.scene).layers.find((item) => item.id === edit.layer);
@@ -61,7 +61,16 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
         scene.narration = { delayMs: 150, ...scene.narration, text: edit.text };
         touched.add(edit.scene);
       }
-    } else if (edit.type === "voice") {
+    } else if (edit.type === "voice" && !edit.scene) {
+      if (plan.audio.voice === "none" || !plan.scenes.some((scene) => scene.narration)) throw new EditError("Este video no tiene voz para regrabar.");
+      if (edit.profile) plan.audio.profile = edit.profile;
+      voiceId = edit.voiceId;
+      for (const scene of plan.scenes) if (scene.narration) {
+        scene.narration = { ...scene.narration, take: Math.min(50, (scene.narration.take ?? 0) + 1) };
+        touched.add(scene.id);
+      }
+      summary.push("toda la voz regrabada");
+    } else if (edit.type === "voice" && edit.scene) {
       const scene = sceneOf(plan, edit.scene);
       if (!scene.narration || plan.audio.voice === "none") throw new EditError(`La escena «${edit.scene}» no tiene voz para regrabar.`);
       scene.narration = { ...scene.narration, take: Math.min(50, (scene.narration.take ?? 0) + 1) };
@@ -70,7 +79,6 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
     } else if (edit.type === "music") {
       const music = { ...plan.audio.music, ...(edit.kind ? { kind: edit.kind } : {}), ...(edit.query ? { query: edit.query } : {}), ...(edit.level !== undefined ? { level: edit.level } : {}), ...(edit.free !== undefined ? { free: edit.free } : {}) };
       if (JSON.stringify(music) !== JSON.stringify(plan.audio.music)) {
-        musicChanged = musicChanged || music.kind !== plan.audio.music.kind || music.query !== plan.audio.music.query || music.free !== plan.audio.music.free;
         summary.push(music.kind === "none" ? "música quitada" : `música: ${music.query ?? music.kind}${edit.level !== undefined ? `, volumen ${Math.round(music.level * 100)} %` : ""}`);
         plan.audio.music = music;
       }
@@ -81,7 +89,7 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
         plan.captions = captions;
         for (const scene of plan.scenes) if (scene.narration) touched.add(scene.id);
       }
-    } else {
+    } else if (edit.type === "remove") {
       sceneOf(plan, edit.scene);
       if (plan.scenes.length === 1) throw new EditError("No se puede sacar la única escena del video.");
       plan.scenes = plan.scenes.filter((scene) => scene.id !== edit.scene);
@@ -93,10 +101,10 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
   plan = normalizePlan(plan);
   const issues = planIssues(plan, has ? { has } : undefined);
   if (issues.errors.length > 0) throw new EditError(`El cambio no se puede dibujar: ${issues.errors.slice(0, 3).join(" ")}`);
-  return { plan, touched: [...touched], musicChanged, summary, warnings: issues.warnings.filter((warning) => /entra|borde|contraste|tapa/.test(warning)).slice(0, 4) };
+  return { plan, touched: [...touched], ...(voiceId ? { voiceId } : {}), summary, warnings: issues.warnings.filter((warning) => /entra|borde|contraste|tapa/.test(warning)).slice(0, 4) };
 }
 
-/** The scenes that stay exactly as they were: all but the ones the edits touched, or none when the music moves the cuts. */
+/** The scenes that stay exactly as they were: all but the ones the edits touched. */
 export function untouchedScenes(plan: StudioPlan, edited: EditedPlan): string[] {
-  return edited.musicChanged ? [] : plan.scenes.map((scene) => scene.id).filter((id) => !edited.touched.includes(id) && edited.plan.scenes.some((scene) => scene.id === id));
+  return plan.scenes.map((scene) => scene.id).filter((id) => !edited.touched.includes(id) && edited.plan.scenes.some((scene) => scene.id === id));
 }

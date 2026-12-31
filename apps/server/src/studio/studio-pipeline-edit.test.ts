@@ -124,4 +124,33 @@ describe("a direct edit in the pipeline", () => {
     expect(again.plan.scenes[0]).toEqual(done.plan.scenes[0]);
     expect(again.plan.scenes[1]!.durationMs).toBeGreaterThanOrEqual(again.audio[1]!.words.at(-1)!.toMs);
   });
+
+  it("records the whole voice again with another take when that is what was asked", async () => {
+    const { dir, store, spoken, voice } = setup();
+    store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(store);
+    const studioDir = join(dir, "studio", first.studioId);
+    const done = await voice(first, join(studioDir, "v1"), plan());
+    store.finish(first.studioId, 1, finished, new Date());
+    const edited = applyEdits(done.plan, [{ type: "voice", profile: "energico", voiceId: "YLtqUTaEXb7a9MAYuJu4" }]);
+    expect(edited).toMatchObject({ touched: ["uno", "dos"], voiceId: "YLtqUTaEXb7a9MAYuJu4", plan: { audio: { profile: "energico" } } });
+    store.revise(first.studioId, { request, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: x`, parentVersion: 1, keep: [] }, new Date());
+    await voice(claim(store), join(studioDir, "v2"), edited.plan);
+    expect(spoken).toEqual(["Hola a todos|Nos vemos pronto", "Hola a todos|Nos vemos pronto"]);
+  });
+
+  it("keeps the voice of what a change in words did not touch", async () => {
+    const { dir, store, spoken, voice } = setup();
+    store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(store);
+    const studioDir = join(dir, "studio", first.studioId);
+    const done = await voice(first, join(studioDir, "v1"), plan());
+    store.savePlan(first.studioId, 1, done.plan, [], new Date());
+    store.finish(first.studioId, 1, finished, new Date());
+    store.revise(first.studioId, { request, review: false, instruction: "cambiá el final", parentVersion: 1 }, new Date());
+    const changed = applyEdits(done.plan, [{ type: "narration", scene: "dos", text: "Nos vemos mañana" }]).plan;
+    const again = await voice(claim(store), join(studioDir, "v2"), changed);
+    expect(spoken).toHaveLength(2);
+    expect(again.audio[0]!.words).toEqual(done.audio[0]!.words);
+  });
 });

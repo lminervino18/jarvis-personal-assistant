@@ -38,13 +38,12 @@ describe("direct edits", () => {
     expect(edited.summary[0]).toContain("narración de «gancho»");
   });
 
-  it("moves the whole video when the music changes, but not when only its volume does", () => {
+  it("changes the music and leaves every scene as it was", () => {
     const quiet = applyEdits(plan(), [{ type: "music", level: 0.2 }]);
-    expect(quiet.musicChanged).toBe(false);
     expect(untouchedScenes(plan(), quiet)).toHaveLength(3);
     const other = applyEdits(plan(), [{ type: "music", query: "warm lofi chill hop instrumental" }]);
-    expect(other.musicChanged).toBe(true);
-    expect(untouchedScenes(plan(), other)).toEqual([]);
+    expect(other.touched).toEqual([]);
+    expect(untouchedScenes(plan(), other)).toHaveLength(3);
   });
 
   it("removes a scene but never the last one", () => {

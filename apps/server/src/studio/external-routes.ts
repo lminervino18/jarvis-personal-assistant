@@ -156,7 +156,7 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && item.id !== params.data.id && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
     try {
       const edited = applyEdits(parent.plan, body.data.edits, (id) => Boolean(attachments.get(id)));
-      const next = studio.revise(params.data.id, { request: { ...parent.request, reviewFirst: false }, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: ${edited.summary.join("; ")}`.slice(0, 1000), parentVersion: parent.version, keep: untouchedScenes(parent.plan, edited) }, new Date());
+      const next = studio.revise(params.data.id, { request: { ...parent.request, ...(edited.voiceId ? { voiceId: edited.voiceId } : {}), reviewFirst: false }, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: ${edited.summary.join("; ")}`.slice(0, 1000), parentVersion: parent.version, keep: untouchedScenes(parent.plan, edited) }, new Date());
       return next ? reply.code(201).send({ id: params.data.id, version: next.version, changes: edited.summary, warnings: edited.warnings }) : reply.code(404).send({ error: "not_found" });
     } catch (error) {
       if (error instanceof EditError) return reply.code(422).send({ error: "bad_edit", message: error.message });
@@ -175,7 +175,8 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     if (!parent?.plan) return reply.code(409).send({ error: "not_ready" });
     if (body.data.keepScenes.some((id) => !parent.plan?.scenes.some((scene) => scene.id === id))) return reply.code(400).send({ error: "bad_scene" });
     if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && item.id !== params.data.id && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const brief = `${parent.request.request}\n\nCambio pedido sobre la versión ${parent.version}: ${body.data.instruction}`.slice(0, 4000);
+    const change = `\n\nCambio pedido sobre la versión ${parent.version}: ${body.data.instruction}`;
+    const brief = `${parent.request.request.slice(0, 4000 - change.length)}${change}`;
     const next = studio.revise(params.data.id, { request: { ...parent.request, request: brief, reviewFirst: false }, review: false, instruction: body.data.instruction, parentVersion: parent.version, keep: body.data.keepScenes }, new Date());
     return next ? reply.code(201).send({ id: params.data.id, version: next.version }) : reply.code(404).send({ error: "not_found" });
   });
