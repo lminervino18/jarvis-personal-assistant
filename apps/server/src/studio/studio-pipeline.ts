@@ -26,6 +26,7 @@ import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./so
 import { assemble, checkStudioFile, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
+import { completionFailure } from "../runtime/provider-router.js";
 import { SpeechUnavailableError } from "../voice/types.js";
 import { critiquePlan } from "./critique.js";
 import type { PronunciationStore } from "./pronunciations.js";
@@ -39,6 +40,9 @@ const CAPTURE_ENGINE = "capture-1";
 const CAPTURE_RETRIES = 2;
 const REVIEW_ROUNDS = 8;
 const REVIEW_BUDGET_MS = 90 * 60_000;
+const WAITING_STAGE = "Esperando cupo de la IA: sigue solo";
+const QUOTA_WAIT_MS = 60_000;
+const QUOTA_PATIENCE_MS = 6 * 60 * 60_000;
 const REVIEW_WAITS_MS = [60_000, 3 * 60_000, 5 * 60_000];
 const MEND_WAIT_MS = 60_000;
 const VOICE_TAKES = 4;
@@ -286,6 +290,7 @@ export class StudioPipeline {
   async run(version: StudioVersion): Promise<void> {
     const { studioId } = version;
     const started = Date.now();
+    this.waitedMs = 0;
     const dir = join(this.deps.studioDir, studioId);
     const vdir = join(dir, `v${version.version}`);
     mkdirSync(vdir, { recursive: true, mode: 0o700 });
@@ -324,6 +329,32 @@ export class StudioPipeline {
     return this.deps.store.stage(version.studioId, version.version, status, stage, progress, this.now(), STUDIO_LEASE_MS);
   }
 
+  private waitedMs = 0;
+
+  /** The same model, except that running out of quota makes the video wait where it is instead of failing or settling for less. */
+  private patient<T extends PlannerDeps>(version: StudioVersion, planner: T): T {
+    const complete: PlannerDeps["complete"] = async (request, signal) => {
+      const { status, stage, progress } = this.deps.store.version(version.studioId, version.version) ?? version;
+      const show = (label: string) => {
+        if (!this.advance(version, status as Parameters<StudioPipeline["advance"]>[1], label, progress)) throw new Error("cancelled");
+      };
+      for (let waited = false; ; waited = true) {
+        try {
+          const answer = await planner.complete(request, signal);
+          if (waited) show(stage);
+          return answer;
+        } catch (error) {
+          if (!completionFailure(error) || this.waitedMs >= QUOTA_PATIENCE_MS) throw error;
+          if (!waited) this.deps.log.warn({ studioId: version.studioId, version: version.version }, "studio waiting for the model");
+          show(WAITING_STAGE);
+          await (this.deps.wait ?? sleep)(QUOTA_WAIT_MS);
+          this.waitedMs += QUOTA_WAIT_MS;
+        }
+      }
+    };
+    return { ...planner, complete };
+  }
+
   private readonly found = new Map<string, WebImage[]>();
 
   /** Makes the change a person asked for as retouches of the version they saw; only what cannot be done that way is planned again. */
@@ -339,12 +370,13 @@ export class StudioPipeline {
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       const frames = video ? await extractFrames(this.deps.exec, video, folder, before) : [];
       const touched = version.keep?.length ? before.scenes.map((scene) => scene.id).filter((id) => !version.keep!.includes(id)) : undefined;
-      const { plan, edits } = await retouchPlan(this.deps.planner, { request: version.request, plan: before, asked: version.instruction, ...(touched ? { touched } : {}), redesign: [], frames, tried: new Map(), signal: new AbortController().signal });
+      const { plan, edits } = await retouchPlan(this.patient(version, this.deps.planner), { request: version.request, plan: before, asked: version.instruction, ...(touched ? { touched } : {}), redesign: [], frames, tried: new Map(), signal: new AbortController().signal });
       this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => edit.do) }, "studio revision retouched");
       this.deps.store.savePlan(version.studioId, version.version, plan, plan.notes, this.now());
       usage.planMs = Date.now() - started;
       return plan;
     } catch (error) {
+      if (completionFailure(error) || (error instanceof Error && error.message === "cancelled")) throw error;
       this.deps.log.warn({ studioId: version.studioId, replan: error instanceof NeedsReplan, err: error instanceof Error ? error.message.slice(0, 200) : "revise" }, "studio revision planned again");
       return this.plan(version, usage);
     }
@@ -364,7 +396,7 @@ export class StudioPipeline {
     const key = `${version.studioId}:${version.version}`;
     const kept = this.found.get(key);
     if (kept) return kept;
-    const planner = this.deps.planner;
+    const planner = this.deps.planner && this.patient(version, this.deps.planner);
     if (!planner) return [];
     if (this.found.size > 50) this.found.clear();
     const controller = new AbortController();
@@ -379,7 +411,7 @@ export class StudioPipeline {
     if (!this.deps.planner || process.env.STUDIO_REVIEW === "off") return planned;
     if (!this.advance(version, "planning", "El director creativo revisa el guion", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
     try {
-      const instruction = await critiquePlan(this.deps.planner, { request: version.request.request, plan: planned, signal: new AbortController().signal });
+      const instruction = await critiquePlan(this.patient(version, this.deps.planner), { request: version.request.request, plan: planned, signal: new AbortController().signal });
       if (!instruction) return planned;
       if (!this.advance(version, "planning", "Mejorando el guion y el diseño", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
       return await this.plan(version, usage, { plan: planned, instruction });
@@ -391,7 +423,7 @@ export class StudioPipeline {
   }
 
   private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string }): Promise<StudioPlan> {
-    const planner = this.deps.planner;
+    const planner = this.deps.planner && this.patient(version, this.deps.planner);
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
     const store = this.deps.store;
     const brand = store.get(version.studioId)?.ownerName === EXTERNAL_SOURCE ? readOvanteBrand(this.deps.studioDir, this.deps.attachments) : store.brand();
@@ -819,9 +851,10 @@ export class StudioPipeline {
    * limit, so a video nobody can fix ends up held for a person instead of going out or looping forever.
    */
   private async reviewLoop(version: StudioVersion, first: Built, dir: string, vdir: string, usage: StudioUsage): Promise<Reviewed> {
-    const planner = this.deps.planner;
+    const planner = this.deps.planner && this.patient(version, this.deps.planner);
     if (!planner || process.env.STUDIO_REVIEW === "off") return { built: first, checks: await this.inspect(version, first), notes: [] };
-    const deadline = Date.now() + REVIEW_BUDGET_MS;
+    const begun = Date.now() - this.waitedMs;
+    const expired = () => Date.now() - this.waitedMs - begun > REVIEW_BUDGET_MS;
     let best: Judged | undefined;
     let base: Base | undefined;
     let built = first;
@@ -850,12 +883,12 @@ export class StudioPipeline {
         tried.delete(id);
         misses.delete(id);
       }
-      if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || Date.now() > deadline) break;
+      if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || expired()) break;
       const from: Base = base;
       let mended: Awaited<ReturnType<StudioPipeline["mend"]>>;
       let folder = "";
       const touched = scenesToFix(from.plan, from.verdict);
-      while (!mended && rounds < REVIEW_ROUNDS && Date.now() <= deadline) {
+      while (!mended && rounds < REVIEW_ROUNDS && !expired()) {
         const stuck = (touched ?? []).filter((id) => (misses.get(id) ?? 0) >= RETOUCHES_BEFORE_REDESIGN).slice(0, 1);
         folder = join(vdir, `fix-${rounds}`);
         mended = await this.mend(version, planner, from, { ...(touched ? { touched } : {}), redesign: stuck }, tried, { folders: [...folders], plan: from.plan, ...(best!.built.speech ? { speech: best!.built.speech } : {}) }, dir, folder, usage, accepted);

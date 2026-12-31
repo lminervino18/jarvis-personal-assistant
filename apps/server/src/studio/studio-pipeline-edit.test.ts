@@ -7,6 +7,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { applyEdits, DIRECT_EDIT } from "./edits.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
+import type { PlannerDeps } from "./planner.js";
 import { StudioPipeline } from "./studio-pipeline.js";
 import { StudioStore, type StudioVersion } from "./studio-store.js";
 import type { StudioNarration, VoiceEngine } from "./voice.js";
@@ -30,7 +31,7 @@ const plan = () =>
 
 type Voiced = { plan: StudioPlan; audio: { words: { fromMs: number; toMs: number }[] }[] };
 
-function setup() {
+function setup(planner?: PlannerDeps) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-edit-"));
   dirs.push(dir);
   const db = openMigratedDatabase(join(dir, "jarvis.db"));
@@ -51,12 +52,13 @@ function setup() {
     },
   };
   const log = { info: () => undefined, warn: () => undefined };
-  const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "attachments")), voices: { choose: () => engine } as never, exec: (() => undefined) as never, bundleDir: dir, studioDir: join(dir, "studio"), log });
+  const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "attachments")), voices: { choose: () => engine } as never, exec: (() => undefined) as never, bundleDir: dir, studioDir: join(dir, "studio"), log, wait: async () => undefined, ...(planner ? { planner } : {}) });
   const voice = (version: StudioVersion, vdir: string, p: StudioPlan, source?: unknown) => {
     mkdirSync(vdir, { recursive: true });
     return (pipeline as unknown as { voice(...args: unknown[]): Promise<Voiced> }).voice(version, p, vdir, { engine: "x", costUsd: 0 }, [], source);
   };
-  return { dir, store, spoken, voice };
+  const revise = (version: StudioVersion) => (pipeline as unknown as { revise(...args: unknown[]): Promise<StudioPlan> }).revise(version, { engine: "x", costUsd: 0 }, join(dir, "v2"));
+  return { dir, store, spoken, voice, revise };
 }
 
 const request: StudioVersion["request"] = { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true };
@@ -152,5 +154,49 @@ describe("a direct edit in the pipeline", () => {
     const again = await voice(claim(store), join(studioDir, "v2"), changed);
     expect(spoken).toHaveLength(2);
     expect(again.audio[0]!.words).toEqual(done.audio[0]!.words);
+  });
+});
+
+describe("a change in words without quota", () => {
+  const quota = Object.assign(new Error("quota exhausted"), { code: "quota_exceeded" });
+  const asked = (planner: PlannerDeps) => {
+    const kit = setup(planner);
+    kit.store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(kit.store);
+    kit.store.savePlan(first.studioId, 1, plan(), [], new Date());
+    kit.store.finish(first.studioId, 1, finished, new Date());
+    kit.store.revise(first.studioId, { request, review: false, instruction: "cambiá el saludo", parentVersion: 1 }, new Date());
+    return { ...kit, version: claim(kit.store) };
+  };
+
+  it("waits for the model and then makes only that change", async () => {
+    const stages: string[] = [];
+    let calls = 0;
+    const kit = asked({
+      complete: async () => {
+        calls += 1;
+        stages.push(kit.store.version(kit.version.studioId)!.stage);
+        if (calls < 3) throw quota;
+        return JSON.stringify({ edits: [{ do: "set", scene: "uno", layer: "t", props: { text: "Buenas" } }] });
+      },
+    });
+    const { scenes } = await kit.revise(kit.version);
+    expect(scenes[0]!.layers[0]).toMatchObject({ text: "Buenas" });
+    expect(scenes[1]).toEqual(plan().scenes[1]);
+    expect(stages.slice(0, 3)).toEqual(["Viendo qué hay que cambiar", "Esperando cupo de la IA: sigue solo", "Esperando cupo de la IA: sigue solo"]);
+    expect(kit.store.version(kit.version.studioId)!.stage).toBe("Viendo qué hay que cambiar");
+  });
+
+  it("stops waiting when the video is cancelled, and never plans it from scratch for lack of quota", async () => {
+    let calls = 0;
+    const kit = asked({
+      complete: async () => {
+        calls += 1;
+        if (calls === 2) kit.store.cancel(kit.version.studioId, 2, new Date());
+        throw quota;
+      },
+    });
+    await expect(kit.revise(kit.version)).rejects.toThrow("cancelled");
+    expect(calls).toBe(2);
   });
 });

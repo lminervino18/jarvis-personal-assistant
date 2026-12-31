@@ -151,7 +151,8 @@ export function prefixSessionId(provider: ProviderId, sessionId: string): string
 const FAILOVER_ERRORS = new Set(["quota_exceeded", "auth_failed", "unavailable"]);
 type FailoverCode = "quota_exceeded" | "auth_failed" | "unavailable";
 
-function completionFailure(error: unknown): { code: FailoverCode; retryAfterMs?: number } | undefined {
+/** Why a model could not answer when it is the provider's fault (quota, login, outage); undefined when the request itself failed. */
+export function completionFailure(error: unknown): { code: FailoverCode; retryAfterMs?: number } | undefined {
   if (!error || typeof error !== "object") return undefined;
   const value = error as { code?: unknown; status?: unknown; message?: unknown; retryAfterMs?: unknown };
   const code = typeof value.code === "string" ? value.code.toLowerCase() : "";
