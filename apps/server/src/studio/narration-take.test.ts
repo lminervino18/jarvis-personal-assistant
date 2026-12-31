@@ -75,6 +75,19 @@ describe("Narrator.narrateScript", () => {
     expect(bodies[0]).toMatchObject({ text: "Hola Loren. Todo bien." });
   });
 
+  it("keeps the comma of a phrase that goes on in the next scene", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    await narrator(bodies).narrateScript(["Hola Loren,", "Todo bien"]).catch(() => undefined);
+    expect(bodies[0]).toMatchObject({ text: "Hola Loren, Todo bien." });
+  });
+
+  it("sends v4 only the settings it has", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    await narrator(bodies, "eleven_v4").narrateScript(["Hola Loren.", "Todo bien."]);
+    expect(bodies[0]).toMatchObject({ model_id: "eleven_v4", language_code: "es" });
+    expect(Object.keys(bodies[0]!.voice_settings as object).sort()).toEqual(["similarity_boost", "stability"]);
+  });
+
   it("refuses a take whose words do not match the script", async () => {
     await expect(narrator([]).narrateScript(["Uno", "dos tres cuatro cinco"])).rejects.toThrow("does not match");
   });

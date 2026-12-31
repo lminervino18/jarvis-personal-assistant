@@ -32,8 +32,9 @@ export interface VoiceSettings {
   use_speaker_boost?: boolean;
 }
 
-/** The settings that make a narrator sound like a person telling something: lively, not read out. v3 only takes 0, 0.5 or 1 as stability. */
+/** The settings that make a narrator sound like a person telling something: lively, not read out. v3 only takes 0, 0.5 or 1 as stability, and v4 has no style or speed. */
 export function expressiveSettings(model: string): VoiceSettings {
+  if (/v4/.test(model)) return { stability: 0.5, similarity_boost: 0.75 };
   if (/v3/.test(model)) return { stability: 0.5, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true };
   return { stability: 0.38, similarity_boost: 0.8, style: 0.45, speed: 1.04, use_speaker_boost: true };
 }
@@ -67,9 +68,9 @@ export function narratorFromEnv(env: NodeJS.ProcessEnv, cacheDir: string, model?
   );
 }
 
-/** Only Flash, Turbo and v3 take a language code; Multilingual v2 detects it and refuses the field. */
+/** Only Flash, Turbo, v3 and v4 take a language code; Multilingual v2 detects it and refuses the field. */
 function acceptsLanguageCode(model: string): boolean {
-  return /flash|turbo|v3/.test(model);
+  return /flash|turbo|v3|v4/.test(model);
 }
 
 interface Alignment {
@@ -169,9 +170,9 @@ export class Narrator {
   }
 }
 
-/** A stretch of speech ends like a sentence, so the voice lets its tone fall before the next one. */
+/** A stretch of speech ends like a sentence, so the voice lets its tone fall, unless a comma says the next one goes on with it. */
 function closeSentence(text: string): string {
-  return text && !/[.!?…:;]$/.test(text) ? `${text}.` : text;
+  return text && !/[.!?…:;,]$/.test(text) ? `${text}.` : text;
 }
 
 function readWavBytes(path: string): Uint8Array {
