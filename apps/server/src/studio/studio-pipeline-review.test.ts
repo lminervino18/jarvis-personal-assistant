@@ -6,7 +6,7 @@ import { StudioPlan } from "@jarvis/contracts";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
-import { StudioPipeline } from "./studio-pipeline.js";
+import { keepApproved, StudioPipeline } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -53,6 +53,12 @@ describe("the correction loop", () => {
     expect(instructions.map((text) => text.includes("desde cero"))).toEqual([false, true]);
   });
 
+  it("tells the next try what went wrong in the one that did not work", async () => {
+    const { run, instructions } = setup([60, 55, 90], [1]);
+    await run();
+    expect(instructions.map((text) => text.includes("no repitas esto"))).toEqual([false, true]);
+  });
+
   it("mends a measured failure even when the pictures are fine", async () => {
     const { run, instructions } = setup([90, 88], [0]);
     expect((await run()).built.tag).toBe(1);
@@ -65,5 +71,20 @@ describe("the correction loop", () => {
     expect(result.built.tag).toBe(1);
     expect(result.checks.at(-1)).toMatchObject({ ok: false, grave: true });
     expect(instructions).toHaveLength(7);
+  });
+});
+
+describe("a correction", () => {
+  const scenes = (text: string) => StudioPlan.parse({ ...plan, scenes: ["uno", "dos", "tres"].map((id) => ({ id, name: id, durationMs: 2000, layers: [{ id: "t", type: "text", text: `${id} ${text}`, size: 10 }] })) });
+  const texts = (...issues: [string, "grave" | "leve"][]) =>
+    keepApproved(scenes("viejo"), scenes("nuevo"), { ok: false, issues: issues.map(([scene, severity]) => ({ scene, severity, problem: "p", fix: "f" })) }).scenes.map((scene) => (scene.layers[0] as { text: string }).text.split(" ")[1]);
+
+  it("only touches the scenes with a grave problem", () => {
+    expect(texts(["dos", "grave"], ["tres", "leve"])).toEqual(["viejo", "nuevo", "viejo"]);
+  });
+
+  it("improves the minor ones when nothing is grave, and the whole video when the problem is of all of it", () => {
+    expect(texts(["tres", "leve"])).toEqual(["viejo", "viejo", "nuevo"]);
+    expect(texts(["todo", "grave"], ["dos", "grave"])).toEqual(["nuevo", "nuevo", "nuevo"]);
   });
 });

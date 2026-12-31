@@ -17,6 +17,8 @@ export interface Lane {
 
 const DEVICE_RATIO: Record<DeviceKind, number> = { iphone: 2.05, android: 2.1, tablet: 1.4, macbook: 0.66, monitor: 0.62, browser: 0.62 };
 const STEP_MS = 200;
+/** What a scene takes to settle: something sliding in over the captions for an instant is not in their way. */
+const ENTRANCE_MS = 700;
 
 /** Where the captions sit when nothing is in the way: the band every plan keeps free (center of the band, as a fraction of the height). */
 export const CAPTION_BAND = { vertical: 0.775, horizontal: 0.87 } as const;
@@ -93,7 +95,7 @@ export function captionLane(scene: Scene, width: number, height: number, positio
     ? { bottom: [CAPTION_BAND.vertical, 0.69, 0.22, 0.14, 0.5, 0.42], center: [0.5, 0.62, 0.7, 0.22, 0.14], top: [0.16, 0.24, 0.7, 0.62, 0.5] }[position]
     : { bottom: [CAPTION_BAND.horizontal, 0.15, 0.5], center: [0.5, 0.85, 0.15], top: [0.13, 0.85, 0.5] }[position];
   const times: number[] = [];
-  for (let t = range.fromMs; t <= range.toMs; t += STEP_MS) times.push(t);
+  for (let t = Math.max(range.fromMs, ENTRANCE_MS); t <= range.toMs; t += STEP_MS) times.push(t);
   times.push(range.toMs);
   let best = { y: order[0]!, score: Infinity };
   for (const y of order) {
@@ -121,7 +123,7 @@ export function bandConflicts(scene: Scene, width: number, height: number, range
   const y = (vertical ? CAPTION_BAND.vertical : CAPTION_BAND.horizontal) * height;
   const caption: Box = { x: width * 0.07, y: y - boxHeight / 2, w: width * 0.86, h: boxHeight };
   const found = new Set<string>();
-  for (let t = Math.max(range.fromMs, 700); t <= range.toMs; t += STEP_MS) {
+  for (let t = Math.max(range.fromMs, ENTRANCE_MS); t <= range.toMs; t += STEP_MS) {
     for (const layer of scene.layers) {
       const box = layerBox(layer, t, width, height);
       if (box && overlap(caption, box) / area(caption) > 0.12) found.add(layer.id);

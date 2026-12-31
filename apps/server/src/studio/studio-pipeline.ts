@@ -173,7 +173,7 @@ function isBetter(next: ReviewVerdict, best: ReviewVerdict): boolean {
 function withFailures(verdict: ReviewVerdict, checks: readonly QaCheck[]): ReviewVerdict {
   const failures = checks
     .filter((check) => !check.ok && check.grave)
-    .map((check) => ({ scene: "todo", problem: `${check.name}: ${check.detail}`.slice(0, 400), fix: FAILURE_FIXES[check.name] ?? "cambiá el plan para que esta medición dé bien", severity: "grave" as const }));
+    .flatMap((check) => (check.scenes ?? ["todo"]).map((scene) => ({ scene, problem: `${check.name}: ${check.detail}`.slice(0, 400), fix: FAILURE_FIXES[check.name] ?? "cambiá el plan para que esta medición dé bien", severity: "grave" as const })));
   return failures.length > 0 ? { ...verdict, ok: false, issues: [...failures, ...verdict.issues] } : verdict;
 }
 
@@ -194,6 +194,20 @@ function onlyLooks(current: StudioPlan, fixed: StudioPlan, kept: readonly string
   };
 }
 
+/** The scenes a correction may touch: the ones with a grave problem or, when there is none, every one with something to improve; nothing when it is about the whole video. */
+function scenesToFix(plan: StudioPlan, { issues }: ReviewVerdict): string[] | undefined {
+  const grave = issues.filter((issue) => issue.severity === "grave");
+  const named = new Set((grave.length > 0 ? grave : issues).map((issue) => issue.scene));
+  return named.size > 0 && [...named].every((id) => plan.scenes.some((scene) => scene.id === id)) ? [...named] : undefined;
+}
+
+/** A corrected plan with the scenes that were already fine put back as they were, so mending one does not spoil another. */
+export function keepApproved(current: StudioPlan, fixed: StudioPlan, verdict: ReviewVerdict): StudioPlan {
+  const touched = scenesToFix(current, verdict);
+  if (!touched) return fixed;
+  return { ...current, scenes: current.scenes.map((scene) => (touched.includes(scene.id) ? (fixed.scenes.find((item) => item.id === scene.id) ?? scene) : scene)) };
+}
+
 /** The spoken scenes whose captions have no clear band and end up over another element. */
 function coveringCaptions(plan: StudioPlan, audio: SceneAudio[]): string[] {
   const { width, height } = STUDIO_SIZES[plan.format];
@@ -203,7 +217,7 @@ function coveringCaptions(plan: StudioPlan, audio: SceneAudio[]): string[] {
       if (scene.captions === false || words.length === 0) return false;
       return captionLane(scene, width, height, plan.captions.position, { fromMs: words[0]!.fromMs, toMs: words[words.length - 1]!.toMs }).plate;
     })
-    .map((scene) => scene.name);
+    .map((scene) => scene.id);
 }
 
 /** Turns a queued version into a finished, verified MP4: plan, voice, scenes, sound, assembly and checks. */
@@ -715,8 +729,9 @@ export class StudioPipeline {
       const better = !best?.verdict || isBetter(judged.verdict, best.verdict);
       stalled = better ? 0 : stalled + 1;
       if (better) best = judged;
+      const failed = better ? [] : judged.verdict.issues.filter((issue) => issue.severity === "grave");
       if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || Date.now() > deadline) break;
-      const fixed = await this.mend(version, best!, dir, join(vdir, `fix-${rounds}`), usage, stalled > 0);
+      const fixed = await this.mend(version, best!, dir, join(vdir, `fix-${rounds}`), usage, stalled > 0, failed);
       if (fixed) built = fixed;
       else stalled += 1;
     }
@@ -738,12 +753,12 @@ export class StudioPipeline {
   }
 
   /** Has the planner correct a build and makes it again; nothing when that try failed, so the loop can take another way. */
-  private async mend(version: StudioVersion, from: Judged, dir: string, folder: string, usage: StudioUsage, stuck: boolean): Promise<Built | undefined> {
+  private async mend(version: StudioVersion, from: Judged, dir: string, folder: string, usage: StudioUsage, stuck: boolean, failed: ReviewVerdict["issues"]): Promise<Built | undefined> {
     if (!this.advance(version, "planning", stuck ? "Rediseñando las escenas que no pasaron" : "Corrigiendo lo que no pasó la revisión", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
     try {
-      const planned = await this.plan(version, usage, { plan: from.built.plan, instruction: feedbackFor(from.verdict!, stuck) });
+      const planned = await this.plan(version, usage, { plan: from.built.plan, instruction: feedbackFor(from.verdict!, stuck, failed) });
       mkdirSync(folder, { recursive: true, mode: 0o700 });
-      return await this.build(version, this.editParent(version) ? onlyLooks(from.built.plan, planned, version.keep ?? []) : planned, dir, folder, usage);
+      return await this.build(version, this.editParent(version) ? onlyLooks(from.built.plan, planned, version.keep ?? []) : keepApproved(from.built.plan, planned, from.verdict!), dir, folder, usage);
     } catch (error) {
       if (error instanceof Error && error.message === "cancelled") throw error;
       this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "fix" }, "studio review fix failed");
@@ -763,7 +778,7 @@ export class StudioPipeline {
     const frames = await extractFrames(this.deps.exec, built.final, vdir, built.plan);
     for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
       try {
-        return await reviewWithRetry(planner, { frames, plan: built.plan, signal: new AbortController().signal });
+        return await reviewWithRetry(planner, { frames, plan: built.plan, request: version.request.request, signal: new AbortController().signal });
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");
       }
@@ -838,7 +853,7 @@ export class StudioPipeline {
     }
     if (plan.captions.enabled) {
       const covered = coveringCaptions(plan, audio);
-      checks.push({ name: "subtítulos sin tapar nada", grave: true, ok: covered.length === 0, detail: covered.length ? `no queda una franja libre en: ${covered.join(", ")}` : "todas las escenas habladas tienen una franja libre" });
+      checks.push({ name: "subtítulos sin tapar nada", grave: true, ok: covered.length === 0, ...(covered.length ? { scenes: covered } : {}), detail: covered.length ? `no queda una franja libre en: ${covered.map((id) => plan.scenes.find((scene) => scene.id === id)!.name).join(", ")}` : "todas las escenas habladas tienen una franja libre" });
     }
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {

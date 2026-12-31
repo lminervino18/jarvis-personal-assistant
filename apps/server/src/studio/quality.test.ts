@@ -28,6 +28,12 @@ describe("the art director", () => {
     expect(await review({ scores: { gancho: 6, estetica: 7 }, issues: [] })).toMatchObject({ ok: false, score: 65 });
   });
 
+  it("shows the reviewer what the client asked for", async () => {
+    let prompt = "";
+    await reviewVideo({ complete: async (request) => ((prompt = request.prompt), JSON.stringify({ scores: { gancho: 9 } })) }, { frames: [], plan, request: "cerrá con @estudio.ejemplo", signal });
+    expect(prompt).toContain("cerrá con @estudio.ejemplo");
+  });
+
   it("keeps a review with many or long complaints, the grave ones first", async () => {
     const issue = (severity: string) => ({ scene: "uno", problem: "p".repeat(900), fix: "f", severity });
     const verdict = await review({ scores: { gancho: 12 }, issues: [...Array.from({ length: 14 }, () => issue("leve")), issue("grave")] });

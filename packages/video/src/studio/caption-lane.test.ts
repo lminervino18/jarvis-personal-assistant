@@ -18,6 +18,11 @@ describe("captionLane", () => {
     expect(captionLane(scene([title(0.2)]), 1080, 1920, "bottom", range)).toEqual({ y: 0.775, plate: false });
   });
 
+  it("stays in its band when something only crosses it while it enters", () => {
+    const sliding = { ...phone(0.4), y: [{ t: 0, v: 0.6 }, { t: 550, v: 0.4 }] } as unknown as Layer;
+    expect(captionLane(scene([sliding]), 1080, 1920, "bottom", { fromMs: 0, toMs: 1800 })).toEqual({ y: 0.775, plate: false });
+  });
+
   it("moves away from a phone that fills the lower half", () => {
     const lane = captionLane(scene([phone(0.62)]), 1080, 1920, "bottom", range);
     expect(lane.y).toBeLessThan(0.3);
