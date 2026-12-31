@@ -74,32 +74,6 @@ export function mediaOf(message: proto.IMessage | null | undefined): WaMediaInfo
   return undefined;
 }
 
-const MEDIA_LABEL: Record<(typeof MEDIA_FIELDS)[number], string> = {
-  imageMessage: "foto",
-  videoMessage: "video",
-  ptvMessage: "video",
-  audioMessage: "audio",
-  documentMessage: "documento",
-  stickerMessage: "sticker",
-};
-
-const QUOTED_CHARS = 500;
-
-/** The message this one answers, when the sender quoted one: its id and a short text to show if it is not stored. */
-export function quoteOf(message: proto.IMessage | null | undefined): { id: string; text: string } | undefined {
-  const content = normalizeMessageContent(message);
-  if (!content) return undefined;
-  for (const value of Object.values(content)) {
-    const info = (value as { contextInfo?: proto.IContextInfo | null } | null | undefined)?.contextInfo;
-    if (!info?.stanzaId) continue;
-    const quoted = describeContent(info.quotedMessage);
-    const field = MEDIA_FIELDS.find((name) => normalizeMessageContent(info.quotedMessage)?.[name]);
-    const label = field ? `[${MEDIA_LABEL[field]}]` : "";
-    return { id: info.stanzaId, text: [label, quoted?.text ?? ""].filter(Boolean).join(" ").slice(0, QUOTED_CHARS) };
-  }
-  return undefined;
-}
-
 function senderOf(key: WAMessageKey, chatJid: string): string | null {
   if (key.fromMe) return null;
   const participant = key.participantAlt ?? key.participant;
@@ -114,9 +88,7 @@ export function toNewMessage(message: WAMessage): NewWaMessage | undefined {
   const seconds = toNumber(message.messageTimestamp);
   if (!id || !chatJid || isIgnoredJid(chatJid) || !content || !Number.isFinite(seconds) || seconds <= 0) return undefined;
   const media = content.kind === "media" ? mediaOf(message.message) : undefined;
-  const quote = quoteOf(message.message);
   return {
-    ...(quote ? { quotedId: quote.id, quotedText: quote.text } : {}),
     ...(media ? { media } : {}),
     id,
     chatJid,
