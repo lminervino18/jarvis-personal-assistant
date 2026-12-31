@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { toolInputs, toolNames } from "@jarvis/contracts";
-import { CodexConnection, CodexRuntime, codexInputSchema } from "./codex-runtime.js";
+import { CodexConnection, CodexRuntime, codexAppServerArgs, codexInputSchema } from "./codex-runtime.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -57,6 +57,15 @@ rl.on('line', (line) => {
   chmodSync(binary, 0o700);
   return { binary, cwd };
 }
+
+describe("codexAppServerArgs", () => {
+  it("leaves native image generation on only for the image sidecar", () => {
+    expect(codexAppServerArgs("chat", false)).toContain("features.image_generation=false");
+    expect(codexAppServerArgs("agent", false)).toContain("features.image_generation=false");
+    expect(codexAppServerArgs("image", false)).not.toContain("features.image_generation=false");
+    expect(codexAppServerArgs("image", false)).toContain("features.shell_tool=false");
+  });
+});
 
 describe("codexInputSchema", () => {
   it("turns a tuple into an array of its first schema and drops additionalItems", () => {

@@ -36,8 +36,8 @@ export function disabledConfiguredMcpArgs(): string[] {
 }
 
 /** Identical App Server policy for direct local tests and the production sidecar. */
-export function codexAppServerArgs(mode: "chat" | "agent", webSearch: boolean): string[] {
-  return ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${mode === "chat" ? "read-only" : "workspace-write"}"`, "-c", `web_search="${webSearch ? "live" : "disabled"}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(mode === "chat" ? ["-c", "features.shell_tool=false"] : []), "-c", "features.apps=false"];
+export function codexAppServerArgs(mode: "chat" | "agent" | "image", webSearch: boolean): string[] {
+  return ["app-server", "--listen", "stdio://", "-c", "model_provider=\"openai\"", "-c", "approval_policy=\"never\"", "-c", `sandbox_mode="${mode === "agent" ? "workspace-write" : "read-only"}"`, "-c", `web_search="${webSearch ? "live" : "disabled"}"`, "-c", "mcp_servers={}", ...disabledConfiguredMcpArgs(), ...(mode === "agent" ? [] : ["-c", "features.shell_tool=false"]), ...(mode === "image" ? [] : ["-c", "features.image_generation=false"]), "-c", "features.apps=false"];
 }
 
 export class CodexConnection {
@@ -49,7 +49,7 @@ export class CodexConnection {
   private nextId = 1;
   private ended = false;
 
-  constructor(binary: string, cwd: string, mode: "chat" | "agent" = "chat", webSearch = false) {
+  constructor(binary: string, cwd: string, mode: "chat" | "agent" | "image" = "chat", webSearch = false) {
     const bridge = process.env.CODEX_BRIDGE_SOCKET;
     const command = bridge ? process.execPath : binary;
     const args = bridge ? [process.env.CODEX_BRIDGE_CLIENT ?? fileURLToPath(new URL("./codex-bridge-main.js", import.meta.url)), "client", mode, webSearch ? "live" : "disabled"]

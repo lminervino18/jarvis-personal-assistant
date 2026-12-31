@@ -58,7 +58,7 @@ export class CodexImages {
 
   async generate(request: CodexImageRequest): Promise<Buffer> {
     const dir = request.references.length > 0 ? mkdtempSync(join(this.cwd, "image-")) : undefined;
-    const connection = new CodexConnection(this.binary, this.cwd, "chat", false);
+    const connection = new CodexConnection(this.binary, this.cwd, "image", false);
     const watchdog = setTimeout(() => connection.close(), TIMEOUT_MS);
     try {
       const references = request.references.map((file, index) => {

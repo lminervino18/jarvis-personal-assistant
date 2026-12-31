@@ -5,14 +5,14 @@ import { dirname } from "node:path";
 import { codexAppServerArgs, safeCodexEnv } from "./codex-runtime.js";
 
 const MAX_HELLO_BYTES = 1024;
-type Hello = { mode: "chat" | "agent"; webSearch: "live" | "disabled" };
+type Hello = { mode: "chat" | "agent" | "image"; webSearch: "live" | "disabled" };
 
 export function parseHello(line: string): Hello | undefined {
   try {
     const value: unknown = JSON.parse(line);
     if (!value || typeof value !== "object") return undefined;
     const hello = value as Record<string, unknown>;
-    if (hello.mode !== "chat" && hello.mode !== "agent") return undefined;
+    if (hello.mode !== "chat" && hello.mode !== "agent" && hello.mode !== "image") return undefined;
     if (hello.webSearch !== "live" && hello.webSearch !== "disabled") return undefined;
     return hello as Hello;
   } catch { return undefined; }
