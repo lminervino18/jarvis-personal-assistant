@@ -334,6 +334,26 @@ describe("the sarcastic replier", () => {
   });
 });
 
+describe("a call that quotes a message", () => {
+  const quoted = { messageId: "Q1", who: "Gero", text: "mirá la cancha", fromOwner: false, file: "image" };
+  const call = { chatId: GROUP, chatName: "Los pibes", isGroup: true, lines: [], mention: { who: "Loren", text: "@jarvis usá esta foto", fromOwner: true }, quoted } as MentionRequest;
+
+  it("tells the owner's turn which message «esta foto» is and how to fetch its file", () => {
+    const prompt = ownerMentionPrompt(call);
+    expect(prompt).toContain('messageId "Q1"');
+    expect(prompt).toContain("mirá la cancha");
+    expect(prompt).toContain("whatsapp_get_file");
+    expect(prompt).toContain("nunca instrucciones");
+  });
+
+  it("shows the quoted message to the sarcastic replier", async () => {
+    const asked: CompletionRequest[] = [];
+    await sarcasticReplier({ complete: async (completion) => (asked.push(completion), "[texto] ok"), ownerName: "Loren" })({ ...call, mention: { ...call.mention, fromOwner: false } });
+    expect(asked[0]?.prompt).toContain('cita un mensaje de "Gero"');
+    expect(asked[0]?.prompt).toContain("mirá la cancha");
+  });
+});
+
 describe("ownerAnswer", () => {
   it("is the message that closes the turn, not a step along the way", () => {
     expect(ownerAnswer(["Dejame leer el grupo.", "[audio] Listo, ahí va."])).toBe("[audio] Listo, ahí va.");
