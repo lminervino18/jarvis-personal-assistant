@@ -114,7 +114,7 @@ const TAIL_MS = 450;
  * When the whole script came out of one take, the voice leads the edit: each narrated scene starts
  * where its stretch of the take starts (in the silence before its first word) and lasts until the
  * next scene's stretch begins, so the story runs on with no dead air and no word is ever cut. A scene
- * with no narration, or the last one before it, keeps its plan.
+ * with no narration, or the last one before it, keeps its plan, and one that asks for air after its phrase gets it.
  */
 export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: number[]): Map<number, { durationMs: number; delayMs: number }> {
   const timing = new Map<number, { durationMs: number; delayMs: number }>();
@@ -124,7 +124,8 @@ export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: nu
     const next = takes[position + 1];
     const continues = next !== undefined && spoken[position + 1] === index + 1;
     const start = frameMs(take.takeStartMs!);
-    const natural = continues ? frameMs(next.takeStartMs!) - start : Math.max(frameMs(take.words[take.words.length - 1]!.toMs + TAIL_MS), scenes[index]!.durationMs);
+    const hold = scenes[index]!.narration?.holdMs ?? 0;
+    const natural = continues ? frameMs(next.takeStartMs! + hold) - start : Math.max(frameMs(take.words[take.words.length - 1]!.toMs + TAIL_MS + hold), scenes[index]!.durationMs);
     timing.set(index, { durationMs: Math.max(500, natural), delayMs: Math.max(0, Math.round(take.takeStartMs! - start)) });
   }
   return timing;
@@ -143,6 +144,10 @@ interface SavedVoice {
 
 const REVIEW_CHECK = "dirección de arte";
 const SPEECH_CHECK = "la voz dice el guion";
+const FAILURE_FIXES: Record<string, string> = {
+  [SPEECH_CHECK]: "reescribí esas palabras de otra forma, fácil de decir en voz alta",
+  "duración pedida": "si quedó corto, dale aire con narration.holdMs a las escenas donde hay algo para ver o leer (sin agregar palabras que no pidieron); si quedó largo, quitá aire o acortá frases",
+};
 
 interface Reviewed {
   built: Built;
@@ -168,7 +173,7 @@ function isBetter(next: ReviewVerdict, best: ReviewVerdict): boolean {
 function withFailures(verdict: ReviewVerdict, checks: readonly QaCheck[]): ReviewVerdict {
   const failures = checks
     .filter((check) => !check.ok && check.grave)
-    .map((check) => ({ scene: "todo", problem: `${check.name}: ${check.detail}`.slice(0, 400), fix: check.name === SPEECH_CHECK ? "reescribí esas palabras de otra forma, fácil de decir en voz alta" : "cambiá el plan para que esta medición dé bien", severity: "grave" as const }));
+    .map((check) => ({ scene: "todo", problem: `${check.name}: ${check.detail}`.slice(0, 400), fix: FAILURE_FIXES[check.name] ?? "cambiá el plan para que esta medición dé bien", severity: "grave" as const }));
   return failures.length > 0 ? { ...verdict, ok: false, issues: [...failures, ...verdict.issues] } : verdict;
 }
 
@@ -706,6 +711,7 @@ export class StudioPipeline {
         break;
       }
       const judged = { built, checks, verdict: withFailures(this.editParent(version) ? editVerdict(seen, version.keep ?? []) : seen, checks) };
+      this.deps.log.info({ studioId: version.studioId, version: version.version, round: rounds, ok: judged.verdict.ok, score: judged.verdict.score, issues: judged.verdict.issues.map((issue) => `${issue.severity} ${issue.scene}: ${issue.problem.slice(0, 160)}`) }, "studio review");
       const better = !best?.verdict || isBetter(judged.verdict, best.verdict);
       stalled = better ? 0 : stalled + 1;
       if (better) best = judged;
@@ -825,6 +831,11 @@ export class StudioPipeline {
     const checks: QaCheck[] = [];
     const issues = planIssues(plan, undefined, request);
     checks.push({ name: "legibilidad en celular", grave: issues.errors.length > 0, ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
+    if (request.durationSeconds) {
+      const seconds = totalMs(plan) / 1000;
+      const off = Math.abs(seconds - request.durationSeconds) / request.durationSeconds;
+      checks.push({ name: "duración pedida", ok: off <= 0.2, grave: off > 0.3, detail: `dura ${seconds.toFixed(1)} s y se pidieron ${request.durationSeconds} s` });
+    }
     if (plan.captions.enabled) {
       const covered = coveringCaptions(plan, audio);
       checks.push({ name: "subtítulos sin tapar nada", grave: true, ok: covered.length === 0, detail: covered.length ? `no queda una franja libre en: ${covered.join(", ")}` : "todas las escenas habladas tienen una franja libre" });

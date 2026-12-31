@@ -164,6 +164,14 @@ describe("takeTiming", () => {
     expect(timing.get(2)!.durationMs).toBeGreaterThanOrEqual(2000);
   });
 
+  it("leaves air after a phrase that asks for it", async () => {
+    const { takeTiming } = await import("./studio-pipeline.js");
+    const held = scenes.map((item, index) => ({ ...item, narration: { text: "hola", delayMs: 0, ...(index === 0 ? { holdMs: 1000 } : {}) } }));
+    const timing = takeTiming(held, [take(0, 70, 1500), take(1800, 70, 1200), take(3400, 70, 900)], [0, 1, 2]);
+    expect(timing.get(0)).toEqual({ durationMs: 2800, delayMs: 0 });
+    expect(timing.get(1)).toEqual({ durationMs: 1600, delayMs: 0 });
+  });
+
   it("leaves the plan alone when the voice did not come from one take", async () => {
     const { takeTiming } = await import("./studio-pipeline.js");
     expect(takeTiming(scenes, [{ ...take(0, 0, 1), takeStartMs: undefined as unknown as number }], [0]).size).toBe(0);

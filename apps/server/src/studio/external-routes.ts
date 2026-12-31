@@ -47,7 +47,7 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     if (order.data.apps?.some((app) => !parsePublicUrl(app.url))) return reply.code(400).send({ error: "bad_app_url" });
     if (order.data.attachmentIds.some((id) => !attachments.get(id)?.name.startsWith(UPLOAD_PREFIX))) return reply.code(400).send({ error: "bad_attachment" });
     if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
-    const full = StudioRequest.parse({ voice: "natural", ...order.data, useBrand: true, reviewFirst: false });
+    const full = StudioRequest.parse({ voice: "natural", ...order.data, useBrand: !order.data.client, reviewFirst: false });
     const version = studio.create({ request: full, review: false }, full.request.slice(0, 60), SOURCE, new Date());
     return reply.code(201).send({ id: version.studioId });
   });

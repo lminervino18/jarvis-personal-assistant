@@ -249,6 +249,13 @@ export class StudioStore {
     })();
   }
 
+  /** Puts back what this worker was making when it is told to stop, so a deploy costs neither a wait nor an attempt. A crash does not come through here and still counts. */
+  requeueWorking(now: Date): number {
+    return this.db
+      .prepare("UPDATE studio_versions SET status = 'queued', stage = 'En cola', attempts = MAX(attempts - 1, 0), lease_until = NULL, updated_at = ? WHERE status IN ('planning', 'voice', 'render', 'mix', 'verify')")
+      .run(now.toISOString()).changes;
+  }
+
   /** Moves a working version forward; false when it was cancelled meanwhile. */
   stage(studioId: string, version: number, status: StudioStatus, stage: string, progress: number, now: Date, leaseMs: number): boolean {
     return (

@@ -221,7 +221,7 @@ async function runCycle(): Promise<void> {
       await editor.run(edit).finally(() => clearInterval(beat));
       return;
     }
-    const clip = studioStore.claimNext(new Date(), STUDIO_LEASE_MS);
+    const clip = stopping ? undefined : studioStore.claimNext(new Date(), STUDIO_LEASE_MS);
     if (clip) {
       logger.info({ studioId: clip.studioId, version: clip.version, attempt: clip.attempts }, "studio started");
       const beat = setInterval(() => writeFileSync(heartbeat, String(Date.now())), 15_000);
@@ -242,6 +242,7 @@ function schedule(): void {
 const shutdown = async (signal: string) => {
   logger.info({ signal }, "video worker shutting down");
   stopping = true;
+  studioStore.requeueWorking(new Date());
   clearTimeout(timer);
   clearTimeout(reviewTimer);
   await cycle;

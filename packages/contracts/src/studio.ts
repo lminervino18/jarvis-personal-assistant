@@ -221,6 +221,7 @@ export type VoiceTone = z.infer<typeof VoiceTone>;
 export const SceneNarration = z.object({
   text: z.string().trim().min(1).max(500).describe("Lo que se dice en esta escena, en español rioplatense"),
   delayMs: Ms.default(250).describe("Cuándo empieza a hablar dentro de la escena"),
+  holdMs: z.number().int().min(0).max(4000).optional().describe("Aire después de la frase, con la imagen y la música siguiendo, para que se llegue a ver o leer lo que hay en pantalla"),
   tone: VoiceTone.optional().describe("Intención de este tramo, solo cuando cambia respecto del perfil de voz (dos o tres escenas por video como mucho)"),
   take: z.number().int().min(1).max(50).optional().describe("Lo maneja el servidor: qué toma de voz se usa"),
 });

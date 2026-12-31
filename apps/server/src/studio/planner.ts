@@ -105,6 +105,7 @@ Para mostrar un producto digital NO inventes pantallas: grabalo funcionando.
 ## Dirección de la voz
 - "audio.profile" elige cómo se cuenta todo el video y también cómo se escribe el guion. Si las opciones explícitas traen uno, usá ese. Sin otro motivo, conversacional.
 ${profilesForPlanner()}
+- "narration.holdMs" es el aire después de una frase (0 a 4000 ms): la voz calla y la imagen y la música siguen. Usalo donde hay algo para ver o leer (una pantalla, una lista, un resultado) y para llegar a la duración pedida sin inventar frases. Sin él, la escena siguiente arranca apenas termina la frase. Repartilo: ninguna pausa larga sin que algo pase en pantalla.
 - "narration.tone" marca un tramo que cambia de intención (cercano, curioso, entusiasta, confiado, serio, calido, sorprendido, complice): úsalo en dos o tres escenas como mucho, y solo si cambia de verdad. No lo pongas si no hace falta.
 - En la narración van solo las palabras que se dicen y que después se leen en los subtítulos: nada de indicaciones entre corchetes o paréntesis, fonética ni mayúsculas para enfatizar. La pronunciación la corrige el servidor con su diccionario. No uses "take".
 
@@ -137,7 +138,7 @@ function problemsOf(error: unknown): string[] {
 
 /** What a new try can mend although it would render: covered captions, unreadable texts and a length nobody asked for. */
 function retryable(issues: PlanIssues): string[] {
-  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|poco contraste/.test(warning))];
+  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|poco contraste|pasa muy rápido/.test(warning))];
 }
 
 export class PlanFailure extends Error {

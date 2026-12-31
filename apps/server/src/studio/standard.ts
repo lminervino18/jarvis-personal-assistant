@@ -4,9 +4,13 @@ VOZ Y GUION
 - Suena a una persona de Buenos Aires contándole algo a alguien, no a un aviso leído. Se puede decir de un tirón sin trabarse.
 - Hay contraste de largo entre oraciones y como mucho dos preguntas; cada pregunta se responde enseguida.
 - Cada frase aporta algo nuevo y concreto. Si sirve para cualquier empresa, está mal.
-- La primera frase frena el scroll sola, sin contexto. La última dice una única acción.
+- La primera frase frena el scroll sola, sin contexto. La última cierra la idea con una sola acción, la que pidieron.
+- Si el pedido trae el guion escrito, se respeta: mismas ideas, mismas frases y mismo cierre. Solo se pule lo que traba al decirlo. Nunca se agrega una llamada a la acción, un dato ni un canal de contacto que no pidieron.
+- Con voz hay subtítulos, salvo que pidan lo contrario.
+- Todo lo que hay que leer se llega a leer: cada pantalla o texto dura por lo menos 2 segundos, y más si tiene varias cosas.
 COMPOSICIÓN
 - El cuadro se usa entero: el elemento principal ocupa entre el 45 % y el 75 % de la zona libre. Un celular chico flotando en un fondo vacío, o media pantalla sin nada, está mal.
+- El primer cuadro ya está lleno: es la tapa. Un título arriba y el resto vacío está mal.
 - Un solo foco por escena, con jerarquía clara: algo grande, algo que lo apoya y nada más. Alineaciones y márgenes iguales de una escena a otra.
 - Las escenas vecinas cambian de plano, de escala o de disposición. Dos escenas seguidas con el mismo celular centrado y un título arriba están mal.
 - Ningún texto toca el borde de su caja: la caja le deja por lo menos medio alto de letra a cada lado, también con la palabra más larga que va a mostrar.

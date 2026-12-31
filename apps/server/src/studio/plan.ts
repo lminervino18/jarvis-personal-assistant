@@ -73,7 +73,7 @@ export function applyRequest(plan: StudioPlan, request: StudioRequest): StudioPl
       ...(request.voiceProfile ? { profile: request.voiceProfile } : {}),
       music: { ...plan.audio.music, ...(request.music ? { kind: request.music } : {}) },
     },
-    captions: { ...plan.captions, ...(request.captions !== undefined ? { enabled: request.captions } : {}) },
+    captions: { ...plan.captions, enabled: request.captions ?? (plan.captions.enabled || (plan.audio.voice !== "none" && !/sin subt[ií]tulos/i.test(request.request))) },
   };
 }
 
@@ -114,14 +114,32 @@ function behind(scene: Scene, layer: Layer, plan: StudioPlan): string | undefine
   return resolveColor(scene.background.colors[0] ?? "bg", plan.style.palette);
 }
 
+const SPOKEN_CHARS_PER_SECOND = 14;
+const MIN_READING_MS = 1800;
+
+/** How long each scene will last once it is recorded: a narrated one lasts what its phrase takes plus the air it asks for. */
+function expectedScenes(plan: StudioPlan): number[] {
+  return plan.scenes.map((scene, index) => {
+    if (plan.audio.voice === "none" || !scene.narration) return scene.durationMs;
+    const spoken = (scene.narration.text.length / SPOKEN_CHARS_PER_SECOND) * 1000 + (scene.narration.holdMs ?? 0);
+    return plan.scenes[index + 1]?.narration ? spoken : Math.max(spoken, scene.durationMs);
+  });
+}
+
+const expectedMs = (plan: StudioPlan): number => expectedScenes(plan).reduce((sum, ms) => sum + ms, 0);
+
 /** Checks a plan before it is rendered: what would break, and what would look bad on a phone. */
 export function planIssues(plan: StudioPlan, attachments?: { has(id: string): boolean }, request?: StudioRequest): PlanIssues {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const total = totalMs(plan);
+  const total = expectedMs(plan);
   if (total > STUDIO_MAX_SECONDS * 1000) errors.push(`El video dura ${Math.round(total / 1000)} s y el máximo es ${STUDIO_MAX_SECONDS} s.`);
   if (request?.durationSeconds && Math.abs(total / 1000 - request.durationSeconds) > Math.max(1.5, request.durationSeconds * 0.15)) {
-    warnings.push(`Pediste ${request.durationSeconds} s y el plan dura ${(total / 1000).toFixed(1)} s.`);
+    warnings.push(`Pediste ${request.durationSeconds} s y va a durar unos ${(total / 1000).toFixed(1)} s${plan.audio.voice === "none" ? "" : " (en las escenas narradas manda lo que tarda la frase más su narration.holdMs, no durationMs)"}.`);
+  }
+  for (const [index, ms] of expectedScenes(plan).entries()) {
+    const scene = plan.scenes[index]!;
+    if (ms < MIN_READING_MS && scene.narration && scene.layers.some((layer) => layer.type === "text")) warnings.push(`Escena «${scene.id}»: pasa muy rápido (${(ms / 1000).toFixed(1)} s) para leer lo que muestra: sumale narration.holdMs o unila con otra.`);
   }
   const ids = new Set<string>();
   const size = STUDIO_SIZES[plan.format];

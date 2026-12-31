@@ -132,6 +132,13 @@ describe("external studio routes", () => {
     expect((await call("GET", `/api/external/studio/${id}`)).json()).toMatchObject({ status: "ready" });
   });
 
+  it("does not dress a client's video in Ovante's brand", async () => {
+    const { call, studio } = await setup();
+    const order = async (extra: object) => ((await call("POST", "/api/external/studio", { request: "reel de prueba", ...extra })).json() as { id: string }).id;
+    expect(studio.version(await order({}))?.request.useBrand).toBe(true);
+    expect(studio.version(await order({ client: "Aula Abierta" }))?.request).toMatchObject({ useBrand: false, client: "Aula Abierta" });
+  });
+
   it("keeps the pronunciations of everyone and of each client", async () => {
     const { call, db } = await setup();
     await call("PUT", "/api/external/pronunciations", { word: "Web", say: "ueb" });

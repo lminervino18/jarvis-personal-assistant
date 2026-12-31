@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { openMigratedDatabase } from "../db/database.js";
+import { StudioStore } from "./studio-store.js";
 import { StudioPlan } from "@jarvis/contracts";
 import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
-import { PROVISIONAL_STYLE } from "./plan.js";
+import { applyRequest, planIssues, PROVISIONAL_STYLE } from "./plan.js";
 import { reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
 import { directedLines } from "./voice-direction.js";
@@ -58,5 +60,36 @@ describe("pickTrack", () => {
     const results = [track("a", "Lofi chill beat no copyright"), track("b", "Upbeat pop no copyright")];
     expect(pickTrack(results, true, 20, "upbeat pop")?.id).toBe("b");
     expect(pickTrack([results[0]!], true, 20, "upbeat pop")?.id).toBe("a");
+  });
+});
+
+describe("the length of a narrated plan", () => {
+  const request = { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true, durationSeconds: 6 };
+
+  it("counts what the voice will take, not what the scenes say", () => {
+    const { warnings } = planIssues(plan, undefined, request);
+    expect(warnings.some((warning) => warning.startsWith("Pediste 6 s"))).toBe(true);
+    expect(warnings.some((warning) => warning.includes("«uno»: pasa muy rápido"))).toBe(true);
+    const aired = { ...plan, scenes: plan.scenes.map((scene) => ({ ...scene, narration: { ...scene.narration!, holdMs: 1900 } })) };
+    expect(planIssues(aired, undefined, request).warnings.filter((warning) => /Pediste|rápido/.test(warning))).toEqual([]);
+  });
+
+  it("keeps subtitles on a video with voice unless the request says otherwise", () => {
+    const off = { ...plan, captions: { ...plan.captions, enabled: false } };
+    expect(applyRequest(off, request).captions.enabled).toBe(true);
+    expect(applyRequest(off, { ...request, request: "reel sin subtítulos" }).captions.enabled).toBe(false);
+  });
+});
+
+describe("a deploy in the middle of a video", () => {
+  it("puts it back at once, with its plan and without spending an attempt", () => {
+    const store = new StudioStore(openMigratedDatabase(":memory:"));
+    store.create({ request: { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true }, plan, review: false }, "Reel", "Ovante", new Date());
+    for (let deploy = 0; deploy < 4; deploy += 1) {
+      const version = store.claimNext(new Date(), 600_000)!;
+      expect(version.plan?.title).toBe("Reel");
+      expect(store.requeueWorking(new Date())).toBe(1);
+      expect(store.stage(version.studioId, 1, "render", "x", 0.5, new Date(), 600_000)).toBe(false);
+    }
   });
 });
