@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
 import { loadState, saveState } from "./session-state.js";
 
@@ -23,7 +24,7 @@ export interface LaunchOptions {
 export async function openBrowser(options: LaunchOptions): Promise<OpenBrowser> {
   const now = options.now ?? (() => new Date());
   const browser = await chromium.launch({
-    executablePath: options.executablePath ?? process.env.BROWSER_EXECUTABLE ?? "/usr/bin/chromium",
+    executablePath: options.executablePath ?? process.env.BROWSER_EXECUTABLE ?? ["/usr/bin/chromium", "/usr/local/bin/chromium"].find((path) => existsSync(path)),
     headless: true,
     ignoreDefaultArgs: ["--enable-automation"],
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--lang=es-AR"],
