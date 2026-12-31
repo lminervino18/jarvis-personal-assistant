@@ -282,7 +282,7 @@ describe("ProjectShipper", () => {
     const resources = { provision: async (name: string, needs: object, framework?: string) => void order.push(`${name} ${JSON.stringify(needs)} ${framework} before deploy ${deploys.length + 1}`), release: async () => undefined };
     const { shipper: ship } = shipper(patch, () => fresh, { vercel: true, deploys, created, resources });
     await ship.ship({ ...task({ kind: "new", name: "estudio-sur" }), source: "ovante" }, "new", "feat: create estudio-sur", () => {}, undefined, false, { stage: "preview" });
-    expect(order).toEqual(['estudio-sur {"database":true,"files":true,"mail":false} nextjs before deploy 1']);
+    expect(order).toEqual(['estudio-sur {"database":true,"files":true,"mail":false,"google":false} nextjs before deploy 1']);
     await ship.ship(task({ kind: "new", name: "estudio-sur" }), "new", "feat: create estudio-sur", () => {}, undefined, false, { resume: true });
     expect(order).toHaveLength(1);
     const bare = shipper(patch, () => fresh, { vercel: true, created });

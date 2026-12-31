@@ -12,7 +12,7 @@ import { frameworkOf, ProductResources, readNeeds, ResourceError, type ProductRe
 const ACCOUNT = { accountId: "0123456789abcdef0123456789abcdef", token: "cfat_synthetic" };
 const NOW = new Date("2026-12-28T12:00:00.000Z");
 
-function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucketFull?: boolean; mail?: boolean } = {}) {
+function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucketFull?: boolean; mail?: boolean; google?: boolean } = {}) {
   const calls: string[] = [];
   const env: EnvVariable[][] = [];
   const projects: { name: string; framework?: string }[] = [];
@@ -22,6 +22,7 @@ function setup(options: { neon?: boolean; r2?: boolean; envFails?: number; bucke
     neonKey: () => (options.neon === false ? undefined : "napi_synthetic"),
     r2Account: () => (options.r2 === false ? undefined : ACCOUNT),
     mail: () => (options.mail === false ? undefined : { apiKey: "re_synthetic", from: "pedidos@estudio.example" }),
+    googleClient: () => (options.google ? { clientId: "synthetic.apps.googleusercontent.com", secret: "synthetic-secret" } : undefined),
     neon: {
       ensureProject: async (_key: string, name: string) => (calls.push(`neon project ${name}`), "proj-1"),
       defaultBranch: async () => "br-main",
@@ -99,6 +100,20 @@ describe("a product's own resources", () => {
     expect(value(without.env[0]!, "RESEND_API_KEY", "production")).toBeUndefined();
   });
 
+  it("gives the studio's Google app only to a product that asks for it, and none when it is not connected", async () => {
+    const { resources, env } = setup({ google: true });
+    await resources.provision("estudio-sur", { database: true, files: false, google: true }, "nextjs", NOW);
+    await resources.provision("estudio-norte", { database: true, files: false }, "nextjs", NOW);
+    for (const target of ["production", "preview"] as const) {
+      expect([value(env[0]!, "GOOGLE_CLIENT_ID", target), value(env[0]!, "GOOGLE_CLIENT_SECRET", target), value(env[0]!, "GOOGLE_REDIRECT_URI", target)]).toEqual(["synthetic.apps.googleusercontent.com", "synthetic-secret", "https://ovante.com.ar/api/productos/google"]);
+    }
+    expect(value(env[1]!, "GOOGLE_CLIENT_SECRET", "production")).toBeUndefined();
+
+    const without = setup();
+    await without.resources.provision("estudio-sur", { database: true, files: false, google: true }, "nextjs", NOW);
+    expect(value(without.env[0]!, "GOOGLE_CLIENT_ID", "production")).toBeUndefined();
+  });
+
   it("creates nothing twice and never changes a secret the product already runs with", async () => {
     const { resources, env, calls } = setup();
     await resources.provision("estudio-sur", { database: true, files: true }, undefined, NOW);
@@ -161,7 +176,7 @@ describe("what a product's repository asks for", () => {
     expect(frameworkOf(work)).toBeUndefined();
     writeFileSync(join(work, "ovante.json"), JSON.stringify({ resources: ["database"] }));
     writeFileSync(join(work, "package.json"), JSON.stringify({ dependencies: { next: "16.4.5", payload: "3.0.0" } }));
-    expect(readNeeds(work)).toEqual({ database: true, files: false, mail: false });
+    expect(readNeeds(work)).toEqual({ database: true, files: false, mail: false, google: false });
     expect(frameworkOf(work)).toBe("nextjs");
     writeFileSync(join(work, "ovante.json"), JSON.stringify({ resources: ["cache"] }));
     expect(() => readNeeds(work)).toThrow(ResourceError);

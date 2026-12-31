@@ -56,6 +56,7 @@ import { sql as designReviewsSql } from "./migrations/052-design-reviews.js";
 import { sql as designIdentitiesSql } from "./migrations/053-design-identities.js";
 import { sql as designReviewSitesSql } from "./migrations/054-design-review-sites.js";
 import { sql as mediaReplyChatSql } from "./migrations/055-media-reply-chat.js";
+import { sql as googleClientSql } from "./migrations/060-google-client.js";
 import { sql as productProvidersSql } from "./migrations/056-product-providers.js";
 import { sql as mailProviderSql } from "./migrations/057-mail-provider.js";
 import { sql as studioQualitySql } from "./migrations/058-studio-quality.js";
@@ -148,6 +149,7 @@ export const migrations: Migration[] = [
   { version: 57, name: "mail-provider", sql: mailProviderSql },
   { version: 58, name: "studio-quality", sql: studioQualitySql },
   { version: 59, name: "whatsapp-replies", sql: whatsappRepliesSql },
+  { version: 60, name: "google-client", sql: googleClientSql },
 ];
 
 /**

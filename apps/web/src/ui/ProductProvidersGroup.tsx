@@ -10,19 +10,24 @@ export interface ProductProviders {
   r2: string | null;
   /** The address the products send their mail from. */
   resend?: string | null;
+  /** The id of the Google app the customers give access to. */
+  google?: string | null;
 }
 
-type Provider = "neon" | "r2" | "resend";
+type Provider = "neon" | "r2" | "resend" | "google-client";
 type State = "idle" | "busy" | "invalid" | "failed";
 
 const NEON_KEYS = "https://console.neon.tech/app/settings/api-keys";
 const CLOUDFLARE_TOKENS = "https://dash.cloudflare.com/?to=/:account/api-tokens";
+const GOOGLE_CLIENTS = "https://console.cloud.google.com/auth/clients";
+const GOOGLE_RETURN = "https://ovante.com.ar/api/productos/google";
 const RESEND_KEYS = "https://resend.com/api-keys";
 
 const PROVIDERS: Record<Provider, { name: string; what: string; glyph: RowGlyph; tone: RowTone; refused: string }> = {
   neon: { name: "Neon", what: "La base de datos de cada producto", glyph: "chip", tone: "green", refused: "Neon no aceptó esa clave. Tiene que ser una clave de la organización, no una personal." },
   r2: { name: "Cloudflare R2", what: "Las fotos y los archivos de cada producto", glyph: "devices", tone: "orange", refused: "Cloudflare no aceptó esos datos. Revisá el Account ID, que R2 esté activado y los dos permisos del token." },
   resend: { name: "Resend", what: "Los correos que manda cada producto", glyph: "bell", tone: "violet", refused: "Resend no aceptó esos datos. Revisá la clave y que la dirección sea de un dominio verificado en esa cuenta." },
+  "google-client": { name: "Google", what: "Las planillas y archivos que crean las automatizaciones", glyph: "devices", tone: "blue", refused: "Google no reconoció esa aplicación. Revisá el ID de cliente y el secreto." },
 };
 
 async function call(path: string, body?: unknown): Promise<{ status: number; data?: ProductProviders }> {
@@ -121,7 +126,7 @@ function ProviderCard({ provider, account, steps, ready, fields, body, onChange,
   );
 }
 
-/** Connects the studio's Neon, Cloudflare R2 and Resend accounts: each key is pasted here, stored encrypted and never shown again. */
+/** Connects the studio's Neon, Cloudflare R2 and Resend accounts and its Google app: each key is pasted here, stored encrypted and never shown again. */
 export function ProductProvidersGroup({ initial }: { initial?: ProductProviders } = {}) {
   const [providers, setProviders] = useState<ProductProviders | "loading" | "failed">(initial ?? "loading");
   const [neonKey, setNeonKey] = useState("");
@@ -129,6 +134,8 @@ export function ProductProvidersGroup({ initial }: { initial?: ProductProviders 
   const [token, setToken] = useState("");
   const [mailKey, setMailKey] = useState("");
   const [mailFrom, setMailFrom] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
   useEffect(() => {
     if (initial) return;
     let alive = true;
@@ -200,6 +207,28 @@ export function ProductProvidersGroup({ initial }: { initial?: ProductProviders 
           <>
             <input type="email" aria-label="Dirección desde la que escriben los productos" placeholder="pedidos@tudominio.com" autoComplete="off" value={mailFrom} onChange={(event) => setMailFrom(event.target.value)} />
             <input type="password" autoComplete="off" aria-label="Clave de Resend" placeholder="Pegá la clave" value={mailKey} onChange={(event) => setMailKey(event.target.value)} />
+          </>
+        }
+      />
+      <ProviderCard
+        provider="google-client"
+        account={providers.google ?? null}
+        ready={/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId.trim()) && clientSecret.trim().length >= 20}
+        body={() => ({ clientId: clientId.trim(), secret: clientSecret.trim() })}
+        onChange={setProviders}
+        onSent={() => setClientSecret("")}
+        steps={
+          <>
+            <li>
+              En <a href={GOOGLE_CLIENTS} target="_blank" rel="noopener noreferrer">Google Cloud › Clientes</a> creá un cliente «Aplicación web» con esta URI de redireccionamiento: {GOOGLE_RETURN}
+            </li>
+            <li>Pegá acá el ID de cliente y el secreto. Quedan guardados cifrados y el secreto no se vuelve a mostrar.</li>
+          </>
+        }
+        fields={
+          <>
+            <input aria-label="ID de cliente de Google" placeholder="ID de cliente" autoComplete="off" value={clientId} onChange={(event) => setClientId(event.target.value)} />
+            <input type="password" autoComplete="off" aria-label="Secreto del cliente de Google" placeholder="Pegá el secreto" value={clientSecret} onChange={(event) => setClientSecret(event.target.value)} />
           </>
         }
       />

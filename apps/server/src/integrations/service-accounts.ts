@@ -1,8 +1,8 @@
 import type { TokenCipher } from "../crypto/token-cipher.js";
 import type { Db } from "../db/database.js";
 
-/** `neon`, `r2` and `resend` are the studio's own accounts, where each customer's product gets its database, its files and the mail it sends. */
-export type ServiceProvider = "github" | "vercel" | "neon" | "r2" | "resend";
+/** `neon`, `r2` and `resend` are the studio's own accounts, where each customer's product gets its database, its files and the mail it sends; `google-client` is the app with which a product asks a customer for access to their Google account. */
+export type ServiceProvider = "github" | "vercel" | "neon" | "r2" | "resend" | "google-client";
 
 export interface ServiceAccount {
   provider: ServiceProvider;

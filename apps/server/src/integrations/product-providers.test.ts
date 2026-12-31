@@ -24,7 +24,7 @@ function fakeProviders(answers: Record<string, () => Response> = {}) {
   const fetchFn = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
-    calls.push({ method, url, key: String((init?.headers as Record<string, string>).authorization), ...(init?.body ? { body: JSON.parse(String(init.body)) as unknown } : {}) });
+    calls.push({ method, url, key: String((init?.headers as Record<string, string> | undefined)?.authorization), ...(init?.body ? { body: init.body instanceof URLSearchParams ? Object.fromEntries(init.body) : (JSON.parse(String(init.body)) as unknown) } : {}) });
     const answer = answers[`${method} ${url}`];
     if (answer) return answer();
     if (url === `${NEON}/auth`) return json({ account_id: "org-ovante-1", auth_method: "api_key_org" });
@@ -57,7 +57,7 @@ describe("the studio's Neon and R2 accounts", () => {
   it("keeps an organization key of Neon encrypted and never answers it back", async () => {
     const { app, db, providers } = setup();
     const response = await app.inject({ method: "POST", url: "/api/product-providers/neon", payload: { key: NEON_KEY } });
-    expect(response.json()).toEqual({ available: true, neon: "org-ovante-1", r2: null, resend: null });
+    expect(response.json()).toEqual({ available: true, neon: "org-ovante-1", r2: null, resend: null, google: null });
     expect(response.body).not.toContain(NEON_KEY);
     expect(JSON.stringify(db.prepare("SELECT * FROM service_accounts").all())).not.toContain(NEON_KEY);
     expect(providers.neonKey()).toBe(NEON_KEY);
@@ -73,11 +73,11 @@ describe("the studio's Neon and R2 accounts", () => {
   it("keeps the Cloudflare key only when it is alive and R2 answers, and forgets it on disconnect", async () => {
     const { app, providers, calls } = setup();
     const connected = await app.inject({ method: "POST", url: "/api/product-providers/r2", payload: R2 });
-    expect(connected.json()).toEqual({ available: true, neon: null, r2: R2.accountId, resend: null });
+    expect(connected.json()).toEqual({ available: true, neon: null, r2: R2.accountId, resend: null, google: null });
     expect(providers.r2Account()).toEqual(R2);
     expect(calls.map((call) => call.url)).toEqual([`${CLOUDFLARE}/tokens/verify`, `${CLOUDFLARE}/r2/buckets?per_page=1`]);
     const gone = await app.inject({ method: "POST", url: "/api/product-providers/r2/disconnect" });
-    expect(gone.json()).toEqual({ available: true, neon: null, r2: null, resend: null });
+    expect(gone.json()).toEqual({ available: true, neon: null, r2: null, resend: null, google: null });
     expect(providers.r2Account()).toBeUndefined();
   });
 
@@ -86,7 +86,7 @@ describe("the studio's Neon and R2 accounts", () => {
     const { app, providers, calls, json } = setup({ [send]: () => json({ id: "mail-1" }) });
     const body = { key: "synthetic-resend-key-for-tests", from: "pedidos@estudio.example" };
     const connected = await app.inject({ method: "POST", url: "/api/product-providers/resend", payload: body });
-    expect(connected.json()).toEqual({ available: true, neon: null, r2: null, resend: "pedidos@estudio.example" });
+    expect(connected.json()).toEqual({ available: true, neon: null, r2: null, resend: "pedidos@estudio.example", google: null });
     expect(connected.body).not.toContain(body.key);
     expect(calls[0]).toMatchObject({ url: "https://api.resend.com/emails", body: { from: body.from, to: "delivered@resend.dev" } });
     expect(providers.mail()).toEqual({ apiKey: body.key, from: body.from });
@@ -94,6 +94,25 @@ describe("the studio's Neon and R2 accounts", () => {
     const refusing = setup({ [send]: () => json({ message: "domain is not verified" }, 403) });
     expect((await refusing.app.inject({ method: "POST", url: "/api/product-providers/resend", payload: body })).statusCode).toBe(400);
     expect(refusing.providers.mail()).toBeUndefined();
+  });
+
+  it("keeps the Google app once Google knows it, and tells a wrong one from Google being down", async () => {
+    const exchange = "POST https://oauth2.googleapis.com/token";
+    const body = { clientId: "123-synthetic.apps.googleusercontent.com", secret: "synthetic-google-secret-for-tests" };
+    const ask = (answer: () => Response) => {
+      const made = setup({ [exchange]: answer });
+      return made.app.inject({ method: "POST", url: "/api/product-providers/google-client", payload: body }).then((response) => ({ response, kept: made.providers.googleClient() }));
+    };
+    const json = (error: string, status: number) => () => new Response(JSON.stringify({ error }), { status });
+    const known = await ask(json("invalid_grant", 400));
+    expect(known.response.json()).toMatchObject({ google: body.clientId });
+    expect(known.response.body).not.toContain(body.secret);
+    expect(known.kept).toEqual({ clientId: body.clientId, secret: body.secret });
+    for (const [answer, code] of [[json("invalid_client", 401), 400], [json("internal", 503), 502]] as const) {
+      const refused = await ask(answer);
+      expect(refused.response.statusCode).toBe(code);
+      expect(refused.kept).toBeUndefined();
+    }
   });
 
   it("says the key is wrong when Cloudflare refuses it and that the provider is down when it fails", async () => {
