@@ -179,8 +179,20 @@ rollback() {
   switch_tag "$previous"
 }
 
+# Two deploys at once remove each other's containers and leave everything stopped, so the second waits its turn.
+wait_for_turn() {
+  exec 9<"$dir"
+  flock -n 9 && return
+  printf 'deploy: another deploy is running; waiting for it to finish\n'
+  flock -w 5400 9 || die "the other deploy did not finish in 90 minutes"
+  if [ -n "${1:-}" ] && git merge-base --is-ancestor "$1" "$(read_var JARVIS_TAG)" 2>/dev/null; then
+    printf 'deploy: %s is already part of the running version\n' "$1"
+    exit 0
+  fi
+}
+
 case "${1:-}" in
   "") die "usage: deploy.sh <tag> | rollback" ;;
-  rollback) rollback ;;
-  *) deploy "$1" ;;
+  rollback) wait_for_turn && rollback ;;
+  *) wait_for_turn "$1" && deploy "$1" ;;
 esac
