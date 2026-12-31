@@ -22,9 +22,6 @@ getent group jarvis-agents >/dev/null || groupadd --gid 10001 jarvis-agents
 id jarvis-agents >/dev/null 2>&1 || useradd --uid 10001 --gid 10001 --home-dir /var/lib/jarvis-agents --no-create-home --shell /usr/sbin/nologin jarvis-agents
 install -d -m 750 -o 10001 -g 10001 /srv/jarvis "$work"
 install -d -m 700 -o 10001 -g 10001 "$codex_home" "$antigravity_home"
-# The agents' temporary files live on disk: /tmp is memory, and one install of a product's dependencies fills it.
-rm -rf "$scratch"
-install -d -m 700 -o 10001 -g 10001 "$scratch"
 
 # Keep an account already linked through the previous named Docker volume.
 # Never print or copy these credentials into Git, the image, or public logs.
@@ -203,6 +200,11 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable jarvis-agent-runner >/dev/null
-systemctl restart jarvis-agent-runner
+# The agents' temporary files live on disk: /tmp is memory, and one install of a product's dependencies fills it.
+# They are emptied with the runner stopped, so an agent that is still working never loses its folder.
+systemctl stop jarvis-agent-runner
+rm -rf "$scratch"
+install -d -m 700 -o 10001 -g 10001 "$scratch"
+systemctl start jarvis-agent-runner
 if [ -f /etc/jarvis/publisher.env ]; then systemctl enable --now jarvis-publisher.path jarvis-apps.path >/dev/null 2>&1; fi
 echo "agent runner $tag installed"
