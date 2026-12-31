@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { StudioPlan } from "@jarvis/contracts";
 import type { PlannerDeps } from "./planner.js";
+import { cut, firstOf } from "./review.js";
 import { QUALITY_STANDARD } from "./standard.js";
 
 const Critique = z.object({
-  issues: z.array(z.object({ scene: z.string().max(40), problem: z.string().max(400), fix: z.string().max(500) })).max(12).default([]),
+  issues: firstOf(z.object({ scene: cut(40), problem: cut(400), fix: cut(500).default("") }), 12).default([]),
 });
 
 const SYSTEM = `Sos el director creativo de un estudio de video exigente. Te paso el pedido y el plan de un video (JSON) ANTES de grabar la voz y de dibujarlo: corregir ahora es barato. Leé la narración completa en voz alta mentalmente, de corrido, e imaginá cada cuadro con sus tamaños y posiciones (x e y de 0 a 1 sobre el cuadro, tamaños en % del lado corto).

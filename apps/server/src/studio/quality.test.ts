@@ -28,6 +28,14 @@ describe("the art director", () => {
     expect(await review({ scores: { gancho: 6, estetica: 7 }, issues: [] })).toMatchObject({ ok: false, score: 65 });
   });
 
+  it("keeps a review with many or long complaints, the grave ones first", async () => {
+    const issue = (severity: string) => ({ scene: "uno", problem: "p".repeat(900), fix: "f", severity });
+    const verdict = await review({ scores: { gancho: 12 }, issues: [...Array.from({ length: 14 }, () => issue("leve")), issue("grave")] });
+    expect(verdict).toMatchObject({ ok: false, score: 100 });
+    expect(verdict.issues).toHaveLength(12);
+    expect(verdict.issues[0]).toMatchObject({ severity: "grave", problem: "p".repeat(400) });
+  });
+
   it("does not take an empty answer as an approval", async () => {
     await expect(review({ scores: {}, issues: [] })).rejects.toThrow();
   });

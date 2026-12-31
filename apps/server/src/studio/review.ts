@@ -11,12 +11,17 @@ export const MIN_SCORE = 75;
 
 export const REVIEW_CRITERIA = ["gancho", "composicion", "legibilidad", "subtitulos", "estetica", "interfaces", "variedad", "marca"] as const;
 
-const Score = z.number().min(0).max(10);
+/** Text of an answer, cut instead of refused: a long complaint must not throw the whole review away. */
+export const cut = (max: number) => z.string().transform((text) => text.slice(0, max));
+export const firstOf = <T extends z.ZodType>(item: T, max: number) => z.array(item).transform((items) => items.slice(0, max));
+const MAX_ISSUES = 12;
+
+const Score = z.number().transform((value) => Math.min(Math.max(value, 0), 10));
 const Verdict = z.object({
   scores: z.object({ gancho: Score, composicion: Score, legibilidad: Score, subtitulos: Score, estetica: Score, interfaces: Score, variedad: Score, marca: Score }).partial().default({}),
   issues: z
-    .array(z.object({ scene: z.string().max(40), problem: z.string().max(400), fix: z.string().max(400), severity: z.enum(["grave", "leve"]).default("grave") }))
-    .max(12)
+    .array(z.object({ scene: cut(40), problem: cut(400), fix: cut(400).default(""), severity: z.enum(["grave", "leve"]).default("grave") }))
+    .transform((issues) => issues.toSorted((a, b) => Number(b.severity === "grave") - Number(a.severity === "grave")).slice(0, MAX_ISSUES))
     .default([]),
 });
 
