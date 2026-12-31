@@ -1,6 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { layerSource, STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
 import { captionGroups, groupsToSrt, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
@@ -18,6 +18,7 @@ import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type Plan
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
 import { readOvanteBrand } from "./ovante-brand.js";
 import { anchorToWords } from "./anchors.js";
+import { DIRECT_EDIT } from "./edits.js";
 import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
 import { assemble, checkStudioFile, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
@@ -112,6 +113,15 @@ export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: nu
     timing.set(index, { durationMs: Math.max(500, natural), delayMs: Math.max(0, Math.round(take.takeStartMs! - start)) });
   }
   return timing;
+}
+
+interface SavedVoice {
+  text: string;
+  engine: string;
+  voiceId: string | null;
+  durationMs: number;
+  characters: number;
+  words: StudioNarration["words"];
 }
 
 /** Turns a queued version into a finished, verified MP4: plan, voice, scenes, sound, assembly and checks. */
@@ -237,8 +247,9 @@ export class StudioPipeline {
     const { store } = this.deps;
     const { studioId } = version;
     let built = await this.build(version, initial, dir, vdir, usage);
-    const reviews = await this.reviewLoop(version, built, dir, vdir, usage);
+    const reviews = this.editParent(version) ? { built, notes: ["Edición directa: solo se volvió a dibujar lo que cambió y no se pasó por la revisión automática."] } : await this.reviewLoop(version, built, dir, vdir, usage);
     built = reviews.built;
+    this.keepVoices(dirname(built.final), vdir);
     const { plan, audio, states, mix, final, size, durationMs } = built;
     if (reviews.notes.length > 0) {
       built.notes.push(...reviews.notes);
@@ -358,6 +369,28 @@ export class StudioPipeline {
     return { plan, audio, scenes, states, mix, final, size, durationMs, segmentsDir, notes };
   }
 
+  /** The version a direct edit comes from: its voice, scenes and recordings are reused as they were. */
+  private editParent(version: StudioVersion): StudioVersion | undefined {
+    if (!version.instruction?.startsWith(DIRECT_EDIT) || !version.parentVersion) return undefined;
+    return this.deps.store.version(version.studioId, version.parentVersion);
+  }
+
+  private savedVoice(parentDir: string, sceneId: string): { meta: SavedVoice; path: string } | undefined {
+    const base = join(parentDir, `voice-${sceneId}`);
+    if (!existsSync(`${base}.json`) || !existsSync(`${base}.wav`)) return undefined;
+    try {
+      return { meta: JSON.parse(readFileSync(`${base}.json`, "utf8")) as SavedVoice, path: `${base}.wav` };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The voice files of the delivered build live next to the video: a fix round that was delivered brings its own up. */
+  private keepVoices(delivered: string, vdir: string): void {
+    if (delivered === vdir) return;
+    for (const file of readdirSync(delivered)) if (/^voice-[a-z0-9-]+\.(wav|json)$/.test(file)) copyFileSync(join(delivered, file), join(vdir, file));
+  }
+
   private startOf(plan: StudioPlan, index: number): number {
     return plan.scenes.slice(0, index).reduce((sum, scene) => sum + scene.durationMs, 0);
   }
@@ -379,22 +412,51 @@ export class StudioPipeline {
       return { plan: { ...plan, audio: { ...plan.audio, voice: "none" } }, audio };
     }
     const spoken = plan.scenes.flatMap((scene, index) => (scene.narration ? [index] : []));
+    const parent = this.editParent(version);
+    const parentDir = parent ? join(vdir, "..", `v${parent.version}`) : undefined;
+    const kept = new Map<number, { meta: SavedVoice; path: string }>();
+    if (parentDir) {
+      for (const index of spoken) {
+        const scene = plan.scenes[index]!;
+        const found = this.savedVoice(parentDir, scene.id);
+        if (found && found.meta.text === scene.narration!.text && found.meta.engine === engine.id && found.meta.voiceId === (version.request.voiceId ?? null)) kept.set(index, found);
+      }
+    }
     let takes: StudioNarration[];
-    try {
-      takes = await engine.narrateScript(spoken.map((index) => plan.scenes[index]!.narration!.text));
-    } catch (error) {
-      if (error instanceof SpeechUnavailableError) throw new StudioError(error.message);
+    const aloneNote: string[] = [];
+    if (kept.size > 0) {
       takes = [];
       for (const index of spoken) {
+        const saved = kept.get(index);
+        if (saved) {
+          takes.push({ path: saved.path, durationMs: saved.meta.durationMs, words: saved.meta.words, characters: saved.meta.characters, cached: true, engine: engine.id });
+          continue;
+        }
         try {
           takes.push(await engine.narrate(plan.scenes[index]!.narration!.text));
+          aloneNote.push(plan.scenes[index]!.name);
         } catch (failure) {
+          if (failure instanceof SpeechUnavailableError) throw new StudioError(failure.message);
           throw new StudioError(failure instanceof Error ? failure.message : "No pude grabar la voz.");
+        }
+      }
+    } else {
+      try {
+        takes = await engine.narrateScript(spoken.map((index) => plan.scenes[index]!.narration!.text));
+      } catch (error) {
+        if (error instanceof SpeechUnavailableError) throw new StudioError(error.message);
+        takes = [];
+        for (const index of spoken) {
+          try {
+            takes.push(await engine.narrate(plan.scenes[index]!.narration!.text));
+          } catch (failure) {
+            throw new StudioError(failure instanceof Error ? failure.message : "No pude grabar la voz.");
+          }
         }
       }
     }
     if (!this.advance(version, "voice", "Grabando la voz", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
-    const timed = takeTiming(plan.scenes, takes, spoken);
+    const timed = kept.size > 0 ? new Map<number, { durationMs: number; delayMs: number }>() : takeTiming(plan.scenes, takes, spoken);
     const scenes: Scene[] = [];
     let characters = 0;
     let cached = 0;
@@ -404,23 +466,29 @@ export class StudioPipeline {
         scenes.push(scene);
         continue;
       }
-      characters += narration.characters;
-      if (narration.cached) cached += narration.characters;
+      const reused = kept.has(index);
+      if (!reused) characters += narration.characters;
+      if (narration.cached && !reused) cached += narration.characters;
       usage.voiceEngine = engine.id;
-      if (engine.id.startsWith("elevenlabs")) usage.costUsd += (narration.cached ? 0 : narration.characters) * ELEVENLABS_USD_PER_CHARACTER;
+      if (!reused && engine.id.startsWith("elevenlabs")) usage.costUsd += (narration.cached ? 0 : narration.characters) * ELEVENLABS_USD_PER_CHARACTER;
       const led = timed.get(index);
       const delay = led?.delayMs ?? scene.narration.delayMs;
       const need = delay + narration.durationMs + 500;
       let durationMs = led?.durationMs ?? scene.durationMs;
-      if (!led && need > durationMs) {
+      if (kept.size > 0 && !reused) durationMs = Math.max(scene.durationMs, frameMs(delay + narration.durationMs + 450));
+      else if (!led && !reused && need > durationMs) {
         durationMs = frameMs(need);
         notes.push(`La escena «${scene.name}» se alargó a ${(durationMs / 1000).toFixed(1)} s para que entre la narración.`);
       }
       audio[index] = { narration, words: narration.words.map((word) => ({ text: word.text, fromMs: word.fromMs + delay, toMs: word.toMs + delay })) };
       scenes.push({ ...scene, durationMs, narration: { ...scene.narration, delayMs: delay } });
       copyFileSync(narration.path, join(vdir, `voice-${index}.wav`));
+      copyFileSync(narration.path, join(vdir, `voice-${scene.id}.wav`));
+      const saved: SavedVoice = { text: scene.narration.text, engine: engine.id, voiceId: version.request.voiceId ?? null, durationMs: narration.durationMs, characters: narration.characters, words: narration.words };
+      writeFileSync(join(vdir, `voice-${scene.id}.json`), JSON.stringify(saved), { mode: 0o600 });
     }
     if (timed.size > 0) notes.push("Los cortes de escena siguen a la voz: el relato corre sin pausas entre una escena y otra.");
+    if (aloneNote.length > 0) notes.push(`La voz de ${aloneNote.map((name) => `«${name}»`).join(", ")} se grabó aparte; el resto de la voz quedó como estaba.`);
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
     return { plan: { ...plan, scenes }, audio };
@@ -431,9 +499,10 @@ export class StudioPipeline {
     if (plan.captures.length === 0) return {};
     const folder = join(dir, "captures");
     mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const days = this.editParent(version) ? [...new Set([this.now().toISOString().slice(0, 10), ...this.deps.store.versions(version.studioId).map((item) => item.createdAt.slice(0, 10))])] : [this.now().toISOString().slice(0, 10)];
     const entries = plan.captures.map((capture) => {
-      const day = "url" in capture.source ? this.now().toISOString().slice(0, 10) : "";
-      const digest = createHash("sha256").update(JSON.stringify({ capture, engine: CAPTURE_ENGINE, day })).digest("hex").slice(0, 16);
+      const digestOf = (day: string) => createHash("sha256").update(JSON.stringify({ capture, engine: CAPTURE_ENGINE, day: "url" in capture.source ? day : "" })).digest("hex").slice(0, 16);
+      const digest = days.map(digestOf).find((candidate) => existsSync(join(folder, `${candidate}.mp4`))) ?? digestOf(days[0]!);
       return { capture, digest, path: join(folder, `${digest}.mp4`) };
     });
     if (entries.some((entry) => !existsSync(entry.path))) {
@@ -546,7 +615,9 @@ export class StudioPipeline {
       return spoken && scene.narration ? scene.narration.delayMs + spoken.durationMs + 350 : 0;
     });
     notes.push(`Música: «${bed.title}» (de YouTube; revisá su licencia o atribución si hace falta), a ${Math.round(bed.bpm)} pulsos por minuto; los cortes y los efectos caen en sus golpes.`);
-    return { plan: snapToBeats(plan, bed.beatMs, needs), bed };
+    const edit = this.editParent(version);
+    const same = edit?.plan && JSON.stringify({ ...edit.plan.audio.music, level: 0 }) === JSON.stringify({ ...plan.audio.music, level: 0 });
+    return { plan: same ? plan : snapToBeats(plan, bed.beatMs, needs), bed };
   }
 
   private mix(plan: StudioPlan, audio: SceneAudio[], vdir: string, bed?: MusicBed): { path: string } | undefined {

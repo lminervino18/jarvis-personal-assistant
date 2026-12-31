@@ -28,6 +28,7 @@ export function ovanteBrand(logoAttachmentId: string | undefined): StudioBrand {
       "Títulos en Fraunces y textos en Inter.",
       `El logo es una cinta de una sola pieza que sube, baja y vuelve a subir (la «Va»); va en crema sobre café, centrada y con margen. ${logoAttachmentId ? "Está cargado como imagen del perfil de marca: usala tal cual, sin redibujarla ni agregarle texto." : "No hay archivo del logo: armalo con una capa de trazo (path) con la forma M0 0L29 0L57.5 60.85L86 0L115 0L158 100L129 100L100.5 39.15L72 100L43 100Z en una caja de 158×100, sin texto ni bordes."}`,
       "No hay precios, plazos ni clientes confirmados: no los menciones.",
+      "Para contar lo que hace, Ovante muestra situaciones de negocios verosímiles de su rubro (una pizzería, un club de pádel, una gomería, un estudio contable) y lo que cambia para ellos; nunca se usa a sí misma como ejemplo de cliente ni repite su nombre en cada escena: aparece en el cierre.",
     ],
     examples: [],
   };

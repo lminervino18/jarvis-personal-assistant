@@ -6,6 +6,7 @@ import { parsePublicUrl } from "../web/safe-fetch.js";
 import { CatalogError, MAX_SAMPLE_CHARS, type VoiceCatalog } from "./voice-catalog.js";
 import { IMAGE_TYPES, type AttachmentStore } from "../attachments/attachment-store.js";
 import { EXTERNAL_SOURCE, type StudioStore } from "./studio-store.js";
+import { applyEdits, DIRECT_EDIT, EditError, PlanEdit, untouchedScenes } from "./edits.js";
 
 const MAX_OPEN = 3;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -18,8 +19,9 @@ const Order = StudioRequest.pick({ request: true, format: true, durationSeconds:
 const Upload = z.object({ name: z.string().trim().min(1).max(120), mediaType: z.string().refine((type) => IMAGE_TYPES.has(type)), data: z.string().min(4) });
 const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
 const Sample = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/), text: z.string().trim().min(2).max(MAX_SAMPLE_CHARS), publicOwnerId: z.string().regex(/^[A-Za-z0-9]{10,80}$/).optional() });
+const Edits = z.object({ edits: z.array(PlanEdit).min(1).max(20) });
 const IdParams = z.object({ id: z.uuid() });
-const Revision = z.object({ instruction: z.string().trim().min(3).max(3000), keepScenes: z.array(z.string().max(40)).max(30).default([]) });
+const Revision = z.object({ instruction: z.string().trim().min(3).max(3000).refine((text) => !text.startsWith(DIRECT_EDIT), "reserved"), keepScenes: z.array(z.string().max(40)).max(30).default([]) });
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
@@ -99,7 +101,32 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     const params = IdParams.safeParse(request.params);
     const ready = params.success && studio.get(params.data.id)?.ownerName === SOURCE ? studio.latestReady(params.data.id) : undefined;
     if (!ready?.plan) return reply.code(404).send({ error: "not_found" });
-    return { version: ready.version, notes: ready.notes, scenes: ready.plan.scenes.map((scene) => ({ id: scene.id, name: scene.name, durationMs: scene.durationMs, narration: scene.narration?.text })), music: ready.plan.audio.music, captions: ready.plan.captions };
+    let startMs = 0;
+    const scenes = ready.plan.scenes.map((scene) => {
+      const at = startMs;
+      startMs += scene.durationMs;
+      return { id: scene.id, name: scene.name, startMs: at, durationMs: scene.durationMs, narration: scene.narration?.text, texts: scene.layers.flatMap((layer) => (layer.type === "text" ? [{ layer: layer.id, text: layer.text }] : [])) };
+    });
+    return { version: ready.version, title: ready.plan.title, format: ready.plan.format, notes: ready.notes, voice: ready.plan.audio.voice, scenes, music: ready.plan.audio.music, captions: ready.plan.captions };
+  });
+
+  app.post("/api/external/studio/:id/edit", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const params = IdParams.safeParse(request.params);
+    const body = Edits.safeParse(request.body);
+    if (!params.success || !body.success) return reply.code(400).send({ error: "bad_request" });
+    if (studio.get(params.data.id)?.ownerName !== SOURCE) return reply.code(404).send({ error: "not_found" });
+    const parent = studio.latestReady(params.data.id);
+    if (!parent?.plan) return reply.code(409).send({ error: "not_ready" });
+    if (studio.list(200, true).filter((item) => item.ownerName === SOURCE && item.id !== params.data.id && OPEN.has(item.status)).length >= MAX_OPEN) return reply.code(429).send({ error: "busy" });
+    try {
+      const edited = applyEdits(parent.plan, body.data.edits, (id) => Boolean(attachments.get(id)));
+      const next = studio.revise(params.data.id, { request: { ...parent.request, reviewFirst: false }, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: ${edited.summary.join("; ")}`.slice(0, 1000), parentVersion: parent.version, keep: untouchedScenes(parent.plan, edited) }, new Date());
+      return next ? reply.code(201).send({ id: params.data.id, version: next.version, changes: edited.summary, warnings: edited.warnings }) : reply.code(404).send({ error: "not_found" });
+    } catch (error) {
+      if (error instanceof EditError) return reply.code(422).send({ error: "bad_edit", message: error.message });
+      throw error;
+    }
   });
 
   app.post("/api/external/studio/:id/revise", limit, async (request, reply) => {

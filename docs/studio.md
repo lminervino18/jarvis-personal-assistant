@@ -39,6 +39,20 @@ Pedido del dueño: la música sintetizada por código sonaba genérica. Ahora `a
 - **Imágenes de internet** (`studio/web-images.ts`): si el pedido habla de una imagen, un PNG, una foto o un dibujo, el modelo decide qué buscar, se busca en Wikimedia Commons (solo licencias libres, primero los recortes sin fondo), se guarda como adjunto `web-…` y el video avisa el crédito en las notas.
 - **Revisión desde Ovante:** `GET /api/external/studio/:id/plan` muestra escenas, narración, música y notas del video terminado, y `POST /api/external/studio/:id/revise` (`instruction`, `keepScenes`) hace una versión nueva sin rehacer lo que no cambia.
 
+## Edición directa de un video terminado (2026-12-31)
+
+Pedido del dueño: cambiar una parte de un reel (un texto, una frase, la música) sin rehacer todo. Antes, retocar era volver a mandar el pedido entero y el modelo escribía otro plan, con otra voz y otro ritmo.
+
+- `GET /api/external/studio/:id/plan` ahora devuelve cada escena con su inicio (`startMs`), su narración y sus textos en pantalla (`texts`: capa y texto), más la voz, la música y los subtítulos del plan.
+- `POST /api/external/studio/:id/edit` (`edits`, hasta 20) cambia el plan del último video terminado **sin pasar por el modelo**: `text` (un texto de una capa), `narration` (la frase de una escena; vacía la quita), `music` (pista, tipo, volumen), `captions` (prender, apagar, estilo, posición) y `remove` (sacar una escena). `studio/edits.ts` aplica los cambios, vuelve a validar el plan (`planIssues`) y responde 422 con el motivo si no se puede dibujar. Crea una versión nueva con `instruction` que empieza con «Edición directa» (`DIRECT_EDIT`) y `keep` con las escenas que no cambian; la anterior se conserva.
+- El pipeline reconoce esa versión (`editParent`): no escribe un plan nuevo, no pasa por la revisión visual automática (que reescribiría el plan con el modelo) y no vuelve a mover los cortes sobre el pulso salvo que cambie la pista.
+- La voz de cada escena se guarda (`voice-<escena>.wav` y `.json` en la carpeta de la versión). En una edición, la escena cuya narración no cambió reutiliza esa grabación tal cual (mismos tiempos de palabra, misma duración), así que su clave de render no cambia y no se vuelve a dibujar. Solo la escena con la frase nueva se graba aparte (`narrate`, cacheada por texto) y se avisa en las notas; si el video es anterior a esta función y no tiene esos archivos, se vuelve a grabar la toma entera.
+- Si en una edición falla la grabación de una aplicación, el pipeline reintenta como siempre y ahí sí consulta al planificador para corregir los pasos de esa captura. `POST …/revise` rechaza instrucciones que empiecen con «Edición directa» para que nadie se haga pasar por una edición.
+- Las grabaciones de aplicaciones se reutilizan aunque cambie el día (la clave de una URL incluye la fecha), y la música se reutiliza por su búsqueda. Un cambio de texto vuelve a dibujar solo esa escena y arma el MP4 en segundos. Cambiar la pista de música mueve los cortes y dibuja todo de nuevo.
+- Las fotos y logos subidos desde Ovante se borran a los 14 días: una edición posterior falla con el motivo si una capa los necesita.
+
+Guion y ejemplos (misma fecha): el planificador recibe reglas de guion (una idea, un público, una acción; situaciones concretas en vez de frases que sirven para cualquier empresa; primer segundo reconocible), de voz (oraciones de largo variado, números dichos como se hablan) y de ejemplos (negocios verosímiles del rubro del cliente, con nombres creíbles; nunca la propia marca como ejemplo ni «Demo»/«Ejemplo» en grande). `ovante-brand.ts` agrega el mismo criterio a los datos de Ovante.
+
 ## Marca
 
 `studio_brand` guarda logo, colores, tipografías, tono, datos confirmados y ejemplos aprobados. Sin perfil se usa un estilo provisorio y el estudio no inventa datos del proyecto.

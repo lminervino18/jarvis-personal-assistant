@@ -1,0 +1,101 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { StudioPlan } from "@jarvis/contracts";
+import { AttachmentStore } from "../attachments/attachment-store.js";
+import { openMigratedDatabase } from "../db/database.js";
+import { applyEdits, DIRECT_EDIT } from "./edits.js";
+import { PROVISIONAL_STYLE } from "./plan.js";
+import { StudioPipeline } from "./studio-pipeline.js";
+import { StudioStore, type StudioVersion } from "./studio-store.js";
+import type { StudioNarration, VoiceEngine } from "./voice.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const plan = () =>
+  StudioPlan.parse({
+    title: "Reel",
+    format: "vertical",
+    style: PROVISIONAL_STYLE,
+    audio: { voice: "natural" },
+    scenes: [
+      { id: "uno", name: "Uno", durationMs: 2000, layers: [{ id: "t", type: "text", text: "Hola", size: 10 }], narration: { text: "Hola a todos", delayMs: 100 } },
+      { id: "dos", name: "Dos", durationMs: 3000, layers: [{ id: "t", type: "text", text: "Chau", size: 10 }], narration: { text: "Nos vemos pronto", delayMs: 100 } },
+    ],
+  });
+
+type Voiced = { plan: StudioPlan; audio: { words: { fromMs: number }[] }[] };
+
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "jarvis-edit-"));
+  dirs.push(dir);
+  const db = openMigratedDatabase(join(dir, "jarvis.db"));
+  const store = new StudioStore(db);
+  const spoken: string[] = [];
+  const narrated = (text: string, startMs?: number): StudioNarration => {
+    const path = join(dir, `${spoken.length}-${startMs ?? 0}.wav`);
+    writeFileSync(path, "wav");
+    return { path, durationMs: 1200, words: text.split(" ").map((word, index) => ({ text: word, fromMs: index * 300, toMs: index * 300 + 250 })), characters: text.length, cached: false, engine: "fake", ...(startMs !== undefined ? { takeStartMs: startMs } : {}) };
+  };
+  const engine: VoiceEngine = {
+    id: "fake",
+    narrate: async (text) => {
+      spoken.push(`solo:${text}`);
+      return narrated(text);
+    },
+    narrateScript: async (texts) => {
+      spoken.push(`toma:${texts.join("|")}`);
+      return texts.map((text, index) => narrated(text, index * 2000));
+    },
+  };
+  const log = { info: () => undefined, warn: () => undefined };
+  const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "attachments")), voices: { choose: () => engine } as never, exec: (() => undefined) as never, bundleDir: dir, studioDir: join(dir, "studio"), log });
+  const voice = (version: StudioVersion, vdir: string, p: StudioPlan) => {
+    mkdirSync(vdir, { recursive: true });
+    return (pipeline as unknown as { voice(...args: unknown[]): Promise<Voiced> }).voice(version, p, vdir, { engine: "x", costUsd: 0 }, []);
+  };
+  return { dir, store, spoken, voice };
+}
+
+const request: StudioVersion["request"] = { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true };
+const claim = (store: StudioStore) => store.claimNext(new Date(), 600_000)!;
+const finished = { files: {}, qa: { passed: true, checks: [] }, usage: { engine: "x", costUsd: 0 }, durationMs: 5000 };
+
+describe("a direct edit in the pipeline", () => {
+  it("records the whole script once, then only the scene whose narration changed", async () => {
+    const { dir, store, spoken, voice } = setup();
+    store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(store);
+    const studioDir = join(dir, "studio", first.studioId);
+    const done = await voice(first, join(studioDir, "v1"), plan());
+    expect(spoken).toEqual(["toma:Hola a todos|Nos vemos pronto"]);
+
+    store.finish(first.studioId, 1, finished, new Date());
+    const edited = applyEdits(done.plan, [{ type: "narration", scene: "dos", text: "Nos vemos mañana" }]);
+    store.revise(first.studioId, { request, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: x`, parentVersion: 1, keep: ["uno"] }, new Date());
+    const working = claim(store);
+    const again = await voice(working, join(studioDir, "v2"), edited.plan);
+    expect(spoken.slice(1)).toEqual(["solo:Nos vemos mañana"]);
+    expect(again.plan.scenes[0]).toEqual(done.plan.scenes[0]);
+    expect(again.audio[0]!.words).toEqual(done.audio[0]!.words);
+  });
+
+  it("records nothing when only a text changed", async () => {
+    const { dir, store, spoken, voice } = setup();
+    store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(store);
+    const studioDir = join(dir, "studio", first.studioId);
+    const done = await voice(first, join(studioDir, "v1"), plan());
+    store.finish(first.studioId, 1, finished, new Date());
+    const edited = applyEdits(done.plan, [{ type: "text", scene: "dos", layer: "t", text: "Hasta luego" }]);
+    store.revise(first.studioId, { request, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: x`, parentVersion: 1, keep: ["uno"] }, new Date());
+    const working = claim(store);
+    const again = await voice(working, join(studioDir, "v2"), edited.plan);
+    expect(spoken).toHaveLength(1);
+    expect(again.plan.scenes.map((scene) => scene.durationMs)).toEqual(done.plan.scenes.map((scene) => scene.durationMs));
+  });
+});

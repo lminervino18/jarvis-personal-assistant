@@ -6,7 +6,9 @@ import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
+import { StudioPlan } from "@jarvis/contracts";
 import { registerExternalStudioRoutes } from "./external-routes.js";
+import { PROVISIONAL_STYLE } from "./plan.js";
 import { StudioStore } from "./studio-store.js";
 import { VoiceCatalog } from "./voice-catalog.js";
 
@@ -116,5 +118,33 @@ describe("external studio routes", () => {
     const { id } = created.json() as { id: string };
     expect(studio.version(id)?.request).toMatchObject({ voice: "natural", voiceId: "voz1234567" });
     expect((await app.inject({ method: "POST", url: "/api/external/studio", headers, payload: { request: "anuncio robótico", voice: "jarvis" } })).statusCode).toBe(400);
+  });
+  it("shows the parts of a finished video and edits one of them as a new version", async () => {
+    const { call, studio, db } = await setup();
+    const { id } = (await call("POST", "/api/external/studio", { request: "reel de prueba" })).json() as { id: string };
+    const plan = StudioPlan.parse({
+      title: "Reel",
+      format: "vertical",
+      style: PROVISIONAL_STYLE,
+      audio: { voice: "natural" },
+      scenes: [
+        { id: "uno", name: "Uno", durationMs: 2000, layers: [{ id: "t", type: "text", text: "Hola", size: 10 }], narration: { text: "Hola a todos" } },
+        { id: "dos", name: "Dos", durationMs: 3000, layers: [{ id: "t", type: "text", text: "Chau", size: 10 }] },
+      ],
+    });
+    expect((await call("POST", `/api/external/studio/${id}/edit`, { edits: [{ type: "text", scene: "dos", layer: "t", text: "Nos vemos" }] })).statusCode).toBe(409);
+    db.prepare("UPDATE studio_versions SET status = 'ready', plan_json = ? WHERE studio_id = ?").run(JSON.stringify(plan), id);
+    const shown = (await call("GET", `/api/external/studio/${id}/plan`)).json() as { scenes: { id: string; startMs: number; texts: { layer: string; text: string }[] }[] };
+    expect(shown.scenes.map((scene) => [scene.id, scene.startMs, scene.texts[0]!.text])).toEqual([["uno", 0, "Hola"], ["dos", 2000, "Chau"]]);
+    expect((await call("POST", `/api/external/studio/${id}/edit`, { edits: [{ type: "text", scene: "dos", layer: "nada", text: "Nos vemos" }] })).statusCode).toBe(422);
+    expect((await call("POST", `/api/external/studio/${id}/edit`, { edits: [] })).statusCode).toBe(400);
+    expect((await call("POST", `/api/external/studio/${id}/revise`, { instruction: "Edición directa: cualquier cosa" })).statusCode).toBe(400);
+    const edited = await call("POST", `/api/external/studio/${id}/edit`, { edits: [{ type: "text", scene: "dos", layer: "t", text: "Nos vemos" }] });
+    expect(edited.statusCode).toBe(201);
+    expect(edited.json()).toMatchObject({ version: 2, changes: ["texto de «dos»: «Chau» → «Nos vemos»"] });
+    const next = studio.version(id, 2)!;
+    expect(next).toMatchObject({ status: "queued", parentVersion: 1, keep: ["uno"] });
+    expect(next.instruction).toMatch(/^Edición directa/);
+    expect(next.plan?.scenes[1]?.layers[0]).toMatchObject({ text: "Nos vemos" });
   });
 });
