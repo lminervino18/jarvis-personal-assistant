@@ -33,13 +33,14 @@ function planOf(scenes: object[]): StudioPlan {
 describe("snapToBeats", () => {
   const beat = 500;
 
-  it("puts every cut on a beat and keeps the video's length", () => {
+  it("puts every cut on a beat and leaves the closing scene as long as it was, however many times it runs", () => {
     const plan = planOf([scene("a", 1730), scene("b", 2290), scene("c", 2000)]);
     const snapped = snapToBeats(plan, beat, [0, 0, 0]);
     const ends = snapped.scenes.reduce<number[]>((all, item) => [...all, (all.at(-1) ?? 0) + item.durationMs], []);
     expect(ends[0]! % beat).toBeLessThan(20);
     expect(ends[1]! % beat < 20 || beat - (ends[1]! % beat) < 20).toBe(true);
-    expect(Math.abs(ends.at(-1)! - 6020)).toBeLessThan(40);
+    expect(snapped.scenes.at(-1)!.durationMs).toBe(2000);
+    expect(snapToBeats(snapped, beat, [0, 0, 0])).toEqual(snapped);
   });
 
   it("never cuts a scene shorter than its voice needs", () => {

@@ -23,7 +23,7 @@ import { anchorToWords } from "./anchors.js";
 import { DIRECT_EDIT } from "./edits.js";
 import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
-import { assemble, checkStudioFile, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
+import { assemble, checkStudioFile, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
 import { SpeechUnavailableError } from "../voice/types.js";
@@ -171,8 +171,11 @@ interface SavedVoice {
 
 const REVIEW_CHECK = "dirección de arte";
 const SPEECH_CHECK = "la voz dice el guion";
+const FROZEN_CHECK = "sin tramos congelados";
+const MAX_FROZEN_SECONDS = 4;
 const FAILURE_FIXES: Record<string, string> = {
   [SPEECH_CHECK]: "reescribí esas palabras de otra forma, fácil de decir en voz alta",
+  [FROZEN_CHECK]: "acortá durationMs hasta que quede quieta menos de 3 s, o dale vida con un movimiento lento de cámara o un elemento que entre después",
   "duración pedida": "si quedó corto, subí durationMs en las escenas donde hay algo para ver o leer (sin agregar palabras que no pidieron); si quedó largo, bajá durationMs donde sobre aire o acortá frases",
 };
 
@@ -907,7 +910,15 @@ export class StudioPipeline {
   private async inspect(version: StudioVersion, built: Built): Promise<QaCheck[]> {
     const { plan, audio, mix, final, size, durationMs, speech } = built;
     const file = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
-    return [...file, ...this.planChecks(plan, audio, version.request), ...(speech ? [speech] : [])];
+    return [...file, await this.frozenCheck(plan, final), ...this.planChecks(plan, audio, version.request), ...(speech ? [speech] : [])];
+  }
+
+  /** Whether some scene stays completely still for too long, which no still frame shows. */
+  private async frozenCheck(plan: StudioPlan, final: string): Promise<QaCheck> {
+    const frozen = await frozenStretches(this.deps.exec, final, MAX_FROZEN_SECONDS);
+    const scenes = [...new Set(frozen.map(({ fromMs }) => (plan.scenes.findLast((_, index) => this.startOf(plan, index) <= fromMs + 100) ?? plan.scenes[0]!).id))];
+    const detail = frozen.map(({ fromMs, ms }) => `${(ms / 1000).toFixed(1)} s sin ningún movimiento desde el segundo ${(fromMs / 1000).toFixed(1)}`).join("; ");
+    return { name: FROZEN_CHECK, ok: frozen.length === 0, grave: true, ...(scenes.length ? { scenes } : {}), detail: detail || `nada queda quieto más de ${MAX_FROZEN_SECONDS} s` };
   }
 
   /** The art director's verdict; when the model is not available it waits and asks again, for a video is not approved unseen. */

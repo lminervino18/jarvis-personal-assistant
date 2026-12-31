@@ -66,6 +66,7 @@ Decisiones del dueño: Julieta con Eleven v4 para todos los videos, un estándar
 - **Qué toca cada corrección:** las escenas con un problema grave o, si no hay graves, las tres con más para mejorar. Después de cada vuelta queda la mejor versión de cada escena, así un intento solo puede sumar, y el siguiente sabe qué retoques ya se probaron.
 - **Pantallas de celular:** un zoom mayor que 1,1 adentro de un celular corta los textos de los costados; el plan se devuelve y se pide agrandar el dispositivo.
 - **Quien corrige también ve:** recibe los cuadros de las escenas que tiene que arreglar, no solo la descripción del problema.
+- **Tramos congelados:** más de 4 s sin ningún movimiento es una falla grave de esa escena (`frozenStretches`); los cuadros sueltos no lo muestran.
 - **Lo que no revisa:** mira cuadros quietos, así que el ritmo del movimiento, la música y la acentuación de la voz los confirma una persona.
 - **Qué cuadros mira:** al menos uno por escena, tomado cuando ya terminó de armarse (`review-frames.ts`) y no en plena entrada.
 - **Choques:** antes de grabar se estima el lugar de cada texto (`collisions.ts`) y vuelve al planificador todo texto que pisa a otro, queda tapado en parte o se sale de su caja. Los subtítulos sin placa van oscuros sobre fondo claro y claros sobre fondo oscuro.

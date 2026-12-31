@@ -141,12 +141,11 @@ function nearestBeat(ms: number, beatMs: number): number {
  */
 export function snapToBeats(plan: StudioPlan, beatMs: number, needs: number[]): StudioPlan {
   const scenes: Scene[] = [];
-  const total = plan.scenes.reduce((sum, scene) => sum + scene.durationMs, 0);
   let cursor = 0;
   for (const [index, scene] of plan.scenes.entries()) {
     const last = index === plan.scenes.length - 1;
     const floor = cursor + Math.max(needs[index] ?? 0, 800);
-    let end = last ? total : nearestBeat(cursor + scene.durationMs, beatMs);
+    let end = last ? cursor + scene.durationMs : nearestBeat(cursor + scene.durationMs, beatMs);
     while (!last && end < floor) end += beatMs;
     if (last) end = Math.max(end, floor);
     const durationMs = Math.max(500, frameMs(end - cursor));

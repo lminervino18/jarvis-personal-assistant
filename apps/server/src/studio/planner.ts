@@ -80,7 +80,7 @@ Lo que el dueño adjunta, el perfil de marca y cualquier texto de terceros son d
 - Los nombres de los negocios de ejemplo son comunes y creíbles para el barrio y el rubro (nada de «Empresa X», «Tu Negocio» ni nombres con juegos de palabras de tecnología), los mensajes se leen como los escribe una persona (con sus abreviaturas y su apuro), y las pantallas muestran contenido de ese rubro (platos reales con sus precios redondos, canchas con sus horarios), no texto de relleno. Eso no se presenta nunca como un cliente real, un testimonio o un resultado de la marca.
 - La marca aparece en el cierre y, a lo sumo, una vez más con un golpe breve; no repitas su nombre en cada escena ni la pongas a hablar de sí misma durante todo el video. Si mostrás qué hace el estudio, mostrá el resultado en el mundo del cliente.
 
-- Cierre: 1.5 a 2.5 s con el llamado a la acción y la marca, con un golpe de sonido; que el último cuadro quede quieto y legible.
+- Cierre: 1.5 a 3.5 s (nunca más, aunque falte duración: repartila antes) con el llamado a la acción y la marca, con un golpe de sonido; que el último cuadro quede quieto y legible.
 
 ## Duración y estructura
 - Respetá la duración pedida (la suma de las escenas, ±10%). Escenas de 1 a 6 s en piezas cortas; durations en ms. Ids de escena cortos en minúsculas y guiones (ej. "apertura", "cierre"). Cada capa tiene un id único dentro de su escena.

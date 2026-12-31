@@ -188,6 +188,18 @@ export async function checkStudioFile(input: StudioQaInput): Promise<QaCheck[]> 
   return checks;
 }
 
+/** The stretches of a video where nothing at all moves for at least `seconds`. */
+export async function frozenStretches(exec: Exec, file: string, seconds: number): Promise<{ fromMs: number; ms: number }[]> {
+  const { stderr } = await exec("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-vf", `freezedetect=n=-55dB:d=${seconds}`, "-an", "-f", "null", "-"]);
+  const lengths = [...stderr.matchAll(/freeze_duration: ([\d.]+)/g)].map((match) => Number(match[1]));
+  const end = [...stderr.matchAll(/time=(\d+):(\d+):([\d.]+)/g)].at(-1);
+  const total = end ? Number(end[1]) * 3600 + Number(end[2]) * 60 + Number(end[3]) : 0;
+  return [...stderr.matchAll(/freeze_start: ([\d.]+)/g)].map((match, index) => {
+    const from = Number(match[1]);
+    return { fromMs: Math.round(from * 1000), ms: Math.round((lengths[index] ?? Math.max(seconds, total - from)) * 1000) };
+  });
+}
+
 /** MD5 of every decoded frame of a stretch, to prove two renders show the same picture. */
 async function frameHashes(exec: Exec, file: string, frames: number): Promise<string[]> {
   const out = (await exec("ffmpeg", ["-v", "error", "-i", file, "-an", "-frames:v", String(frames), "-f", "framemd5", "-"])).stdout;

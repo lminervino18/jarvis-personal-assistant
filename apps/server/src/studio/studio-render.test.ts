@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Exec } from "../videos/video-qa.js";
-import { masterMix, measureLoudness } from "./studio-render.js";
+import { frozenStretches, masterMix, measureLoudness } from "./studio-render.js";
 
 const dir = mkdtempSync(join(tmpdir(), "studio-master-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -36,5 +36,20 @@ describe.skipIf(!hasFfmpeg)("master for social networks", () => {
 
   it("leaves silence alone", async () => {
     expect((await mastered("silence", "anullsrc=d=3:r=48000:cl=stereo")).lufs).toBeLessThan(-60);
+  }, 30_000);
+});
+
+describe.skipIf(!hasFfmpeg)("frozen stretches", () => {
+  it("finds a closing where nothing moves, and none where something does", async () => {
+    const make = async (name: string, source: string) => {
+      const file = join(dir, `${name}.mp4`);
+      await exec("ffmpeg", ["-v", "error", "-y", "-filter_complex", source, "-map", "[v]", "-pix_fmt", "yuv420p", file]);
+      return file;
+    };
+    const still = await make("still", "testsrc=s=160x90:r=15:d=2[a];color=c=brown:s=160x90:r=15:d=6[b];[a][b]concat=n=2:v=1[v]");
+    const [frozen] = await frozenStretches(exec, still, 4);
+    expect(frozen!.fromMs).toBeGreaterThan(1800);
+    expect(frozen!.ms).toBeGreaterThan(5500);
+    expect(await frozenStretches(exec, await make("moving", "testsrc=s=160x90:r=15:d=6[v]"), 4)).toEqual([]);
   }, 30_000);
 });
