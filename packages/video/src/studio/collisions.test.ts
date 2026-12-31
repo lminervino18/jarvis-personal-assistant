@@ -1,0 +1,45 @@
+import { Scene, StudioPalette } from "@jarvis/contracts";
+import { describe, expect, it } from "vitest";
+import { captionColors } from "./caption-colors.js";
+import { sceneClashes } from "./collisions.js";
+
+const scene = (layers: unknown[]) => Scene.parse({ id: "uno", name: "Uno", durationMs: 4000, layers });
+const clashes = (layers: unknown[]) => sceneClashes(scene(layers), 1080, 1920);
+const title = { type: "text", id: "titulo", text: "Pagos pendientes", size: 6, x: 0.5, y: 0.3 };
+
+describe("sceneClashes", () => {
+  it("sees a label over a title", () => {
+    expect(clashes([title, { type: "text", id: "etiqueta", text: "Vence hoy", size: 4, x: 0.66, y: 0.3 }])).toEqual(["«Pagos pendientes» y «Vence hoy» se pisan"]);
+  });
+
+  it("sees a panel that covers part of a text, and lets one behind it be", () => {
+    const panel = { type: "shape", id: "panel", shape: "rect", w: 30, h: 10, x: 0.75, y: 0.3 };
+    expect(clashes([title, panel])).toEqual(["«Pagos pendientes» queda tapado en parte por la forma «panel»"]);
+    expect(clashes([{ ...panel, w: 80, x: 0.5 }, title])).toEqual([]);
+  });
+
+  it("sees a text wider than its box", () => {
+    expect(clashes([{ type: "shape", id: "boton", shape: "rect", w: 20, h: 10, x: 0.5, y: 0.3 }, title])).toEqual(["«Pagos pendientes» se sale de la caja que tiene detrás"]);
+  });
+
+  it("ignores texts that are apart or do not share the screen", () => {
+    const other = { type: "text", id: "otro", text: "Vence hoy", size: 4, x: 0.5 };
+    expect(clashes([title, { ...other, y: 0.4 }])).toEqual([]);
+    expect(clashes([{ ...title, toMs: 1500 }, { ...other, y: 0.3, fromMs: 1500 }])).toEqual([]);
+  });
+});
+
+describe("captionColors", () => {
+  const palette = StudioPalette.parse({ bg: "#5a3d2b", ink: "#ffffff", accent: "#c98a1b", accent2: "#6b1f35", paper: "#ece5d8" });
+  const on = (color: string) => captionColors({ ...scene([]).background, colors: [color] }, palette);
+
+  it("writes dark over a light background and light over a dark one", () => {
+    expect(on("#ece5d8")).toMatchObject({ dark: true });
+    expect(on("#5a3d2b")).toMatchObject({ dark: false, text: "#ffffff" });
+  });
+
+  it("uses the accent only where it reads", () => {
+    expect(on("#000000").accent).toBe("#c98a1b");
+    expect(on("#ece5d8").accent).toBe(on("#ece5d8").text);
+  });
+});

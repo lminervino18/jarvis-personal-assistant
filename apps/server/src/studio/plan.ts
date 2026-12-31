@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { layerSource, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
-import { bandConflicts, contrastRatio, layerBox, resolveColor } from "@jarvis/video/studio";
+import { bandConflicts, contrastRatio, layerBox, resolveColor, sceneClashes } from "@jarvis/video/studio";
 
 /** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
 export const PROVISIONAL_STYLE: StudioStyle = {
@@ -141,6 +141,8 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
     const scene = plan.scenes[index]!;
     if (ms < MIN_READING_MS && scene.narration && scene.layers.some((layer) => layer.type === "text")) warnings.push(`Escena «${scene.id}»: pasa muy rápido (${(ms / 1000).toFixed(1)} s) para leer lo que muestra: sumale narration.holdMs o unila con otra.`);
   }
+  const frame = STUDIO_SIZES[plan.format];
+  for (const scene of plan.scenes) for (const clash of sceneClashes(scene, frame.width, frame.height).slice(0, 4)) warnings.push(`Escena «${scene.id}»: ${clash}.`);
   const ids = new Set<string>();
   const size = STUDIO_SIZES[plan.format];
   const captureIds = new Set<string>();
