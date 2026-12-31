@@ -118,11 +118,11 @@ it("keeps what was said of the scenes that did not change, and still hears a new
   expect(worse).toMatchObject({ ok: false, issues: [{ problem: "tapado" }, { problem: "viejo" }] });
 });
 
-it("reaches the length that was asked with air after whole sentences only", () => {
+it("reaches the length that was asked with air after whole sentences only, never at the closing", () => {
   const scene = (id: string, text: string) => ({ id, name: id, durationMs: 2000, layers: [], cues: [], narration: { text, delayMs: 0 } }) as never;
   const scenes = [scene("a", "Una frase entera."), scene("b", "una que sigue"), scene("c", "y termina.")];
   const takes = [0, 2000, 4000].map((takeStartMs) => ({ takeStartMs, durationMs: 1800, words: [{ text: "x", fromMs: 0, toMs: 1500 }] }) as unknown as StudioNarration);
   const aired = airToReach(scenes, takes, [0, 1, 2], 7);
-  expect(aired.map((item) => item.narration!.holdMs ?? 0)).toEqual([500, 0, 500]);
+  expect(aired.map((item) => item.narration!.holdMs ?? 0)).toEqual([900, 0, 0]);
   expect(airToReach(scenes, takes, [0, 1, 2], 6)).toBe(scenes);
 });

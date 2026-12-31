@@ -147,7 +147,7 @@ export function airToReach(scenes: Scene[], takes: StudioNarration[], spoken: nu
   const total = scenes.reduce((sum, scene, index) => sum + (timing.get(index)?.durationMs ?? scene.durationMs), 0);
   const missing = seconds * 1000 - total;
   if (missing < seconds * 1000 * 0.05) return scenes;
-  const able = spoken.filter((index) => ENDS_SENTENCE.test(scenes[index]!.narration!.text.trim()));
+  const able = spoken.filter((index) => index < scenes.length - 1 && ENDS_SENTENCE.test(scenes[index]!.narration!.text.trim()));
   const extra = Math.min(MAX_AIR_MS, Math.round(missing / Math.max(1, able.length)));
   return scenes.map((scene, index) => (able.includes(index) && scene.narration ? { ...scene, durationMs: scene.durationMs + extra, narration: { ...scene.narration, holdMs: Math.min(4000, (scene.narration.holdMs ?? 0) + extra) } } : scene));
 }

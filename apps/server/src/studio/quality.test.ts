@@ -5,6 +5,7 @@ import { StudioPlan } from "@jarvis/contracts";
 import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
 import { applyRequest, planIssues, PROVISIONAL_STYLE } from "./plan.js";
+import { retryable } from "./planner.js";
 import { reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
 import { directedLines } from "./voice-direction.js";
@@ -86,6 +87,9 @@ describe("the length of a narrated plan", () => {
     expect(warnings.some((warning) => warning.includes("«uno»: pasa muy rápido"))).toBe(true);
     const aired = { ...plan, scenes: plan.scenes.map((scene) => ({ ...scene, narration: { ...scene.narration!, holdMs: 1900 } })) };
     expect(planIssues(aired, undefined, request).warnings.filter((warning) => /Pediste|rápido/.test(warning))).toEqual([]);
+    expect(retryable(planIssues(aired, undefined, request)).some((warning) => warning.includes("demasiado silencio"))).toBe(true);
+    const told = { ...plan, scenes: plan.scenes.map((scene) => ({ ...scene, narration: { text: "Una frase con algo concreto que contar.", delayMs: 0, holdMs: 300 } })) };
+    expect(planIssues(told, undefined, request).warnings.some((warning) => warning.includes("demasiado silencio"))).toBe(false);
   });
 
   it("keeps subtitles on a video with voice unless the request says otherwise", () => {

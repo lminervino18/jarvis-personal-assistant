@@ -121,6 +121,7 @@ function behind(scene: Scene, layer: Layer, plan: StudioPlan): string | undefine
 
 const SPOKEN_CHARS_PER_SECOND = 14;
 const MIN_READING_MS = 1800;
+const MAX_SILENCE = 0.4;
 
 /** How long each scene will last once it is recorded: a narrated one lasts what its phrase takes plus the air it asks for. */
 function expectedScenes(plan: StudioPlan): number[] {
@@ -141,6 +142,10 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   if (total > STUDIO_MAX_SECONDS * 1000) errors.push(`El video dura ${Math.round(total / 1000)} s y el máximo es ${STUDIO_MAX_SECONDS} s.`);
   if (request?.durationSeconds && Math.abs(total / 1000 - request.durationSeconds) > Math.max(1.5, request.durationSeconds * 0.15)) {
     warnings.push(`Pediste ${request.durationSeconds} s y va a durar unos ${(total / 1000).toFixed(1)} s${plan.audio.voice === "none" ? "" : " (en las escenas narradas manda lo que tarda la frase más su narration.holdMs, no durationMs)"}.`);
+  }
+  const silence = plan.audio.voice === "none" ? 0 : plan.scenes.reduce((sum, scene) => sum + (scene.narration?.holdMs ?? 0), 0);
+  if (silence > total * MAX_SILENCE) {
+    warnings.push(`Hay demasiado silencio: la voz calla ${(silence / 1000).toFixed(1)} s de ${(total / 1000).toFixed(1)}. Escribí más guion con algo concreto que contar (otro paso, un ejemplo, un beneficio) en vez de estirar narration.holdMs; si el pedido da el guion textual, no lo cambies y hacé el video más corto.`);
   }
   for (const [index, ms] of expectedScenes(plan).entries()) {
     const scene = plan.scenes[index]!;

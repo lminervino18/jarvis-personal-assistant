@@ -118,7 +118,7 @@ export function TextView({ layer, stage, tMs }: { layer: TextLayer; stage: Stage
     <div
       style={{
         ...boxStyle(f),
-        ...(layer.wrap ? { width: layer.maxWidth * stage.width } : { whiteSpace: "nowrap", width: "max-content" }),
+        ...(layer.wrap ? { whiteSpace: "pre-line", textWrap: "balance", width: layer.maxWidth * stage.width } : { whiteSpace: "pre", width: "max-content" }),
         textAlign: layer.align,
         fontFamily: family,
         fontWeight: layer.weight,

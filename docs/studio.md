@@ -67,6 +67,7 @@ Decisiones del dueño: Julieta con Eleven v4 para todos los videos, un estándar
 - **Pantallas de celular:** un zoom mayor que 1,1 adentro de un celular corta los textos de los costados; el plan se devuelve y se pide agrandar el dispositivo.
 - **Quien corrige también ve:** recibe los cuadros de las escenas que tiene que arreglar, no solo la descripción del problema.
 - **Sin cupo de la IA:** el video espera donde está («Esperando cupo de la IA: sigue solo», hasta 6 horas) y sigue; nunca se rehace ni se aprueba con menos por falta de cupo.
+- **Silencio:** si la voz calla más del 40 % del video, el plan vuelve al guionista para que cuente algo más en vez de estirar pausas; el cierre nunca recibe aire de relleno.
 - **Tramos congelados:** más de 4 s sin ningún movimiento es una falla grave de esa escena (`frozenStretches`); los cuadros sueltos no lo muestran.
 - **Lo que no revisa:** mira cuadros quietos, así que el ritmo del movimiento, la música y la acentuación de la voz los confirma una persona.
 - **Qué cuadros mira:** al menos uno por escena, tomado cuando ya terminó de armarse (`review-frames.ts`) y no en plena entrada.

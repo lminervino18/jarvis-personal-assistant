@@ -44,9 +44,10 @@ export function layerBox(layer: Layer, tMs: number, width: number, height: numbe
   switch (layer.type) {
     case "text": {
       const size = layer.size * unit;
-      const natural = layer.text.length * size * 0.56;
-      w = Math.min(layer.maxWidth * width, layer.wrap ? natural : natural);
-      const lines = layer.wrap ? Math.max(1, Math.ceil(natural / (layer.maxWidth * width))) : 1;
+      const widths = layer.text.split("\n").map((line) => line.length * size * 0.56);
+      const room = layer.maxWidth * width;
+      w = Math.min(room, Math.max(...widths));
+      const lines = layer.wrap ? widths.reduce((sum, natural) => sum + Math.max(1, Math.ceil(natural / room)), 0) : widths.length;
       h = lines * size * 1.2;
       break;
     }
