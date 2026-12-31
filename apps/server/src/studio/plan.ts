@@ -134,6 +134,13 @@ function expectedScenes(plan: StudioPlan): number[] {
 
 const expectedMs = (plan: StudioPlan): number => expectedScenes(plan).reduce((sum, ms) => sum + ms, 0);
 
+/** Where a layer ends once in place, in the numbers a plan is written in, so the correction does not have to guess. */
+function reaches(scene: Scene, id: string, size: { width: number; height: number }): string {
+  const layer = scene.layers.find((item) => item.id === id);
+  const box = layer && layerBox(layer, Math.max(0, Math.min(scene.durationMs, layer.toMs ?? scene.durationMs) - 1), size.width, size.height);
+  return box ? `, porque ocupa de y ${(box.y / size.height).toFixed(2)} a ${((box.y + box.h) / size.height).toFixed(2)}` : "";
+}
+
 /** Checks a plan before it is rendered: what would break, and what would look bad on a phone. */
 export function planIssues(plan: StudioPlan, attachments?: { has(id: string): boolean }, request?: StudioRequest): PlanIssues {
   const errors: string[] = [];
@@ -210,7 +217,7 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
       if (!scene.narration || scene.captions === false) continue;
       const speech = scene.narration.delayMs + (scene.narration.text.length / 15) * 1000;
       for (const id of bandConflicts(scene, size.width, size.height, { fromMs: scene.narration.delayMs, toMs: Math.min(scene.durationMs, speech) })) {
-        band.push(`Escena «${scene.id}»: «${id}» tapa la franja de los subtítulos (${plan.format === "vertical" ? "y 0.72 a 0.83" : "y 0.82 a 0.92"} del cuadro): subila, achicala o sacala de ahí mientras se habla.`);
+        band.push(`Escena «${scene.id}»: «${id}» tapa la franja de los subtítulos (${plan.format === "vertical" ? "y 0.72 a 0.83" : "y 0.82 a 0.92"} del cuadro)${reaches(scene, id, size)}: subila, achicala o sacala de ahí mientras se habla.`);
       }
     }
   }

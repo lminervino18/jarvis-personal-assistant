@@ -99,6 +99,17 @@ describe("the one who retouches", () => {
     expect(prompt).toContain('"dy":0.07');
   });
 
+  it("says how far a phone reaches into the subtitles, and leaves out that scene when it keeps covering them", async () => {
+    const before = { ...plan(), audio: { ...plan().audio, voice: "natural" as const }, captions: { ...plan().captions, enabled: true } };
+    const answer = JSON.stringify({ edits: [{ do: "set", scene: "uno", layer: "t", props: { text: "Canchas" } }, { do: "set", scene: "dos", layer: "celu", props: { y: 0.72 } }] });
+    const asked: string[] = [];
+    const { plan: after, edits } = await retouchPlan({ complete: async (request) => (asked.push(request.prompt), answer) }, input({ plan: before, touched: ["uno", "dos"] }));
+    expect(asked[1]).toMatch(/«celu» tapa la franja de los subtítulos .* porque ocupa de y 0\.\d\d a \d\.\d\d/);
+    expect(edits.map((edit) => edit.do === "set" && edit.scene)).toEqual(["uno"]);
+    expect(after.scenes[1]).toEqual(before.scenes[1]);
+    await expect(retouchPlan({ complete: async () => JSON.stringify({ edits: [{ do: "set", scene: "dos", layer: "celu", props: { y: 0.72 } }] }) }, input({ plan: before, touched: ["uno", "dos"] }))).rejects.toThrow("tapa la franja");
+  });
+
   it("gives up with a reason when no answer can be used", async () => {
     await expect(retouchPlan({ complete: async () => '{"edits":[{"do":"remove","scene":"dos","layer":"otra"}]}' }, input())).rejects.toThrow("no tiene una capa «otra»");
   });

@@ -167,7 +167,8 @@ function describe(input: RetouchInput): string {
   ].join("\n\n");
 }
 
-const touches = (edits: readonly Retouch[]): string[] => [...new Set(edits.flatMap((edit) => (edit.do === "capture" || edit.do === "edit" ? [] : [edit.do === "insert" ? edit.scene.id : edit.scene])))];
+const sceneOf = (edit: Retouch): string | undefined => (edit.do === "capture" || edit.do === "edit" ? undefined : edit.do === "insert" ? edit.scene.id : edit.scene);
+const touches = (edits: readonly Retouch[]): string[] => [...new Set(edits.flatMap((edit) => sceneOf(edit) ?? []))];
 
 /** Has the model mend a finished video with a few retouches, and sends them back while the result breaks something. */
 export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promise<{ plan: StudioPlan; edits: Retouch[] }> {
@@ -175,6 +176,9 @@ export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promi
   const files = new Set([...allowedAttachments(request, undefined, plan)]);
   const check = (item: StudioPlan) => planIssues(item, { has: (id) => files.has(id) }, request);
   const before = new Set(retryable(check(plan)));
+  const wasCovered = check(plan).band;
+  const newBands = (band: readonly string[], edits: readonly Retouch[]) =>
+    touches(edits).filter((id) => band.some((issue) => issue.includes(`«${id}»`)) && !wasCovered.some((issue) => issue.includes(`«${id}»`)));
   const base = describe(input);
   let prompt = base;
   let problems: string[] = [];
@@ -185,9 +189,19 @@ export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promi
       const json: unknown = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
       const replan = Replan.safeParse(json);
       if (input.asked !== undefined && replan.success) throw new NeedsReplan(replan.data.replan);
-      const { edits } = Answer.parse(json);
-      const fixed = normalizePlan(applyRetouches(plan, edits, input));
-      const issues = check(fixed);
+      let { edits } = Answer.parse(json);
+      let fixed = normalizePlan(applyRetouches(plan, edits, input));
+      let issues = check(fixed);
+      if (attempt === ATTEMPTS) {
+        const covered = newBands(issues.band, edits);
+        const useful = edits.filter((edit) => !covered.includes(sceneOf(edit) ?? ""));
+        if (covered.length > 0 && useful.length === 0) throw new Error(issues.band.join("; "));
+        if (covered.length > 0) {
+          edits = useful;
+          fixed = normalizePlan(applyRetouches(plan, edits, input));
+          issues = check(fixed);
+        }
+      }
       const changed = touches(edits);
       const worse = retryable(issues).filter((issue) => !issue.startsWith("Pediste") && (!before.has(issue) || changed.some((id) => issue.includes(`«${id}»`))));
       problems = [...issues.errors, ...(attempt < ATTEMPTS ? worse : [])];
