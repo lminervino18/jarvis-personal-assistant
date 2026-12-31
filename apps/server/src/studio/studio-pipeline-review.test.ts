@@ -6,7 +6,8 @@ import { StudioPlan } from "@jarvis/contracts";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
-import { keepApproved, StudioPipeline } from "./studio-pipeline.js";
+import { reviewMoments } from "./review-frames.js";
+import { bestOfEach, keepApproved, StudioPipeline } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -86,5 +87,32 @@ describe("a correction", () => {
   it("improves the minor ones when nothing is grave, and the whole video when the problem is of all of it", () => {
     expect(texts(["tres", "leve"])).toEqual(["viejo", "viejo", "nuevo"]);
     expect(texts(["todo", "grave"], ["dos", "grave"])).toEqual(["nuevo", "nuevo", "nuevo"]);
+  });
+
+  it("retouches a few scenes at a time when nothing is grave", () => {
+    const four = (text: string) => StudioPlan.parse({ ...plan, scenes: ["a", "b", "c", "d"].map((id) => ({ id, name: id, durationMs: 2000, layers: [{ id: "t", type: "text", text, size: 10 }] })) });
+    const issues = ["a", "b", "c", "d", "d"].map((scene) => ({ scene, severity: "leve" as const, problem: "p", fix: "f" }));
+    const result = keepApproved(four("viejo"), four("nuevo"), { ok: false, issues });
+    expect(result.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["nuevo", "nuevo", "viejo", "nuevo"]);
+  });
+
+  it("keeps the best look of each scene, so a worse try still adds what it did well", () => {
+    const issue = (scene: string, severity: "grave" | "leve") => ({ scene, severity, problem: `${scene} ${severity}`, fix: "f" });
+    const joined = bestOfEach(
+      { plan: scenes("viejo"), verdict: { ok: false, score: 74, issues: [issue("uno", "leve"), issue("dos", "grave"), issue("tres", "leve")] } },
+      { plan: scenes("nuevo"), verdict: { ok: false, score: 60, issues: [issue("uno", "grave"), issue("dos", "leve"), issue("tres", "leve")] } },
+    );
+    expect(joined.plan.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["uno viejo", "dos nuevo", "tres viejo"]);
+    expect(joined.verdict.issues.map((item) => item.problem)).toEqual(["uno leve", "tres leve", "dos leve"]);
+  });
+});
+
+describe("reviewMoments", () => {
+  it("shows every scene, also in a long plan, and waits for a text to finish appearing", () => {
+    const text = { id: "t", type: "text", text: "Se completa sola", size: 10, reveal: "chars-rise", fromMs: 1200, staggerMs: 40, revealMs: 400 };
+    const long = StudioPlan.parse({ ...plan, scenes: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, durationMs: 3000, layers: [text] })) });
+    const moments = reviewMoments(long);
+    expect(new Set(moments.map((moment) => moment.sceneId)).size).toBe(10);
+    for (const [i, moment] of moments.entries()) expect(moment.atMs - i * 3000).toBeGreaterThanOrEqual(2200);
   });
 });

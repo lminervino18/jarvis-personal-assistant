@@ -162,6 +162,14 @@ interface Judged {
   verdict?: ReviewVerdict;
 }
 
+const RETOUCHED_AT_ONCE = 3;
+
+/** Where the next correction starts from: the best look found so far of each scene, with what is still wrong in it. */
+interface Base {
+  plan: StudioPlan;
+  verdict: ReviewVerdict;
+}
+
 const graves = (verdict: ReviewVerdict) => verdict.issues.filter((issue) => issue.severity === "grave").length;
 
 function isBetter(next: ReviewVerdict, best: ReviewVerdict): boolean {
@@ -194,11 +202,26 @@ function onlyLooks(current: StudioPlan, fixed: StudioPlan, kept: readonly string
   };
 }
 
-/** The scenes a correction may touch: the ones with a grave problem or, when there is none, every one with something to improve; nothing when it is about the whole video. */
-function scenesToFix(plan: StudioPlan, { issues }: ReviewVerdict): string[] | undefined {
-  const grave = issues.filter((issue) => issue.severity === "grave");
-  const named = new Set((grave.length > 0 ? grave : issues).map((issue) => issue.scene));
-  return named.size > 0 && [...named].every((id) => plan.scenes.some((scene) => scene.id === id)) ? [...named] : undefined;
+const weight = ({ issues }: ReviewVerdict, sceneId: string) => issues.filter((issue) => issue.scene === sceneId).reduce((sum, issue) => sum + (issue.severity === "grave" ? 100 : 1), 0);
+
+/** The scenes a correction may touch: the ones with a grave problem or, when there is none, the few with the most to improve; nothing when it is about the whole video. */
+function scenesToFix(plan: StudioPlan, verdict: ReviewVerdict): string[] | undefined {
+  const grave = verdict.issues.filter((issue) => issue.severity === "grave");
+  const named = [...new Set((grave.length > 0 ? grave : verdict.issues).map((issue) => issue.scene))];
+  if (named.length === 0 || !named.every((id) => plan.scenes.some((scene) => scene.id === id))) return undefined;
+  return grave.length > 0 ? named : named.toSorted((a, b) => weight(verdict, b) - weight(verdict, a)).slice(0, RETOUCHED_AT_ONCE);
+}
+
+/** Joins a correction with what there was, scene by scene: each one stays as it looked best, so a try can only add. */
+export function bestOfEach(base: Base, tried: Base): Base {
+  const same = base.plan.scenes.length === tried.plan.scenes.length && base.plan.scenes.every((scene, i) => scene.id === tried.plan.scenes[i]!.id);
+  const whole = (verdict: ReviewVerdict) => verdict.issues.filter((issue) => issue.severity === "grave" && !base.plan.scenes.some((scene) => scene.id === issue.scene)).length;
+  if (!same || whole(base.verdict) > 0 || whole(tried.verdict) > 0) return isBetter(tried.verdict, base.verdict) ? tried : base;
+  const won = new Set(base.plan.scenes.filter((scene) => weight(tried.verdict, scene.id) < weight(base.verdict, scene.id)).map((scene) => scene.id));
+  return {
+    plan: { ...base.plan, scenes: base.plan.scenes.map((scene, i) => (won.has(scene.id) ? tried.plan.scenes[i]! : scene)) },
+    verdict: { ...base.verdict, issues: [...base.verdict.issues.filter((issue) => !won.has(issue.scene)), ...tried.verdict.issues.filter((issue) => won.has(issue.scene))] },
+  };
 }
 
 /** A corrected plan with the scenes that were already fine put back as they were, so mending one does not spoil another. */
@@ -712,6 +735,7 @@ export class StudioPipeline {
     if (!planner || process.env.STUDIO_REVIEW === "off") return { built: first, checks: await this.inspect(version, first), notes: [] };
     const deadline = Date.now() + REVIEW_BUDGET_MS;
     let best: Judged | undefined;
+    let base: Base | undefined;
     let built = first;
     let rounds = 0;
     let stalled = 0;
@@ -729,9 +753,11 @@ export class StudioPipeline {
       const better = !best?.verdict || isBetter(judged.verdict, best.verdict);
       stalled = better ? 0 : stalled + 1;
       if (better) best = judged;
+      const seenNow = { plan: built.plan, verdict: judged.verdict };
+      base = base ? bestOfEach(base, seenNow) : seenNow;
       const failed = better ? [] : judged.verdict.issues.filter((issue) => issue.severity === "grave");
       if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || Date.now() > deadline) break;
-      const fixed = await this.mend(version, best!, dir, join(vdir, `fix-${rounds}`), usage, stalled > 0, failed);
+      const fixed = await this.mend(version, base, dir, join(vdir, `fix-${rounds}`), usage, stalled > 0, failed);
       if (fixed) built = fixed;
       else stalled += 1;
     }
@@ -753,12 +779,12 @@ export class StudioPipeline {
   }
 
   /** Has the planner correct a build and makes it again; nothing when that try failed, so the loop can take another way. */
-  private async mend(version: StudioVersion, from: Judged, dir: string, folder: string, usage: StudioUsage, stuck: boolean, failed: ReviewVerdict["issues"]): Promise<Built | undefined> {
+  private async mend(version: StudioVersion, from: Base, dir: string, folder: string, usage: StudioUsage, stuck: boolean, failed: ReviewVerdict["issues"]): Promise<Built | undefined> {
     if (!this.advance(version, "planning", stuck ? "Rediseñando las escenas que no pasaron" : "Corrigiendo lo que no pasó la revisión", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
     try {
-      const planned = await this.plan(version, usage, { plan: from.built.plan, instruction: feedbackFor(from.verdict!, stuck, failed) });
+      const planned = await this.plan(version, usage, { plan: from.plan, instruction: feedbackFor(from.verdict, stuck, failed) });
       mkdirSync(folder, { recursive: true, mode: 0o700 });
-      return await this.build(version, this.editParent(version) ? onlyLooks(from.built.plan, planned, version.keep ?? []) : keepApproved(from.built.plan, planned, from.verdict!), dir, folder, usage);
+      return await this.build(version, this.editParent(version) ? onlyLooks(from.plan, planned, version.keep ?? []) : keepApproved(from.plan, planned, from.verdict), dir, folder, usage);
     } catch (error) {
       if (error instanceof Error && error.message === "cancelled") throw error;
       this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "fix" }, "studio review fix failed");
