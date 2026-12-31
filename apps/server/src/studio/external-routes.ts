@@ -93,7 +93,7 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     const version = params.success && studio.get(params.data.id)?.ownerName === SOURCE ? studio.version(params.data.id) : undefined;
     if (!params.success || !version) return reply.code(404).send({ error: "not_found" });
     const ready = studio.latestReady(params.data.id);
-    return { status: version.status, stage: version.stage, progress: version.progress, ...(version.error ? { error: version.error } : {}), ...(ready ? { title: ready.plan?.title ?? studio.get(params.data.id)?.title, durationMs: ready.durationMs } : {}) };
+    return { status: version.status, stage: version.stage, progress: version.progress, ...(version.error ? { error: version.error } : {}), ...(ready ? { title: ready.plan?.title ?? studio.get(params.data.id)?.title, durationMs: ready.durationMs, quality: { passed: ready.qa?.passed ?? false, problems: ready.qa?.checks.filter((check) => !check.ok).map((check) => ({ name: check.name, detail: check.detail })) ?? [] } } : {}) };
   });
 
   app.get("/api/external/studio/:id/plan", limit, async (request, reply) => {

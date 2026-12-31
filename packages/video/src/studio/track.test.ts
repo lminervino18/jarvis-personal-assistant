@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captionGroups, groupAt, groupsToSrt } from "./captions.js";
+import { captionGroups, captionLimits, groupAt, groupsToSrt } from "./captions.js";
 import { contrastRatio, evalTrack, hash01, resolveColor } from "./track.js";
 
 describe("evalTrack", () => {
@@ -49,15 +49,23 @@ describe("captions", () => {
     { text: "sigue", fromMs: 2400, toMs: 2800 },
   ];
   it("closes a group at a sentence end or a pause", () => {
-    const groups = captionGroups(words, 30);
+    const groups = captionGroups(words, captionLimits(false));
     expect(groups.map((g) => g.words.map((w) => w.text).join(" "))).toEqual(["Esto es todo.", "Y ahora", "sigue"]);
   });
+  it("never leaves an article or a preposition hanging at a cut", () => {
+    const text = "Desde un único panel, administrás todos los productos de tu negocio.";
+    const timed = text.split(" ").map((word, i) => ({ text: word, fromMs: i * 320, toMs: i * 320 + 300 }));
+    const groups = captionGroups(timed, captionLimits(true)).map((g) => g.words.map((w) => w.text).join(" "));
+    expect(groups.join(" ")).toBe(text);
+    expect(groups.every((group) => group.length <= 21)).toBe(true);
+    expect(groups.slice(0, -1).some((group) => / (un|los|de|tu)$/.test(group))).toBe(false);
+  });
   it("keeps the phrase until the next starts", () => {
-    const groups = captionGroups(words, 30);
+    const groups = captionGroups(words, captionLimits(false));
     expect(groupAt(groups, 100)?.words[0]?.text).toBe("Esto");
     expect(groupAt(groups, 1900)).toBeUndefined();
   });
   it("writes SRT", () => {
-    expect(groupsToSrt(captionGroups(words, 30))).toContain("00:00:00,000 --> 00:00:00,800");
+    expect(groupsToSrt(captionGroups(words, captionLimits(false)))).toContain("00:00:00,000 --> 00:00:00,800");
   });
 });

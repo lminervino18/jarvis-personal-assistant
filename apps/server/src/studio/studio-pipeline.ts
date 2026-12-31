@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { layerSource, STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
-import { captionGroups, groupsToSrt, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
+import { captionGroups, captionLane, captionLimits, groupsToSrt, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
@@ -12,7 +12,7 @@ import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
-import { extractFrames, feedbackFor, reviewVideo } from "./review.js";
+import { extractFrames, feedbackFor, reviewWithRetry } from "./review.js";
 import { allowedAttachments, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
@@ -21,14 +21,14 @@ import { anchorToWords } from "./anchors.js";
 import { DIRECT_EDIT } from "./edits.js";
 import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
-import { assemble, checkStudioFile, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
+import { assemble, checkStudioFile, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration } from "./voice.js";
 import { SpeechUnavailableError } from "../voice/types.js";
 
 export const STUDIO_LEASE_MS = 10 * 60_000;
 const RENDER_TIMEOUT_MS = 90 * 60_000;
-const ELEVENLABS_USD_PER_CHARACTER = 0.00004;
+const ELEVENLABS_USD_PER_CHARACTER = 0.00008;
 const CAPTURE_ENGINE = "capture-1";
 const CAPTURE_RETRIES = 2;
 const REVIEW_ROUNDS = 2;
@@ -122,6 +122,26 @@ interface SavedVoice {
   durationMs: number;
   characters: number;
   words: StudioNarration["words"];
+}
+
+const REVIEW_CHECK = "revisión visual";
+
+interface Reviewed {
+  built: Built;
+  notes: string[];
+  check?: QaCheck;
+}
+
+/** The spoken scenes whose captions have no clear band and end up over another element. */
+function coveringCaptions(plan: StudioPlan, audio: SceneAudio[]): string[] {
+  const { width, height } = STUDIO_SIZES[plan.format];
+  return plan.scenes
+    .filter((scene, index) => {
+      const words = audio[index]!.words;
+      if (scene.captions === false || words.length === 0) return false;
+      return captionLane(scene, width, height, plan.captions.position, { fromMs: words[0]!.fromMs, toMs: words[words.length - 1]!.toMs }).plate;
+    })
+    .map((scene) => scene.name);
 }
 
 /** Turns a queued version into a finished, verified MP4: plan, voice, scenes, sound, assembly and checks. */
@@ -247,7 +267,7 @@ export class StudioPipeline {
     const { store } = this.deps;
     const { studioId } = version;
     let built = await this.build(version, initial, dir, vdir, usage);
-    const reviews = this.editParent(version) ? { built, notes: ["Edición directa: solo se volvió a dibujar lo que cambió y no se pasó por la revisión automática."] } : await this.reviewLoop(version, built, dir, vdir, usage);
+    const reviews: Reviewed = this.editParent(version) ? { built, notes: ["Edición directa: solo se volvió a dibujar lo que cambió y no se pasó por la revisión automática."] } : await this.reviewLoop(version, built, dir, vdir, usage);
     built = reviews.built;
     this.keepVoices(dirname(built.final), vdir);
     const { plan, audio, states, mix, final, size, durationMs } = built;
@@ -258,13 +278,14 @@ export class StudioPipeline {
     const verifyStart = Date.now();
     const checks = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
     checks.push(...this.planChecks(plan, audio, version.request));
+    if (reviews.check) checks.push(reviews.check);
     const same = await this.startCheck(version, states, final, vdir);
     if (same) checks.push(same);
     const light = join(vdir, "light.mp4");
     await lightVersion(this.deps.exec, final, light, plan.format === "vertical");
     const cover = join(vdir, "thumbnail.jpg");
     await thumbnail(this.deps.exec, final, cover, this.coverAt(plan));
-    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), plan.format === "vertical" ? 18 : 30, plan.format === "vertical" ? 3 : 5));
+    const groups = plan.scenes.flatMap((scene, index) => captionGroups(audio[index]!.words.map((word) => ({ ...word, fromMs: word.fromMs + this.startOf(plan, index), toMs: word.toMs + this.startOf(plan, index) })), captionLimits(plan.format === "vertical")));
     const srt = join(vdir, "subtitles.srt");
     writeFileSync(srt, groupsToSrt(groups));
     usage.verifyMs = Date.now() - verifyStart;
@@ -360,6 +381,7 @@ export class StudioPipeline {
     if (!this.advance(version, "mix", "Mezclando el sonido", STUDIO_STAGE_STARTS.mix)) throw new Error("cancelled");
     const mixStart = Date.now();
     const mix = this.mix(plan, audio, vdir, bed);
+    if (mix) await masterMix(this.deps.exec, mix.path);
     usage.mixMs = Date.now() - mixStart;
 
     if (!this.advance(version, "verify", "Armando el MP4 y revisándolo", STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
@@ -551,27 +573,31 @@ export class StudioPipeline {
   }
 
   /** Looks at frames of the finished video and, when something is wrong, has the planner fix it and renders again (at most twice; a review that cannot run never blocks the video). */
-  private async reviewLoop(version: StudioVersion, first: Built, dir: string, vdir: string, usage: StudioUsage): Promise<{ built: Built; notes: string[] }> {
+  private async reviewLoop(version: StudioVersion, first: Built, dir: string, vdir: string, usage: StudioUsage): Promise<Reviewed> {
     const planner = this.deps.planner;
     const notes: string[] = [];
     let built = first;
+    let check: QaCheck | undefined;
     if (!planner || process.env.STUDIO_REVIEW === "off") return { built, notes };
     for (let round = 1; round <= REVIEW_ROUNDS; round += 1) {
       if (!this.advance(version, "verify", `Revisando el video cuadro por cuadro (${round} de ${REVIEW_ROUNDS})`, STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
       const controller = new AbortController();
-      let verdict: Awaited<ReturnType<typeof reviewVideo>>;
+      let verdict: Awaited<ReturnType<typeof reviewWithRetry>>;
       try {
         const frames = await extractFrames(this.deps.exec, built.final, vdir, built.plan);
-        verdict = await reviewVideo(planner, { frames, plan: built.plan, signal: controller.signal });
+        verdict = await reviewWithRetry(planner, { frames, plan: built.plan, signal: controller.signal });
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review skipped");
+        check = { name: REVIEW_CHECK, ok: false, detail: "no se pudo hacer: hay que mirarlo a mano" };
         notes.push("La revisión visual automática no se pudo hacer esta vez.");
         break;
       }
       if (verdict.ok) {
+        check = { name: REVIEW_CHECK, ok: true, detail: "sin problemas a la vista" };
         notes.push(round === 1 ? "Revisión visual automática: sin problemas." : `Revisión visual automática: corregido en ${round - 1} vuelta(s) y sin problemas.`);
         break;
       }
+      check = { name: REVIEW_CHECK, ok: false, detail: verdict.issues.map((issue) => issue.problem).slice(0, 3).join("; ") };
       if (round === REVIEW_ROUNDS) {
         notes.push(`Revisión visual: quedaron observaciones sin resolver: ${verdict.issues.map((issue) => issue.problem).slice(0, 3).join("; ")}.`);
         break;
@@ -592,7 +618,7 @@ export class StudioPipeline {
         break;
       }
     }
-    return { built, notes };
+    return { built, notes, ...(check ? { check } : {}) };
   }
 
   /** Finds the real track for the music and moves the cuts and effects onto its beats; without one the bed made of code plays. */
@@ -646,7 +672,10 @@ export class StudioPipeline {
     const checks: QaCheck[] = [];
     const issues = planIssues(plan, undefined, request);
     checks.push({ name: "legibilidad en celular", ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
-    if (plan.captions.enabled) checks.push({ name: "subtítulos sin tapar nada", ok: true, detail: issues.band.join(" ") || "ninguna capa pisa la franja de los subtítulos mientras se habla" });
+    if (plan.captions.enabled) {
+      const covered = coveringCaptions(plan, audio);
+      checks.push({ name: "subtítulos sin tapar nada", ok: covered.length === 0, detail: covered.length ? `no queda una franja libre en: ${covered.join(", ")}` : "todas las escenas habladas tienen una franja libre" });
+    }
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {
       const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));

@@ -29,15 +29,25 @@ Pedido del dueño: la música sintetizada por código sonaba genérica. Ahora `a
 - `snapToBeats` mueve el final de cada escena al golpe más cercano (sin acortar una escena por debajo de lo que dura su voz) y los efectos: un `hit` cae en el golpe, un `whoosh` o un `riser` llegan a su pico en el golpe. El largo total no cambia. Los efectos con `atWord` no se tocan.
 - `atWord` (capas y efectos, `studio/anchors.ts`): la capa o el efecto entra cuando se dice esa palabra de la narración, y los tiempos de la capa se corren con ella. Se resuelve después de grabar la voz, antes de renderizar.
 - Si no hay pista, falla la búsqueda o no tiene pulso, suena la música sintetizada de antes y la nota del video lo dice. La clave de ElevenLabs de este servidor no tiene el permiso `music_generation` ni `sound_generation` (probado 2026-12-30): si se habilita, la música generada de ElevenLabs (licencia comercial) puede ser otra fuente.
-- Subtítulos (`packages/video/src/studio/caption-lane.ts`): por escena se estima el espacio que ocupan las capas mientras se habla y los subtítulos van a la primera franja libre (fuera del 8 % de arriba y del 18 % de abajo de la interfaz del celular); si no hay ninguna, van sobre una placa oscura. Grupos de tres palabras en vertical, la palabra activa crece y se pinta con el acento.
+- Subtítulos (`packages/video/src/studio/caption-lane.ts`): por escena se estima el espacio que ocupan las capas mientras se habla y los subtítulos van a la primera franja libre (fuera del 8 % de arriba y del 18 % de abajo de la interfaz del celular); si no hay ninguna, van sobre una placa oscura. La palabra activa crece un 4 % y se pinta con el acento, o queda blanca si el acento no llega a 4.5 de contraste con el fondo.
 
 ## Relato continuo, subtítulos fijos y revisión (2026-12-30, segunda vuelta)
 
 - **Voz que corre:** el modelo por defecto es `eleven_multilingual_v2` (`STUDIO_VOICE_MODEL`, con `eleven_v3` de respaldo). Con la toma única, la voz manda en la edición (`takeTiming`): cada escena con narración empieza 110 ms antes de su primera palabra y dura hasta la primera palabra de la siguiente, así que no queda aire entre escenas. El planificador escribe la narración como un solo relato encadenado.
-- **Subtítulos:** van en una franja fija (vertical y 0.72 a 0.83, horizontal 0.82 a 0.92) y el plan no puede poner capas encima mientras se habla: `bandConflicts` devuelve el plan al planificador (dos intentos) y la revisión de calidad agrega el chequeo «subtítulos sin tapar nada». La revisión visual por cuadros también mira los subtítulos.
+- **Subtítulos:** van en una franja fija (vertical y 0.72 a 0.83, horizontal 0.82 a 0.92) y el plan no puede poner capas encima mientras se habla: `bandConflicts` devuelve el plan al planificador (dos intentos) y la revisión de calidad agrega el chequeo «subtítulos sin tapar nada», que falla si una escena hablada se queda sin franja libre. La revisión visual por cuadros también mira los subtítulos.
 - **Efectos de sonido:** se mezclan al 42 % de su ganancia (los de transición, nunca por encima de la voz) y el planificador los usa escasos y suaves.
 - **Imágenes de internet** (`studio/web-images.ts`): si el pedido habla de una imagen, un PNG, una foto o un dibujo, el modelo decide qué buscar, se busca en Wikimedia Commons (solo licencias libres, primero los recortes sin fondo), se guarda como adjunto `web-…` y el video avisa el crédito en las notas.
 - **Revisión desde Ovante:** `GET /api/external/studio/:id/plan` muestra escenas, narración, música y notas del video terminado, y `POST /api/external/studio/:id/revise` (`instruction`, `keepScenes`) hace una versión nueva sin rehacer lo que no cambia.
+
+## Calidad medida (2026-12-31)
+
+Salió de auditar los 26 videos hechos hasta ese día.
+
+- **Corte de los subtítulos** (`captions.ts`): un final de oración o una pausa siempre cierra el grupo; dentro de la frase se elige el reparto completo de menor costo, que evita dejar colgado un artículo, una preposición o un conector, una palabra sola o un grupo muy breve. Hasta 4 palabras y 21 caracteres en vertical, 6 y 34 en horizontal. Con 213 tomas reales, los grupos que terminan en un artículo o un conector pasaron del 37 % al 2 %. La velocidad de lectura no cambia: depende del ritmo de la voz.
+- **Frases que siguen en otra escena:** una narración que termina en coma va a la voz con su coma. Antes se le agregaba un punto (`,.`), que frenaba el relato en medio de la frase y se veía en los subtítulos.
+- **Master** (`masterMix`): la mezcla se lleva a −14 LUFS con un limitador, y el archivo final (ya en AAC) se mide con EBU R128. Los chequeos exigen un pico real de hasta −1 dBTP y no más de 2 LU de diferencia con el objetivo. Antes salían entre −15 y −24 LUFS.
+- **Revisión visual:** se reintenta una vez y su resultado es un chequeo más. Si no se pudo hacer o quedaron observaciones, el video no figura como aprobado.
+- **Ovante recibe el resultado:** `GET /api/external/studio/:id` agrega `quality` (`passed` y `problems`) cuando el video está listo. Un problema no frena la entrega: avisa.
 
 ## Edición directa de un video terminado (2026-12-31)
 

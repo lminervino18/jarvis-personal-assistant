@@ -2,12 +2,12 @@ import type { Layer, Scene, StudioPalette, Transition } from "@jarvis/contracts"
 import { useEffect, useState } from "react";
 import { AbsoluteFill, cancelRender, continueRender, delayRender, useCurrentFrame } from "remotion";
 import { captionLane } from "./caption-lane.js";
-import { captionGroups, groupAt } from "./captions.js";
+import { captionGroups, captionLimits, groupAt } from "./captions.js";
 import { DeviceView } from "./devices.js";
 import { loadStudioFonts } from "./fonts.js";
 import { MediaView, PathView, ShapeView, TextView, type Stage } from "./layers.js";
 import { Product3d } from "./Product3d.js";
-import { ease, evalTrack, hash01, resolveColor } from "./track.js";
+import { contrastRatio, ease, evalTrack, hash01, resolveColor } from "./track.js";
 import type { StudioSceneProps } from "./types.js";
 
 function Backdrop({ scene, palette, width, height, tMs }: { scene: Scene; palette: StudioPalette; width: number; height: number; tMs: number }) {
@@ -88,10 +88,17 @@ function Transitions({ scene, palette, width, height, tMs, durationMs }: { scene
   );
 }
 
+const MIN_ACCENT_CONTRAST = 4.5;
+
+function captionAccent(palette: StudioPalette): string {
+  const accent = resolveColor("accent", palette);
+  return contrastRatio(accent, resolveColor("bg", palette)) >= MIN_ACCENT_CONTRAST ? accent : "#fff";
+}
+
 function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number; stage: Stage }) {
   if (!props.captions.enabled || props.scene.captions === false || props.words.length === 0) return null;
   const vertical = props.height > props.width;
-  const groups = captionGroups(props.words, vertical ? 18 : 30, vertical ? 3 : 5);
+  const groups = captionGroups(props.words, captionLimits(vertical));
   const group = groupAt(groups, tMs);
   if (!group) return null;
   const spoken = { fromMs: props.words[0]!.fromMs, toMs: props.words[props.words.length - 1]!.toMs };
@@ -100,7 +107,7 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
   const active = group.words.findIndex((word) => tMs >= word.fromMs && tMs < word.toMs);
   const rise = ease("out", Math.min(1, (tMs - group.fromMs + 40) / 140));
   const clean = props.captions.style === "clean" || lane.plate;
-  const accent = resolveColor("accent", props.style.palette);
+  const accent = captionAccent(props.style.palette);
   return (
     <div
       style={{
@@ -121,7 +128,7 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
     >
       {group.words.map((word, i) => {
         const on = i === active;
-        const pop = on ? 1 + 0.12 * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
+        const pop = on ? 1 + 0.04 * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
         return (
           <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", marginRight: i < group.words.length - 1 ? size * 0.28 : 0, transform: `scale(${pop})`, color: props.captions.style !== "clean" && on ? accent : "#fff", ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
             {word.text}

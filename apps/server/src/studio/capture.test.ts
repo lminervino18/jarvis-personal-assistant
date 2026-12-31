@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CaptureError, browserPath, recordCaptures } from "./capture.js";
 import { DemoApps } from "./demo/server.js";
 import { planIssues } from "./plan.js";
-import { feedbackFor, reviewVideo } from "./review.js";
+import { feedbackFor, reviewVideo, reviewWithRetry } from "./review.js";
 import { padelPlan, pizzeriaPlan } from "./studio-samples.js";
 
 const exec = async () => ({ stdout: "", stderr: "" });
@@ -101,6 +101,15 @@ describe("visual review", () => {
     expect(feedbackFor(verdict)).toContain("Escena «cliente»: el título tapa el celular");
     const good = await reviewVideo({ complete: async () => '{"ok": true}' }, { frames: [{ sceneId: "cliente", atMs: 1, path: frame }], plan: pizzeriaPlan(), signal: new AbortController().signal });
     expect(good).toEqual({ ok: true, issues: [] });
+  });
+
+  it("asks again once when the first answer is not a verdict", async () => {
+    let calls = 0;
+    const input = { frames: [], plan: pizzeriaPlan(), signal: new AbortController().signal };
+    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"ok": true}') }, input)).toEqual({ ok: true, issues: [] });
+    calls = 0;
+    await expect(reviewWithRetry({ complete: async () => ((calls += 1), "no puedo") }, input)).rejects.toThrow();
+    expect(calls).toBe(2);
   });
 });
 

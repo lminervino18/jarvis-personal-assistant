@@ -12,24 +12,77 @@ export interface CaptionGroup {
 
 const PAUSE_MS = 380;
 
-/** Groups timed words into short phrases that fit a phone: a pause, a sentence end or the width limit closes one. */
-export function captionGroups(words: CaptionWord[], maxChars: number, maxWords = 5): CaptionGroup[] {
-  const groups: CaptionGroup[] = [];
-  let current: CaptionWord[] = [];
-  const close = () => {
-    if (current.length === 0) return;
-    groups.push({ fromMs: current[0]!.fromMs, toMs: current[current.length - 1]!.toMs, words: current });
-    current = [];
-  };
+const MIN_READ_MS = 833;
+const MAX_CHARS_PER_SECOND = 17;
+const LEANING_WORDS = new Set(
+  "a al ante bajo con contra de del desde durante e el en entre es hacia hasta la las le les lo los me mi mis más muy ni no nos o os para pero por porque que se si sin sobre son su sus te tu tus u un una unas unos y ya cada como cuando donde este esta estos estas ese esa esos esas nuestro nuestra nuestros nuestras".split(" "),
+);
+
+export interface CaptionLimits {
+  maxChars: number;
+  maxWords: number;
+}
+
+/** How much text a caption holds in one line, by the shape of the frame. */
+export function captionLimits(vertical: boolean): CaptionLimits {
+  return vertical ? { maxChars: 21, maxWords: 4 } : { maxChars: 34, maxWords: 6 };
+}
+
+function captionText(words: CaptionWord[]): string {
+  return words.map((word) => word.text).join(" ");
+}
+
+function leansOnNext(word: CaptionWord): boolean {
+  return LEANING_WORDS.has(word.text.toLowerCase().replace(/[¿¡"«(]/g, ""));
+}
+
+function phrases(words: CaptionWord[]): CaptionWord[][] {
+  const result: CaptionWord[][] = [];
   for (const word of words) {
-    const previous = current[current.length - 1];
-    const chars = current.reduce((sum, item) => sum + item.text.length + 1, 0) + word.text.length;
-    if (previous && (word.fromMs - previous.toMs > PAUSE_MS || chars > maxChars || current.length >= maxWords)) close();
-    current.push(word);
-    if (/[.!?¿¡…]$/.test(word.text) && /[.!?…]$/.test(word.text)) close();
+    const current = result[result.length - 1];
+    const previous = current?.[current.length - 1];
+    if (!current || !previous || word.fromMs - previous.toMs > PAUSE_MS || /[.!?…]["»)]?$/.test(previous.text)) result.push([word]);
+    else current.push(word);
   }
-  close();
-  return groups;
+  return result;
+}
+
+function groupCost(words: CaptionWord[], endsPhrase: boolean): number {
+  const last = words[words.length - 1]!;
+  const ms = Math.max(1, last.toMs - words[0]!.fromMs);
+  let cost = 10;
+  if (!endsPhrase && leansOnNext(last)) cost += 60;
+  if (!endsPhrase && /[,;:]$/.test(last.text)) cost -= 12;
+  if (words.length === 1) cost += 25;
+  if (ms < MIN_READ_MS) cost += (30 * (MIN_READ_MS - ms)) / MIN_READ_MS;
+  cost += Math.max(0, (captionText(words).length * 1000) / ms - MAX_CHARS_PER_SECOND) * 2;
+  return cost;
+}
+
+function splitPhrase(words: CaptionWord[], { maxChars, maxWords }: CaptionLimits): CaptionWord[][] {
+  const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }];
+  for (let end = 1; end <= words.length; end += 1) {
+    best[end] = { cost: Infinity, from: end - 1 };
+    for (let from = end - 1; from >= Math.max(0, end - maxWords); from -= 1) {
+      const group = words.slice(from, end);
+      if (group.length > 1 && captionText(group).length > maxChars) break;
+      const cost = best[from]!.cost + groupCost(group, end === words.length);
+      if (cost < best[end]!.cost) best[end] = { cost, from };
+    }
+  }
+  const result: CaptionWord[][] = [];
+  for (let end = words.length; end > 0; end = best[end]!.from) result.unshift(words.slice(best[end]!.from, end));
+  return result;
+}
+
+/**
+ * Groups timed words into captions. A sentence end or a pause always closes one; inside a phrase the
+ * cuts avoid leaving an article or a preposition hanging, a lone word or a caption too brief to read.
+ */
+export function captionGroups(words: CaptionWord[], limits: CaptionLimits): CaptionGroup[] {
+  return phrases(words)
+    .flatMap((phrase) => splitPhrase(phrase, limits))
+    .map((group) => ({ fromMs: group[0]!.fromMs, toMs: group[group.length - 1]!.toMs, words: group }));
 }
 
 /** The group on screen at `tMs`, which stays until the next one starts so there is never a gap flash. */

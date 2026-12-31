@@ -7,7 +7,7 @@ import type { Exec } from "../videos/video-qa.js";
 export const STUDIO_COMPOSITION_ID = "studio-scene";
 
 /** Name of the engine that makes the frames, part of every scene's identity: a new engine re-renders everything. */
-export const RENDER_ENGINE = "remotion-4.0.549+raster-3d-2";
+export const RENDER_ENGINE = "remotion-4.0.549+raster-3d-3";
 
 export interface SceneRender {
   key: string;
@@ -89,6 +89,31 @@ export async function renderScenes(request: RenderScenesRequest): Promise<{ rend
   return { rendered, reused };
 }
 
+const TARGET_LUFS = -14;
+const LIMITER_DB = -3.2;
+const MAX_TRUE_PEAK_DB = -1;
+
+export interface Loudness {
+  lufs: number;
+  truePeakDb: number;
+}
+
+/** Integrated loudness and true peak of a file's sound, as EBU R128 measures them. */
+export async function measureLoudness(exec: Exec, file: string): Promise<Loudness> {
+  const { stderr } = await exec("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-map", "0:a:0", "-af", "ebur128=peak=true", "-f", "null", "-"]);
+  const summary = stderr.slice(stderr.lastIndexOf("Summary:"));
+  return { lufs: Number(/I:\s*(-?[\d.]+) LUFS/.exec(summary)?.[1] ?? "-70"), truePeakDb: Number(/Peak:\s*(-?[\d.]+) dBFS/.exec(summary)?.[1] ?? "-70") };
+}
+
+/** Brings a mix to the loudness of social networks in place, holding its peaks so the AAC copy does not clip. */
+export async function masterMix(exec: Exec, path: string): Promise<void> {
+  const { lufs } = await measureLoudness(exec, path);
+  if (lufs <= -60) return;
+  const mastered = `${path}.master.wav`;
+  await exec("ffmpeg", ["-v", "error", "-y", "-i", path, "-af", `volume=${(TARGET_LUFS - lufs).toFixed(2)}dB,aresample=192000,alimiter=limit=${LIMITER_DB}dB:attack=2:release=80:level=false,aresample=48000`, "-c:a", "pcm_s16le", mastered]);
+  renameSync(mastered, path);
+}
+
 /** Joins the scene files without re-encoding and lays the mixed sound over them: AAC, faststart. */
 export async function assemble(exec: Exec, segments: string[], audio: string | undefined, output: string, workDir: string): Promise<void> {
   const list = join(workDir, "concat.txt");
@@ -150,11 +175,9 @@ export async function checkStudioFile(input: StudioQaInput): Promise<QaCheck[]> 
   }).length;
   checks.push({ name: "sin cuadros negros", ok: blackCount === 0, detail: blackCount ? `${blackCount} tramos negros` : "ninguno" });
   if (input.expectAudio) {
-    const stats = (await exec("ffmpeg", ["-v", "info", "-i", file, "-af", "volumedetect", "-vn", "-f", "null", "-"])).stderr;
-    const peak = Number(/max_volume:\s*(-?[\d.]+) dB/.exec(stats)?.[1] ?? "0");
-    const mean = Number(/mean_volume:\s*(-?[\d.]+) dB/.exec(stats)?.[1] ?? "-91");
-    checks.push({ name: "sin saturación", ok: peak <= -0.5, detail: `pico ${peak} dB` });
-    checks.push({ name: "con sonido", ok: mean > -40, detail: `volumen medio ${mean} dB` });
+    const { lufs, truePeakDb } = await measureLoudness(exec, file);
+    checks.push({ name: "sin saturación", ok: truePeakDb <= MAX_TRUE_PEAK_DB, detail: `pico real ${truePeakDb} dBTP` });
+    checks.push({ name: "volumen para redes", ok: Math.abs(lufs - TARGET_LUFS) <= 2, detail: `${lufs} LUFS (objetivo ${TARGET_LUFS})` });
     const audioMs = Number(audio?.duration ?? 0) * 1000;
     checks.push({ name: "audio y video igual de largos", ok: Math.abs(audioMs - input.durationMs) < 150, detail: `audio ${(audioMs / 1000).toFixed(2)} s` });
   }
