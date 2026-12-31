@@ -16,7 +16,8 @@ import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, reviewWithRetry, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
 import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
-import { PlanFailure, planVideo, resolveStyle, type PlannerAttachment, type PlannerDeps } from "./planner.js";
+import { PlanFailure, planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
+import { drawPictures, type Materials, type PlannerAttachment } from "./materials.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
 import { readOvanteBrand } from "./ovante-brand.js";
 import { anchorToWords } from "./anchors.js";
@@ -370,7 +371,7 @@ export class StudioPipeline {
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       const frames = video ? await extractFrames(this.deps.exec, video, folder, before) : [];
       const touched = version.keep?.length ? before.scenes.map((scene) => scene.id).filter((id) => !version.keep!.includes(id)) : undefined;
-      const { plan, edits } = await retouchPlan(this.patient(version, this.deps.planner), { request: version.request, plan: before, asked: version.instruction, ...(touched ? { touched } : {}), redesign: [], frames, tried: new Map(), signal: new AbortController().signal });
+      const { plan, edits } = await retouchPlan(this.patient(version, this.deps.planner), { request: version.request, plan: before, asked: version.instruction, ...(touched ? { touched } : {}), redesign: [], frames, materials: await this.materials(version), tried: new Map(), signal: new AbortController().signal });
       this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => edit.do) }, "studio revision retouched");
       this.deps.store.savePlan(version.studioId, version.version, plan, plan.notes, this.now());
       usage.planMs = Date.now() - started;
@@ -392,6 +393,42 @@ export class StudioPipeline {
   }
 
   /** The pictures the request needs from the web, looked up once per version. */
+  private readonly prepared = new Map<string, Materials>();
+
+  /** The brand, the files (with what they look like), the applications and the web images of a video: one table for who writes, corrects and reviews it. */
+  private async materials(version: StudioVersion): Promise<Materials> {
+    const key = `${version.studioId}:${version.version}`;
+    const kept = this.prepared.get(key);
+    if (kept) return kept;
+    if (this.prepared.size > 20) this.prepared.clear();
+    const { store } = this.deps;
+    const brand = store.get(version.studioId)?.ownerName === EXTERNAL_SOURCE ? readOvanteBrand(this.deps.studioDir, this.deps.attachments) : store.brand();
+    const parent = version.parentVersion ? store.version(version.studioId, version.parentVersion) : undefined;
+    const allowed = allowedAttachments(version.request, brand, parent?.plan);
+    const web = await this.webImages(version);
+    for (const image of web) allowed.add(image.id);
+    const credits = new Map(web.map((image) => [image.id, `${image.name} (imagen de internet para «${image.query}»)`]));
+    const files = [...allowed].flatMap((id) => {
+      const stored = this.deps.attachments.read(id);
+      return stored ? [{ id, name: credits.get(id) ?? stored.attachment.name, kind: kindOf(stored.attachment.mediaType), data: stored.data }] : [];
+    });
+    const apps = version.request.apps ?? [];
+    const outlines: Record<string, string> = {};
+    for (const app of apps) {
+      const outline = await (this.deps.outline ?? outlineOf)(app.url, { allowedUrls: apps.map((item) => item.url) });
+      if (outline) outlines[app.url] = outline;
+    }
+    const materials: Materials = {
+      ...(brand ? { brand } : {}),
+      attachments: files.map(({ id, name, kind }) => ({ id, name, kind })),
+      pictures: await drawPictures(this.deps.exec, join(this.deps.studioDir, version.studioId, "materials"), files),
+      outlines,
+      has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
+    };
+    this.prepared.set(key, materials);
+    return materials;
+  }
+
   private async webImages(version: StudioVersion): Promise<WebImage[]> {
     const key = `${version.studioId}:${version.version}`;
     const kept = this.found.get(key);
@@ -400,7 +437,7 @@ export class StudioPipeline {
     if (!planner) return [];
     if (this.found.size > 50) this.found.clear();
     const controller = new AbortController();
-    const queries = await imageQueries(planner.complete, version.request.request, controller.signal, planner.model);
+    const queries = await imageQueries(planner.complete, [this.isDirectEdit(version) ? undefined : version.instruction, version.request.request].filter(Boolean).join("\n\n"), controller.signal, planner.model);
     const images = queries.length > 0 ? await fetchWebImages(queries, this.deps.attachments, this.now()) : [];
     this.found.set(key, images);
     return images;
@@ -426,41 +463,22 @@ export class StudioPipeline {
     const planner = this.deps.planner && this.patient(version, this.deps.planner);
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
     const store = this.deps.store;
-    const brand = store.get(version.studioId)?.ownerName === EXTERNAL_SOURCE ? readOvanteBrand(this.deps.studioDir, this.deps.attachments) : store.brand();
     const parent = version.parentVersion ? store.version(version.studioId, version.parentVersion) : undefined;
-    const attachments = version.request.attachmentIds.flatMap((id) => {
-      const found = this.deps.attachments.get(id);
-      return found ? [{ id, name: found.name, kind: kindOf(found.mediaType) }] : [];
-    });
-    const allowed = allowedAttachments(version.request, brand, feedback?.plan ?? parent?.plan);
-    const web = await this.webImages(version);
-    for (const image of web) {
-      allowed.add(image.id);
-      attachments.push({ id: image.id, name: `${image.name} (imagen de internet para «${image.query}»)`, kind: "image" });
-    }
+    const materials = await this.materials(version);
     const controller = new AbortController();
     const watch = setInterval(() => {
       if (!store.isWorking(version.studioId, version.version)) controller.abort();
     }, 2000);
     const started = Date.now();
     try {
-      const apps = version.request.apps ?? [];
-      const outlines: Record<string, string> = {};
-      for (const app of apps) {
-        const outline = await (this.deps.outline ?? outlineOf)(app.url, { allowedUrls: apps.map((item) => item.url) });
-        if (outline) outlines[app.url] = outline;
-      }
       const { plan } = await planVideo(planner, {
-        outlines,
+        ...materials,
         request: version.request,
-        ...(brand ? { brand } : {}),
-        attachments,
         ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
-        has: (id) => allowed.has(id) && Boolean(this.deps.attachments.get(id)),
       });
-      const styled = resolveStyle(plan, brand, version.request.useBrand);
-      for (const image of web) if (styled.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === image.id))) styled.notes = [...styled.notes, `Imagen de internet: ${image.credit}`].slice(0, 8);
+      const styled = resolveStyle(plan, materials.brand, version.request.useBrand);
+      for (const image of await this.webImages(version)) if (styled.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === image.id))) styled.notes = [...styled.notes, `Imagen de internet: ${image.credit}`].slice(0, 8);
       store.savePlan(version.studioId, version.version, styled, styled.notes, this.now());
       usage.planMs = Date.now() - started;
       usage.provider = planner.providerName ?? "claude";
@@ -927,7 +945,7 @@ export class StudioPipeline {
     if (!this.advance(version, "planning", `${doing} ${names.join(", ") || "lo que no pasó la revisión"}`.slice(0, 120), STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
     try {
       const frames = from.frames.filter((frame) => !scope.touched || scope.touched.includes(frame.sceneId));
-      const { plan, edits } = await retouchPlan(planner, { ...scope, request: version.request, plan: from.plan, verdict: from.verdict, frames, tried, signal: new AbortController().signal });
+      const { plan, edits } = await retouchPlan(planner, { ...scope, request: version.request, plan: from.plan, verdict: from.verdict, frames, materials: await this.materials(version), tried, signal: new AbortController().signal });
       this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => (!("scene" in edit) || typeof edit.scene !== "string" ? edit.do : `${edit.do} ${edit.scene}${"layer" in edit && edit.layer ? `/${typeof edit.layer === "string" ? edit.layer : edit.layer.id}` : ""}`)) }, "studio retouches");
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       const built = await this.build(version, accepted ? onlyLooks(from.plan, plan, accepted) : plan, dir, folder, usage, source);
@@ -960,7 +978,7 @@ export class StudioPipeline {
     const frames = await extractFrames(this.deps.exec, built.final, folder, built.plan);
     for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
       try {
-        const verdict = await reviewWithRetry(planner, { frames, plan: built.plan, request: version.request.request, ...(earlier ? { earlier } : {}), signal: new AbortController().signal });
+        const verdict = await reviewWithRetry(planner, { frames, plan: built.plan, request: version.request.request, pictures: (await this.materials(version)).pictures ?? [], ...(earlier ? { earlier } : {}), signal: new AbortController().signal });
         return { verdict: earlier ? settledVerdict(verdict, earlier, built.plan.scenes.map((scene) => scene.id)) : verdict, frames };
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");

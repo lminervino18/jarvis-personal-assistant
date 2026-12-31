@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { StudioPlan, type CompletionRequest } from "@jarvis/contracts";
 import { planIssues, PROVISIONAL_STYLE } from "./plan.js";
+import { CRAFT } from "./planner.js";
 import { applyRetouches, NeedsReplan, retouchPlan, type RetouchInput } from "./retouch.js";
 import { settledVerdict, type ReviewVerdict } from "./review.js";
 import { airToReach } from "./studio-pipeline.js";
@@ -41,10 +45,9 @@ describe("retouches", () => {
     expect(after.scenes[1]).toMatchObject({ durationMs: 3300, narration: { text: "Reservan solos.", holdMs: 800 } });
   });
 
-  it("refuse the scenes that are fine, a redesign nobody asked for and what a layer does not take", () => {
+  it("refuse the scenes that are fine and what a layer does not take", () => {
     const layers = [{ id: "t", type: "text" as const, text: "Otra", size: 10 }] as never;
     expect(() => applyRetouches(plan(), [{ do: "remove", scene: "uno", layer: "t" }], { touched: ["dos"], redesign: [] })).toThrow("ya está bien");
-    expect(() => applyRetouches(plan(), [{ do: "redesign", scene: "dos", layers }], all)).toThrow("retoques");
     expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", layer: "celu", props: { w: 900 } }], all)).toThrow();
     expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", props: { id: "tres" } }], all)).toThrow("no se puede cambiar");
     expect(applyRetouches(plan(), [{ do: "redesign", scene: "dos", layers }], { redesign: ["dos"] }).scenes[1]).toMatchObject({ narration: { text: "Reservan solos." }, durationMs: 2500 });
@@ -57,6 +60,7 @@ describe("the one who retouches", () => {
     plan: plan(1.5),
     verdict: { ok: false, score: 60, issues: [{ scene: "dos", problem: "la pantalla está cortada", fix: "", severity: "grave" }] },
     frames: [],
+    materials: { attachments: [] },
     touched: ["dos"],
     redesign: [],
     tried: new Map(),
@@ -87,9 +91,8 @@ describe("the one who retouches", () => {
     expect(after.audio.music.query).toBe("happy funk instrumental");
   });
 
-  it("asks for a new plan only when a person's change cannot be done otherwise, and never touches the voice on its own", async () => {
+  it("asks for a new plan only when a person's change cannot be done otherwise", async () => {
     await expect(retouchPlan({ complete: async () => '{"replan":"es otro formato"}' }, input({ asked: "Pasalo a horizontal" }))).rejects.toThrow(NeedsReplan);
-    expect(() => applyRetouches(plan(), [{ do: "edit", change: { type: "music", kind: "none" } }], all)).toThrow("solo se usa cuando lo pide");
   });
 
   it("knows what was already tried", async () => {
@@ -108,6 +111,22 @@ describe("the one who retouches", () => {
     expect(edits.map((edit) => edit.do === "set" && edit.scene)).toEqual(["uno"]);
     expect(after.scenes[1]).toEqual(before.scenes[1]);
     await expect(retouchPlan({ complete: async () => JSON.stringify({ edits: [{ do: "set", scene: "dos", layer: "celu", props: { y: 0.72 } }] }) }, input({ plan: before, touched: ["uno", "dos"] }))).rejects.toThrow("tapa la franja");
+  });
+
+  it("works with everything the video was made with: the brand, the files and what they look like", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "materials-"));
+    const id = "11111111-1111-4111-8111-111111111111";
+    writeFileSync(join(dir, "logo.jpg"), "foto");
+    const materials = { brand: { name: "Marca", facts: ["El logo va en crema sobre café."], examples: [] }, attachments: [{ id, name: "logo-crema.png", kind: "image" as const }], pictures: [{ id, name: "logo-crema.png", path: join(dir, "logo.jpg") }], has: (item: string) => item === id };
+    let asked: CompletionRequest | undefined;
+    const edits = [{ do: "add", scene: "dos", layer: { id: "logo", type: "image", attachmentId: id, w: 20, x: 0.5, y: 0.1 } }, { do: "set", scene: "dos", layer: "celu", props: { zoom: null } }];
+    const { plan: after } = await retouchPlan({ complete: async (request) => ((asked = request), JSON.stringify({ edits })) }, input({ materials }));
+    rmSync(dir, { recursive: true });
+    expect(asked!.prompt).toContain("El logo va en crema sobre café.");
+    expect(asked!.prompt).toContain(`Imagen 1: archivo ${id}`);
+    expect(asked!.files).toHaveLength(1);
+    expect(asked!.system).toContain(CRAFT);
+    expect(after.scenes[1]!.layers.map((layer) => layer.id)).toEqual(["celu", "logo"]);
   });
 
   it("gives up with a reason when no answer can be used", async () => {

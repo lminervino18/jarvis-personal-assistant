@@ -68,6 +68,7 @@ Decisiones del dueño: Julieta con Eleven v4 para todos los videos, un estándar
 - **Quien corrige también ve:** recibe los cuadros de las escenas que tiene que arreglar, no solo la descripción del problema.
 - **Sin cupo de la IA:** el video espera donde está («Esperando cupo de la IA: sigue solo», hasta 6 horas) y sigue; nunca se rehace ni se aprueba con menos por falta de cupo.
 - **Silencio:** si la voz calla más del 40 % del video, el plan vuelve al guionista para que cuente algo más en vez de estirar pausas; el cierre nunca recibe aire de relleno.
+- **La misma mesa para todos:** quien escribe el video, quien lo corrige y quien lo revisa reciben la marca, los archivos adjuntos **con su imagen** (los nombres engañan: `simbolo-crema.png` es el logo oscuro sobre crema) y, los dos primeros, también las aplicaciones y el mismo oficio (`CRAFT` en `planner.ts`). Quien corrige puede tocar todo lo que podía quien creó, con el rediseño como último recurso (`materials.ts`).
 - **Tramos congelados:** más de 4 s sin ningún movimiento es una falla grave de esa escena (`frozenStretches`); los cuadros sueltos no lo muestran.
 - **Lo que no revisa:** mira cuadros quietos, así que el ritmo del movimiento, la música y la acentuación de la voz los confirma una persona.
 - **Qué cuadros mira:** al menos uno por escena, tomado cuando ya terminó de armarse (`review-frames.ts`) y no en plena entrada.
