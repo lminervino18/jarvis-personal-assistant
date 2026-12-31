@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CaptureError, browserPath, recordCaptures } from "./capture.js";
 import { DemoApps } from "./demo/server.js";
 import { planIssues } from "./plan.js";
-import { feedbackFor, reviewVideo, reviewWithRetry } from "./review.js";
+import { reviewVideo, reviewWithRetry } from "./review.js";
 import { padelPlan, pizzeriaPlan } from "./studio-samples.js";
 
 const exec = async () => ({ stdout: "", stderr: "" });
@@ -88,7 +88,7 @@ describe("plans with devices and captures", () => {
 });
 
 describe("visual review", () => {
-  it("sends the frames and turns the answer into feedback for the planner", async () => {
+  it("sends the frames and reads what is wrong", async () => {
     const frame = join(dir(), "f.jpg");
     writeFileSync(frame, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
     let seen = 0;
@@ -98,15 +98,15 @@ describe("visual review", () => {
     );
     expect(seen).toBe(1);
     expect(verdict.ok).toBe(false);
-    expect(feedbackFor(verdict)).toContain("Escena «cliente»: el título tapa el celular");
+    expect(verdict.issues[0]).toMatchObject({ scene: "cliente", problem: "el título tapa el celular" });
     const good = await reviewVideo({ complete: async () => '{"scores": {"gancho": 9}, "issues": []}' }, { frames: [{ sceneId: "cliente", atMs: 1, path: frame }], plan: pizzeriaPlan(), signal: new AbortController().signal });
-    expect(good).toEqual({ ok: true, score: 90, issues: [] });
+    expect(good).toEqual({ ok: true, score: 90, scores: { gancho: 9 }, issues: [] });
   });
 
   it("asks again once when the first answer is not a verdict", async () => {
     let calls = 0;
     const input = { frames: [], plan: pizzeriaPlan(), signal: new AbortController().signal };
-    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"scores": {"gancho": 9}, "issues": []}') }, input)).toEqual({ ok: true, score: 90, issues: [] });
+    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"scores": {"gancho": 9}, "issues": []}') }, input)).toEqual({ ok: true, score: 90, scores: { gancho: 9 }, issues: [] });
     calls = 0;
     await expect(reviewWithRetry({ complete: async () => ((calls += 1), "no puedo") }, input)).rejects.toThrow();
     expect(calls).toBe(2);

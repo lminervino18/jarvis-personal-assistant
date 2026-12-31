@@ -94,6 +94,11 @@ function restingValue(track: Layer["x"]): number | undefined {
 }
 
 const MIN_CONTRAST = 3;
+const MAX_PHONE_ZOOM = 1.1;
+
+function highest(track: Layer["x"]): number {
+  return typeof track === "number" ? track : Math.max(1, ...(track ?? []).map((key) => key.v));
+}
 
 /** The color right behind a text once everything is in place; nothing when it is over a picture or a device, which the visual review judges. */
 function behind(scene: Scene, layer: Layer, plan: StudioPlan): string | undefined {
@@ -164,6 +169,8 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
       if (source && !source.startsWith("capture:") && attachments && !attachments.has(source)) errors.push(`Escena «${scene.id}»: el archivo de «${layer.id}» no existe.`);
       if (source?.startsWith("capture:") && !plan.captures.some((capture) => `capture:${capture.id}` === source)) errors.push(`Escena «${scene.id}»: «${layer.id}» muestra «${source}» y el plan no tiene esa captura.`);
       if (layer.type === "device") {
+        const zoom = highest(layer.zoom);
+        if ((layer.device === "iphone" || layer.device === "android") && layer.screen && zoom > MAX_PHONE_ZOOM) warnings.push(`Escena «${scene.id}»: el zoom ${zoom} de «${layer.id}» recorta los costados de la pantalla: dejalo en 1 y agrandá w.`);
         if (!layer.screen) warnings.push(`Escena «${scene.id}»: el dispositivo «${layer.id}» no tiene pantalla (screen): se vería vacío.`);
         for (const note of layer.notifications) if (note.fromMs >= scene.durationMs) errors.push(`Escena «${scene.id}»: un aviso de «${layer.id}» empieza después de que termina la escena.`);
       }

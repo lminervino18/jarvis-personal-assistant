@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import { StudioPlan, type CompletionRequest } from "@jarvis/contracts";
+import { planIssues, PROVISIONAL_STYLE } from "./plan.js";
+import { applyRetouches, retouchPlan, type RetouchInput } from "./retouch.js";
+import { settledVerdict, type ReviewVerdict } from "./review.js";
+import { airToReach } from "./studio-pipeline.js";
+import type { StudioNarration } from "./voice.js";
+
+const phone = { id: "celu", type: "device", device: "iphone", w: 48, screen: "capture:turnos", x: 0.5, y: 0.4 };
+const plan = (zoom?: number) =>
+  StudioPlan.parse({
+    title: "Reel",
+    format: "vertical",
+    style: PROVISIONAL_STYLE,
+    audio: { voice: "none" },
+    captures: [{ id: "turnos", source: { demo: "padel-reservas" }, viewport: "phone", durationMs: 4000 }],
+    scenes: [
+      { id: "uno", name: "Uno", durationMs: 2500, layers: [{ id: "t", type: "text", text: "Turnos", size: 10, x: 0.5, y: [{ t: 0, v: 0.3 }, { t: 400, v: 0.2, ease: "expo" }] }] },
+      { id: "dos", name: "Dos", durationMs: 2500, layers: [{ ...phone, ...(zoom ? { zoom: [{ t: 0, v: 1 }, { t: 900, v: zoom }] } : {}) }], narration: { text: "Reservan solos." } },
+    ],
+  });
+const all = { redesign: [] };
+
+describe("retouches", () => {
+  it("change only what they name", () => {
+    const before = plan(1.5);
+    const after = applyRetouches(before, [{ do: "set", scene: "dos", layer: "celu", props: { zoom: null, w: 56 } }], all);
+    expect(after.scenes[0]).toEqual(before.scenes[0]);
+    const { zoom, ...rest } = before.scenes[1]!.layers[0] as { zoom: unknown };
+    expect(zoom).toBeDefined();
+    expect(after.scenes[1]!.layers[0]).toEqual({ ...rest, w: 56 });
+  });
+
+  it("move a layer with its animation", () => {
+    const [scene] = applyRetouches(plan(), [{ do: "shift", scene: "uno", layer: "t", dx: 0, dy: 0.1 }], all).scenes;
+    expect((scene!.layers[0]!.y as { v: number }[]).map((key) => Number(key.v.toFixed(2)))).toEqual([0.4, 0.3]);
+  });
+
+  it("give a longer scene its time as air after the phrase", () => {
+    const after = applyRetouches(plan(), [{ do: "set", scene: "dos", props: { durationMs: 3300 } }], all);
+    expect(after.scenes[1]).toMatchObject({ durationMs: 3300, narration: { text: "Reservan solos.", holdMs: 800 } });
+  });
+
+  it("refuse the scenes that are fine, a redesign nobody asked for and what a layer does not take", () => {
+    const layers = [{ id: "t", type: "text" as const, text: "Otra", size: 10 }] as never;
+    expect(() => applyRetouches(plan(), [{ do: "remove", scene: "uno", layer: "t" }], { touched: ["dos"], redesign: [] })).toThrow("ya está bien");
+    expect(() => applyRetouches(plan(), [{ do: "redesign", scene: "dos", layers }], all)).toThrow("retoques");
+    expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", layer: "celu", props: { w: 900 } }], all)).toThrow();
+    expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", props: { id: "tres" } }], all)).toThrow("no se puede cambiar");
+    expect(applyRetouches(plan(), [{ do: "redesign", scene: "dos", layers }], { redesign: ["dos"] }).scenes[1]).toMatchObject({ narration: { text: "Reservan solos." }, durationMs: 2500 });
+  });
+});
+
+describe("the one who retouches", () => {
+  const input = (over: Partial<RetouchInput> = {}): RetouchInput => ({
+    request: { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true },
+    plan: plan(1.5),
+    verdict: { ok: false, score: 60, issues: [{ scene: "dos", problem: "la pantalla está cortada", fix: "", severity: "grave" }] },
+    frames: [],
+    touched: ["dos"],
+    redesign: [],
+    tried: new Map(),
+    signal: new AbortController().signal,
+    ...over,
+  });
+
+  it("gets back the retouches that leave the scene wrong, with the reason", async () => {
+    const asked: CompletionRequest[] = [];
+    const answers = ['{"edits":[{"do":"set","scene":"dos","layer":"celu","props":{"w":50}}]}', '{"edits":[{"do":"set","scene":"dos","layer":"celu","props":{"w":56,"zoom":null}}]}'];
+    const { plan: fixed } = await retouchPlan({ complete: async (request) => (asked.push(request), answers[asked.length - 1]!) }, input());
+    expect(asked[1]!.prompt).toContain("recorta los costados");
+    expect(fixed.scenes[1]!.layers[0]).toMatchObject({ w: 56 });
+    expect(asked[0]!.prompt).toContain("la pantalla está cortada");
+    expect(asked[0]!.prompt).not.toContain('"id":"uno"');
+  });
+
+  it("knows what was already tried", async () => {
+    let prompt = "";
+    const tried = new Map([["dos", [{ do: "shift" as const, scene: "dos", layer: "celu", dx: 0, dy: 0.07 }]]]);
+    await retouchPlan({ complete: async (request) => ((prompt = request.prompt), '{"edits":[{"do":"set","scene":"dos","layer":"celu","props":{"zoom":1}}]}') }, input({ tried }));
+    expect(prompt).toContain('"dy":0.07');
+  });
+
+  it("gives up with a reason when no answer can be used", async () => {
+    await expect(retouchPlan({ complete: async () => '{"edits":[{"do":"remove","scene":"dos","layer":"otra"}]}' }, input())).rejects.toThrow("no tiene una capa «otra»");
+  });
+});
+
+it("warns when the zoom of a phone cuts the sides of its screen", () => {
+  expect(planIssues(plan(1.5)).warnings.join()).toContain("recorta los costados");
+  expect(planIssues(plan()).warnings.join()).not.toContain("recorta los costados");
+});
+
+it("keeps what was said of the scenes that did not change, and still hears a new grave problem", () => {
+  const issue = (scene: string, problem: string, severity: "grave" | "leve") => ({ scene, problem, severity, fix: "" });
+  const before: ReviewVerdict = { ok: false, score: 70, issues: [issue("uno", "viejo", "leve"), issue("dos", "cortado", "grave")] };
+  const seen: ReviewVerdict = { ok: true, score: 80, issues: [issue("uno", "otro gusto", "leve")] };
+  expect(settledVerdict(seen, { verdict: before, changed: ["dos"] }, ["uno", "dos"])).toMatchObject({ ok: true, issues: [{ problem: "viejo" }] });
+  const worse = settledVerdict({ ...seen, issues: [issue("uno", "tapado", "grave")] }, { verdict: before, changed: ["dos"] }, ["uno", "dos"]);
+  expect(worse).toMatchObject({ ok: false, issues: [{ problem: "tapado" }, { problem: "viejo" }] });
+});
+
+it("reaches the length that was asked with air after whole sentences only", () => {
+  const scene = (id: string, text: string) => ({ id, name: id, durationMs: 2000, layers: [], cues: [], narration: { text, delayMs: 0 } }) as never;
+  const scenes = [scene("a", "Una frase entera."), scene("b", "una que sigue"), scene("c", "y termina.")];
+  const takes = [0, 2000, 4000].map((takeStartMs) => ({ takeStartMs, durationMs: 1800, words: [{ text: "x", fromMs: 0, toMs: 1500 }] }) as unknown as StudioNarration);
+  const aired = airToReach(scenes, takes, [0, 1, 2], 7);
+  expect(aired.map((item) => item.narration!.holdMs ?? 0)).toEqual([500, 0, 500]);
+  expect(airToReach(scenes, takes, [0, 1, 2], 6)).toBe(scenes);
+});

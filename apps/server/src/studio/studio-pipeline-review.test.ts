@@ -7,7 +7,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
 import { reviewMoments } from "./review-frames.js";
-import { bestOfEach, keepApproved, StudioPipeline } from "./studio-pipeline.js";
+import { bestOfEach, scenesToFix, StudioPipeline } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -20,7 +20,7 @@ type Loop = { reviewLoop(...args: unknown[]): Promise<{ built: { tag: number }; 
 
 const frame = (sceneId: string, atMs = 0) => ({ sceneId, atMs, path: `${sceneId}.jpg` });
 
-function setup(scores: (number | undefined)[], failures: number[] = []) {
+function setup(scores: (number | undefined)[], failures: number[] = [], broken: number[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-review-"));
   dirs.push(dir);
   const db = openMigratedDatabase(join(dir, "jarvis.db"));
@@ -30,7 +30,7 @@ function setup(scores: (number | undefined)[], failures: number[] = []) {
   const wait = vi.fn(async () => undefined);
   const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "a")), voices: {} as never, planner: { complete: async () => "" }, exec: (async () => ({ stdout: "", stderr: "" })) as never, bundleDir: dir, studioDir: dir, wait, log: { info: () => undefined, warn: () => undefined } });
   const inner = pipeline as unknown as Record<string, unknown>;
-  const instructions: string[] = [];
+  const scopes: { touched?: string[]; redesign: string[]; tried: number }[] = [];
   const looked: number[][] = [];
   const build = (tag: number) => ({ tag, plan, notes: [], states: [], final: join(dir, "final.mp4") });
   let made = 0;
@@ -39,28 +39,36 @@ function setup(scores: (number | undefined)[], failures: number[] = []) {
     const score = scores[built.tag];
     return score === undefined ? undefined : { frames: [frame("uno", built.tag)], verdict: { ok: score >= 75, score, issues: score >= 75 ? [] : [{ scene: "uno", problem: "vacía", fix: "agrandar", severity: "leve" }] } };
   };
-  inner.plan = async (_version: unknown, _usage: unknown, feedback: { instruction: string; frames: { atMs: number }[] }) => (instructions.push(feedback.instruction), looked.push(feedback.frames.map((item) => item.atMs)), plan);
-  inner.build = async () => build((made += 1));
-  return { run: () => (pipeline as unknown as Loop).reviewLoop(version, build(0), dir, dir, { engine: "x", costUsd: 0 }), instructions, looked };
+  inner.mend = async (_version: unknown, _planner: unknown, from: { frames: { atMs: number }[] }, scope: { touched?: string[]; redesign: string[] }, tried: Map<string, unknown[]>) => {
+    scopes.push({ ...scope, tried: tried.get("uno")?.length ?? 0 });
+    looked.push(from.frames.map((item) => item.atMs));
+    if (broken.includes(scopes.length)) return undefined;
+    return { built: build((made += 1)), edits: [{ do: "shift", scene: "uno", layer: "t", dx: 0, dy: 0.1 }] };
+  };
+  return { run: () => (pipeline as unknown as Loop).reviewLoop(version, build(0), dir, dir, { engine: "x", costUsd: 0 }), scopes, looked };
 }
 
 describe("the correction loop", () => {
   it("keeps mending on its own until the video passes", async () => {
-    const { run, instructions } = setup([50, 60, 70, 82]);
+    const { run, scopes } = setup([50, 60, 70, 82]);
     expect(await run()).toMatchObject({ built: { tag: 3 }, score: 82 });
-    expect(instructions).toHaveLength(3);
+    expect(scopes).toHaveLength(3);
   });
 
-  it("designs the scenes again when a correction does not improve them", async () => {
-    const { run, instructions } = setup([60, 55, 90]);
-    expect((await run()).built.tag).toBe(2);
-    expect(instructions.map((text) => text.includes("desde cero"))).toEqual([false, true]);
+  it("retouches first, telling what was tried, and designs a scene again only when that did not help", async () => {
+    const { run, scopes } = setup([60, 55, 58, 90]);
+    expect((await run()).built.tag).toBe(3);
+    expect(scopes).toEqual([
+      { touched: ["uno"], redesign: [], tried: 0 },
+      { touched: ["uno"], redesign: [], tried: 1 },
+      { touched: ["uno"], redesign: ["uno"], tried: 2 },
+    ]);
   });
 
-  it("tells the next try what went wrong in the one that did not work", async () => {
-    const { run, instructions } = setup([60, 55, 90], [1]);
-    await run();
-    expect(instructions.map((text) => text.includes("no repitas esto"))).toEqual([false, true]);
+  it("does not look again at a video when a correction could not be made", async () => {
+    const { run, scopes } = setup([60, 90], [], [1]);
+    expect((await run()).built.tag).toBe(1);
+    expect(scopes).toHaveLength(2);
   });
 
   it("shows the one who corrects how the scene looks today", async () => {
@@ -70,39 +78,31 @@ describe("the correction loop", () => {
   });
 
   it("mends a measured failure even when the pictures are fine", async () => {
-    const { run, instructions } = setup([90, 88], [0]);
+    const { run, scopes } = setup([90, 88], [0]);
     expect((await run()).built.tag).toBe(1);
-    expect(instructions[0]).toContain("resolución");
+    expect(scopes[0]!.touched).toBeUndefined();
   });
 
   it("stops at its limit with the best one, and never calls it approved", async () => {
-    const { run, instructions } = setup([50, 70, 60, 60, 60, 60, 60, 60, 60]);
+    const { run, scopes } = setup([50, 70, 60, 60, 60, 60, 60, 60, 60]);
     const result = await run();
     expect(result.built.tag).toBe(1);
     expect(result.checks.at(-1)).toMatchObject({ ok: false, grave: true });
-    expect(instructions).toHaveLength(7);
+    expect(scopes).toHaveLength(7);
   });
 });
 
 describe("a correction", () => {
   const scenes = (text: string) => StudioPlan.parse({ ...plan, scenes: ["uno", "dos", "tres"].map((id) => ({ id, name: id, durationMs: 2000, layers: [{ id: "t", type: "text", text: `${id} ${text}`, size: 10 }] })) });
-  const texts = (...issues: [string, "grave" | "leve"][]) =>
-    keepApproved(scenes("viejo"), scenes("nuevo"), { ok: false, issues: issues.map(([scene, severity]) => ({ scene, severity, problem: "p", fix: "f" })) }).scenes.map((scene) => (scene.layers[0] as { text: string }).text.split(" ")[1]);
+  const chosen = (...issues: [string, "grave" | "leve"][]) => scenesToFix(StudioPlan.parse({ ...plan, scenes: ["uno", "dos", "tres", "cuatro"].map((id) => ({ id, name: id, durationMs: 2000 })) }), { ok: false, issues: issues.map(([scene, severity]) => ({ scene, severity, problem: "p", fix: "f" })) });
 
-  it("only touches the scenes with a grave problem", () => {
-    expect(texts(["dos", "grave"], ["tres", "leve"])).toEqual(["viejo", "nuevo", "viejo"]);
-  });
-
-  it("improves the minor ones when nothing is grave, and the whole video when the problem is of all of it", () => {
-    expect(texts(["tres", "leve"])).toEqual(["viejo", "viejo", "nuevo"]);
-    expect(texts(["todo", "grave"], ["dos", "grave"])).toEqual(["nuevo", "nuevo", "nuevo"]);
+  it("only touches the scenes with a grave problem, or the whole video when it is of all of it", () => {
+    expect(chosen(["dos", "grave"], ["tres", "leve"])).toEqual(["dos"]);
+    expect(chosen(["todo", "grave"], ["dos", "grave"])).toBeUndefined();
   });
 
   it("retouches a few scenes at a time when nothing is grave", () => {
-    const four = (text: string) => StudioPlan.parse({ ...plan, scenes: ["a", "b", "c", "d"].map((id) => ({ id, name: id, durationMs: 2000, layers: [{ id: "t", type: "text", text, size: 10 }] })) });
-    const issues = ["a", "b", "c", "d", "d"].map((scene) => ({ scene, severity: "leve" as const, problem: "p", fix: "f" }));
-    const result = keepApproved(four("viejo"), four("nuevo"), { ok: false, issues });
-    expect(result.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["nuevo", "nuevo", "viejo", "nuevo"]);
+    expect(chosen(["uno", "leve"], ["dos", "leve"], ["tres", "leve"], ["cuatro", "leve"], ["cuatro", "leve"])).toEqual(["cuatro", "uno", "dos"]);
   });
 
   it("keeps the best look of each scene, so a worse try still adds what it did well", () => {

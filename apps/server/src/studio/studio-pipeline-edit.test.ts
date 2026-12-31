@@ -28,7 +28,7 @@ const plan = () =>
     ],
   });
 
-type Voiced = { plan: StudioPlan; audio: { words: { fromMs: number }[] }[] };
+type Voiced = { plan: StudioPlan; audio: { words: { fromMs: number; toMs: number }[] }[] };
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "jarvis-edit-"));
@@ -52,9 +52,9 @@ function setup() {
   };
   const log = { info: () => undefined, warn: () => undefined };
   const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "attachments")), voices: { choose: () => engine } as never, exec: (() => undefined) as never, bundleDir: dir, studioDir: join(dir, "studio"), log });
-  const voice = (version: StudioVersion, vdir: string, p: StudioPlan) => {
+  const voice = (version: StudioVersion, vdir: string, p: StudioPlan, source?: unknown) => {
     mkdirSync(vdir, { recursive: true });
-    return (pipeline as unknown as { voice(...args: unknown[]): Promise<Voiced> }).voice(version, p, vdir, { engine: "x", costUsd: 0 }, []);
+    return (pipeline as unknown as { voice(...args: unknown[]): Promise<Voiced> }).voice(version, p, vdir, { engine: "x", costUsd: 0 }, [], source);
   };
   return { dir, store, spoken, voice };
 }
@@ -110,5 +110,18 @@ describe("a direct edit in the pipeline", () => {
     const again = await voice(working, join(studioDir, "v2"), edited.plan);
     expect(spoken).toHaveLength(1);
     expect(again.plan.scenes.map((scene) => scene.durationMs)).toEqual(done.plan.scenes.map((scene) => scene.durationMs));
+  });
+
+  it("mends one scene of a new video with the voice of the build it comes from, and never shorter than what is said", async () => {
+    const { dir, store, spoken, voice } = setup();
+    store.create({ request, plan: plan(), review: false }, "Reel", "Ovante", new Date());
+    const first = claim(store);
+    const folder = join(dir, "studio", first.studioId, "v1");
+    const done = await voice(first, folder, plan());
+    const shorter = { ...done.plan, scenes: done.plan.scenes.map((scene, index) => (index === 1 ? { ...scene, durationMs: 500 } : scene)) };
+    const again = await voice(first, join(folder, "fix-1"), shorter, { folders: [folder], plan: done.plan });
+    expect(spoken).toHaveLength(1);
+    expect(again.plan.scenes[0]).toEqual(done.plan.scenes[0]);
+    expect(again.plan.scenes[1]!.durationMs).toBeGreaterThanOrEqual(again.audio[1]!.words.at(-1)!.toMs);
   });
 });

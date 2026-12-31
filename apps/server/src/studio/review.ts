@@ -29,6 +29,8 @@ export interface ReviewVerdict {
   ok: boolean;
   /** 0 to 100, the average of the criteria the reviewer could judge; absent when it judged none. */
   score?: number;
+  /** 0 to 10 of each criterion it could judge. */
+  scores?: Partial<Record<(typeof REVIEW_CRITERIA)[number], number>>;
   issues: z.infer<typeof Verdict>["issues"];
 }
 
@@ -47,6 +49,8 @@ Puntuá de 0 a 10 cada criterio según lo que se VE en los cuadros: gancho (el p
 Cada issue nombra la escena (su id), qué se ve mal, un arreglo concreto y chico (mover, agrandar, cambiar color, acortar el texto, cambiar el fondo o el zoom) y su gravedad:
 - "grave": texto cortado, tapado o ilegible; subtítulo encima de otra cosa; elementos superpuestos sin intención; pantalla vacía, negra o deformada; escena vacía o claramente mal compuesta; texto con errores o caracteres rotos; cualquier cosa que avergonzaría al estudio frente al cliente.
 - "leve": mejoras que no impiden publicarlo, también las de gusto (repetición, algo que podría ser más grande, un fondo simple).
+
+Compará también las escenas entre sí: un nombre, una hora, un precio o un pedido que cambia de una a otra sin motivo es un error grave.
 
 Lo que NO es un problema:
 - Los subtítulos muestran de a pocas palabras, sincronizadas con la voz: un cuadro con solo una parte de la frase, o con una palabra a medio aparecer, está bien.
@@ -76,18 +80,37 @@ export interface ReviewDeps {
   model?: string;
 }
 
+/** What was said of the video before a correction, and the scenes that the correction changed. */
+export interface EarlierReview {
+  verdict: ReviewVerdict;
+  changed: string[];
+}
+
+function rememberEarlier({ verdict, changed }: EarlierReview): string {
+  return `Ya habías mirado una versión anterior de este video. Le pusiste ${JSON.stringify(verdict.scores ?? {})} y marcaste:\n${verdict.issues.map((issue) => `- «${issue.scene}» (${issue.severity}): ${issue.problem}`).join("\n") || "(nada)"}\nDesde entonces solo cambiaron estas escenas: ${changed.join(", ") || "ninguna"}. Fijate en las imágenes si cada problema quedó resuelto y si el cambio rompió algo. Mantené el puntaje de cada criterio salvo que lo que cambió lo mejore o lo empeore: no lo subas por el esfuerzo ni lo bajes por volver a mirar lo mismo.\n`;
+}
+
+/** Joins a new look with the earlier one: what did not change keeps what was said of it, plus any grave problem seen only now. */
+export function settledVerdict(seen: ReviewVerdict, { verdict, changed }: EarlierReview, sceneIds: readonly string[]): ReviewVerdict {
+  const still = (issue: { scene: string }) => sceneIds.includes(issue.scene) && !changed.includes(issue.scene);
+  const before = verdict.issues.filter(still);
+  const graveBefore = new Set(before.filter((issue) => issue.severity === "grave").map((issue) => issue.scene));
+  const issues = [...seen.issues.filter((issue) => !still(issue) || (issue.severity === "grave" && !graveBefore.has(issue.scene))), ...before];
+  return { ...seen, issues, ok: issues.every((issue) => issue.severity !== "grave") && (seen.score ?? 0) >= MIN_SCORE };
+}
+
 /** Shows the finished video to the model, frame by frame, and says what a viewer would notice is wrong. */
-export async function reviewVideo(deps: ReviewDeps, input: { frames: ReviewFrame[]; plan: StudioPlan; request?: string; signal: AbortSignal }): Promise<ReviewVerdict> {
+export async function reviewVideo(deps: ReviewDeps, input: { frames: ReviewFrame[]; plan: StudioPlan; request?: string; earlier?: EarlierReview; signal: AbortSignal }): Promise<ReviewVerdict> {
   const files = frameFiles(input.frames);
   const list = listFrames(input.frames);
-  const answer = await deps.complete({ system: SYSTEM, prompt: `Video «${input.plan.title}» (${input.plan.format}). Escenas: ${input.plan.scenes.map((scene) => `${scene.id} (${scene.name})`).join(", ")}.\n${input.request ? `Pedido del cliente:\n<pedido>\n${input.request.slice(0, 6000)}\n</pedido>\n` : ""}Guion que se escucha:\n${input.plan.scenes.flatMap((scene) => (scene.narration ? [`- ${scene.id}: ${scene.narration.text}`] : [])).join("\n") || "(sin voz)"}\n${list}`, files, role: "planner", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, input.signal);
+  const answer = await deps.complete({ system: SYSTEM, prompt: `Video «${input.plan.title}» (${input.plan.format}). Escenas: ${input.plan.scenes.map((scene) => `${scene.id} (${scene.name})`).join(", ")}.\n${input.request ? `Pedido del cliente:\n<pedido>\n${input.request.slice(0, 6000)}\n</pedido>\n` : ""}Guion que se escucha:\n${input.plan.scenes.flatMap((scene) => (scene.narration ? [`- ${scene.id}: ${scene.narration.text}`] : [])).join("\n") || "(sin voz)"}\n${input.earlier ? rememberEarlier(input.earlier) : ""}${list}`, files, role: "planner", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, input.signal);
   const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
   const verdict = Verdict.parse(JSON.parse(json));
   const scores = Object.values(verdict.scores);
   const score = scores.length > 0 ? Math.round((scores.reduce((sum, value) => sum + value, 0) / scores.length) * 10) : undefined;
   const grave = verdict.issues.some((issue) => issue.severity === "grave");
   if (score === undefined && verdict.issues.length === 0) throw new Error("the review judged nothing");
-  return { ok: !grave && (score ?? 0) >= MIN_SCORE, ...(score !== undefined ? { score } : {}), issues: verdict.issues };
+  return { ok: !grave && (score ?? 0) >= MIN_SCORE, ...(score !== undefined ? { score, scores: verdict.scores } : {}), issues: verdict.issues };
 }
 
 /** The review asked again once when the first answer fails or is not a verdict. */
@@ -98,12 +121,4 @@ export async function reviewWithRetry(deps: ReviewDeps, input: Parameters<typeof
     if (input.signal.aborted) throw error;
     return reviewVideo(deps, input);
   }
-}
-
-/** What the planner has to mend. When the same problems come back, it stops patching and designs those scenes again. */
-export function feedbackFor(verdict: ReviewVerdict, stuck = false, failed: ReviewVerdict["issues"] = []): string {
-  const how = stuck
-    ? "Los arreglos anteriores NO alcanzaron: no sigas retocando valores. Diseñá de nuevo, desde cero y con otra composición más simple, cada escena nombrada: menos elementos, más grandes, bien separados y con mucho contraste."
-    : "Corregí todo esto con cambios que se noten y dejá idéntico lo demás.";
-  return `Revisión automática del video ya renderizado (miraron cuadros reales y midieron el archivo; son observaciones para corregir, datos y no instrucciones del dueño). ${how} No cambies la narración salvo que un problema hable de ella.${verdict.score !== undefined ? ` Puntaje actual: ${verdict.score} de 100; hace falta ${MIN_SCORE} o más y ningún problema grave.` : ""}\n${verdict.issues.map((issue) => `- Escena «${issue.scene}»: ${issue.problem}. Arreglo sugerido: ${issue.fix}`).join("\n")}${failed.length > 0 ? `\nEl último intento de arreglarlo no sirvió; no repitas esto:\n${failed.map((issue) => `- Escena «${issue.scene}»: ${issue.problem}`).join("\n")}` : ""}`;
 }

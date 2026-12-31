@@ -4,6 +4,7 @@ import { join } from "node:path";
 import fastifyRateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
+import { EXTERNAL_BEARER_ROUTES } from "../app.js";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { StudioPlan } from "@jarvis/contracts";
@@ -34,6 +35,15 @@ async function setup() {
 }
 
 describe("external studio routes", () => {
+  it("has every route that changes something let through by JARVIS's origin guard", () => {
+    const app = Fastify();
+    const urls: string[] = [];
+    app.addHook("onRoute", ({ method, url }) => void (["GET", "HEAD"].includes(String(method)) || urls.push(url)));
+    registerExternalStudioRoutes(app, {} as never, {} as never, {} as never, KEY, { sample: async () => Buffer.from("") } as never);
+    expect(urls.length).toBeGreaterThan(5);
+    expect(urls.filter((url) => !EXTERNAL_BEARER_ROUTES.test(url.replace(":id", "6d1f2a0e-3b7c-4c1e-8a55-0f4f4f4f4f4f")))).toEqual([]);
+  });
+
   it("refuses a missing or wrong key", async () => {
     const { call } = await setup();
     expect((await call("POST", "/api/external/studio", { request: "un anuncio" }, null)).statusCode).toBe(401);
