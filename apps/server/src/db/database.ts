@@ -59,6 +59,7 @@ import { sql as mediaReplyChatSql } from "./migrations/055-media-reply-chat.js";
 import { sql as productProvidersSql } from "./migrations/056-product-providers.js";
 import { sql as mailProviderSql } from "./migrations/057-mail-provider.js";
 import { sql as studioQualitySql } from "./migrations/058-studio-quality.js";
+import { sql as whatsappRepliesSql } from "./migrations/059-whatsapp-replies.js";
 import { sql as tasksSql } from "./work-migrations/001-tasks.js";
 import { sql as plannerSessionSql } from "./work-migrations/002-planner-session.js";
 import { sql as taskArchiveSql } from "./work-migrations/004-task-archive.js";
@@ -146,6 +147,7 @@ export const migrations: Migration[] = [
   { version: 56, name: "product-providers", sql: productProvidersSql },
   { version: 57, name: "mail-provider", sql: mailProviderSql },
   { version: 58, name: "studio-quality", sql: studioQualitySql },
+  { version: 59, name: "whatsapp-replies", sql: whatsappRepliesSql },
 ];
 
 /**

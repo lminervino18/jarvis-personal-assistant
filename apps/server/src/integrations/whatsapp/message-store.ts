@@ -26,6 +26,9 @@ export interface NewWaMessage {
   deleted?: boolean;
   source: WaSource;
   importBatchId?: string;
+  /** The message this one quotes (its id in the same chat) and a short text of it. */
+  quotedId?: string;
+  quotedText?: string;
   /** Where to fetch the file of a media message; kept so it can be downloaded later, on request. */
   media?: WaMediaInfo;
 }
@@ -81,8 +84,8 @@ export class WhatsAppStore {
   insertMessages(messages: NewWaMessage[], now: Date): InsertOutcome {
     const insert = this.db.prepare(
       `INSERT OR IGNORE INTO wa_messages
-         (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, edited, deleted, source, import_batch_id, inserted_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, chat_jid, sender_jid, sender_name, from_me, ts_utc, text, kind, edited, deleted, source, import_batch_id, inserted_at, quoted_id, quoted_text)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const media = this.db.prepare(
       `INSERT OR IGNORE INTO wa_media (chat_jid, message_id, kind, mimetype, file_name, size, seconds, voice_note, locator_enc, inserted_at)
@@ -110,6 +113,8 @@ export class WhatsAppStore {
           message.source,
           message.importBatchId ?? null,
           now.toISOString(),
+          message.quotedId ?? null,
+          message.quotedText ?? null,
         );
         inserted += result.changes;
       }
