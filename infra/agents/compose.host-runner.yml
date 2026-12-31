@@ -12,6 +12,9 @@ services:
   video:
     volumes:
       - ${JARVIS_ANTIGRAVITY_VOLUME:-/srv/jarvis/antigravity-home}:/antigravity-home
+      - ${JARVIS_WORK_HOST_DIR:-/srv/jarvis/work}/claude-accounts:/claude-accounts
+    environment:
+      CLAUDE_ACCOUNTS_DIR: /claude-accounts
   worker:
     volumes:
       - ${JARVIS_WORK_HOST_DIR:-/srv/jarvis/work}:/work

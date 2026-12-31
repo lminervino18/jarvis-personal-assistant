@@ -468,6 +468,7 @@ for (const warning of voice.warnings) logger.warn(warning);
 const toolRegistry = new TurnToolRegistry();
 const store = new ConversationStore(db);
 const planUsage = new AccountPlanUsage(config.dataDir, config.claude.allowOverage);
+mkdirSync(config.claude.accountsDir, { recursive: true, mode: 0o700 });
 const claudeAccounts = new ClaudeAccounts({
   listPath: join(config.dataDir, "claude-accounts.json"),
   ...(config.tasks ? { mirrorPath: join(config.tasks.workDir, "claude-accounts.json") } : {}),

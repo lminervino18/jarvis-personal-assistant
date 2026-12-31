@@ -12,6 +12,7 @@ import { EditStore } from "./edits/edit-store.js";
 import { run } from "./edits/media.js";
 import { createLogger } from "./logger.js";
 import { AntigravityAccountMonitor, AntigravityRuntime, safeAntigravityEnv } from "./runtime/antigravity-runtime.js";
+import { ClaudeAccounts } from "./runtime/claude-accounts.js";
 import { ClaudeAgentRuntime } from "./runtime/claude-runtime.js";
 import { CodexRuntime } from "./runtime/codex-runtime.js";
 import { ProviderRouter } from "./runtime/provider-router.js";
@@ -40,6 +41,7 @@ const Env = z.object({
   VIDEO_POLL_SECONDS: z.coerce.number().int().min(1).max(60).default(3),
   TIMEZONE: z.string().default("America/Argentina/Buenos_Aires"),
   CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
+  CLAUDE_ACCOUNTS_DIR: z.string().optional(),
   CLAUDE_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
   STUDIO_MODEL: z.string().optional().transform((value) => value || undefined),
   STUDIO_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
@@ -79,11 +81,17 @@ const pipeline = narrator
 const edits = new EditStore(db);
 const providerSettingsPath = join(dataDir, "ai-providers.json");
 const providerState = new ProviderStateStore(join(dataDir, "ai-video-provider-state.json"));
+const claudeAccounts = new ClaudeAccounts({
+  listPath: join(dataDir, "claude-accounts.json"),
+  statePath: join(dataDir, "claude-account-video-state.json"),
+  ...(env.CLAUDE_ACCOUNTS_DIR ? { root: resolve(env.CLAUDE_ACCOUNTS_DIR) } : {}),
+});
 const claude = env.CLAUDE_CODE_OAUTH_TOKEN
   ? new ClaudeAgentRuntime({
       workspaceDir: "/tmp/editor-claude",
       configDir: "/home/jarvis/.claude-editor",
       oauthToken: env.CLAUDE_CODE_OAUTH_TOKEN,
+      accounts: claudeAccounts,
       timezone: env.TIMEZONE,
       model: env.CLAUDE_MODEL,
       maxTurns: 1,
