@@ -228,6 +228,18 @@ describe("reviewMoments", () => {
     for (const [i, moment] of moments.entries()) expect(moment.atMs - i * 3000).toBeGreaterThanOrEqual(2200);
   });
 
+  it("sees what crosses the frame on its way, and says what happened between stills", () => {
+    const x = [{ t: 0, v: 0.27 }, { t: 900, v: 0.27 }, { t: 1800, v: 0.73 }];
+    const y = [{ t: 900, v: 0.45 }, { t: 1350, v: 0.4 }, { t: 1800, v: 0.45 }];
+    const layers = [{ id: "card", type: "shape", shape: "rect", w: 34, h: 16, x, y }, { id: "pedido", type: "text", text: "Pedido de clase", size: 4, x, y }, { id: "listo", type: "text", text: "¡Enviado!", size: 4, fromMs: 1800 }, { id: "entra", type: "text", text: "Hola", size: 4, y: [{ t: 0, v: 1.4 }, { t: 500, v: 0.5 }] }];
+    const moments = reviewMoments(StudioPlan.parse({ ...plan, scenes: [{ id: "viaje", name: "Viaje", durationMs: 4200, layers }] })).filter((moment) => !moment.opening);
+    const passing = moments.filter((moment) => moment.moving);
+    expect(passing).toMatchObject([{ moving: "«Pedido de clase», de izquierda a derecha" }]);
+    expect(passing[0]!.atMs).toBeGreaterThan(1200);
+    expect(passing[0]!.atMs).toBeLessThan(1500);
+    expect(moments.flatMap((moment) => moment.since ?? [])).toEqual(["«Pedido de clase» viajó de izquierda a derecha", "entró «¡Enviado!»"]);
+  });
+
   it("looks at a spoken scene while its caption is on, and says where none belongs", () => {
     const spoken = StudioPlan.parse({ ...plan, captions: { enabled: true }, scenes: [{ id: "uno", name: "Uno", durationMs: 4000 }, { id: "dos", name: "Dos", durationMs: 4000, captions: false }] });
     const words = [{ text: "Hola", fromMs: 100, toMs: 500 }, { text: "Juan.", fromMs: 500, toMs: 900 }];

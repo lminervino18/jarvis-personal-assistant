@@ -1,4 +1,4 @@
-import { STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
+import { STUDIO_SIZES, type Layer, type Scene, type StudioPlan } from "@jarvis/contracts";
 import { captionGroups, captionLimits, evalTrack, groupAt, type SceneWord } from "@jarvis/video/studio";
 
 const MAX_FRAMES = 16;
@@ -27,6 +27,80 @@ function unfinished(scene: Scene, tMs: number): number {
   return cost;
 }
 
+/** How far something has to go, as a part of the frame, to be a trip someone follows with their eyes. */
+const TRIP = 0.2;
+const MAX_EVENTS = 6;
+
+interface Trip {
+  layer: Layer;
+  fromMs: number;
+  toMs: number;
+  way: string;
+  length: number;
+}
+
+interface Happening {
+  atMs: number;
+  what: string;
+}
+
+const place = (layer: Layer, tMs: number) => ({ x: evalTrack(layer.x, tMs, 0.5), y: evalTrack(layer.y, tMs, 0.5) });
+const inFrame = (point: { x: number; y: number }) => point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1;
+const nameOf = (layer: Layer) => (layer.type === "text" ? `«${layer.text.slice(0, 40)}»` : "un dibujo");
+
+/** The longest way a layer goes across the frame while it is seen; something that only comes in from outside is an entrance. */
+function tripOf(scene: Scene, layer: Layer): Trip | undefined {
+  if (layer.orbit) return undefined;
+  const from = layer.fromMs ?? 0;
+  const to = Math.min(scene.durationMs, layer.toMs ?? scene.durationMs);
+  const keys = [layer.x, layer.y].flatMap((track) => (Array.isArray(track) ? track.map((key) => key.t) : []));
+  const times = [...new Set([from, ...keys.filter((t) => t > from && t < to), to])].toSorted((a, b) => a - b);
+  const still = (a: number, b: number) => place(layer, a).x === place(layer, b).x && place(layer, a).y === place(layer, b).y;
+  let best: Trip | undefined;
+  for (let i = 0; i < times.length - 1; i += 1) {
+    if (still(times[i]!, times[i + 1]!)) continue;
+    let end = i + 1;
+    while (end < times.length - 1 && !still(times[end]!, times[end + 1]!)) end += 1;
+    const [fromMs, toMs] = [times[i]!, times[end]!];
+    const [a, b] = [place(layer, fromMs), place(layer, toMs)];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const length = Math.hypot(dx, dy);
+    const seen = evalTrack(layer.opacity, (fromMs + toMs) / 2, 1) > 0.1;
+    if (seen && inFrame(a) && inFrame(b) && length >= TRIP && length > (best?.length ?? 0)) {
+      const way = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "de izquierda a derecha" : "de derecha a izquierda") : dy > 0 ? "de arriba abajo" : "de abajo arriba";
+      best = { layer, fromMs, toMs, way, length };
+    }
+    i = end - 1;
+  }
+  return best;
+}
+
+/** When something is halfway through its trip. */
+function halfway({ layer, fromMs, toMs }: Trip): number {
+  const [a, b] = [place(layer, fromMs), place(layer, toMs)];
+  const lag = (tMs: number) => {
+    const { x, y } = place(layer, tMs);
+    return Math.abs(Math.hypot(x - a.x, y - a.y) - Math.hypot(x - b.x, y - b.y));
+  };
+  let best = fromMs;
+  for (let t = fromMs; t <= toMs; t += STEP_MS) if (lag(t) < lag(best)) best = t;
+  return best;
+}
+
+/** What moves, comes in and goes away in a scene, in order: what stills cannot show. */
+function happenings(scene: Scene, trips: readonly Trip[]): Happening[] {
+  const named = trips.filter((trip) => trip.layer.type === "text");
+  const moved = (named.length > 0 ? named : trips.slice(0, 1)).map((trip) => ({ atMs: trip.toMs, what: `${nameOf(trip.layer)} viajó ${trip.way}` }));
+  const changed = scene.layers.flatMap((layer) => {
+    if (layer.type !== "text") return [];
+    return [
+      ...((layer.fromMs ?? 0) > 0 ? [{ atMs: layer.fromMs!, what: `entró ${nameOf(layer)}` }] : []),
+      ...(layer.toMs !== undefined && layer.toMs < scene.durationMs ? [{ atMs: layer.toMs, what: `salió ${nameOf(layer)}` }] : []),
+    ];
+  });
+  return [...moved, ...changed].toSorted((a, b) => a.atMs - b.atMs);
+}
+
 export interface ReviewMoment {
   sceneId: string;
   atMs: number;
@@ -34,6 +108,10 @@ export interface ReviewMoment {
   caption?: string;
   /** True for the first thing anyone sees: the cover of the video. */
   opening?: true;
+  /** What is halfway through a trip at that instant. */
+  moving?: string;
+  /** What moved, came in or went away since the still before it of the same scene. */
+  since?: string[];
 }
 
 /** What the captions of a scene say at one of its instants. */
@@ -47,7 +125,7 @@ function captionAt(plan: StudioPlan, scene: Scene, words: readonly SceneWord[]):
 
 /**
  * The instants to look at, in milliseconds of the whole video: every scene has at least one, taken where it is settled and not in the
- * middle of an entrance. With the words of each scene, the ones with captions are also seen while somebody speaks.
+ * middle of an entrance. A scene where something crosses the frame is also seen halfway through it. With the words of each scene, the ones with captions are also seen while somebody speaks.
  */
 export function reviewMoments(plan: StudioPlan, words?: readonly (readonly SceneWord[])[]): ReviewMoment[] {
   const count = plan.scenes.length;
@@ -55,6 +133,10 @@ export function reviewMoments(plan: StudioPlan, words?: readonly (readonly Scene
   const moments: ReviewMoment[] = [];
   let cursor = 0;
   for (const [index, scene] of plan.scenes.entries()) {
+    const trips = scene.layers.flatMap((layer) => tripOf(scene, layer) ?? []).toSorted((a, b) => b.length - a.length);
+    const longest = trips.find((trip) => trip.layer.type === "text") ?? trips[0];
+    const passing = longest && halfway(longest);
+    const events = happenings(scene, trips);
     const caption = captionAt(plan, scene, words?.[index] ?? []);
     const settled = (from: number, to: number, fits: (tMs: number) => boolean = () => true) => {
       let best: { atMs: number; cost: number } | undefined;
@@ -69,8 +151,17 @@ export function reviewMoments(plan: StudioPlan, words?: readonly (readonly Scene
     const times = windows.map(([from, to]) => settled(Math.min(end, scene.durationMs * from), Math.min(end, scene.durationMs * to)) ?? 0);
     const speaking = times.some(caption) ? undefined : settled(0, end, (tMs) => caption(tMs) !== "");
     if (index === 0) moments.push({ sceneId: scene.id, atMs: OPENING_MS, opening: true, ...(words ? { caption: caption(OPENING_MS) } : {}) });
-    for (const t of [...times, ...(speaking === undefined ? [] : [speaking])].toSorted((a, b) => a - b)) {
-      moments.push({ sceneId: scene.id, atMs: Math.round(cursor + t), ...(words ? { caption: caption(t) } : {}) });
+    let before = 0;
+    for (const t of [...new Set([...times, ...(speaking === undefined ? [] : [speaking]), ...(passing === undefined ? [] : [passing])])].toSorted((a, b) => a - b)) {
+      const since = events.filter((event) => event.atMs > before && event.atMs <= t).slice(0, MAX_EVENTS).map((event) => event.what);
+      moments.push({
+        sceneId: scene.id,
+        atMs: Math.round(cursor + t),
+        ...(words ? { caption: caption(t) } : {}),
+        ...(longest && t === passing ? { moving: `${nameOf(longest.layer)}, ${longest.way}` } : {}),
+        ...(since.length > 0 ? { since } : {}),
+      });
+      before = t;
     }
     cursor += scene.durationMs;
   }
