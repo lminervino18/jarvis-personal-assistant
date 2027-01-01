@@ -297,13 +297,13 @@ function keepAccepted(current: StudioPlan, fixed: StudioPlan, kept: readonly str
   return { ...fixed, scenes: fixed.scenes.map((scene) => (kept.includes(scene.id) && !mended.includes(scene.id) ? (current.scenes.find((item) => item.id === scene.id) ?? scene) : scene)) };
 }
 
-/** Takes from a corrected plan only how the edited scenes look: what is said, how long it lasts and the other scenes stay. */
-function onlyLooks(current: StudioPlan, fixed: StudioPlan, kept: readonly string[]): StudioPlan {
+/** Takes from a corrected plan only how the edited scenes look, with or without captions: what is said, how long it lasts and the other scenes stay. */
+export function onlyLooks(current: StudioPlan, fixed: StudioPlan, kept: readonly string[]): StudioPlan {
   return {
     ...current,
     scenes: current.scenes.map((scene) => {
       const next = fixed.scenes.find((item) => item.id === scene.id);
-      return next && !kept.includes(scene.id) ? { ...scene, layers: next.layers, background: next.background } : scene;
+      return next && !kept.includes(scene.id) ? { ...scene, layers: next.layers, background: next.background, captions: next.captions } : scene;
     }),
   };
 }
@@ -594,7 +594,8 @@ export class StudioPipeline {
     return { files, qa: { passed: checks.every((check) => check.ok), checks, ...(reviews.score !== undefined ? { score: reviews.score } : {}) }, usage, durationMs: Math.round(durationMs) };
   }
 
-  private async build(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, source = this.revisionSource(version, initial, vdir)): Promise<Built> {
+  private async build(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, mending?: Source): Promise<Built> {
+    const source = mending ?? this.revisionSource(version, initial, vdir);
     const { store } = this.deps;
     const { studioId } = version;
     const parentPlanIssues = planIssues(initial, { has: (id) => Boolean(this.deps.attachments.get(id)) }, version.request);
@@ -608,7 +609,7 @@ export class StudioPipeline {
     const { audio } = voiced;
     const anchored = { ...normalizePlan(voiced.plan), scenes: normalizePlan(voiced.plan).scenes.map((scene, index) => anchorToWords(scene, audio[index]!.words)) };
     const { plan, bed } = await this.music(version, anchored, audio, notes, voiced.fresh ? undefined : source);
-    store.savePlan(studioId, version.version, plan, notes, this.now());
+    if (!mending || !this.isDirectEdit(version)) store.savePlan(studioId, version.version, plan, notes, this.now());
 
     const captured = await this.captures(version, plan, dir, source !== undefined);
     const assets = this.assets(plan, dir, captured);

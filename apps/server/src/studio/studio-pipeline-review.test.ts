@@ -8,7 +8,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
 import { snapToBeats } from "./music.js";
 import { reviewMoments } from "./review-frames.js";
-import { bestOfEach, editChecks, samePicture, scenesToFix, silentGaps, StudioPipeline, tightened } from "./studio-pipeline.js";
+import { bestOfEach, editChecks, onlyLooks, samePicture, scenesToFix, silentGaps, StudioPipeline, tightened } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -124,6 +124,13 @@ describe("an edit a person made by hand", () => {
   it("does not put the picture on trial when only the voice is recorded again", () => {
     expect(samePicture(spoken("Hola a todos", 300), spoken("Hola a todos", 700))).toEqual(["uno"]);
     expect(samePicture(spoken("Hola a todos", 300), spoken("Hola a todos", 300, "Chau"))).toEqual([]);
+  });
+
+  it("can have the captions of an edited scene turned off, and nothing else of what is said", () => {
+    const before = spoken("Hola a todos", 300);
+    const fixed = { ...before, scenes: [{ ...before.scenes[0]!, captions: false, durationMs: 9000, narration: { ...before.scenes[0]!.narration!, text: "Otra" } }] };
+    expect(onlyLooks(before, fixed, []).scenes[0]).toEqual({ ...before.scenes[0]!, captions: false });
+    expect(onlyLooks(before, fixed, ["uno"]).scenes[0]).toEqual(before.scenes[0]);
   });
 
   it("is not stopped by what the picture already had, but it is by its voice", () => {
