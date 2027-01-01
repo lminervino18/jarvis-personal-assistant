@@ -4,7 +4,7 @@ import { StudioStore } from "./studio-store.js";
 import { StudioPlan } from "@jarvis/contracts";
 import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
-import { applyRequest, planIssues, PROVISIONAL_STYLE } from "./plan.js";
+import { applyRequest, longestIdle, planIssues, PROVISIONAL_STYLE } from "./plan.js";
 import { retryable, shortNotes } from "./planner.js";
 import { reviewTwice, reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
@@ -134,4 +134,17 @@ it("cuts a long note of the plan instead of throwing the video away", () => {
   const long = StudioPlan.parse(shortNotes({ ...plan, notes: Array.from({ length: 10 }, () => "n".repeat(500)) }));
   expect(long.notes).toHaveLength(8);
   expect(long.notes[0]).toHaveLength(200);
+});
+
+describe("a scene where nothing happens", () => {
+  const scene = (layers: object[], camera?: object) => StudioPlan.parse({ ...plan, scenes: [{ id: "uno", name: "Uno", durationMs: 9000, layers, ...(camera ? { camera } : {}) }] }).scenes[0]!;
+  const text = { id: "t", type: "text", text: "Hola", size: 9 };
+
+  it("is not saved by a slow zoom", () => {
+    expect(longestIdle(scene([text], { zoom: [{ t: 0, v: 1 }, { t: 8000, v: 1.05 }] }), 9000, true)).toBe(9000);
+  });
+
+  it("is fine when things enter or move along the way", () => {
+    expect(longestIdle(scene([text, { ...text, id: "b", fromMs: 4000 }, { ...text, id: "c", y: [{ t: 7000, v: 0.3 }, { t: 7500, v: 0.5 }] }]), 9000, true)).toBe(4000);
+  });
 });

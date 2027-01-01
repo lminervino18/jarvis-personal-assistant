@@ -15,7 +15,7 @@ import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, reviewTwice, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
-import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, planIssues, totalMs, sceneKey } from "./plan.js";
+import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, longestIdle, MAX_IDLE_MS, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
 import { drawPictures, type Materials, type PlannerAttachment } from "./materials.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
@@ -206,6 +206,7 @@ interface SavedVoice {
 const REVIEW_CHECK = "dirección de arte";
 const SPEECH_CHECK = "la voz dice el guion";
 const FROZEN_CHECK = "sin tramos congelados";
+const IDLE_CHECK = "siempre pasa algo";
 const FLOW_CHECK = "la voz corre seguida";
 const MAX_GAP_MS = 1500;
 const EMPTY_CHECK = "sin pantallas vacías";
@@ -218,6 +219,7 @@ const SAFE_CHECK = "textos en la zona segura";
 const MAX_FROZEN_SECONDS = 4;
 const FAILURE_FIXES: Record<string, string> = {
   [SPEECH_CHECK]: "reescribí esas palabras de otra forma, fácil de decir en voz alta",
+  [IDLE_CHECK]: "hacé que algo entre, cambie o se marque con lo que se va diciendo (atWord) en ese tramo, o partí la escena con una nueva; un acercamiento lento no alcanza",
   [FROZEN_CHECK]: "acortá durationMs hasta que quede quieta menos de 3 s, o dale vida con un movimiento lento de cámara o un elemento que entre después",
   [EMPTY_CHECK]: "hacé que el panel o el elemento principal de la escena que empieza ahí esté desde fromMs 0 con opacidad 1, sin entrada lenta; solo los detalles entran después",
   [HEARD_CHECK]: "bajá audio.music.level y sacá los efectos (cues) que suenan mientras se habla; si falta una palabra, regrabá esa frase",
@@ -1121,6 +1123,8 @@ export class StudioPipeline {
     const size = STUDIO_SIZES[plan.format];
     const hidden = plan.scenes.flatMap((scene) => outsideSafeArea(scene, size.width, size.height).map((text) => ({ id: scene.id, text })));
     checks.push({ name: SAFE_CHECK, ok: hidden.length === 0, ...(hidden.length ? { scenes: [...new Set(hidden.map(({ id }) => id))] } : {}), detail: hidden.map(({ id, text }) => `«${text.slice(0, 40)}» en «${id}»`).join(", ") || "nada queda debajo de la interfaz de la red" });
+    const idle = plan.scenes.map((scene) => ({ id: scene.id, ms: longestIdle(scene, scene.durationMs, true) })).filter(({ ms }) => ms > MAX_IDLE_MS);
+    checks.push({ name: IDLE_CHECK, grave: true, ok: idle.length === 0, ...(idle.length ? { scenes: idle.map(({ id }) => id) } : {}), detail: idle.map(({ id, ms }) => `«${id}» pasa ${(ms / 1000).toFixed(1)} s sin que ocurra nada`).join(", ") || `nunca pasan más de ${MAX_IDLE_MS / 1000} s sin que algo cambie` });
     if (request.durationSeconds) {
       const seconds = totalMs(plan) / 1000;
       const off = Math.abs(seconds - request.durationSeconds) / request.durationSeconds;

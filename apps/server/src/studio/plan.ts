@@ -143,6 +143,36 @@ function reaches(scene: Scene, id: string, size: { width: number; height: number
   return box ? `, porque ocupa de y ${(box.y / size.height).toFixed(2)} a ${((box.y + box.h) / size.height).toFixed(2)}` : "";
 }
 
+/** The longest a scene may go on without anything happening in it. */
+export const MAX_IDLE_MS = 5000;
+const QUICK_MOVE_MS = 1500;
+
+/** The instants of the quick moves of a set of animated values; a slow drift is not something that happens. */
+function moves(values: object): number[] {
+  return Object.values(values).flatMap((track) => {
+    if (!Array.isArray(track)) return [];
+    const keys = track as { t?: number; v?: number }[];
+    return keys.slice(1).flatMap((key, i) => {
+      const before = keys[i]!;
+      return key.t !== undefined && before.t !== undefined && key.v !== before.v && key.t - before.t <= QUICK_MOVE_MS ? [before.t, key.t] : [];
+    });
+  });
+}
+
+const spokenAt = (scene: Scene, word: string): number | undefined => {
+  const at = scene.narration?.text.toLowerCase().indexOf(word.toLowerCase()) ?? -1;
+  return at < 0 ? undefined : (scene.narration?.delayMs ?? 0) + (at / SPOKEN_CHARS_PER_SECOND) * 1000;
+};
+
+/** The longest stretch of a scene where nothing enters, leaves, changes or moves; a slow zoom over a still picture counts as nothing. */
+export function longestIdle(scene: Scene, durationMs: number, timed: boolean): number {
+  if (scene.product3d || scene.layers.some((layer) => layer.type === "clip" || (layer.type === "device" && layer.screen))) return 0;
+  const starts = scene.layers.map((layer) => (!timed && layer.atWord ? (spokenAt(scene, layer.atWord) ?? layer.fromMs) : layer.fromMs) ?? 0);
+  const events = [...starts, ...scene.layers.flatMap((layer) => [...(layer.toMs === undefined ? [] : [layer.toMs]), ...moves(layer)]), ...moves(scene.camera ?? {})];
+  const times = [0, ...events.filter((ms) => ms > 0 && ms < durationMs).toSorted((a, b) => a - b), durationMs];
+  return Math.max(...times.slice(1).map((ms, i) => ms - times[i]!));
+}
+
 const DEMO_SHOWS = { pizzeria: ["precio", "plazo"], padel: ["precio", "horario"] } as const;
 
 /** What the request forbids and a demo application shows in its own fixed texts. */
@@ -169,6 +199,8 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   }
   for (const [index, ms] of expectedScenes(plan).entries()) {
     const scene = plan.scenes[index]!;
+    const idle = longestIdle(scene, ms, false);
+    if (idle > MAX_IDLE_MS) warnings.push(`Escena «${scene.id}»: pasan ${(idle / 1000).toFixed(1)} s sin que ocurra nada: partila en dos o hacé que algo entre, cambie o se marque con lo que se va diciendo (atWord). Un acercamiento lento no alcanza.`);
     if (ms < MIN_READING_MS && scene.narration && scene.layers.some((layer) => layer.type === "text")) warnings.push(`Escena «${scene.id}»: pasa muy rápido (${(ms / 1000).toFixed(1)} s) para leer lo que muestra: sumale narration.holdMs o unila con otra.`);
   }
   const frame = STUDIO_SIZES[plan.format];
