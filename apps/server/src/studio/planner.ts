@@ -137,15 +137,6 @@ export class PlanFailure extends Error {
 
 const quoted = (titles: string[]) => titles.map((title) => `«${title}»`).join(", ");
 
-const MAX_NOTES = 8;
-const MAX_NOTE_CHARS = 200;
-
-/** A plan whose notes fit: they are remarks for the owner, and a long one must not throw a whole video away. */
-export function shortNotes(plan: unknown): unknown {
-  if (typeof plan !== "object" || plan === null || !("notes" in plan) || !Array.isArray(plan.notes)) return plan;
-  return { ...plan, notes: plan.notes.slice(0, MAX_NOTES).map((note) => String(note).slice(0, MAX_NOTE_CHARS)) };
-}
-
 /** Every vertical video is laid out so that it can run as an ad; one made before that rule keeps its layout. */
 function forAds(plan: StudioPlan, previous?: StudioPlan): StudioPlan {
   if (plan.format !== "vertical") return plan;
@@ -178,12 +169,12 @@ export async function planVideo(deps: PlannerDeps, input: PlanInput): Promise<{ 
     const answer = await deps.complete({ system: SYSTEM, prompt, ...(pictures.length > 0 ? { files: pictures } : {}), role: "planner", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, input.signal);
     try {
       const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
-      let plan = StudioPlan.parse(shortNotes(JSON.parse(json)));
+      let plan = StudioPlan.parse(JSON.parse(json));
       plan = forAds(applyRequest(normalizePlan(plan), request), input.previous?.plan);
       if (input.previous) plan = keepScenes(input.previous.plan, plan, input.previous.keep);
       const issues = planIssues(plan, input.has ? { has: input.has } : undefined, request);
       if (issues.errors.length > 0 || (attempt < ATTEMPTS && retryable(issues).length > 0)) throw new Error([...issues.errors, ...(attempt < ATTEMPTS ? retryable(issues) : [])].join("\n"));
-      return { plan: { ...plan, notes: [...plan.notes, ...issues.warnings].slice(0, MAX_NOTES) }, attempts: attempt };
+      return { plan: StudioPlan.parse({ ...plan, notes: [...plan.notes, ...issues.warnings] }), attempts: attempt };
     } catch (error) {
       problems = error instanceof Error && !(error instanceof z.ZodError) && error.message.includes("\n") ? error.message.split("\n") : problemsOf(error);
       prompt = `${base}\n\nTu plan anterior:\n${answer.slice(0, 40_000)}\n\nNo se puede usar así:\n- ${problems.join("\n- ")}\nCorregilo y devolvé el plan completo.`;

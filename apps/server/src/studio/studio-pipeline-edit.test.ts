@@ -58,7 +58,7 @@ function setup(planner?: PlannerDeps) {
     return (pipeline as unknown as { voice(...args: unknown[]): Promise<Voiced> }).voice(version, p, vdir, { engine: "x", costUsd: 0 }, [], source);
   };
   const revise = (version: StudioVersion) => (pipeline as unknown as { revise(...args: unknown[]): Promise<StudioPlan> }).revise(version, { engine: "x", costUsd: 0 }, join(dir, "v2"));
-  return { dir, store, spoken, voice, revise };
+  return { dir, store, spoken, voice, revise, pipeline };
 }
 
 const request: StudioVersion["request"] = { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true };
@@ -200,5 +200,19 @@ describe("a change in words without quota", () => {
     });
     await expect(kit.revise(kit.version)).rejects.toThrow("cancelled");
     expect(calls).toBe(2);
+  });
+});
+
+describe("a script the model writes badly", () => {
+  it("is asked for again from the queue, and nobody reads the technical reason", async () => {
+    const { store, pipeline } = setup({ complete: async () => "{}" });
+    const { studioId } = store.create({ request, review: false }, "Reel", "Ovante", new Date());
+    const states: string[] = [];
+    for (let version = claim(store); version; version = claim(store)) {
+      await pipeline.run(version);
+      states.push(store.version(studioId)!.status);
+    }
+    expect(states).toEqual(["queued", "queued", "failed"]);
+    expect(store.version(studioId)!.error).toBe("Algo falló al hacer el video. Pedilo de nuevo.");
   });
 });

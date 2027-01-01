@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
 import { StudioStore } from "./studio-store.js";
-import { StudioPlan } from "@jarvis/contracts";
+import { StudioPlan, StudioRequest } from "@jarvis/contracts";
 import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
 import { applyRequest, longestIdle, planIssues, PROVISIONAL_STYLE } from "./plan.js";
-import { retryable, shortNotes } from "./planner.js";
+import { planVideo, retryable } from "./planner.js";
 import { reviewTwice, reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
 import { emptyStretches } from "./studio-render.js";
@@ -129,9 +129,16 @@ it("finds the stretches with nothing drawn, and lets an instant between scenes b
 });
 
 it("cuts a long note of the plan instead of throwing the video away", () => {
-  const long = StudioPlan.parse(shortNotes({ ...plan, notes: Array.from({ length: 10 }, () => "n".repeat(500)) }));
+  const long = StudioPlan.parse({ ...plan, notes: Array.from({ length: 10 }, () => "n".repeat(500)) });
   expect(long.notes).toHaveLength(8);
   expect(long.notes[0]).toHaveLength(200);
+});
+
+it("keeps a plan readable after the studio adds its own long remarks", async () => {
+  const wordy = { ...plan, scenes: plan.scenes.map((scene) => ({ ...scene, layers: [{ id: "t", type: "text", text: "Un texto largo pegado al borde del cuadro", size: 10, y: 0.9 }] })) };
+  const made = await planVideo({ complete: async () => JSON.stringify(wordy) }, { request: StudioRequest.parse({ request: "Un reel", format: "vertical" }), attachments: [], signal: new AbortController().signal });
+  expect(made.plan.notes.length).toBeGreaterThan(0);
+  expect(StudioPlan.parse(JSON.parse(JSON.stringify(made.plan)))).toEqual(made.plan);
 });
 
 describe("a scene where nothing happens", () => {

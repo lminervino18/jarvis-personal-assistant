@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { STUDIO_WORKING, StudioBrand, StudioPlan, StudioRequest, type StudioCard, type StudioStatus } from "@jarvis/contracts";
 import type { Db } from "../db/database.js";
 
-export const MAX_STUDIO_ATTEMPTS = 2;
+export const MAX_STUDIO_ATTEMPTS = 3;
 /** Where each working stage starts in a version's progress. */
 export const STUDIO_STAGE_STARTS = { planning: 0, voice: 0.08, render: 0.2, mix: 0.9, verify: 0.95 } as const;
 const TERMINAL: readonly StudioStatus[] = ["ready", "failed", "cancelled"];

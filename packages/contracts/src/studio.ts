@@ -302,6 +302,13 @@ export const Capture = z.object({
 });
 export type Capture = z.infer<typeof Capture>;
 
+/** Remarks for the owner, cut to fit: one that is too long never throws a whole video away. */
+const remarks = (count: number, chars: number) =>
+  z
+    .array(z.string())
+    .default([])
+    .transform((notes) => notes.slice(0, count).map((note) => note.slice(0, chars)));
+
 export const StudioPlan = z.object({
   title: z.string().trim().min(1).max(80),
   format: StudioFormat,
@@ -324,7 +331,7 @@ export const StudioPlan = z.object({
     sfx: z.boolean().default(true),
   }),
   captions: z.object({ enabled: z.boolean().default(false), style: CaptionStyle.default("bold"), position: z.enum(["bottom", "center", "top"]).default("bottom") }).default({ enabled: false, style: "bold", position: "bottom" }),
-  notes: z.array(z.string().max(200)).max(8).default([]).describe("Avisos para el dueño: qué quedó limitado o qué se supuso"),
+  notes: remarks(8, 200).describe("Avisos para el dueño: qué quedó limitado o qué se supuso. Hasta 8, de 200 caracteres cada uno"),
 });
 export type StudioPlan = z.infer<typeof StudioPlan>;
 
@@ -371,7 +378,7 @@ export const StudioCard = z.object({
   durationMs: z.number().int().nonnegative().optional(),
   scenes: z.array(z.object({ id: z.string(), name: z.string().max(60), durationMs: z.number().int(), reused: z.boolean().optional() })).max(30).default([]),
   files: z.object({ full: z.uuid().optional(), light: z.uuid().optional(), thumbnail: z.uuid().optional(), srt: z.uuid().optional(), size: z.number().int().optional() }),
-  notes: z.array(z.string().max(300)).max(10).default([]),
+  notes: remarks(10, 300),
   error: z.string().max(400).optional(),
   updatedAt: z.string().max(40),
 });

@@ -16,7 +16,7 @@ import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, reviewTwice, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
 import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, longestIdle, madeForAds, MAX_IDLE_MS, planIssues, totalMs, sceneKey } from "./plan.js";
-import { PlanFailure, planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
+import { planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
 import { drawPictures, type Materials, type PlannerAttachment } from "./materials.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
 import { readOvanteBrand } from "./ovante-brand.js";
@@ -45,7 +45,7 @@ const REVIEW_ROUNDS = 20;
 const REVIEW_BUDGET_MS = 90 * 60_000;
 const WAITING_STAGE = "Esperando cupo de la IA: sigue solo";
 const QUOTA_WAIT_MS = 60_000;
-const QUOTA_PATIENCE_MS = 6 * 60 * 60_000;
+const QUOTA_PATIENCE_MS = 20 * 60 * 60_000;
 const REVIEW_WAITS_MS = [60_000, 3 * 60_000, 5 * 60_000];
 const MEND_WAIT_MS = 60_000;
 const VOICE_TAKES = 4;
@@ -382,7 +382,7 @@ export class StudioPipeline {
         } catch (error) {
           if (!(error instanceof CaptureError)) throw error;
           if (attempt >= CAPTURE_RETRIES || !this.deps.planner) throw new StudioError(`No pude grabar la aplicación: ${error.message}`);
-          plan = await this.plan(version, usage, { plan, instruction: `La grabación de la aplicación falló: ${error.message}. Corregí los pasos de esa captura (los textos tienen que ser exactamente los que se ven en pantalla) o usá otra forma de mostrarla.` });
+          plan = await this.plan(version, usage, { plan, instruction: `La grabación de la aplicación falló: ${error.message}. ${attempt + 1 < CAPTURE_RETRIES ? "Corregí los pasos de esa captura (los textos tienen que ser exactamente los que se ven en pantalla) o usá otra forma de mostrarla." : "No la grabes más: sacá esa captura y dibujá esa pantalla con formas y textos."}` });
         }
       }
       if (this.deps.store.finish(studioId, version.version, result, this.now())) this.notifyReady(version, result.durationMs, result.qa.checks.filter((check) => !check.ok));
@@ -559,7 +559,7 @@ export class StudioPipeline {
       return styled;
     } catch (error) {
       if (controller.signal.aborted) throw new Error("cancelled", { cause: error });
-      throw error instanceof PlanFailure ? new StudioError(error.message) : error;
+      throw error;
     } finally {
       clearInterval(watch);
     }
