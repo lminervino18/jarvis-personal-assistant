@@ -113,7 +113,31 @@ Pedido del dueño: cambiar una parte de un reel (un texto, una frase, la música
 - Las grabaciones de aplicaciones se reutilizan aunque cambie el día (la clave de una URL incluye la fecha), y la música se reutiliza por su búsqueda. Un cambio de texto vuelve a dibujar solo esa escena y arma el MP4 en segundos. Cambiar la pista de música mueve los cortes y dibuja todo de nuevo.
 - Las fotos y logos subidos desde Ovante se borran a los 14 días: una edición posterior falla con el motivo si una capa los necesita.
 
+- **Otro estilo de subtítulos u otra canción no habilita retoques:** la imagen queda idéntica (`samePicture`), comprobado en producción comparando las escenas de las dos versiones.
+- En el editor de Ovante se ven las **guías de cada red** sobre el video y, desde Creaciones, se **comparan dos versiones** lado a lado y al mismo tiempo.
+
 Guion y ejemplos (misma fecha): el planificador recibe reglas de guion (una idea, un público, una acción; situaciones concretas en vez de frases que sirven para cualquier empresa; primer segundo reconocible), de voz (oraciones de largo variado, números dichos como se hablan) y de ejemplos (negocios verosímiles del rubro del cliente, con nombres creíbles; nunca la propia marca como ejemplo ni «Demo»/«Ejemplo» en grande). `ovante-brand.ts` agrega el mismo criterio a los datos de Ovante.
+
+## Qué tapa cada red (2027-01-01)
+
+Márgenes que hay que dejar libres en un anuncio vertical de 1080 × 1920, en píxeles. Ovante los dibuja en el editor (`SAFE_ZONES`).
+
+| Red | Arriba | Abajo | Izquierda | Derecha | Fuente |
+|---|---|---|---|---|---|
+| YouTube | 288 | 672 | 48 | 192 | [Guía universal de Google](https://services.google.com/fh/files/misc/universalsafezones-youtube.pdf) |
+| TikTok | 240 | 660 | 120 | 120, y 300 en los 1080 de abajo (botones) | Plantilla oficial de [TikTok](https://ads.tiktok.com/help/article/video-ads-specifications?lang=en), de 720 × 1280, llevada a 1080 |
+| Instagram | 269 | 672 | 65 | 65 | 14 %, 35 % y 6 % de Meta, citados por [Sirency](https://www.sirency.com/blog/instagram-reels-safe-zone); no se leyó la página de Meta |
+
+Son medidas de anuncios. Instagram no publica una para reels comunes. El control del estudio (`outsideSafeArea`, 5 % arriba y 15 % abajo) es más permisivo, y los subtítulos van entre 0,72 y 0,83: en un anuncio quedan dentro de la franja de abajo que las tres piden dejar libre.
+
+## Costo medido (2027-01-01)
+
+De los 42 videos hechos desde el 2026-12-31 (25 nuevos y 17 ediciones):
+
+- **Tiempo:** 15 minutos la mitad de los nuevos, 82 el más lento; 6 minutos la mitad de las ediciones. Van de a uno.
+- **Voz:** hasta 552 caracteres por reel. El plan Starter de ElevenLabs trae 30.000 créditos por mes; a un crédito por carácter alcanza para unos 55 reels nuevos. Cambiar textos, música o subtítulos no gasta voz.
+- **Guion, revisión y correcciones:** con los planes de Claude ya contratados. `costUsd` es una estimación a precio de API, no un cobro.
+- **Música:** nada. **Archivo:** unos 4 MB por video.
 
 ## Marca
 
