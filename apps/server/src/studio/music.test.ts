@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ANALYSIS_RATE } from "./beats.js";
 import { CATALOG, rankTracks, type CatalogTrack } from "./music-catalog.js";
 import { MusicLibrary, musicNote, snapToBeats } from "./music.js";
+import { SongTastes } from "./song-tastes.js";
 import { SOUND_RATE, synthMusic } from "./sound.js";
 import { anchorToWords } from "./anchors.js";
 
@@ -119,6 +120,19 @@ describe("MusicLibrary", () => {
     expect(urls).toHaveLength(1);
     expect(source.asked).toEqual([]);
     expect(musicNote(bed!, true)).toContain("uso comercial permitido");
+  });
+
+  it("prefers a favorite among alike songs and never plays one people do not want", async () => {
+    const root = temp();
+    const alike = [song("uno", "Uno"), song("dos", "Dos"), song("tres", "Tres")];
+    const library = new MusicLibrary(root, youtube(), exec, async (url) => Buffer.from(url.slice(20, -4)), alike);
+    const tastes = new SongTastes(root);
+    tastes.set("tres", "favorite");
+    expect((await library.prepare({ ...wish, query: "algo" }))!.title).toBe("Tres");
+    tastes.set("uno", "hidden");
+    expect(library.liked()).toEqual({ favorites: ["Tres"], hidden: ["Uno"] });
+    expect((await library.prepare(wish))!.title).not.toBe("Uno");
+    expect((await library.prepare({ ...wish, keep: true }))!.title).toBe("Uno");
   });
 
   it("never plays a file that is not the checked one: it goes on to the next song", async () => {

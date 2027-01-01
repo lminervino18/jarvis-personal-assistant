@@ -546,6 +546,7 @@ export class StudioPipeline {
         ...materials,
         request: version.request,
         recentSongs: this.recentSongs(version.studioId),
+        ...(this.deps.music ? { songs: this.deps.music.liked() } : {}),
         ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
       });

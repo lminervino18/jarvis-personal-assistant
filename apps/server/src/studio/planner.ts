@@ -19,6 +19,8 @@ export interface PlanInput extends Materials {
   previous?: { plan: StudioPlan; instruction: string; keep: string[] };
   /** Songs of the last videos, to choose another one. */
   recentSongs?: string[];
+  /** The songs people marked as favorites, and the ones they do not want. */
+  songs?: { favorites: string[]; hidden: string[] };
   signal: AbortSignal;
 }
 
@@ -132,6 +134,8 @@ export class PlanFailure extends Error {
   }
 }
 
+const quoted = (titles: string[]) => titles.map((title) => `«${title}»`).join(", ");
+
 const MAX_NOTES = 8;
 const MAX_NOTE_CHARS = 200;
 
@@ -150,7 +154,9 @@ export async function planVideo(deps: PlannerDeps, input: PlanInput): Promise<{ 
     `Pedido del dueño:\n${request.request}`,
     `Opciones explícitas: ${JSON.stringify({ formato: request.format ?? "inferilo", duracionSegundos: request.durationSeconds ?? "inferila", voz: request.voice ?? "inferila", perfilDeVoz: request.voiceProfile ?? "elegilo", subtitulos: request.captions ?? "inferilos", musica: request.music ?? "inferila" })}${request.format ? ` (${size.width}x${size.height})` : ""}`,
     ...describeMaterials(request, input),
-    ...(input.recentSongs?.length && !input.previous ? [`Canciones de los últimos videos (elegí otra): ${input.recentSongs.map((title) => `«${title}»`).join(", ")}.`] : []),
+    ...(input.recentSongs?.length && !input.previous ? [`Canciones de los últimos videos (elegí otra): ${quoted(input.recentSongs)}.`] : []),
+    ...(input.songs?.favorites.length ? [`Canciones favoritas del equipo (elegí una de estas si va con el tono del video): ${quoted(input.songs.favorites)}.`] : []),
+    ...(input.songs?.hidden.length ? [`Canciones que el equipo no quiere (no las uses): ${quoted(input.songs.hidden)}.`] : []),
     ...listPictures(input.pictures),
     ...(input.previous
       ? [

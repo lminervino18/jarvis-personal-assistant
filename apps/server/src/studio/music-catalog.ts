@@ -33,8 +33,8 @@ export function songNamed(title: string, catalog = CATALOG): CatalogTrack | unde
   return catalog.find((track) => plain(track.title) === plain(title.trim()));
 }
 
-/** The songs that fit a video, the best first: the one named, or the nearest in mood, words and tempo. */
-export function rankTracks(wish: { kind: Exclude<MusicKind, "none">; query: string; plannedBpm: number; durationMs: number; avoid?: string | undefined }, catalog = CATALOG): CatalogTrack[] {
+/** The songs that fit a video, the best first: the one named, or the nearest in mood, words and tempo, with the favorites ahead of the alike. */
+export function rankTracks(wish: { kind: Exclude<MusicKind, "none">; query: string; plannedBpm: number; durationMs: number; avoid?: string | undefined; favorites?: readonly string[] }, catalog = CATALOG): CatalogTrack[] {
   const named = songNamed(wish.query, catalog);
   const avoided = wish.avoid ? songNamed(wish.avoid, catalog) : undefined;
   const asked = new Set(wordsOf(wish.query));
@@ -42,7 +42,7 @@ export function rankTracks(wish: { kind: Exclude<MusicKind, "none">; query: stri
     if (track === named) return Infinity;
     const words = wordsOf(track.tags).filter((word) => asked.has(word)).length;
     const away = Math.max(0, Math.abs(Math.log(wish.plannedBpm / track.bpm)) - STRETCH);
-    return words * 2 + (track.kind === wish.kind ? 3 : 0) - away * 10 - (track === avoided ? 100 : 0);
+    return words * 2 + (track.kind === wish.kind ? 3 : 0) + (wish.favorites?.includes(track.id) ? 1 : 0) - away * 10 - (track === avoided ? 100 : 0);
   };
   return catalog.filter((track) => track.seconds >= wish.durationMs / 1000 + MARGIN_SECONDS)
     .map((track) => ({ track, score: score(track) }))

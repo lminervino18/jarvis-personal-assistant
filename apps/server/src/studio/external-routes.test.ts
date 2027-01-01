@@ -28,7 +28,7 @@ async function setup() {
   const attachments = new AttachmentStore(db, join(dir, "attachments"));
   const app = Fastify();
   await app.register(fastifyRateLimit, { global: false });
-  registerExternalStudioRoutes(app, studio, attachments, new PronunciationStore(db), KEY);
+  registerExternalStudioRoutes(app, studio, attachments, new PronunciationStore(db), KEY, undefined, join(dir, "music"));
   const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: unknown, key: string | null = KEY) =>
     app.inject({ method, url, ...(key ? { headers: { authorization: `Bearer ${key}` } } : {}), ...(body === undefined ? {} : { payload: body as object }) });
   return { call, studio, attachments, db };
@@ -48,6 +48,17 @@ describe("external studio routes", () => {
     const { call } = await setup();
     expect((await call("POST", "/api/external/studio", { request: "un anuncio" }, null)).statusCode).toBe(401);
     expect((await call("GET", "/api/external/studio/6d1f2a0e-3b7c-4c1e-8a55-0f4f4f4f4f4f", undefined, "z".repeat(32))).statusCode).toBe(401);
+  });
+
+  it("keeps the songs people like and the ones they do not want", async () => {
+    const { call } = await setup();
+    const [first, second] = (await call("GET", "/api/external/studio/music")).json() as { id: string }[];
+    await call("PUT", `/api/external/studio/music/${first!.id}`, { taste: "favorite" });
+    const marked = (await call("PUT", `/api/external/studio/music/${second!.id}`, { taste: "hidden" })).json() as { taste?: string }[];
+    expect(marked.slice(0, 3).map((song) => song.taste)).toEqual(["favorite", "hidden", undefined]);
+    expect(((await call("PUT", `/api/external/studio/music/${first!.id}`, { taste: null })).json() as { taste?: string }[])[0]!.taste).toBeUndefined();
+    expect((await call("PUT", "/api/external/studio/music/otra", { taste: "hidden" })).statusCode).toBe(404);
+    expect((await call("PUT", `/api/external/studio/music/${first!.id}`, { taste: "x" })).statusCode).toBe(400);
   });
 
   it("queues a video without JARVIS's own brand, reports its state and caps what is open", async () => {

@@ -10,6 +10,7 @@ import { IMAGE_TYPES, type AttachmentStore } from "../attachments/attachment-sto
 import { EXTERNAL_SOURCE, type StudioStore, type StudioVersion } from "./studio-store.js";
 import { PronunciationInput, type PronunciationStore } from "./pronunciations.js";
 import { CATALOG, CATALOG_LICENSE } from "./music-catalog.js";
+import { SongTaste, SongTastes } from "./song-tastes.js";
 import { applyEdits, DIRECT_EDIT, EditError, PlanEdit, untouchedScenes } from "./edits.js";
 
 const MAX_OPEN = 3;
@@ -24,6 +25,7 @@ const Upload = z.object({ name: z.string().trim().min(1).max(120), mediaType: z.
 const Search = z.object({ q: z.string().max(80).optional(), gender: z.enum(["female", "male"]).optional(), language: z.string().regex(/^[a-z]{2,3}$/).optional(), accent: z.string().max(40).optional(), page: z.coerce.number().int().min(0).max(50).optional(), scope: z.enum(["cuenta", "biblioteca"]).default("biblioteca") });
 const Sample = z.object({ voiceId: z.string().regex(/^[A-Za-z0-9]{10,40}$/), text: z.string().trim().min(2).max(MAX_SAMPLE_CHARS), publicOwnerId: z.string().regex(/^[A-Za-z0-9]{10,80}$/).optional() });
 const Edits = z.object({ edits: z.array(PlanEdit).min(1).max(20) });
+const Taste = z.object({ taste: SongTaste.nullable() });
 const IdParams = z.object({ id: z.uuid() });
 const Revision = z.object({ instruction: z.string().trim().min(3).max(3000).refine((text) => !text.startsWith(DIRECT_EDIT), "reserved"), keepScenes: z.array(z.string().max(40)).max(30).default([]) });
 
@@ -95,9 +97,25 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     });
   }
 
+  const tastes = musicDir ? new SongTastes(musicDir) : undefined;
+  const songs = () => {
+    const liked = tastes?.all() ?? {};
+    return CATALOG.map(({ id, title, author, kind, energy, bpm, seconds, tags, page }) => ({ id, title, author, kind, energy, bpm, seconds, tags, page, license: CATALOG_LICENSE, ...(liked[id] ? { taste: liked[id] } : {}) }));
+  };
+
   app.get("/api/external/studio/music", limit, async (request, reply) => {
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
-    return CATALOG.map(({ id, title, author, kind, energy, bpm, seconds, tags, page }) => ({ id, title, author, kind, energy, bpm, seconds, tags, page, license: CATALOG_LICENSE }));
+    return songs();
+  });
+
+  app.put("/api/external/studio/music/:song", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const song = CATALOG.find((track) => track.id === (request.params as { song: string }).song);
+    const body = Taste.safeParse(request.body);
+    if (!song || !tastes) return reply.code(404).send({ error: "not_found" });
+    if (!body.success) return reply.code(400).send({ error: "bad_request" });
+    tastes.set(song.id, body.data.taste ?? undefined);
+    return songs();
   });
 
   app.get("/api/external/studio/music/:song", limit, async (request, reply) => {

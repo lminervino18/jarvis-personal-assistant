@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Cue, MusicKind, Scene, SfxKind, StudioPlan } from "@jarvis/contracts";
 import type { Exec } from "../videos/video-qa.js";
 import { analyzeBeats, ANALYSIS_RATE, bestStart, type BeatGrid } from "./beats.js";
+import { SongTastes } from "./song-tastes.js";
 import { CATALOG, rankTracks, songNamed, type CatalogTrack } from "./music-catalog.js";
 import { frameMs } from "./plan.js";
 import { SOUND_RATE } from "./sound.js";
@@ -85,13 +86,24 @@ const fetchTrack: TrackDownload = async (url, signal) => {
 
 /** The studio's music: the licensed catalog, and outside of it only a song somebody named. Every track is kept, analyzed once and cut from its loudest bar. */
 export class MusicLibrary {
+  private readonly tastes: SongTastes;
+
   constructor(
     private readonly root: string,
     private readonly source: MusicSource,
     private readonly exec: Exec,
     private readonly download: TrackDownload = fetchTrack,
     private readonly catalog: CatalogTrack[] = CATALOG,
-  ) {}
+  ) {
+    this.tastes = new SongTastes(root);
+  }
+
+  /** The titles people marked as favorites and the ones they do not want to hear again. */
+  liked(): { favorites: string[]; hidden: string[] } {
+    const tastes = this.tastes.all();
+    const titles = (taste: string) => this.catalog.filter((track) => tastes[track.id] === taste).map((track) => track.title);
+    return { favorites: titles("favorite"), hidden: titles("hidden") };
+  }
 
   /** The bed for a video of `durationMs`, or nothing when no track could be found, read or felt. */
   async prepare(wish: MusicWish, signal?: AbortSignal): Promise<MusicBed | undefined> {
@@ -103,7 +115,10 @@ export class MusicLibrary {
       const asked = await this.asked(named, words, wish.durationMs, signal).catch(() => undefined);
       if (asked && playable(asked)) return this.bed(named, asked, wish);
     }
-    for (const song of rankTracks({ ...wish, query: words }, this.catalog).slice(0, TRIES)) {
+    const tastes = this.tastes.all();
+    const allowed = this.catalog.filter((track) => wish.keep || tastes[track.id] !== "hidden");
+    const favorites = allowed.filter((track) => tastes[track.id] === "favorite").map((track) => track.id);
+    for (const song of rankTracks({ ...wish, query: words, favorites }, allowed).slice(0, TRIES)) {
       const folder = join(this.root, "catalog", song.id);
       const meta = await this.licensed(folder, song, signal).catch(() => undefined);
       if (meta && playable(meta)) return { ...(await this.bed(folder, meta, wish)), song };
