@@ -40,7 +40,7 @@ Pedido del dueño: la música sintetizada por código sonaba genérica. Ahora `a
 ## Relato continuo, subtítulos fijos y revisión (2026-12-30, segunda vuelta)
 
 - **Voz que corre:** el modelo y la voz por defecto están en «Estándar y autocorrección». Con la toma única, la voz manda en la edición (`takeTiming`): cada escena con narración empieza 110 ms antes de su primera palabra y dura hasta la primera palabra de la siguiente, así que no queda aire entre escenas. El planificador escribe la narración como un solo relato encadenado.
-- **Subtítulos:** van en una franja fija (vertical y 0.72 a 0.83, horizontal 0.82 a 0.92) y el plan no puede poner capas encima mientras se habla: `bandConflicts` devuelve el plan al planificador (dos intentos) y la revisión de calidad agrega el chequeo «subtítulos sin tapar nada», que falla si una escena hablada se queda sin franja libre. La revisión visual por cuadros también mira los subtítulos.
+- **Subtítulos:** van en una franja fija (vertical y 0.16 a 0.24 desde 2027-01-01, antes 0.72 a 0.83; horizontal 0.82 a 0.92) y el plan no puede poner capas encima mientras se habla: `bandConflicts` devuelve el plan al planificador (dos intentos) y la revisión de calidad agrega el chequeo «subtítulos sin tapar nada», que falla si una escena hablada se queda sin franja libre. La revisión visual por cuadros también mira los subtítulos.
 - **Efectos de sonido:** se mezclan al 42 % de su ganancia (los de transición, nunca por encima de la voz) y el planificador los usa escasos y suaves.
 - **Imágenes de internet** (`studio/web-images.ts`): si el pedido habla de una imagen, un PNG, una foto o un dibujo, el modelo decide qué buscar, se busca en Wikimedia Commons (solo licencias libres, primero los recortes sin fondo), se guarda como adjunto `web-…` y el video avisa el crédito en las notas.
 - **Revisión desde Ovante:** `GET /api/external/studio/:id/plan` muestra escenas, narración, música y notas del video terminado, y `POST /api/external/studio/:id/revise` (`instruction`, `keepScenes`) hace una versión nueva sin rehacer lo que no cambia.
@@ -128,7 +128,9 @@ Márgenes que hay que dejar libres en un anuncio vertical de 1080 × 1920, en p�
 | TikTok | 240 | 660 | 120 | 120, y 300 en los 1080 de abajo (botones) | Plantilla oficial de [TikTok](https://ads.tiktok.com/help/article/video-ads-specifications?lang=en), de 720 × 1280, llevada a 1080 |
 | Instagram | 269 | 672 | 65 | 65 | 14 %, 35 % y 6 % de Meta, citados por [Sirency](https://www.sirency.com/blog/instagram-reels-safe-zone); no se leyó la página de Meta |
 
-Son medidas de anuncios. Instagram no publica una para reels comunes. El control del estudio (`outsideSafeArea`, 5 % arriba y 15 % abajo) es más permisivo, y los subtítulos van entre 0,72 y 0,83: en un anuncio quedan dentro de la franja de abajo que las tres piden dejar libre.
+Son medidas de anuncios. Instagram no publica una para reels comunes.
+
+**Regla del dueño (2027-01-01): todo reel es un posible anuncio.** Todo video vertical nuevo lleva los subtítulos arriba (`CAPTION_BAND.ad`, y 0,16 a 0,24), a modo de título; el elemento principal arranca en 0,26 y sigue hasta el borde de abajo, y lo que hay que leer va entre 0,15 y 0,65 de la altura y 0,1 y 0,9 del ancho (`AD_SAFE`). Lo fija el código (`forAds` en `planner.ts`), no el modelo, y lo leen igual quien escribe, quien corrige y quien revisa. El margen derecho de YouTube (0,82) y la columna de botones de TikTok se piden, pero no frenan un video. Los videos anteriores (`position: "bottom"`) conservan su disposición al editarlos.
 
 ## Costo medido (2027-01-01)
 

@@ -181,6 +181,9 @@ function forbiddenInDemo(demo: string, request: string): string[] {
   return DEMO_SHOWS[demo.startsWith("padel") ? "padel" : "pizzeria"].filter((word) => banned.includes(word));
 }
 
+/** Whether a plan follows the layout of every new vertical video: captions on top and nothing that matters where the networks cover an ad. */
+export const madeForAds = (plan: StudioPlan): boolean => plan.format === "vertical" && plan.captions.position === "top";
+
 /** Checks a plan before it is rendered: what would break, and what would look bad on a phone. */
 export function planIssues(plan: StudioPlan, attachments?: { has(id: string): boolean }, request?: StudioRequest): PlanIssues {
   const errors: string[] = [];
@@ -205,7 +208,7 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   }
   const frame = STUDIO_SIZES[plan.format];
   for (const scene of plan.scenes) for (const clash of sceneClashes(scene, frame.width, frame.height).slice(0, 4)) warnings.push(`Escena «${scene.id}»: ${clash}.`);
-  for (const scene of plan.scenes) for (const text of outsideSafeArea(scene, frame.width, frame.height).slice(0, 4)) warnings.push(`Escena «${scene.id}»: «${text.slice(0, 40)}» queda fuera de la zona segura (contando la cámara): la interfaz de la red lo tapa.`);
+  for (const scene of plan.scenes) for (const text of outsideSafeArea(scene, frame.width, frame.height, madeForAds(plan)).slice(0, 4)) warnings.push(`Escena «${scene.id}»: «${text.slice(0, 40)}» queda fuera de la zona segura (contando la cámara): la interfaz de la red lo tapa.${madeForAds(plan) ? " Lo que se lee va entre y 0.15 y 0.65 y entre x 0.1 y 0.9." : ""}`);
   const ids = new Set<string>();
   const size = STUDIO_SIZES[plan.format];
   const captureIds = new Set<string>();
@@ -260,12 +263,12 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   }
   if (plan.captions.enabled && plan.audio.voice === "none") warnings.push("Subtítulos prendidos sin voz: no hay nada que subtitular.");
   const band: string[] = [];
-  if (plan.captions.enabled && plan.audio.voice !== "none" && plan.captions.position === "bottom") {
+  if (plan.captions.enabled && plan.audio.voice !== "none" && plan.captions.position !== "center") {
     for (const scene of plan.scenes) {
       if (!scene.narration || scene.captions === false) continue;
       const speech = scene.narration.delayMs + (scene.narration.text.length / SPOKEN_CHARS_PER_SECOND) * 1000;
-      for (const id of bandConflicts(scene, size.width, size.height, { fromMs: scene.narration.delayMs, toMs: Math.min(scene.durationMs, speech) })) {
-        band.push(`Escena «${scene.id}»: «${id}» tapa la franja de los subtítulos (${plan.format === "vertical" ? "y 0.72 a 0.83" : "y 0.82 a 0.92"} del cuadro)${reaches(scene, id, size)}: subila, achicala o sacala de ahí mientras se habla.`);
+      for (const id of bandConflicts(scene, size.width, size.height, { fromMs: scene.narration.delayMs, toMs: Math.min(scene.durationMs, speech) }, plan.captions.position)) {
+        band.push(`Escena «${scene.id}»: «${id}» tapa la franja de los subtítulos (${madeForAds(plan) ? "y 0.16 a 0.24" : plan.format === "vertical" ? "y 0.72 a 0.83" : "y 0.82 a 0.92"} del cuadro)${reaches(scene, id, size)}: ${madeForAds(plan) ? "bajala para que empiece en y 0.26" : "subila, achicala"} o sacala de ahí mientras se habla.`);
       }
     }
   }

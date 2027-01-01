@@ -15,7 +15,7 @@ import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
 import { extractFrames, reviewTwice, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
-import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, longestIdle, MAX_IDLE_MS, planIssues, totalMs, sceneKey } from "./plan.js";
+import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, longestIdle, madeForAds, MAX_IDLE_MS, planIssues, totalMs, sceneKey } from "./plan.js";
 import { PlanFailure, planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
 import { drawPictures, type Materials, type PlannerAttachment } from "./materials.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
@@ -1169,7 +1169,7 @@ export class StudioPipeline {
     const issues = planIssues(plan, undefined, request);
     checks.push({ name: "legibilidad en celular", grave: issues.errors.length > 0, ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
     const size = STUDIO_SIZES[plan.format];
-    const hidden = plan.scenes.flatMap((scene) => outsideSafeArea(scene, size.width, size.height).map((text) => ({ id: scene.id, text })));
+    const hidden = plan.scenes.flatMap((scene) => outsideSafeArea(scene, size.width, size.height, madeForAds(plan)).map((text) => ({ id: scene.id, text })));
     checks.push({ name: SAFE_CHECK, ok: hidden.length === 0, ...(hidden.length ? { scenes: [...new Set(hidden.map(({ id }) => id))] } : {}), detail: hidden.map(({ id, text }) => `«${text.slice(0, 40)}» en «${id}»`).join(", ") || "nada queda debajo de la interfaz de la red" });
     const idle = plan.scenes.map((scene) => ({ id: scene.id, ms: longestIdle(scene, scene.durationMs, true) })).filter(({ ms }) => ms > MAX_IDLE_MS);
     checks.push({ name: IDLE_CHECK, grave: true, ok: idle.length === 0, ...(idle.length ? { scenes: idle.map(({ id }) => id) } : {}), detail: idle.map(({ id, ms }) => `«${id}» pasa ${(ms / 1000).toFixed(1)} s sin que ocurra nada`).join(", ") || `nunca pasan más de ${MAX_IDLE_MS / 1000} s sin que algo cambie` });

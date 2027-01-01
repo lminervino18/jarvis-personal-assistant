@@ -15,7 +15,7 @@ COMPOSICIÓN
 - El cuadro se usa entero: el elemento principal ocupa entre el 45 % y el 75 % de la zona libre. Un celular chico flotando en un fondo vacío, o media pantalla sin nada, está mal.
 - El primer cuadro ya está lleno: es la tapa. Un título arriba y el resto vacío está mal.
 - Cada escena arranca con su elemento principal ya en pantalla desde 0 ms, y solo los detalles entran después. Un fondo vacío entre dos escenas se ve como un parpadeo.
-- En vertical, ningún texto va en el 5 % de arriba ni en el 15 % de abajo, contando el zoom de la cámara: lo tapa la interfaz de la red.
+- Todo video vertical sirve como anuncio: lo que hay que leer o ver para entender va entre el 15 % y el 65 % de la altura, contando el zoom de la cámara, porque el resto lo tapan las redes. El dibujo igual llega hasta abajo (el celular, la tabla o el fondo siguen), sin nada importante ahí. Un video anterior, con los subtítulos abajo, conserva su disposición.
 - Un solo foco por escena, con jerarquía clara: algo grande, algo que lo apoya y nada más. Alineaciones y márgenes iguales de una escena a otra.
 - Las escenas vecinas cambian de plano, de escala o de disposición. Dos escenas seguidas con el mismo celular centrado y un título arriba están mal.
 - Ningún texto toca el borde de su caja: la caja le deja por lo menos medio alto de letra a cada lado, también con la palabra más larga que va a mostrar.

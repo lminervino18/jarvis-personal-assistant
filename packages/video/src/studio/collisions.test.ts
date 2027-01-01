@@ -38,6 +38,10 @@ describe("outsideSafeArea", () => {
     expect(outsideSafeArea({ ...scene([text(0.1)]), camera: { zoom: 1.25 } }, 1080, 1920)).toEqual(["Pagos pendientes"]);
     expect(outsideSafeArea(scene([text(0.03)]), 1920, 1080)).toEqual([]);
   });
+
+  it("is stricter with a video that can run as an ad", () => {
+    expect([0.12, 0.3, 0.6, 0.7].map((y) => outsideSafeArea(scene([text(y)]), 1080, 1920, true).length)).toEqual([1, 0, 0, 1]);
+  });
 });
 
 describe("captionColors", () => {

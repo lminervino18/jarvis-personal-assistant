@@ -39,6 +39,13 @@ describe("captionLane", () => {
     expect(lane.plate).toBe(true);
   });
 
+  it("goes on top in a video made for ads, over a big phone that leaves through the bottom", () => {
+    const phoneScene = scene([{ ...phone(0.62), w: 60 } as Layer]);
+    expect(captionLane(phoneScene, 1080, 1920, "top", range)).toEqual({ y: 0.195, plate: false });
+    expect(bandConflicts(phoneScene, 1080, 1920, range, "top")).toEqual([]);
+    expect(bandConflicts(scene([title(0.2)]), 1080, 1920, range, "top")).toEqual(["t"]);
+  });
+
   it("ignores what has not appeared yet", () => {
     const late = { ...phone(0.62), fromMs: 3900 } as Layer;
     expect(captionLane(scene([late]), 1080, 1920, "bottom", range).y).toBe(0.775);

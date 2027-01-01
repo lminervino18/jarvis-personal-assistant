@@ -61,10 +61,13 @@ export function sceneClashes(scene: Scene, width: number, height: number): strin
 
 /** What the buttons and the profile line of a social app cover of a vertical video, as fractions of its height, and the side margin. */
 const SAFE = { top: 0.05, bottom: 0.85, side: 0.02 };
+/** The same in an ad: the most that Instagram, TikTok and YouTube ask to keep clear. */
+const AD_SAFE = { top: 0.15, bottom: 0.65, side: 0.1 };
 
 /** The texts of a vertical scene that end up, with its camera, under the interface of the phone or past the sides. */
-export function outsideSafeArea(scene: Scene, width: number, height: number): string[] {
+export function outsideSafeArea(scene: Scene, width: number, height: number, ad = false): string[] {
   if (height <= width) return [];
+  const safe = ad ? AD_SAFE : SAFE;
   const times = new Map<string, number>();
   for (const at of SETTLED) {
     const tMs = scene.durationMs * at;
@@ -74,7 +77,7 @@ export function outsideSafeArea(scene: Scene, width: number, height: number): st
     for (const layer of scene.layers) {
       const box = layer.type === "text" ? textBox(layer, tMs, width, height) : undefined;
       if (!box || layer.type !== "text") continue;
-      const out = y(box.y) < SAFE.top * height || y(box.y + box.h) > SAFE.bottom * height || x(box.x) < SAFE.side * width || x(box.x + box.w) > (1 - SAFE.side) * width;
+      const out = y(box.y) < safe.top * height || y(box.y + box.h) > safe.bottom * height || x(box.x) < safe.side * width || x(box.x + box.w) > (1 - safe.side) * width;
       if (out) times.set(layer.text, (times.get(layer.text) ?? 0) + 1);
     }
   }
