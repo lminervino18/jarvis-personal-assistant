@@ -136,6 +136,20 @@ describe("the one who retouches", () => {
     expect(lostQuotes("frase «¿Y si tenías una web?»", text("¿Y si tenías una web?"), text("¿Y si tenías\nuna web?"))).toEqual([]);
   });
 
+  it("leaves out what touches a good scene and keeps the rest of the correction", async () => {
+    const answer = { edits: [{ do: "set", scene: "uno", layer: "t", props: { size: 20 } }, { do: "set", scene: "dos", layer: "celu", props: { zoom: null } }] };
+    const { plan: fixed, edits } = await retouchPlan({ complete: async () => JSON.stringify(answer) }, input());
+    expect(edits).toHaveLength(1);
+    expect(fixed.scenes[0]).toEqual(plan(1.5).scenes[0]);
+  });
+
+  it("warns when a demo shows what the request forbids", () => {
+    const warned = (request: string) => planIssues(plan(), undefined, { request, reviewFirst: false, attachmentIds: [], useBrand: true }).warnings.some((warning) => warning.includes("el pedido lo prohíbe"));
+    expect(warned("Reel de turnos. Sin precios, plazos ni marcas reales.")).toBe(true);
+    expect(warned("No aparece ninguna referencia al horario.")).toBe(true);
+    expect(warned("Reel de turnos. Mostrá los precios y los horarios, sin robots.")).toBe(false);
+  });
+
   it("gives up with a reason when no answer can be used", async () => {
     await expect(retouchPlan({ complete: async () => '{"edits":[{"do":"remove","scene":"dos","layer":"otra"}]}' }, input())).rejects.toThrow("no tiene una capa «otra»");
   });

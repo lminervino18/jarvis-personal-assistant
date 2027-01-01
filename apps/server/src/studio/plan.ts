@@ -143,6 +143,14 @@ function reaches(scene: Scene, id: string, size: { width: number; height: number
   return box ? `, porque ocupa de y ${(box.y / size.height).toFixed(2)} a ${((box.y + box.h) / size.height).toFixed(2)}` : "";
 }
 
+const DEMO_SHOWS = { pizzeria: ["precio", "plazo"], padel: ["precio", "horario"] } as const;
+
+/** What the request forbids and a demo application shows in its own fixed texts. */
+function forbiddenInDemo(demo: string, request: string): string[] {
+  const banned = [...request.toLowerCase().matchAll(/(?:^|[^\p{L}])(?:sin|no aparece|no muestres|no mostrar)\s[^.;\n]{0,100}/gu)].map((match) => match[0]).join(" ");
+  return DEMO_SHOWS[demo.startsWith("padel") ? "padel" : "pizzeria"].filter((word) => banned.includes(word));
+}
+
 /** Checks a plan before it is rendered: what would break, and what would look bad on a phone. */
 export function planIssues(plan: StudioPlan, attachments?: { has(id: string): boolean }, request?: StudioRequest): PlanIssues {
   const errors: string[] = [];
@@ -173,6 +181,8 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
     if (captureIds.has(capture.id)) errors.push(`La captura «${capture.id}» está repetida.`);
     captureIds.add(capture.id);
     if (!plan.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === `capture:${capture.id}`))) warnings.push(`La captura «${capture.id}» no se muestra en ninguna escena.`);
+    const banned = "demo" in capture.source ? forbiddenInDemo(capture.source.demo, request?.request ?? "") : [];
+    if (banned.length > 0) warnings.push(`La captura «${capture.id}» muestra ${banned.map((word) => `${word}s`).join(" y ")}, el pedido lo prohíbe y los textos de una demo no se cambian: sacala y dibujá esa pantalla con formas y textos.`);
     if ("url" in capture.source && !request?.apps?.some((app) => sameOrigin(app.url, (capture.source as { url: string }).url))) errors.push(`La captura «${capture.id}» apunta a una dirección que el dueño no nombró en el pedido.`);
   }
   for (const scene of plan.scenes) {

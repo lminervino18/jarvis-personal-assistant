@@ -175,6 +175,17 @@ function describe(input: RetouchInput): string {
 const sceneOf = (edit: Retouch): string | undefined => (edit.do === "capture" || edit.do === "edit" ? undefined : edit.do === "insert" ? edit.scene.id : edit.scene);
 const touches = (edits: readonly Retouch[]): string[] => [...new Set(edits.flatMap((edit) => sceneOf(edit) ?? []))];
 
+/** What a correction does to the scenes it may touch: a change to a good scene is left out instead of losing the rest. */
+function within(edits: Retouch[], scope: RetouchScope): Retouch[] {
+  const { touched, asked } = scope;
+  if (!touched || asked !== undefined) return edits;
+  const useful = edits.filter((edit) => {
+    const scene = edit.do === "insert" ? undefined : edit.do === "edit" && "scene" in edit.change ? edit.change.scene : sceneOf(edit);
+    return !scene || touched.includes(scene);
+  });
+  return useful.length > 0 ? useful : edits;
+}
+
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const wordsIn = (plan: StudioPlan): string => plan.scenes.map((scene) => ` ${[scene.narration?.text ?? "", ...scene.layers.map((layer) => (layer.type === "text" ? layer.text : ""))].map(plain).join(" | ")} `).join("|");
 
@@ -205,7 +216,7 @@ export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promi
       const json: unknown = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
       const replan = Replan.safeParse(json);
       if (input.asked !== undefined && replan.success) throw new NeedsReplan(replan.data.replan);
-      let { edits } = Answer.parse(json);
+      let edits = within(Answer.parse(json).edits, input);
       let fixed = normalizePlan(applyRetouches(plan, edits, input));
       let issues = check(fixed);
       if (attempt === ATTEMPTS) {

@@ -81,6 +81,7 @@ Para mostrar un producto digital NO inventes pantallas: grabalo funcionando.
   · pizzeria-panel: título «Pedidos de hoy», columnas Nuevos / En el horno / Listos; el pedido nuevo aparece solo; botones "Pasar al horno" y "Marcar listo".
   · padel-reservas: días "Hoy" (el que abre), "Mañana", "Jueves"; tres canchas con horarios "18:00" a "23:00" (nth elige la cancha: 0 es la Cancha 1, 1 la 2, 2 la 3; algunos ya están ocupados y tachados, por ejemplo la Cancha 2 a las 21:00), botón "Reservar". Una buena reserva es nth 1 con "20:00". Termina en «¡Cancha reservada!».
   · padel-admin: «Agenda de hoy», con ocupación e ingresos; la reserva aparece sola en la grilla.
+- Los textos de una demo son fijos y no se pueden editar ni tapar: la pizzería muestra precios y «25 minutos»; el pádel, horarios y precios. Si el pedido prohíbe algo de eso, o pide un paso que la demo no tiene (un pago, por ejemplo), no uses la demo en esa escena: dibujá la pantalla con formas y textos.
 - Si el dueño nombró una aplicación pública (en "Aplicaciones del dueño" abajo), podés grabarla con {"url": ...} usando solo esas direcciones y los textos que figuran en su descripción. Nunca inventes funciones que la aplicación no muestra.
 - Estructura de un anuncio comercial de ~25 s: gancho de 2 a 3 s (el problema, en una frase), recorrido del cliente (celular), recibo del comerciante (computadora) o la otra pantalla, un dato de beneficio concreto solo si lo dijo el dueño, cierre con el llamado a la acción (nombre y un dato de contacto que el dueño haya dado; si no hay, "Pedí tu demostración"). Texto en pantalla corto, narración con voz "natural", subtítulos "karaoke" o "bold" en la zona segura, y efectos de clic ("click", "pop") alineados con los toques de la grabación.
 - Un recorrido real dura segundos: acelerá lo aburrido con escenas cortas, y mostrá grande lo importante: en una computadora con el zoom, en un celular con "w".
@@ -113,7 +114,7 @@ function problemsOf(error: unknown): string[] {
 
 /** What a new try can mend although it would render: covered captions, unreadable texts and a length nobody asked for. */
 export function retryable(issues: PlanIssues): string[] {
-  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|demasiado silencio|la voz se corta demasiado|fuera de la zona segura|poco contraste|pasa muy rápido|se pisan|recorta los costados|queda tapado|se sale de la caja/.test(warning))];
+  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|el pedido lo prohíbe|demasiado silencio|la voz se corta demasiado|fuera de la zona segura|poco contraste|pasa muy rápido|se pisan|recorta los costados|queda tapado|se sale de la caja/.test(warning))];
 }
 
 export class PlanFailure extends Error {
