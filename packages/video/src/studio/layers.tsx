@@ -64,6 +64,17 @@ function revealUnit(layer: TextLayer, index: number, tMs: number): { opacity: nu
   }
 }
 
+/** Joins the pieces between spaces, so a line never breaks inside a word that is drawn letter by letter. */
+export function wordRuns(spaces: readonly boolean[]): { from: number; to: number }[] {
+  const runs: { from: number; to: number }[] = [];
+  spaces.forEach((space, i) => {
+    const last = runs.at(-1);
+    if (!space && last && last.to === i && !spaces[i - 1]) last.to = i + 1;
+    else runs.push({ from: i, to: i + 1 });
+  });
+  return runs;
+}
+
 interface Glyph {
   ch: string;
   hl: boolean;
@@ -103,7 +114,7 @@ export function TextView({ layer, stage, tMs }: { layer: TextLayer; stage: Stage
     if (word.length) groups.push(word);
   }
   let index = 0;
-  const nodes: ReactNode[] = groups.map((group, i) => {
+  const drawn = groups.map((group, i) => {
     const content = group.map((glyph, k) => (glyph.hl ? <span key={k} style={{ color: highlight }}>{glyph.ch}</span> : glyph.ch));
     if (group.length === 1 && /\s/.test(group[0]!.ch)) return <span key={i}>{group[0]!.ch}</span>;
     const motion = revealUnit(layer, index++, tMs);
@@ -113,6 +124,10 @@ export function TextView({ layer, stage, tMs }: { layer: TextLayer; stage: Stage
       </span>
     );
   });
+  const nodes: ReactNode[] = [];
+  for (const { from, to } of wordRuns(groups.map((group) => group.length === 1 && /\s/.test(group[0]!.ch)))) {
+    nodes.push(to - from > 1 ? <span key={`w${from}`} style={{ whiteSpace: "nowrap" }}>{drawn.slice(from, to)}</span> : drawn[from]);
+  }
   const size = px(stage, layer.size);
   return (
     <div
