@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { StudioPlan, type CompletionRequest } from "@jarvis/contracts";
 import { planIssues, PROVISIONAL_STYLE } from "./plan.js";
 import { CRAFT } from "./planner.js";
-import { applyRetouches, NeedsReplan, retouchPlan, type RetouchInput } from "./retouch.js";
+import { applyRetouches, NeedsReplan, lostQuotes, retouchPlan, type RetouchInput } from "./retouch.js";
 import { settledVerdict, type ReviewVerdict } from "./review.js";
 import { airToReach } from "./studio-pipeline.js";
 import type { StudioNarration } from "./voice.js";
@@ -127,6 +127,13 @@ describe("the one who retouches", () => {
     expect(asked!.files).toHaveLength(1);
     expect(asked!.system).toContain(CRAFT);
     expect(after.scenes[1]!.layers.map((layer) => layer.id)).toEqual(["celu", "logo"]);
+  });
+
+  it("never changes what the client wrote between quotes, unless a person asks for it", async () => {
+    const before = plan();
+    const text = (value: string) => ({ ...before, scenes: before.scenes.map((scene, index) => (index === 0 ? { ...scene, layers: [{ id: "t", type: "text", text: value, size: 9 }] } : scene)) }) as unknown as StudioPlan;
+    expect(lostQuotes("frase «¿Y si tenías una web?» y «otra cosa»", text("¿Y si tenías una web?"), text("¿Y si tenés una web?"))).toEqual(["¿Y si tenías una web?"]);
+    expect(lostQuotes("frase «¿Y si tenías una web?»", text("¿Y si tenías una web?"), text("¿Y si tenías\nuna web?"))).toEqual([]);
   });
 
   it("gives up with a reason when no answer can be used", async () => {

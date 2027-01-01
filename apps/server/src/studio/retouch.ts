@@ -175,6 +175,17 @@ function describe(input: RetouchInput): string {
 const sceneOf = (edit: Retouch): string | undefined => (edit.do === "capture" || edit.do === "edit" ? undefined : edit.do === "insert" ? edit.scene.id : edit.scene);
 const touches = (edits: readonly Retouch[]): string[] => [...new Set(edits.flatMap((edit) => sceneOf(edit) ?? []))];
 
+const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const wordsIn = (plan: StudioPlan): string => plan.scenes.map((scene) => ` ${[scene.narration?.text ?? "", ...scene.layers.map((layer) => (layer.type === "text" ? layer.text : ""))].map(plain).join(" | ")} `).join("|");
+
+/** The phrases the client wrote between quotes that the video had word for word and a correction took out. */
+export function lostQuotes(request: string, before: StudioPlan, after: StudioPlan): string[] {
+  const [had, has] = [wordsIn(before), wordsIn(after)];
+  return [...request.matchAll(/«([^»]{2,200})»|"([^"]{2,200})"|“([^”]{2,200})”/g)]
+    .map((match) => (match[1] ?? match[2] ?? match[3])!)
+    .filter((quote) => plain(quote) !== "" && had.includes(` ${plain(quote)} `) && !has.includes(` ${plain(quote)} `));
+}
+
 /** Has the model mend a finished video with a few retouches, and sends them back while the result breaks something. */
 export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promise<{ plan: StudioPlan; edits: Retouch[] }> {
   const { plan, request } = input;
@@ -209,7 +220,8 @@ export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promi
       }
       const changed = touches(edits);
       const worse = retryable(issues).filter((issue) => !issue.startsWith("Pediste") && (!before.has(issue) || changed.some((id) => issue.includes(`«${id}»`))));
-      problems = [...issues.errors, ...(attempt < ATTEMPTS ? worse : [])];
+      const lost = input.asked === undefined ? lostQuotes(request.request, plan, fixed) : [];
+      problems = [...issues.errors, ...lost.map((quote) => `el cliente pidió textual «${quote}»: no lo cambies ni lo saques`), ...(attempt < ATTEMPTS ? worse : [])];
       if (problems.length === 0) return { plan: fixed, edits };
     } catch (error) {
       if (error instanceof NeedsReplan) throw error;
