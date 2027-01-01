@@ -216,6 +216,8 @@ const HEARD_CHECK = "se entiende con la música";
 const CUT_CHECK = "la voz no se corta";
 const ONE_BREATH = 2;
 const SAFE_CHECK = "textos en la zona segura";
+const COVERED_CHECK = "subtítulos sin tapar nada";
+const LENGTH_CHECK = "duración pedida";
 const MAX_FROZEN_SECONDS = 4;
 const FAILURE_FIXES: Record<string, string> = {
   [SPEECH_CHECK]: "reescribí esas palabras de otra forma, fácil de decir en voz alta",
@@ -226,7 +228,7 @@ const FAILURE_FIXES: Record<string, string> = {
   [CUT_CHECK]: "volvé a grabar la voz de esas frases con edit y voice",
   [SAFE_CHECK]: "acercá esos textos al centro o bajá el zoom de la cámara",
   [FLOW_CHECK]: "bajá durationMs y narration.holdMs de esas escenas hasta que la voz calle menos de un segundo antes de la frase siguiente; no estires otras para compensar; si ahí entra algo tarde, adelantá su fromMs",
-  "duración pedida": "si quedó largo, bajá durationMs donde sobre aire o acortá frases; si quedó corto, sumá una frase con algo concreto, salvo que el guion venga dado; nunca lo estires con silencio",
+  [LENGTH_CHECK]: "si quedó largo, bajá durationMs donde sobre aire o acortá frases; si quedó corto, sumá una frase con algo concreto, salvo que el guion venga dado; nunca lo estires con silencio",
 };
 
 interface Reviewed {
@@ -272,6 +274,27 @@ function withFailures(verdict: ReviewVerdict, checks: readonly QaCheck[]): Revie
 function editVerdict(verdict: ReviewVerdict, kept: readonly string[]): ReviewVerdict {
   const issues = verdict.issues.filter((issue) => !kept.includes(issue.scene));
   return { ...verdict, issues, ok: issues.every((issue) => issue.severity !== "grave") };
+}
+
+const PICTURE_CHECKS = [IDLE_CHECK, FROZEN_CHECK, EMPTY_CHECK, SAFE_CHECK, COVERED_CHECK, LENGTH_CHECK];
+
+/** On a direct edit what was already in the picture is not a reason to stop it: the person saw it and asked for something else. */
+export function editChecks(checks: QaCheck[], kept: readonly string[]): QaCheck[] {
+  return checks.map((check) => (check.grave && PICTURE_CHECKS.includes(check.name) && (check.scenes ?? []).every((id) => kept.includes(id)) ? { ...check, grave: false } : check));
+}
+
+const picture = ({ layers, background }: Scene): string => canonical({ background, layers: layers.map((layer) => ({ ...layer, fromMs: undefined, toMs: undefined })) });
+
+/** The scenes that show the same as before, whatever happened to their voice. */
+export function samePicture(before: StudioPlan, after: StudioPlan): string[] {
+  if (canonical(before.captions) !== canonical(after.captions)) return [];
+  const shown = new Map(before.scenes.map((scene) => [scene.id, picture(scene)]));
+  return after.scenes.filter((scene) => shown.get(scene.id) === picture(scene)).map((scene) => scene.id);
+}
+
+/** A corrected plan with the scenes that were already accepted as they were, but the ones that had to be mended. */
+function keepAccepted(current: StudioPlan, fixed: StudioPlan, kept: readonly string[], mended: readonly string[] = []): StudioPlan {
+  return { ...fixed, scenes: fixed.scenes.map((scene) => (kept.includes(scene.id) && !mended.includes(scene.id) ? (current.scenes.find((item) => item.id === scene.id) ?? scene) : scene)) };
 }
 
 /** Takes from a corrected plan only how the edited scenes look: what is said, how long it lasts and the other scenes stay. */
@@ -687,7 +710,7 @@ export class StudioPipeline {
   private accepted(version: StudioVersion, plan: StudioPlan, vdir: string): string[] | undefined {
     const source = this.revisionSource(version, plan, vdir);
     if (!source) return undefined;
-    if (this.isDirectEdit(version)) return version.keep ?? [];
+    if (this.isDirectEdit(version)) return [...new Set([...(version.keep ?? []), ...samePicture(source.plan, plan)])];
     const before = new Map(source.plan.scenes.map((scene) => [scene.id, canonical(scene)]));
     return plan.scenes.filter((scene) => before.get(scene.id) === canonical(scene)).map((scene) => scene.id);
   }
@@ -926,13 +949,15 @@ export class StudioPipeline {
     let rounds = 0;
     let earlier: EarlierReview | undefined;
     const accepted = this.accepted(version, first.plan, vdir);
+    const direct = this.isDirectEdit(version);
     const folders = [dirname(first.final)];
     const tried = new Map<string, Retouch[]>();
     const misses = new Map<string, number>();
     while (rounds < REVIEW_ROUNDS) {
       rounds += 1;
       if (!this.advance(version, "verify", rounds === 1 ? "El director de arte mira el video" : `Mirando la corrección ${rounds - 1}`, STUDIO_STAGE_STARTS.verify)) throw new Error("cancelled");
-      const checks = await this.inspect(version, built);
+      const measured = await this.inspect(version, built);
+      const checks = direct && accepted ? editChecks(measured, accepted) : measured;
       const seen = await this.judge(version, planner, built, join(vdir, `look-${rounds}`), earlier);
       if (!seen) {
         best ??= { built, checks };
@@ -953,6 +978,7 @@ export class StudioPipeline {
       let mended: Awaited<ReturnType<StudioPipeline["mend"]>>;
       let folder = "";
       const touched = scenesToFix(from.plan, from.verdict);
+      if (direct && accepted && !from.plan.scenes.some((scene) => !accepted.includes(scene.id) && (touched ?? [scene.id]).includes(scene.id))) break;
       while (!mended && rounds < REVIEW_ROUNDS && !expired()) {
         const stuck = (touched ?? []).filter((id) => (misses.get(id) ?? 0) >= RETOUCHES_BEFORE_REDESIGN).slice(0, 1);
         folder = join(vdir, `fix-${rounds}`);
@@ -995,7 +1021,7 @@ export class StudioPipeline {
       const { plan, edits } = await retouchPlan(planner, { ...scope, request: version.request, plan: from.plan, verdict: from.verdict, frames, materials: await this.materials(version), tried, signal: new AbortController().signal });
       this.deps.log.info({ studioId: version.studioId, version: version.version, edits: edits.map((edit) => (!("scene" in edit) || typeof edit.scene !== "string" ? edit.do : `${edit.do} ${edit.scene}${"layer" in edit && edit.layer ? `/${typeof edit.layer === "string" ? edit.layer : edit.layer.id}` : ""}`)) }, "studio retouches");
       mkdirSync(folder, { recursive: true, mode: 0o700 });
-      const built = await this.build(version, accepted ? onlyLooks(from.plan, plan, accepted) : plan, dir, folder, usage, source);
+      const built = await this.build(version, !accepted ? plan : this.isDirectEdit(version) ? onlyLooks(from.plan, plan, accepted) : keepAccepted(from.plan, plan, accepted, scope.touched), dir, folder, usage, source);
       return { built, edits };
     } catch (error) {
       if (error instanceof Error && error.message === "cancelled") throw error;
@@ -1128,11 +1154,11 @@ export class StudioPipeline {
     if (request.durationSeconds) {
       const seconds = totalMs(plan) / 1000;
       const off = Math.abs(seconds - request.durationSeconds) / request.durationSeconds;
-      checks.push({ name: "duración pedida", ok: off <= 0.2, grave: off > 0.3 && (seconds > request.durationSeconds || plan.audio.voice === "none"), detail: `dura ${seconds.toFixed(1)} s y se pidieron ${request.durationSeconds} s` });
+      checks.push({ name: LENGTH_CHECK, ok: off <= 0.2, grave: off > 0.3 && (seconds > request.durationSeconds || plan.audio.voice === "none"), detail: `dura ${seconds.toFixed(1)} s y se pidieron ${request.durationSeconds} s` });
     }
     if (plan.captions.enabled) {
       const covered = coveringCaptions(plan, audio);
-      checks.push({ name: "subtítulos sin tapar nada", grave: true, ok: covered.length === 0, ...(covered.length ? { scenes: covered } : {}), detail: covered.length ? `no queda una franja libre en: ${covered.map((id) => plan.scenes.find((scene) => scene.id === id)!.name).join(", ")}` : "todas las escenas habladas tienen una franja libre" });
+      checks.push({ name: COVERED_CHECK, grave: true, ok: covered.length === 0, ...(covered.length ? { scenes: covered } : {}), detail: covered.length ? `no queda una franja libre en: ${covered.map((id) => plan.scenes.find((scene) => scene.id === id)!.name).join(", ")}` : "todas las escenas habladas tienen una franja libre" });
     }
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {

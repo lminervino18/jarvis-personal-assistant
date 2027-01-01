@@ -8,7 +8,7 @@ import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
 import { snapToBeats } from "./music.js";
 import { reviewMoments } from "./review-frames.js";
-import { bestOfEach, scenesToFix, silentGaps, StudioPipeline, tightened } from "./studio-pipeline.js";
+import { bestOfEach, editChecks, samePicture, scenesToFix, silentGaps, StudioPipeline, tightened } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -115,6 +115,21 @@ describe("a correction", () => {
     expect(joined.frames).toEqual([frame("uno", 1), frame("dos", 2)]);
     expect(joined.plan.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["uno viejo", "dos nuevo", "tres viejo"]);
     expect(joined.verdict.issues.map((item) => item.problem)).toEqual(["uno leve", "tres leve", "dos leve"]);
+  });
+});
+
+describe("an edit a person made by hand", () => {
+  const spoken = (text: string, fromMs: number, title = "Hola") => StudioPlan.parse({ ...plan, scenes: [{ ...plan.scenes[0]!, durationMs: fromMs + 2000, narration: { text }, layers: [{ id: "t", type: "text", text: title, size: 10, fromMs, atWord: "hola" }] }] });
+
+  it("does not put the picture on trial when only the voice is recorded again", () => {
+    expect(samePicture(spoken("Hola a todos", 300), spoken("Hola a todos", 700))).toEqual(["uno"]);
+    expect(samePicture(spoken("Hola a todos", 300), spoken("Hola a todos", 300, "Chau"))).toEqual([]);
+  });
+
+  it("is not stopped by what the picture already had, but it is by its voice", () => {
+    const [idle, flow] = [{ name: "siempre pasa algo", ok: false, grave: true, scenes: ["uno"], detail: "" }, { name: "la voz corre seguida", ok: false, grave: true, scenes: ["uno"], detail: "" }];
+    expect(editChecks([idle, flow], ["uno"]).map((check) => check.grave)).toEqual([false, true]);
+    expect(editChecks([idle], []).map((check) => check.grave)).toEqual([true]);
   });
 });
 
