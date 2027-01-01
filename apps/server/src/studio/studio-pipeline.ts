@@ -287,9 +287,9 @@ export function editChecks(checks: QaCheck[], kept: readonly string[]): QaCheck[
 
 const picture = ({ layers, background }: Scene): string => canonical({ background, layers: layers.map((layer) => ({ ...layer, fromMs: undefined, toMs: undefined })) });
 
-/** The scenes that show the same as before, whatever happened to their voice. */
+/** The scenes that show the same as before, whatever happened to their voice or to the style of the captions. */
 export function samePicture(before: StudioPlan, after: StudioPlan): string[] {
-  if (canonical(before.captions) !== canonical(after.captions)) return [];
+  if (canonical({ ...before.captions, style: undefined }) !== canonical({ ...after.captions, style: undefined })) return [];
   const shown = new Map(before.scenes.map((scene) => [scene.id, picture(scene)]));
   return after.scenes.filter((scene) => shown.get(scene.id) === picture(scene)).map((scene) => scene.id);
 }

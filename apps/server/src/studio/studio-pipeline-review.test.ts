@@ -154,6 +154,12 @@ describe("an edit a person made by hand", () => {
     expect(samePicture(spoken("Hola a todos", 300), spoken("Hola a todos", 300, "Chau"))).toEqual([]);
   });
 
+  it("does not put the picture on trial for another caption style, but it does when the captions move", () => {
+    const before = spoken("Hola a todos", 300);
+    expect(samePicture(before, { ...before, captions: { ...before.captions, style: "accent" } })).toEqual(["uno"]);
+    expect(samePicture(before, { ...before, captions: { ...before.captions, position: "center" } })).toEqual([]);
+  });
+
   it("can have the captions of an edited scene turned off, and nothing else of what is said", () => {
     const before = spoken("Hola a todos", 300);
     const fixed = { ...before, scenes: [{ ...before.scenes[0]!, captions: false, durationMs: 9000, narration: { ...before.scenes[0]!.narration!, text: "Otra" } }] };
