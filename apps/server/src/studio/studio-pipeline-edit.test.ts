@@ -137,8 +137,10 @@ describe("a direct edit in the pipeline", () => {
     const edited = applyEdits(done.plan, [{ type: "voice", profile: "energico", voiceId: "YLtqUTaEXb7a9MAYuJu4" }]);
     expect(edited).toMatchObject({ touched: ["uno", "dos"], voiceId: "YLtqUTaEXb7a9MAYuJu4", plan: { audio: { profile: "energico" } } });
     store.revise(first.studioId, { request, plan: edited.plan, review: false, instruction: `${DIRECT_EDIT}: x`, parentVersion: 1, keep: [] }, new Date());
-    await voice(claim(store), join(studioDir, "v2"), edited.plan);
+    edited.plan.scenes[0]!.narration!.holdMs = 3600;
+    const again = await voice(claim(store), join(studioDir, "v2"), edited.plan);
     expect(spoken).toEqual(["Hola a todos|Nos vemos pronto", "Hola a todos|Nos vemos pronto"]);
+    expect(again.plan.scenes[0]!.durationMs - again.audio[0]!.words.at(-1)!.toMs).toBeLessThanOrEqual(1200);
   });
 
   it("keeps the voice of what a change in words did not touch", async () => {

@@ -784,7 +784,7 @@ export class StudioPipeline {
     if (alone.length > 0) notes.push(`La voz de ${alone.map((name) => `«${name}»`).join(", ")} se grabó de nuevo, con las frases vecinas de contexto; el resto de la voz quedó como estaba.`);
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
-    const paced = this.isDirectEdit(version) ? scenes : tightened(scenes, audio.map((item) => item.words));
+    const paced = this.isDirectEdit(version) && kept.size > 0 ? scenes : tightened(scenes, audio.map((item) => item.words));
     return { plan: { ...plan, scenes: paced }, audio, ...(speech ? { speech } : {}), fresh: kept.size === 0 };
   }
 
