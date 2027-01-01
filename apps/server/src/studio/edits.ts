@@ -1,5 +1,7 @@
 import { MusicKind, CaptionStyle, VoiceProfile, type StudioPlan } from "@jarvis/contracts";
 import { z } from "zod";
+import { CAPTION_STYLES } from "./caption-styles.js";
+import { songNamed } from "./music-catalog.js";
 import { normalizePlan, planIssues } from "./plan.js";
 
 /** Marks a version made by changing one part of the previous plan, with no model in between. */
@@ -77,7 +79,11 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
       summary.push(`voz de «${edit.scene}» regrabada`);
       touched.add(edit.scene);
     } else if (edit.type === "music") {
-      const music = { ...plan.audio.music, ...(edit.kind ? { kind: edit.kind } : {}), ...(edit.query ? { query: edit.query } : {}), ...(edit.level !== undefined ? { level: edit.level } : {}), ...(edit.free !== undefined ? { free: edit.free } : {}) };
+      const { query: playing, ...rest } = plan.audio.music;
+      const otherMood = edit.kind !== undefined && edit.kind !== rest.kind && edit.kind !== "none" && rest.kind !== "none";
+      const music = { ...rest, ...(playing && !otherMood ? { query: playing } : {}), ...(edit.kind ? { kind: edit.kind } : {}), ...(edit.query ? { query: edit.query } : {}), ...(edit.level !== undefined ? { level: edit.level } : {}), ...(edit.free !== undefined ? { free: edit.free } : {}) };
+      const song = edit.query ? songNamed(edit.query) : undefined;
+      if (song) Object.assign(music, { kind: song.kind, bpm: song.bpm, query: song.title, free: true });
       if (JSON.stringify(music) !== JSON.stringify(plan.audio.music)) {
         summary.push(music.kind === "none" ? "música quitada" : `música: ${music.query ?? music.kind}${edit.level !== undefined ? `, volumen ${Math.round(music.level * 100)} %` : ""}`);
         plan.audio.music = music;
@@ -85,7 +91,7 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
     } else if (edit.type === "captions") {
       const captions = { ...plan.captions, ...(edit.enabled !== undefined ? { enabled: edit.enabled } : {}), ...(edit.style ? { style: edit.style } : {}), ...(edit.position ? { position: edit.position } : {}) };
       if (JSON.stringify(captions) !== JSON.stringify(plan.captions)) {
-        summary.push(captions.enabled ? "subtítulos prendidos" : "subtítulos apagados");
+        summary.push(!captions.enabled ? "subtítulos apagados" : plan.captions.enabled && captions.style !== plan.captions.style ? `subtítulos: estilo ${CAPTION_STYLES[captions.style].name}` : "subtítulos prendidos");
         plan.captions = captions;
         for (const scene of plan.scenes) if (scene.narration) touched.add(scene.id);
       }

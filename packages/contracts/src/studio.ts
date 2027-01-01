@@ -270,7 +270,8 @@ export type MusicKind = z.infer<typeof MusicKind>;
 export const StudioVoice = z.enum(["natural", "jarvis", "none"]);
 export type StudioVoice = z.infer<typeof StudioVoice>;
 
-export const CaptionStyle = z.enum(["bold", "clean", "karaoke"]);
+export const CaptionStyle = z.enum(["bold", "clean", "karaoke", "editorial", "word", "accent", "premium", "cine"]);
+export type CaptionStyle = z.infer<typeof CaptionStyle>;
 
 export const DemoApp = z.enum(["pizzeria-cliente", "pizzeria-panel", "padel-reservas", "padel-admin"]);
 export type DemoApp = z.infer<typeof DemoApp>;
@@ -316,8 +317,8 @@ export const StudioPlan = z.object({
         kind: MusicKind.default("none"),
         bpm: z.number().int().min(60).max(180).default(110),
         level: z.number().min(0).max(1).default(0.5),
-        query: z.string().trim().min(3).max(100).optional().describe("Palabras para buscar en YouTube la pista real: género, ánimo, instrumentos y «instrumental»; o el tema y el artista cuando el dueño pidió una canción"),
-        free: z.boolean().default(true).describe("true: solo música libre de derechos (sin copyright). false solo si el dueño pidió una canción conocida y el video no se monetiza"),
+        query: z.string().trim().min(3).max(100).optional().describe("Título exacto de una canción de la biblioteca del estudio, o palabras que la describan; el tema y el artista cuando el dueño pidió una canción conocida"),
+        free: z.boolean().default(true).describe("true: música de la biblioteca, con licencia para uso comercial. false solo si el dueño pidió una canción conocida"),
       })
       .default({ kind: "none", bpm: 110, level: 0.5, free: true }),
     sfx: z.boolean().default(true),

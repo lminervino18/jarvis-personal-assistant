@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StudioPlan } from "@jarvis/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { ANALYSIS_RATE } from "./beats.js";
-import { defaultQuery, MusicLibrary, snapToBeats } from "./music.js";
-import { pickTrack } from "./music-youtube.js";
+import { CATALOG, rankTracks, type CatalogTrack } from "./music-catalog.js";
+import { MusicLibrary, musicNote, snapToBeats } from "./music.js";
 import { SOUND_RATE, synthMusic } from "./sound.js";
 import { anchorToWords } from "./anchors.js";
 
@@ -83,73 +84,83 @@ describe("anchorToWords", () => {
   });
 });
 
-describe("pickTrack", () => {
-  const result = (title: string, seconds: number, channel = "x") => ({ id: "abcdefghijk", title, seconds, channel });
-
-  it("takes a single free track over a mix of an hour", () => {
-    const picked = pickTrack([result("Upbeat Mix 1 Hour No Copyright", 3600), result("Beat Your Competition – Vibe Tracks (No Copyright Music)", 174, "Audio Library")], true, 20);
-    expect(picked?.seconds).toBe(174);
-  });
-
-  it("asks for a free-use mark when the music has to be free", () => {
-    expect(pickTrack([result("Cool Song Official Audio", 200)], true, 20)).toBeUndefined();
-    expect(pickTrack([result("Cool Song Official Audio", 200)], false, 20)?.seconds).toBe(200);
-  });
-
-  it("skips what is too short for the video, and lives, lyrics and loops", () => {
-    expect(pickTrack([result("Short Beat (No Copyright)", 12), result("Live set no copyright", 300), result("Song lyrics no copyright", 200)], true, 20)).toBeUndefined();
-  });
-});
-
 describe("MusicLibrary", () => {
-  it("finds a track once, reads its pulse and cuts the stretch that starts on a bar", async () => {
-    const calls: string[][] = [];
-    const exec = async (command: string, args: string[]) => {
-      calls.push([command, ...args]);
-      const out = args.at(-1)!;
-      if (out.endsWith("analysis.f32")) {
-        const bed = synthMusic("pulse", 120, 40_000);
-        const ratio = SOUND_RATE / ANALYSIS_RATE;
-        writeFileSync(out, Buffer.from(Float32Array.from({ length: Math.floor(bed.length / ratio) }, (_, i) => bed[Math.floor(i * ratio)]!).buffer));
-      } else if (out.endsWith(".f32.part")) writeFileSync(out, Buffer.from(new Float32Array(SOUND_RATE * 14).fill(0.1).buffer));
-      else writeFileSync(out, "mp3");
-      return { stdout: "", stderr: "" };
-    };
-    let fetched = 0;
-    const source = {
-      fetch: async (_request: { query: string }, dir: string) => {
-        fetched++;
-        const path = join(dir, "downloaded.mp3");
-        writeFileSync(path, "x");
-        return { path, title: "Free Groove" };
-      },
-    };
-    const library = new MusicLibrary(temp(), source, exec);
-    const input = { query: "upbeat groove", free: true, durationMs: 12_000, plannedBpm: 124 };
-    const bed = await library.prepare(input);
-    expect(bed?.title).toBe("Free Groove");
+  const song = (id: string, title: string, extra: Partial<CatalogTrack> = {}): CatalogTrack => ({ id, title, author: "Autora", kind: "pulse", energy: 4, bpm: 120, seconds: 40, tags: "electrónica, electronic", page: "https://example.com", url: `https://example.com/${id}.mp3`, sha256: createHash("sha256").update(id).digest("hex"), ...extra });
+  const catalog = [song("uno", "Uno"), song("dos", "Dos", { kind: "bright", tags: "funk, bajo, bass" }), song("corta", "Corta", { seconds: 5 })];
+  const exec = async (_command: string, args: string[]) => {
+    const out = args.at(-1)!;
+    if (out.endsWith("analysis.f32")) {
+      const bed = synthMusic("pulse", 120, 40_000);
+      const ratio = SOUND_RATE / ANALYSIS_RATE;
+      writeFileSync(out, Buffer.from(Float32Array.from({ length: Math.floor(bed.length / ratio) }, (_, i) => bed[Math.floor(i * ratio)]!).buffer));
+    } else if (out.endsWith(".f32.part")) writeFileSync(out, Buffer.from(new Float32Array(SOUND_RATE * 14).fill(0.1).buffer));
+    else writeFileSync(out, "mp3");
+    return { stdout: "", stderr: "" };
+  };
+  const wish = { kind: "pulse" as const, query: "Uno", free: true, durationMs: 12_000, plannedBpm: 124 };
+  const youtube = (title = "Tema Famoso") => {
+    const asked: string[] = [];
+    return { asked, fetch: async ({ query }: { query: string }, dir: string) => (asked.push(query), writeFileSync(join(dir, "d.mp3"), "x"), { path: join(dir, "d.mp3"), title }) };
+  };
+  const setup = (download = async (url: string) => Buffer.from(url.slice(20, -4))) => {
+    const source = youtube();
+    const urls: string[] = [];
+    return { source, urls, library: new MusicLibrary(temp(), source, exec, async (url) => (urls.push(url), download(url)), catalog) };
+  };
+
+  it("plays the chosen catalog song near the planned tempo and downloads it once", async () => {
+    const { library, source, urls } = setup();
+    const bed = await library.prepare(wish);
+    expect(bed).toMatchObject({ title: "Uno", song: { id: "uno" } });
     expect(bed!.bpm).toBeGreaterThan(120);
     expect(bed!.bpm).toBeLessThan(131);
     expect(bed!.data.length).toBe(SOUND_RATE * 14);
-    await library.prepare(input);
-    expect(fetched).toBe(1);
-    const cut = calls.find((call) => call.includes("atempo=" + (124 / 120).toFixed(4)) || call.some((arg) => arg.startsWith("atempo")));
-    expect(cut).toBeDefined();
+    await library.prepare(wish);
+    expect(urls).toHaveLength(1);
+    expect(source.asked).toEqual([]);
+    expect(musicNote(bed!, true)).toContain("uso comercial permitido");
   });
 
-  it("gives up cleanly when the track has no pulse", async () => {
-    const exec = async (_command: string, args: string[]) => {
-      writeFileSync(args.at(-1)!, args.at(-1)!.endsWith(".f32") ? Buffer.from(new Float32Array(ANALYSIS_RATE * 30).buffer) : "mp3");
-      return { stdout: "", stderr: "" };
-    };
-    const source = { fetch: async (_request: object, dir: string) => ({ path: join(dir, "t.mp3"), title: "Silence" }) };
-    writeFileSync(join(temp(), "x"), "");
-    const library = new MusicLibrary(temp(), source, exec);
-    expect(await library.prepare({ query: "silence", free: true, durationMs: 10_000, plannedBpm: 110 })).toBeUndefined();
+  it("never plays a file that is not the checked one: it goes on to the next song", async () => {
+    const { library } = setup(async (url) => Buffer.from(url.includes("uno") ? "otra cosa" : "dos"));
+    expect((await library.prepare(wish))?.title).toBe("Dos");
   });
 
-  it("builds a search from the mood and the tempo when the plan names none", () => {
-    expect(defaultQuery("bright", 112)).toContain("112 bpm");
+  it("looks for a song outside the catalog only when it was asked for by name, and warns about its license", async () => {
+    const { library, source } = setup();
+    const bed = await library.prepare({ ...wish, query: "tema famoso", free: false });
+    expect(source.asked).toEqual(["tema famoso"]);
+    expect(musicNote(bed!, false)).toContain("no la uses en publicidad");
+  });
+
+  it("keeps the song of a video made before the catalog while nobody changes it", async () => {
+    const { library } = setup();
+    const old = { ...wish, query: "upbeat groove" };
+    const folder = join(Reflect.get(library, "root") as string, createHash("sha256").update(JSON.stringify({ query: "upbeat groove", free: true })).digest("hex").slice(0, 24));
+    mkdirSync(folder);
+    writeFileSync(join(folder, "track.mp3"), "x");
+    writeFileSync(join(folder, "meta.json"), JSON.stringify({ title: "Vieja", trackMs: 40_000, grid: { bpm: 120, beatMs: 500, downbeatMs: 0, barEnergy: Array(20).fill(1), confidence: 1 } }));
+    expect((await library.prepare({ ...old, keep: true }))?.title).toBe("Vieja");
+    expect((await library.prepare(old))?.song).toBeDefined();
+  });
+
+  it("ranks by words and mood, skips what is too short and changes the song that is being replaced", () => {
+    const rank = (extra: object) => rankTracks({ ...wish, ...extra }, catalog).map((track) => track.id);
+    expect(rank({ query: "funk con bajo" })[0]).toBe("dos");
+    expect(rank({ query: "algo electronica" })).toEqual(["uno", "dos"]);
+    expect(rank({ query: "algo electronica", avoid: "Uno" })[0]).toBe("dos");
+  });
+});
+
+describe("the music catalog", () => {
+  it("has songs for every mood, each with its author, its page and the print of its checked file", () => {
+    for (const kind of ["pulse", "ambient", "tension", "bright", "minimal"]) expect(CATALOG.some((track) => track.kind === kind), kind).toBe(true);
+    for (const key of ["id", "title", "url", "sha256"] as const) expect(new Set(CATALOG.map((track) => track[key])).size).toBe(CATALOG.length);
+    for (const track of CATALOG) {
+      expect(track.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect([track.url, track.page].every((link) => link.startsWith("https://"))).toBe(true);
+      expect(track.title.length).toBeGreaterThanOrEqual(3);
+    }
   });
 });
 

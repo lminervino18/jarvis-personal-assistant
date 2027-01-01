@@ -1,4 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { StudioRequest } from "@jarvis/contracts";
 import { z } from "zod";
@@ -7,6 +9,7 @@ import { CatalogError, MAX_SAMPLE_CHARS, type VoiceCatalog } from "./voice-catal
 import { IMAGE_TYPES, type AttachmentStore } from "../attachments/attachment-store.js";
 import { EXTERNAL_SOURCE, type StudioStore, type StudioVersion } from "./studio-store.js";
 import { PronunciationInput, type PronunciationStore } from "./pronunciations.js";
+import { CATALOG, CATALOG_LICENSE } from "./music-catalog.js";
 import { applyEdits, DIRECT_EDIT, EditError, PlanEdit, untouchedScenes } from "./edits.js";
 
 const MAX_OPEN = 3;
@@ -36,7 +39,7 @@ function qualityOf({ qa }: StudioVersion) {
 }
 
 /** The studio's videos on request of another system of the owner (Ovante's Marketing), with its own key and no access to anything else. */
-export function registerExternalStudioRoutes(app: FastifyInstance, studio: StudioStore, attachments: AttachmentStore, pronunciations: PronunciationStore, key: string, catalog?: VoiceCatalog): void {
+export function registerExternalStudioRoutes(app: FastifyInstance, studio: StudioStore, attachments: AttachmentStore, pronunciations: PronunciationStore, key: string, catalog?: VoiceCatalog, musicDir?: string): void {
   if (key.length < 16) throw new Error("OVANTE_VIDEO_KEY must have at least 16 characters");
   const limit = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 
@@ -91,6 +94,19 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
       }
     });
   }
+
+  app.get("/api/external/studio/music", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    return CATALOG.map(({ id, title, author, kind, energy, bpm, seconds, tags, page }) => ({ id, title, author, kind, energy, bpm, seconds, tags, page, license: CATALOG_LICENSE }));
+  });
+
+  app.get("/api/external/studio/music/:song", limit, async (request, reply) => {
+    if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });
+    const song = CATALOG.find((track) => track.id === (request.params as { song: string }).song);
+    const file = song && musicDir ? join(musicDir, "catalog", song.id, "track.mp3") : undefined;
+    if (!file || !existsSync(file)) return reply.code(404).send({ error: "not_found" });
+    return reply.header("Content-Type", "audio/mpeg").header("Cache-Control", "private, max-age=86400").send(readFileSync(file));
+  });
 
   app.get("/api/external/pronunciations", limit, async (request, reply) => {
     if (!authorized(request, key)) return reply.code(401).send({ error: "unauthorized" });

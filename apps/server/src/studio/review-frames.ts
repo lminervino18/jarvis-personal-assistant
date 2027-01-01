@@ -41,7 +41,8 @@ function captionAt(plan: StudioPlan, scene: Scene, words: readonly SceneWord[]):
   if (!plan.captions.enabled || scene.captions === false || words.length === 0) return () => "";
   const { width, height } = STUDIO_SIZES[plan.format];
   const groups = captionGroups([...words], captionLimits(height > width));
-  return (tMs) => groupAt(groups, tMs)?.words.map((word) => word.text).join(" ") ?? "";
+  const shown = (tMs: number) => groupAt(groups, tMs)?.words.filter((word) => plan.captions.style !== "word" || tMs >= word.fromMs) ?? [];
+  return (tMs) => shown(tMs).map((word) => word.text).join(" ");
 }
 
 /**

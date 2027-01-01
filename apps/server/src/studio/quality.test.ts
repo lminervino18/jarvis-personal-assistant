@@ -82,11 +82,9 @@ describe("the voice", () => {
 });
 
 describe("pickTrack", () => {
-  it("leaves calm tracks for the videos that ask for them", () => {
-    const track = (id: string, title: string) => ({ id, title, channel: "x", seconds: 120 }) as Parameters<typeof pickTrack>[0][number];
-    const results = [track("a", "Lofi chill beat no copyright"), track("b", "Upbeat pop no copyright")];
-    expect(pickTrack(results, true, 20, "upbeat pop")?.id).toBe("b");
-    expect(pickTrack([results[0]!], true, 20, "upbeat pop")?.id).toBe("a");
+  it("takes the song that was named and not a mix or a lyrics video of it", () => {
+    const track = (id: string, title: string, seconds = 120) => ({ id, title, channel: "x", seconds }) as Parameters<typeof pickTrack>[0][number];
+    expect(pickTrack([track("a", "Tema 1 hour mix"), track("b", "Tema (lyrics)"), track("c", "Tema", 10), track("d", "Tema")], 20)?.id).toBe("d");
   });
 });
 

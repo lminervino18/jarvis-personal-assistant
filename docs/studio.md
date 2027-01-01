@@ -22,14 +22,19 @@ Genera y edita videos a partir de un pedido en lenguaje natural. Vive en `apps/s
 
 ## Música real y sincronía (2026-12-30)
 
-Pedido del dueño: la música sintetizada por código sonaba genérica. Ahora `audio.music` lleva `query` (palabras de búsqueda) y `free` (por defecto true).
+Pedido del dueño: la música sintetizada por código sonaba genérica. Ahora `audio.music` lleva `query` (el título de una canción del catálogo, o palabras que la describan) y `free` (por defecto true).
 
-- `studio/music-youtube.ts` busca en YouTube con yt-dlp (el del contenedor `video`, por el mismo túnel WARP que las descargas) con tres búsquedas de música libre («royalty free», «Audio Library free to use», «NCS copyright free»), descarta mezclas de horas, vivos y letras, exige una marca de uso libre cuando `free` es true y baja la mejor como MP3. Con `free` false (el dueño nombró una canción y dijo que no importa el copyright, o el video no se monetiza) busca el tema tal cual. Elegir una pista con copyright para un video que se monetiza o publica un negocio no se hace por defecto.
+- **Catálogo con licencia** (decisión del dueño, 2027-01-01): `studio/music-catalog-data.ts` tiene canciones que sus autores pusieron en el dominio público (CC0), con autor, página, ánimo, energía, tempo y la huella (`sha256`) del archivo revisado. El planificador y el corrector ven la lista y eligen por título; con palabras sueltas, `rankTracks` elige por ánimo, estilo y tempo. El archivo se baja una vez de su fuente a `studio/music/catalog/<id>`; si no es el revisado, no suena y se prueba la siguiente. El plan queda con el título elegido, y los últimos seis videos se avisan al planificador para no repetir.
+- **Cómo se eligió:** solo autores que publican su propia obra como CC0 y sitios que no prohíben bajarla con programas (quedaron afuera Mixkit, Free Music Archive y las marcas CC0 puestas por terceros). Se midió el pulso de cada una y un clasificador de audio (CLAP) puso género y ánimo y descartó las cantadas y las que suenan a videojuego.
+- **YouTube** (`studio/music-youtube.ts`, yt-dlp por el túnel WARP) queda solo para una canción que alguien pidió por su nombre (`free` false); la nota del video avisa que puede tener derechos y no va en publicidad. Un video anterior al catálogo conserva su pista mientras nadie la cambie.
+- `GET /api/external/studio/music` da la lista y `GET /api/external/studio/music/:id` el audio, para elegir y escuchar desde Ovante.
 - `studio/beats.ts` lee el pulso de la pista (flujo espectral, autocorrelación, fase con los graves, primer tiempo del compás) y elige el tramo más fuerte que empieza en un compás. `studio/music.ts` guarda cada pista con su análisis (`studio/music/<hash>`), la acelera o frena hasta un 6 % hacia el `bpm` del plan y corta el tramo a 48 kHz.
 - `snapToBeats` mueve el final de cada escena al golpe más cercano (sin acortar una escena por debajo de lo que dura su voz) y los efectos: un `hit` cae en el golpe, un `whoosh` o un `riser` llegan a su pico en el golpe. El largo total no cambia. Los efectos con `atWord` no se tocan.
 - `atWord` (capas y efectos, `studio/anchors.ts`): la capa o el efecto entra cuando se dice esa palabra de la narración, y los tiempos de la capa se corren con ella. Se resuelve después de grabar la voz, antes de renderizar.
-- Si no hay pista, falla la búsqueda o no tiene pulso, suena la música sintetizada de antes y la nota del video lo dice. La clave de ElevenLabs de este servidor no tiene el permiso `music_generation` ni `sound_generation` (probado 2026-12-30): si se habilita, la música generada de ElevenLabs (licencia comercial) puede ser otra fuente.
+- Si ninguna pista se puede bajar o no tiene pulso, suena la música sintetizada de antes y la nota del video lo dice. La clave de ElevenLabs de este servidor no tiene el permiso `music_generation` ni `sound_generation` (probado 2026-12-30): si se habilita, la música generada de ElevenLabs (licencia comercial) puede ser otra fuente.
 - Subtítulos (`packages/video/src/studio/caption-lane.ts`): por escena se estima el espacio que ocupan las capas mientras se habla y los subtítulos van a la primera franja libre (fuera del 8 % de arriba y del 18 % de abajo de la interfaz del celular); si no hay ninguna, van sobre una placa del color más oscuro de la marca (`plateColor`). La palabra activa crece un 4 % y se pinta con el acento, o queda blanca si el acento no llega a 4.5 de contraste con el fondo.
+
+- **Ocho estilos de subtítulos** (2027-01-01, `packages/video/src/studio/caption-styles.ts`; nombres y cuándo usar cada uno en `apps/server/src/studio/caption-styles.ts`): publicitario (`bold`), palabra por palabra (`word`), énfasis selectivo (`accent`), educativo (`karaoke`), conversacional (`clean`), editorial, premium y cinematográfico (`cine`). Los elige el planificador por el tono y se cambian desde Ovante. Todos comparten el lugar, los cortes y el control de contraste; sobre una escena cargada, cualquiera va en la placa de la marca.
 
 ## Relato continuo, subtítulos fijos y revisión (2026-12-30, segunda vuelta)
 
@@ -90,7 +95,7 @@ Decisiones del dueño: Julieta con Eleven v4 para todos los videos, un estándar
 - **Ediciones directas:** se juzgan solo las escenas editadas y solo las frena un problema grave. La corrección cambia cómo se ven esas escenas, nunca lo que dice la voz, las duraciones ni el resto.
 - **Regrabar una frase:** la edición `voice` graba otra toma de esa escena junto con las vecinas, para mantener el tono, y usa solo su parte. Una voz de otro modelo nunca se mezcla: si el video es anterior a v4, tocar una frase regraba todo.
 - **Contraste:** se compara el texto con la forma que tiene detrás, no con el fondo de la escena; sobre una foto o un dispositivo lo decide el director de arte.
-- **Música:** los temas tranquilos (lo-fi, para dormir) pierden prioridad salvo que se pidan.
+- **Música:** los temas tranquilos solo se eligen si el pedido es tranquilo.
 
 ## Edición directa de un video terminado (2026-12-31)
 
@@ -124,7 +129,7 @@ Desde 2026-12-22 (pedido del dueño) el estudio hace reels y anuncios de product
 - **Revisión visual automática** (`studio/review.ts`): terminado el video se sacan hasta diez cuadros de las escenas y el modelo los mira buscando texto cortado o ilegible, poco contraste, superposiciones, pantallas vacías y errores técnicos. Si encuentra problemas, el planificador corrige solo eso y se vuelven a renderizar las escenas que cambian (hasta dos vueltas). Corre en todos los videos del estudio, no solo en los que llevan dispositivos; si la revisión o su corrección fallan, el video ya hecho se entrega igual y la nota lo dice. `STUDIO_REVIEW=off` la apaga.
 - **Muestras**: `studio_samples` con `which: ["pizzeria", "padel"]`, o `pnpm --filter @jarvis/server studio:samples pizzeria padel`.
 
-Pendiente: material real de canchas y negocios (bancos de imágenes con licencia comercial, hace falta una clave), música con licencia, registro de recursos y licencias por proyecto, perspectiva y 3D de dispositivos.
+Pendiente: material real de canchas y negocios (bancos de imágenes con licencia comercial, hace falta una clave), registro de recursos y licencias por proyecto, perspectiva y 3D de dispositivos.
 
 ## Pruebas de aceptación
 

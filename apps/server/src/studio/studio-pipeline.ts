@@ -22,7 +22,8 @@ import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
 import { readOvanteBrand } from "./ovante-brand.js";
 import { anchorToWords } from "./anchors.js";
 import { DIRECT_EDIT } from "./edits.js";
-import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
+import { songNamed } from "./music-catalog.js";
+import { musicNote, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
 import { assemble, checkStudioFile, emptyStretches, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
@@ -39,6 +40,7 @@ const RENDER_TIMEOUT_MS = 90 * 60_000;
 const ELEVENLABS_USD_PER_CHARACTER = 0.00008;
 const CAPTURE_ENGINE = "capture-1";
 const CAPTURE_RETRIES = 2;
+const RECENT_VIDEOS = 6;
 const REVIEW_ROUNDS = 20;
 const REVIEW_BUDGET_MS = 90 * 60_000;
 const WAITING_STAGE = "Esperando cupo de la IA: sigue solo";
@@ -543,6 +545,7 @@ export class StudioPipeline {
       const { plan } = await planVideo(planner, {
         ...materials,
         request: version.request,
+        recentSongs: this.recentSongs(version.studioId),
         ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
       });
@@ -559,6 +562,16 @@ export class StudioPipeline {
     } finally {
       clearInterval(watch);
     }
+  }
+
+  /** The songs of the last videos, so a feed does not sound like one long video. */
+  private recentSongs(studioId: string): string[] {
+    const songs = this.deps.store
+      .list(RECENT_VIDEOS + 1, true)
+      .filter((studio) => studio.id !== studioId)
+      .map((studio) => this.deps.store.version(studio.id)?.plan?.audio.music.query)
+      .filter((title) => title !== undefined && songNamed(title) !== undefined);
+    return [...new Set(songs)] as string[];
   }
 
   private async produce(version: StudioVersion, initial: StudioPlan, dir: string, vdir: string, usage: StudioUsage, started: number): Promise<{ files: StudioFiles; qa: { passed: boolean; checks: QaCheck[] }; usage: StudioUsage; durationMs: number }> {
@@ -608,7 +621,7 @@ export class StudioPipeline {
     usage.voiceMs = Date.now() - voiceStart;
     const { audio } = voiced;
     const anchored = { ...normalizePlan(voiced.plan), scenes: normalizePlan(voiced.plan).scenes.map((scene, index) => anchorToWords(scene, audio[index]!.words)) };
-    const { plan, bed } = await this.music(version, anchored, audio, notes, voiced.fresh ? undefined : source);
+    const { plan, bed } = await this.music(version, anchored, audio, notes, source, voiced.fresh ?? false);
     if (!mending || !this.isDirectEdit(version)) store.savePlan(studioId, version.version, plan, notes, this.now());
 
     const captured = await this.captures(version, plan, dir, source !== undefined);
@@ -1099,13 +1112,17 @@ export class StudioPipeline {
   }
 
   /** Finds the real track for the music and moves the cuts and effects onto its beats; without one the bed made of code plays. */
-  private async music(version: StudioVersion, plan: StudioPlan, audio: SceneAudio[], notes: string[], source: Source | undefined): Promise<{ plan: StudioPlan; bed?: MusicBed }> {
+  private async music(version: StudioVersion, plan: StudioPlan, audio: SceneAudio[], notes: string[], before: Source | undefined, freshVoice: boolean): Promise<{ plan: StudioPlan; bed?: MusicBed }> {
     const { music } = plan.audio;
+    const source = freshVoice ? undefined : before;
+    const played = before?.plan.audio.music;
+    const tune = (of: StudioPlan["audio"]["music"]) => JSON.stringify({ ...of, level: 0 });
+    const sameTune = played !== undefined && tune(played) === tune(music);
     if (music.kind === "none" || !this.deps.music) return { plan };
     if (!this.advance(version, "voice", "Buscando la música", STUDIO_STAGE_STARTS.render)) throw new Error("cancelled");
     let bed: MusicBed | undefined;
     try {
-      bed = await this.deps.music.prepare({ query: music.query ?? defaultQuery(music.kind, music.bpm), free: music.free, durationMs: totalMs(plan) + 2000, plannedBpm: music.bpm });
+      bed = await this.deps.music.prepare({ kind: music.kind, query: music.query, free: music.free, durationMs: totalMs(plan) + 2000, plannedBpm: music.bpm, keep: sameTune, avoid: sameTune ? undefined : played?.query });
     } catch (error) {
       this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "music" }, "studio music not found");
     }
@@ -1117,9 +1134,10 @@ export class StudioPipeline {
       const spoken = audio[index]?.narration;
       return spoken && scene.narration ? scene.narration.delayMs + spoken.durationMs + 350 : 0;
     });
-    notes.push(`Música: «${bed.title}» (de YouTube; revisá su licencia o atribución si hace falta), a ${Math.round(bed.bpm)} pulsos por minuto; los cortes y los efectos caen en sus golpes.`);
+    notes.push(musicNote(bed, music.free));
+    if (bed.song) plan = { ...plan, audio: { ...plan.audio, music: { ...music, query: bed.song.title, free: true } } };
     const lengths = (item: StudioPlan) => item.scenes.map((scene) => scene.durationMs).join();
-    const same = source && (source.keepCuts || (JSON.stringify({ ...source.plan.audio.music, level: 0 }) === JSON.stringify({ ...plan.audio.music, level: 0 }) && lengths(source.plan) === lengths(plan)));
+    const same = source && (source.keepCuts || (tune(source.plan.audio.music) === tune(plan.audio.music) && lengths(source.plan) === lengths(plan)));
     return { plan: same ? plan : snapToBeats(plan, bed.beatMs, needs), bed };
   }
 

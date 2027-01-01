@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AbsoluteFill, cancelRender, continueRender, delayRender, useCurrentFrame } from "remotion";
 import { captionColors, plateColor } from "./caption-colors.js";
 import { captionLane } from "./caption-lane.js";
+import { captionBox, captionWord, jumpsIn, keyWord, type CaptionLook } from "./caption-styles.js";
 import { captionGroups, captionLimits, groupAt } from "./captions.js";
 import { DeviceView } from "./devices.js";
 import { loadStudioFonts } from "./fonts.js";
@@ -103,8 +104,18 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
   const size = (vertical ? 6.2 : 5.2) * (stage.vmin / 100);
   const active = group.words.findIndex((word) => tMs >= word.fromMs && tMs < word.toMs);
   const rise = ease("out", Math.min(1, (tMs - group.fromMs + 40) / 140));
-  const clean = props.captions.style === "clean" || lane.plate;
-  const colors = clean ? { text: "#fff", accent: "#fff", dark: false } : captionColors(props.scene.background, props.style.palette);
+  const { style } = props.captions;
+  const plated = style === "clean" || lane.plate;
+  const look: CaptionLook = {
+    style,
+    size,
+    colors: plated ? { text: "#fff", accent: "#fff", dark: false } : captionColors(props.scene.background, props.style.palette),
+    ...(plated ? { plate: plateColor(props.style.palette) } : {}),
+    fonts: props.style.fonts,
+    maxWidth: props.width * 0.9,
+  };
+  const jump = jumpsIn(style);
+  const key = keyWord(group.words);
   return (
     <div
       style={{
@@ -114,22 +125,19 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
         margin: "0 auto",
         top: props.height * lane.y,
         width: props.width * 0.86,
-        transform: `translateY(-50%) translateY(${(1 - rise) * size * 0.35}px) scale(${0.92 + 0.08 * rise})`,
+        transform: jump ? `translateY(-50%) translateY(${(1 - rise) * size * 0.35}px) scale(${0.92 + 0.08 * rise})` : "translateY(-50%)",
         opacity: rise,
         textAlign: "center",
-        fontFamily: `"${props.style.fonts.display}", sans-serif`,
-        fontWeight: clean ? 700 : 800,
-        fontSize: size,
         lineHeight: 1.14,
-        color: colors.text,
-        ...(clean ? { background: plateColor(props.style.palette), borderRadius: size * 0.42, padding: `${size * 0.26}px ${size * 0.55}px`, width: "fit-content", maxWidth: props.width * 0.9 } : colors.dark ? {} : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
+        color: look.colors.text,
+        ...captionBox(look),
       }}
     >
       {group.words.map((word, i) => {
         const on = i === active;
-        const pop = on ? 1 + Math.min(0.04, WORD_GROWTH / word.text.length) * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
+        const pop = jump && on ? 1 + Math.min(0.04, WORD_GROWTH / word.text.length) * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
         return (
-          <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", marginRight: i < group.words.length - 1 ? size * 0.28 : 0, transform: `scale(${pop})`, color: props.captions.style !== "clean" && on ? colors.accent : colors.text, ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
+          <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", marginRight: i < group.words.length - 1 ? size * 0.28 : 0, transform: `scale(${pop})`, ...captionWord(look, { said: tMs >= word.fromMs - 20, active: on, key: i === key }) }}>
             {word.text}
           </span>
         );

@@ -1,3 +1,5 @@
+import { describeCaptionStyles } from "./caption-styles.js";
+import { describeCatalog } from "./music-catalog.js";
 import { z } from "zod";
 import { StudioPlan, STUDIO_SIZES, type CompletionRequest, type StudioBrand, type StudioRequest } from "@jarvis/contracts";
 import { describeMaterials, listPictures, pictureFiles, type Materials } from "./materials.js";
@@ -15,6 +17,8 @@ export interface PlannerDeps {
 export interface PlanInput extends Materials {
   request: StudioRequest;
   previous?: { plan: StudioPlan; instruction: string; keep: string[] };
+  /** Songs of the last videos, to choose another one. */
+  recentSongs?: string[];
   signal: AbortSignal;
 }
 
@@ -43,8 +47,9 @@ export const CRAFT = `## Reglas de contenido
 
 ## Sonido y voz
 - "audio.voice": natural (voz humana), jarvis (voz de Jarvis) o none. Con narración y sin pedido contrario: natural. "audio.sfx" true: efectos con "cues" por escena (whoosh, hit, pop, riser, click, shimmer, boom, tick, swell, chime, snap) alineados a los golpes visuales: un golpe en cada entrada fuerte, un whoosh en cada barrido, un riser antes de un cambio grande. Un cue puede llevar "atWord" (una palabra de la narración de esa escena): suena justo cuando se dice.
-- "audio.music": es música REAL de YouTube, no un sintetizador. kind (pulse, ambient, tension, bright, minimal) dice el ánimo; "query" son las palabras para encontrar la pista: género, ánimo, instrumentos y «instrumental» (por ejemplo "upbeat modern pop instrumental funky bass", "warm lofi chill hop beat", "cinematic inspiring corporate piano build"); sin voz cantada. "bpm" es el tempo que querés (90 a 128 en redes; el servidor ajusta la pista hasta un 6%). "free" true (lo normal): solo música libre de derechos, necesaria si el video se monetiza o lo publica un negocio. "free" false solo si el dueño nombró una canción o un artista y dijo que no importa el copyright: en ese caso "query" es «tema artista». Sin pedido, música en todo reel, anuncio y video de redes, a nivel bajo (level 0.3 a 0.5) y con un ánimo que acompañe lo que se dice; el servidor mueve los cortes de escena y los efectos para que caigan en los golpes de la pista, así que no pongas música en explicativos de voz sola salvo que se pida.
-- "narration": {text, delayMs}. Calculá unos 17 caracteres por segundo y que entre en la duración de la escena, dejando respiro al final. Si el video lleva subtítulos, "captions": {enabled: true, style: bold|clean|karaoke, position}. Los subtítulos salen de la narración.
+- "audio.music": suena una canción real de la biblioteca del estudio, toda con licencia para uso comercial. Elegila vos: "query" es el título EXACTO de la lista de abajo y "kind" y "bpm" los de esa canción (el servidor ajusta el tempo hasta un 6%). Elegí por lo que el video cuenta y por su energía: para anuncios y redes, temas con pulso (energía 3 a 5, 90 a 128 bpm); tranquilos solo si el pedido es tranquilo. "free" true siempre, salvo que el dueño haya nombrado una canción o un artista: ahí "free" false y "query" es «tema artista». Sin pedido, música en todo reel, anuncio y video de redes, a nivel bajo (level 0.3 a 0.5); el servidor mueve los cortes de escena y los efectos para que caigan en los golpes de la pista, así que no pongas música en explicativos de voz sola salvo que se pida.
+${describeCatalog()}
+- "narration": {text, delayMs}. Calculá unos 17 caracteres por segundo y que entre en la duración de la escena, dejando respiro al final. Si el video lleva subtítulos, "captions": {enabled: true, style, position}. Los subtítulos salen de la narración. El estilo acompaña al tono del video y no es siempre el mismo: ${describeCaptionStyles()}.
 
 ## Dirección de reels y videos de redes (se mira en un celular, con el sonido puesto)
 - Gancho en los primeros 1.2 s: una imagen o una frase que frene el scroll, sin logo ni presentación. Nada de arrancar en negro ni con la marca.
@@ -145,6 +150,7 @@ export async function planVideo(deps: PlannerDeps, input: PlanInput): Promise<{ 
     `Pedido del dueño:\n${request.request}`,
     `Opciones explícitas: ${JSON.stringify({ formato: request.format ?? "inferilo", duracionSegundos: request.durationSeconds ?? "inferila", voz: request.voice ?? "inferila", perfilDeVoz: request.voiceProfile ?? "elegilo", subtitulos: request.captions ?? "inferilos", musica: request.music ?? "inferila" })}${request.format ? ` (${size.width}x${size.height})` : ""}`,
     ...describeMaterials(request, input),
+    ...(input.recentSongs?.length && !input.previous ? [`Canciones de los últimos videos (elegí otra): ${input.recentSongs.map((title) => `«${title}»`).join(", ")}.`] : []),
     ...listPictures(input.pictures),
     ...(input.previous
       ? [
