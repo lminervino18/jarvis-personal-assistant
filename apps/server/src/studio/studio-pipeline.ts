@@ -1072,14 +1072,16 @@ export class StudioPipeline {
     return { name: FROZEN_CHECK, ok: frozen.length === 0, grave: true, ...(scenes.length ? { scenes } : {}), detail: detail || `nada queda quieto más de ${MAX_FROZEN_SECONDS} s` };
   }
 
-  /** The art director's verdict; when the model is not available it waits and asks again, for a video is not approved unseen. */
+  /** The art director's verdict, confirmed from scratch before approving a video it has been following; when the model is not available it waits and asks again, for a video is not approved unseen. */
   private async judge(version: StudioVersion, planner: PlannerDeps, built: Built, folder: string, earlier?: EarlierReview): Promise<{ verdict: ReviewVerdict; frames: ReviewFrame[] } | undefined> {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const frames = await extractFrames(this.deps.exec, built.final, folder, built.plan, built.audio.map((item) => item.words));
     for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
       try {
-        const verdict = await reviewTwice(planner, { frames, plan: built.plan, request: version.request.request, pictures: (await this.materials(version)).pictures ?? [], ...(earlier ? { earlier } : {}), signal: new AbortController().signal });
-        return { verdict: earlier ? settledVerdict(verdict, earlier, built.plan.scenes.map((scene) => scene.id)) : verdict, frames };
+        const look = { frames, plan: built.plan, request: version.request.request, pictures: (await this.materials(version)).pictures ?? [], signal: new AbortController().signal };
+        if (!earlier) return { verdict: await reviewTwice(planner, look), frames };
+        const verdict = settledVerdict(await reviewTwice(planner, { ...look, earlier }), earlier, built.plan.scenes.map((scene) => scene.id));
+        return { verdict: verdict.ok ? await reviewTwice(planner, look) : verdict, frames };
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");
       }

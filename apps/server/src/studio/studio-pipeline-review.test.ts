@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -90,6 +90,34 @@ describe("the correction loop", () => {
     expect(result.built.tag).toBe(1);
     expect(result.checks.at(-1)).toMatchObject({ ok: false, grave: true });
     expect(scopes).toHaveLength(19);
+  });
+});
+
+describe("an approval", () => {
+  const judged = async (answers: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-judge-"));
+    dirs.push(dir);
+    const db = openMigratedDatabase(join(dir, "jarvis.db"));
+    const store = new StudioStore(db);
+    const request = { request: "reel", reviewFirst: false, attachmentIds: [], useBrand: true };
+    store.create({ request, plan, review: false }, "Reel", "Ovante", new Date());
+    const prompts: string[] = [];
+    const exec = async (_bin: string, args: string[]) => (writeFileSync(args.at(-1)!, "x"), { stdout: "", stderr: "" });
+    const pipeline = new StudioPipeline({ db, store, attachments: new AttachmentStore(db, join(dir, "a")), voices: {} as never, planner: { complete: async () => "" }, exec: exec as never, bundleDir: dir, studioDir: dir, log: { info: () => undefined, warn: () => undefined } });
+    const complete = async ({ prompt }: { prompt: string }) => (prompts.push(prompt), JSON.stringify({ answers: { g1: answers.shift()! } }));
+    const built = { plan, final: join(dir, "final.mp4"), audio: [{ words: [] }] };
+    const earlier = { verdict: { ok: false, score: 60, issues: [] }, changed: ["uno"] };
+    const result = await (pipeline as unknown as { judge(...args: unknown[]): Promise<{ verdict: { ok: boolean } }> }).judge(store.claimNext(new Date(), 600_000), { complete }, built, join(dir, "look"), earlier);
+    return { ok: result.verdict.ok, followed: prompts.map((prompt) => prompt.includes("Ya habías mirado")) };
+  };
+
+  it("after a correction is confirmed by a look from scratch", async () => {
+    expect(await judged(["si", "si", "no", "no"])).toEqual({ ok: false, followed: [true, true, false, false] });
+    expect(await judged(["si", "si", "si", "si"])).toMatchObject({ ok: true });
+  });
+
+  it("is not looked at again when the video still fails", async () => {
+    expect(await judged(["no", "no"])).toEqual({ ok: false, followed: [true, true] });
   });
 });
 

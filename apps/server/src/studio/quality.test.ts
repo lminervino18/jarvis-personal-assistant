@@ -25,38 +25,38 @@ const review = (value: object) => reviewVideo(answers(value), { frames: [], plan
 describe("the art director", () => {
   it("passes a video only with a good score and no grave problem", async () => {
     const issue = { scene: "uno", problem: "p", fix: "f" };
-    expect(await review({ scores: { gancho: 8, estetica: 9 }, issues: [{ ...issue, severity: "leve" }] })).toMatchObject({ ok: true, score: 85 });
-    expect(await review({ scores: { gancho: 9, estetica: 9 }, issues: [{ ...issue, severity: "grave" }] })).toMatchObject({ ok: false, score: 90 });
-    expect(await review({ scores: { gancho: 6, estetica: 7 }, issues: [] })).toMatchObject({ ok: false, score: 65 });
+    expect(await review({ answers: { g1: "si", g2: "casi", e1: "si" }, issues: [{ ...issue, severity: "leve" }] })).toMatchObject({ ok: true, score: 88, scores: { gancho: 7.5, estetica: 10 } });
+    expect(await review({ answers: { g1: "si", e1: "si" }, issues: [{ ...issue, severity: "grave" }] })).toMatchObject({ ok: false, score: 100 });
+    expect(await review({ answers: { g1: "no", e1: "si" }, issues: [] })).toMatchObject({ ok: false, score: 50 });
   });
 
   it("shows the reviewer what the client asked for", async () => {
     let prompt = "";
-    await reviewVideo({ complete: async (request) => ((prompt = request.prompt), JSON.stringify({ scores: { gancho: 9 } })) }, { frames: [], plan, request: "cerrá con @estudio.ejemplo", signal });
+    await reviewVideo({ complete: async (request) => ((prompt = request.prompt), JSON.stringify({ answers: { g1: "si" } })) }, { frames: [], plan, request: "cerrá con @estudio.ejemplo", signal });
     expect(prompt).toContain("cerrá con @estudio.ejemplo");
   });
 
   it("averages two looks and keeps a grave problem only one saw when the pictures confirm it", async () => {
     const grave = { scene: "dos", problem: "falta el subtítulo", fix: "f", severity: "grave" };
     const twice = async (check: string) => {
-      const looks = [{ scores: { gancho: 8 }, issues: [grave] }, { scores: { gancho: 9 }, issues: [] }].map((look) => JSON.stringify(look));
+      const looks = [{ answers: { g1: "casi" }, issues: [grave] }, { answers: { g1: "si" }, issues: [] }].map((look) => JSON.stringify(look));
       return reviewTwice({ complete: async (request) => (request.system.includes("Verificás reclamos") ? check : looks.shift()!) }, { frames: [], plan, signal });
     };
-    expect(await twice('{"ciertos": []}')).toMatchObject({ ok: true, score: 85, issues: [] });
-    expect(await twice('{"ciertos": [1]}')).toMatchObject({ ok: false, score: 85, issues: [grave] });
+    expect(await twice('{"ciertos": []}')).toMatchObject({ ok: true, score: 75, issues: [] });
+    expect(await twice('{"ciertos": [1]}')).toMatchObject({ ok: false, score: 75, issues: [grave] });
     expect(await twice("no puedo")).toMatchObject({ ok: false, issues: [grave] });
   });
 
   it("keeps a review with many or long complaints, the grave ones first", async () => {
     const issue = (severity: string) => ({ scene: "uno", problem: "p".repeat(900), fix: "f", severity });
-    const verdict = await review({ scores: { gancho: 12 }, issues: [...Array.from({ length: 14 }, () => issue("leve")), issue("grave")] });
+    const verdict = await review({ answers: { g1: "si" }, issues: [...Array.from({ length: 14 }, () => issue("leve")), issue("grave")] });
     expect(verdict).toMatchObject({ ok: false, score: 100 });
     expect(verdict.issues).toHaveLength(12);
     expect(verdict.issues[0]).toMatchObject({ severity: "grave", problem: "p".repeat(400) });
   });
 
   it("does not take an empty answer as an approval", async () => {
-    await expect(review({ scores: {}, issues: [] })).rejects.toThrow();
+    await expect(review({ answers: {}, issues: [] })).rejects.toThrow();
   });
 });
 

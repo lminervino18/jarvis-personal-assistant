@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { StudioPlan, STUDIO_SIZES, type CompletionRequest, type StudioBrand, type StudioRequest } from "@jarvis/contracts";
 import { describeMaterials, listPictures, pictureFiles, type Materials } from "./materials.js";
-import { QUALITY_STANDARD } from "./standard.js";
+import { EXAM, QUALITY_STANDARD } from "./standard.js";
 import { profilesForPlanner } from "./voice-direction.js";
 import { applyRequest, keepScenes, normalizePlan, planIssues, styleFromBrand, type PlanIssues } from "./plan.js";
 
@@ -93,7 +93,11 @@ ${profilesForPlanner()}
 - "narration.tone" marca un tramo que cambia de intención (cercano, curioso, entusiasta, confiado, serio, calido, sorprendido, complice): úsalo en dos o tres escenas como mucho, y solo si cambia de verdad. No lo pongas si no hace falta.
 - En la narración van solo las palabras que se dicen y que después se leen en los subtítulos: nada de indicaciones entre corchetes o paréntesis, fonética ni mayúsculas para enfatizar. La pronunciación la corrige el servidor con su diccionario. No uses "take".
 
-${QUALITY_STANDARD}`;
+${QUALITY_STANDARD}
+
+## Con esto se aprueba
+El director de arte mira el video terminado y contesta estas preguntas. Cada una tiene que dar que sí en todas las escenas:
+${EXAM}`;
 
 const SYSTEM = `Sos director de motion graphics y editor de video de un estudio dentro de Jarvis. Recibís el pedido del dueño en lenguaje natural y devolvés el PLAN completo del video como un único objeto JSON, sin texto antes ni después ni bloques de código. El servidor valida el plan y lo renderiza escena por escena con un motor de gráficos por código (2D y un rasterizador 3D propio): vos decidís, él ejecuta. No escribís código: describís capas, movimientos, cámara, sonido y narración.
 

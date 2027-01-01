@@ -99,14 +99,14 @@ describe("visual review", () => {
     expect(seen).toBe(1);
     expect(verdict.ok).toBe(false);
     expect(verdict.issues[0]).toMatchObject({ scene: "cliente", problem: "el título tapa el celular" });
-    const good = await reviewVideo({ complete: async () => '{"scores": {"gancho": 9}, "issues": []}' }, { frames: [{ sceneId: "cliente", atMs: 1, path: frame }], plan: pizzeriaPlan(), signal: new AbortController().signal });
-    expect(good).toEqual({ ok: true, score: 90, scores: { gancho: 9 }, issues: [] });
+    const good = await reviewVideo({ complete: async () => '{"answers": {"g1": "si"}, "issues": []}' }, { frames: [{ sceneId: "cliente", atMs: 1, path: frame }], plan: pizzeriaPlan(), signal: new AbortController().signal });
+    expect(good).toEqual({ ok: true, score: 100, scores: { gancho: 10 }, issues: [] });
   });
 
   it("asks again once when the first answer is not a verdict", async () => {
     let calls = 0;
     const input = { frames: [], plan: pizzeriaPlan(), signal: new AbortController().signal };
-    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"scores": {"gancho": 9}, "issues": []}') }, input)).toEqual({ ok: true, score: 90, scores: { gancho: 9 }, issues: [] });
+    expect(await reviewWithRetry({ complete: async () => ((calls += 1) === 1 ? "no puedo" : '{"answers": {"g1": "si"}, "issues": []}') }, input)).toEqual({ ok: true, score: 100, scores: { gancho: 10 }, issues: [] });
     calls = 0;
     await expect(reviewWithRetry({ complete: async () => ((calls += 1), "no puedo") }, input)).rejects.toThrow();
     expect(calls).toBe(2);
