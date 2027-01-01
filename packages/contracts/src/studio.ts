@@ -305,9 +305,9 @@ export type Capture = z.infer<typeof Capture>;
 /** Remarks for the owner, cut to fit: one that is too long never throws a whole video away. */
 const remarks = (count: number, chars: number) =>
   z
-    .array(z.string())
-    .default([])
-    .transform((notes) => notes.slice(0, count).map((note) => note.slice(0, chars)));
+    .array(z.string().overwrite((note) => note.slice(0, chars)))
+    .overwrite((notes) => notes.slice(0, count))
+    .default([]);
 
 export const StudioPlan = z.object({
   title: z.string().trim().min(1).max(80),
