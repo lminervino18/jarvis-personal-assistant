@@ -77,7 +77,7 @@ export async function extractFrames(exec: Exec, video: string, dir: string, plan
 
 export const frameFiles = (frames: readonly ReviewFrame[]): RuntimeFile[] => frames.map((frame) => ({ mediaType: "image/jpeg", data: readFileSync(frame.path).toString("base64") }));
 const captionNote = (caption: string | undefined) => (caption === undefined ? "" : caption ? `, subtítulo en pantalla: «${caption}»` : ", no lleva subtítulo");
-export const listFrames = (frames: readonly ReviewFrame[]): string => frames.map((frame, index) => `Imagen ${index + 1}: escena «${frame.sceneId}», segundo ${(frame.atMs / 1000).toFixed(1)}${captionNote(frame.caption)}`).join("\n");
+export const listFrames = (frames: readonly ReviewFrame[]): string => frames.map((frame, index) => `Imagen ${index + 1}: escena «${frame.sceneId}», segundo ${(frame.atMs / 1000).toFixed(1)}${captionNote(frame.caption)}${frame.opening ? ", la tapa: lo primero que se ve" : ""}`).join("\n");
 
 export interface ReviewDeps {
   complete(request: CompletionRequest, signal: AbortSignal): Promise<string>;

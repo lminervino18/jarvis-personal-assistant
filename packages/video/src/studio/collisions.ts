@@ -1,5 +1,6 @@
 import type { Layer, Scene } from "@jarvis/contracts";
 import { layerBox, overlap, type Box } from "./caption-lane.js";
+import { evalTrack } from "./track.js";
 
 /** Sizes are estimated, so a text is measured a bit smaller than it may be: only a clear clash counts. */
 const TIGHT = { w: 0.88, h: 0.75 };
@@ -56,4 +57,26 @@ export function sceneClashes(scene: Scene, width: number, height: number): strin
   const times = new Map<string, number>();
   for (const at of SETTLED) for (const clash of new Set(clashesAt(scene, scene.durationMs * at, width, height))) times.set(clash, (times.get(clash) ?? 0) + 1);
   return [...times].filter(([, seen]) => seen >= 2).map(([clash]) => clash);
+}
+
+/** What the buttons and the profile line of a social app cover of a vertical video, as fractions of its height, and the side margin. */
+const SAFE = { top: 0.05, bottom: 0.85, side: 0.02 };
+
+/** The texts of a vertical scene that end up, with its camera, under the interface of the phone or past the sides. */
+export function outsideSafeArea(scene: Scene, width: number, height: number): string[] {
+  if (height <= width) return [];
+  const times = new Map<string, number>();
+  for (const at of SETTLED) {
+    const tMs = scene.durationMs * at;
+    const zoom = evalTrack(scene.camera?.zoom, tMs, 1);
+    const x = (value: number) => (value - width / 2) * zoom + width / 2 + evalTrack(scene.camera?.panX, tMs, 0) * width;
+    const y = (value: number) => (value - height / 2) * zoom + height / 2 + evalTrack(scene.camera?.panY, tMs, 0) * height;
+    for (const layer of scene.layers) {
+      const box = layer.type === "text" ? textBox(layer, tMs, width, height) : undefined;
+      if (!box || layer.type !== "text") continue;
+      const out = y(box.y) < SAFE.top * height || y(box.y + box.h) > SAFE.bottom * height || x(box.x) < SAFE.side * width || x(box.x + box.w) > (1 - SAFE.side) * width;
+      if (out) times.set(layer.text, (times.get(layer.text) ?? 0) + 1);
+    }
+  }
+  return [...times].filter(([, seen]) => seen >= 2).map(([text]) => text);
 }

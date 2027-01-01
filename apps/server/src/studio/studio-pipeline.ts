@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { layerSource, STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
-import { captionGroups, captionLane, captionLimits, groupsToSrt, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
+import { captionGroups, captionLane, captionLimits, groupsToSrt, outsideSafeArea, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
@@ -24,14 +24,14 @@ import { anchorToWords } from "./anchors.js";
 import { DIRECT_EDIT } from "./edits.js";
 import { defaultQuery, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
-import { assemble, checkStudioFile, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
+import { assemble, checkStudioFile, emptyStretches, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
 import { completionFailure } from "../runtime/provider-router.js";
 import { SpeechUnavailableError } from "../voice/types.js";
 import { critiquePlan } from "./critique.js";
 import type { PronunciationStore } from "./pronunciations.js";
-import { hearNarration, matchSpeech, MIN_LIKENESS, type SpeechTranscriber } from "./speech-check.js";
+import { hearNarration, hearVideo, matchSpeech, MIN_LIKENESS, startsOrEndsCut, type SpeechTranscriber } from "./speech-check.js";
 import { directedLines } from "./voice-direction.js";
 
 export const STUDIO_LEASE_MS = 10 * 60_000;
@@ -138,6 +138,23 @@ export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: nu
   return timing;
 }
 
+const PAUSE_MS = 1000;
+const CLOSING_MS = 1800;
+const SETTLE_MS = 1200;
+
+/** Shortens the scenes whose voice ends long before they do: a pause in the middle sounds chopped and a closing with nothing left to say freezes. */
+export function tightened(scenes: Scene[], words: readonly (readonly SceneWord[])[]): Scene[] {
+  return scenes.map((scene, index) => {
+    const said = words[index]?.at(-1)?.toMs;
+    const closing = index === scenes.length - 1;
+    if (said === undefined || (!closing && !words[index + 1]?.length)) return scene;
+    const air = scene.durationMs - said;
+    if (air <= (closing ? CLOSING_MS + 700 : MAX_GAP_MS)) return scene;
+    const shown = Math.max(0, ...scene.layers.map((layer) => layer.fromMs ?? 0)) + SETTLE_MS;
+    return { ...scene, durationMs: Math.min(scene.durationMs, frameMs(Math.max(said + (closing ? CLOSING_MS : PAUSE_MS), shown))) };
+  });
+}
+
 /** The narrated scenes that leave the voice silent too long before the next phrase, with how long. */
 export function silentGaps(scenes: readonly Scene[], words: readonly (readonly SceneWord[])[]): { id: string; ms: number }[] {
   return scenes.flatMap((scene, index) => {
@@ -189,10 +206,21 @@ const SPEECH_CHECK = "la voz dice el guion";
 const FROZEN_CHECK = "sin tramos congelados";
 const FLOW_CHECK = "la voz corre seguida";
 const MAX_GAP_MS = 1500;
+const EMPTY_CHECK = "sin pantallas vacías";
+const MIN_EMPTY_SECONDS = 0.5;
+const GRAVE_EMPTY_MS = 900;
+const HEARD_CHECK = "se entiende con la música";
+const CUT_CHECK = "la voz no se corta";
+const ONE_BREATH = 2;
+const SAFE_CHECK = "textos en la zona segura";
 const MAX_FROZEN_SECONDS = 4;
 const FAILURE_FIXES: Record<string, string> = {
   [SPEECH_CHECK]: "reescribí esas palabras de otra forma, fácil de decir en voz alta",
   [FROZEN_CHECK]: "acortá durationMs hasta que quede quieta menos de 3 s, o dale vida con un movimiento lento de cámara o un elemento que entre después",
+  [EMPTY_CHECK]: "hacé que el panel o el elemento principal de la escena que empieza ahí esté desde fromMs 0 con opacidad 1, sin entrada lenta; solo los detalles entran después",
+  [HEARD_CHECK]: "bajá audio.music.level y sacá los efectos (cues) que suenan mientras se habla; si falta una palabra, regrabá esa frase",
+  [CUT_CHECK]: "volvé a grabar la voz de esas frases con edit y voice",
+  [SAFE_CHECK]: "acercá esos textos al centro o bajá el zoom de la cámara",
   [FLOW_CHECK]: "bajá durationMs y narration.holdMs de esas escenas hasta que la voz calle menos de un segundo antes de la frase siguiente; no estires otras para compensar",
   "duración pedida": "si quedó largo, bajá durationMs donde sobre aire o acortá frases; si quedó corto, sumá una frase con algo concreto, salvo que el guion venga dado; nunca lo estires con silencio",
 };
@@ -754,7 +782,8 @@ export class StudioPipeline {
     if (alone.length > 0) notes.push(`La voz de ${alone.map((name) => `«${name}»`).join(", ")} se grabó de nuevo, con las frases vecinas de contexto; el resto de la voz quedó como estaba.`);
     usage.ttsCharacters = characters;
     usage.ttsCachedCharacters = cached;
-    return { plan: { ...plan, scenes }, audio, ...(speech ? { speech } : {}), fresh: kept.size === 0 };
+    const paced = this.isDirectEdit(version) ? scenes : tightened(scenes, audio.map((item) => item.words));
+    return { plan: { ...plan, scenes: paced }, audio, ...(speech ? { speech } : {}), fresh: kept.size === 0 };
   }
 
   /** The recordings of what a change comes from. When a phrase has to be recorded, the ones of another voice or model are left out, so the video never mixes two. */
@@ -975,13 +1004,39 @@ export class StudioPipeline {
   private async inspect(version: StudioVersion, built: Built): Promise<QaCheck[]> {
     const { plan, audio, mix, final, size, durationMs, speech } = built;
     const file = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
-    return [...file, await this.frozenCheck(plan, final), ...this.planChecks(plan, audio, version.request), ...(speech ? [speech] : [])];
+    const heard = audio.some((item) => item.narration) ? await this.heardCheck(plan, final) : undefined;
+    return [...file, await this.frozenCheck(plan, final), await this.emptyCheck(plan, final), ...this.planChecks(plan, audio, version.request), ...(speech ? [speech] : []), ...(heard ? [heard] : [])];
+  }
+
+  /** The scene on screen at an instant of the video. */
+  private sceneAt(plan: StudioPlan, atMs: number): string {
+    return (plan.scenes.findLast((_, index) => this.startOf(plan, index) <= atMs + 100) ?? plan.scenes[0]!).id;
+  }
+
+  /** Whether the picture is left with only its background, which the stills never show because they wait for a scene to settle. */
+  private async emptyCheck(plan: StudioPlan, final: string): Promise<QaCheck> {
+    const empty = await emptyStretches(this.deps.exec, final, MIN_EMPTY_SECONDS);
+    const scenes = [...new Set(empty.map(({ fromMs, ms }) => this.sceneAt(plan, fromMs + ms / 2)))];
+    return { name: EMPTY_CHECK, ok: empty.length === 0, grave: empty.some(({ ms }) => ms >= GRAVE_EMPTY_MS), ...(scenes.length ? { scenes } : {}), detail: empty.map(({ fromMs, ms }) => `${(ms / 1000).toFixed(1)} s con el fondo vacío desde el segundo ${(fromMs / 1000).toFixed(1)}`).join("; ") || "siempre hay algo en pantalla" };
+  }
+
+  /** Whether the script is understood in the finished video, with its cuts, its music and its effects. */
+  private async heardCheck(plan: StudioPlan, final: string): Promise<QaCheck | undefined> {
+    if (!this.deps.transcriber) return undefined;
+    try {
+      const script = plan.scenes.flatMap((scene) => (scene.narration ? [scene.narration.text] : [])).join(" ");
+      const { likeness, missing } = matchSpeech(script, await hearVideo(this.deps.transcriber, this.deps.exec, final, dirname(final)));
+      return { name: HEARD_CHECK, ok: likeness >= MIN_LIKENESS, grave: true, detail: `en el video terminado se entiende el ${Math.round(likeness * 100)} %${missing.length ? ` (no se oye: ${missing.slice(0, 6).join(", ")})` : ""}` };
+    } catch (error) {
+      this.deps.log.warn({ err: error instanceof Error ? error.message.slice(0, 200) : "hear" }, "studio listening skipped");
+      return { name: HEARD_CHECK, ok: false, detail: "no se pudo escuchar de forma automática" };
+    }
   }
 
   /** Whether some scene stays completely still for too long, which no still frame shows. */
   private async frozenCheck(plan: StudioPlan, final: string): Promise<QaCheck> {
     const frozen = await frozenStretches(this.deps.exec, final, MAX_FROZEN_SECONDS);
-    const scenes = [...new Set(frozen.map(({ fromMs }) => (plan.scenes.findLast((_, index) => this.startOf(plan, index) <= fromMs + 100) ?? plan.scenes[0]!).id))];
+    const scenes = [...new Set(frozen.map(({ fromMs }) => this.sceneAt(plan, fromMs)))];
     const detail = frozen.map(({ fromMs, ms }) => `${(ms / 1000).toFixed(1)} s sin ningún movimiento desde el segundo ${(fromMs / 1000).toFixed(1)}`).join("; ");
     return { name: FROZEN_CHECK, ok: frozen.length === 0, grave: true, ...(scenes.length ? { scenes } : {}), detail: detail || `nada queda quieto más de ${MAX_FROZEN_SECONDS} s` };
   }
@@ -1061,6 +1116,9 @@ export class StudioPipeline {
     const checks: QaCheck[] = [];
     const issues = planIssues(plan, undefined, request);
     checks.push({ name: "legibilidad en celular", grave: issues.errors.length > 0, ok: issues.errors.length === 0 && !issues.warnings.some((warning) => /contraste|borde/.test(warning)), detail: issues.errors.concat(issues.warnings.filter((warning) => /contraste|borde/.test(warning))).join(" ") || "textos de 3.2 o más, con contraste y dentro del cuadro" });
+    const size = STUDIO_SIZES[plan.format];
+    const hidden = plan.scenes.flatMap((scene) => outsideSafeArea(scene, size.width, size.height).map((text) => ({ id: scene.id, text })));
+    checks.push({ name: SAFE_CHECK, ok: hidden.length === 0, ...(hidden.length ? { scenes: [...new Set(hidden.map(({ id }) => id))] } : {}), detail: hidden.map(({ id, text }) => `«${text.slice(0, 40)}» en «${id}»`).join(", ") || "nada queda debajo de la interfaz de la red" });
     if (request.durationSeconds) {
       const seconds = totalMs(plan) / 1000;
       const off = Math.abs(seconds - request.durationSeconds) / request.durationSeconds;
@@ -1073,6 +1131,8 @@ export class StudioPipeline {
     const spoken = plan.scenes.flatMap((scene, index) => (audio[index]!.narration ? [{ scene, words: audio[index]!.words }] : []));
     if (spoken.length > 0) {
       const ordered = spoken.every(({ scene, words }) => words.every((word, i) => word.toMs > word.fromMs && word.fromMs >= (words[i - 1]?.fromMs ?? 0) && word.toMs <= scene.durationMs + 1));
+      const cut = plan.scenes.filter((_, index) => audio[index]!.narration && startsOrEndsCut(audio[index]!.narration!.path)).map((scene) => scene.id);
+      checks.push({ name: CUT_CHECK, grave: cut.length > ONE_BREATH, ok: cut.length === 0, ...(cut.length ? { scenes: cut } : {}), detail: cut.length ? `la frase empieza o termina en medio de un sonido en: ${cut.join(", ")}` : "cada frase empieza y termina en silencio" });
       const gaps = silentGaps(plan.scenes, audio.map((item) => item.words));
       checks.push({ name: FLOW_CHECK, grave: true, ok: gaps.length === 0, ...(gaps.length ? { scenes: gaps.map((gap) => gap.id) } : {}), detail: gaps.length ? `la voz se corta entre frases: ${gaps.map((gap) => `«${gap.id}» deja ${(gap.ms / 1000).toFixed(1)} s callados`).join(", ")}` : "sin huecos largos entre frases" });
       checks.push({ name: "voz y subtítulos sincronizados", grave: true, ok: ordered, detail: `${spoken.reduce((sum, item) => sum + item.words.length, 0)} palabras con tiempos dentro de su escena (medidos por la voz)` });

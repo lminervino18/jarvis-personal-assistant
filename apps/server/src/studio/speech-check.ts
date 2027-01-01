@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
-import { decodeWav, encodeWav } from "../voice/pcm.js";
+import { join } from "node:path";
+import type { Exec } from "../videos/video-qa.js";
+import { isStockPhrase } from "../voice/filler.js";
+import { decodeWav, encodeWav, toSamples } from "../voice/pcm.js";
 
 export interface SpeechTranscriber {
   transcribeFile(file: { data: Uint8Array; mediaType: string; fileName: string }, signal?: AbortSignal): Promise<string>;
@@ -47,4 +50,26 @@ export async function hearNarration(transcriber: SpeechTranscriber, takes: reado
   const gap = Buffer.alloc(Math.round((rate * GAP_MS) / 1000) * 2);
   const wav = encodeWav(new Uint8Array(Buffer.concat(parts.flatMap((part) => [Buffer.from(part.pcm), gap]))), rate);
   return transcriber.transcribeFile({ data: wav, mediaType: "audio/wav", fileName: "narracion.wav" }, signal);
+}
+
+/** Listens to the finished video as whoever watches it does: the cuts, the music and the effects included. */
+export async function hearVideo(transcriber: SpeechTranscriber, exec: Exec, video: string, dir: string, signal?: AbortSignal): Promise<string> {
+  const path = join(dir, "heard.wav");
+  await exec("ffmpeg", ["-v", "error", "-y", "-i", video, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", path]);
+  const heard = await transcriber.transcribeFile({ data: new Uint8Array(readFileSync(path)), mediaType: "audio/wav", fileName: "video.wav" }, signal);
+  return heard.split(/(?<=[.!?…])\s+/).filter((sentence) => !isStockPhrase(sentence)).join(" ");
+}
+
+const EDGE_MS = { skip: 5, take: 15 };
+const SPOKEN_ABOVE_DB = -21;
+
+/** Whether a recorded stretch starts or ends in the middle of a sound, which is heard as a chopped voice. */
+export function startsOrEndsCut(path: string): boolean {
+  const { pcm, sampleRate } = decodeWav(new Uint8Array(readFileSync(path)));
+  const samples = toSamples(pcm);
+  const at = (ms: number) => Math.round((ms * sampleRate) / 1000);
+  const level = (from: number, to: number) => Math.sqrt(samples.subarray(from, to).reduce((sum, value) => sum + value * value, 0) / Math.max(1, to - from));
+  const limit = level(0, samples.length) * 10 ** (SPOKEN_ABOVE_DB / 20);
+  const [near, far] = [at(EDGE_MS.skip), at(EDGE_MS.skip + EDGE_MS.take)];
+  return samples.length > far * 2 && (level(near, far) > limit || level(samples.length - far, samples.length - near) > limit);
 }

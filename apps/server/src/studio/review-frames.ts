@@ -3,6 +3,7 @@ import { captionGroups, captionLimits, evalTrack, groupAt, type SceneWord } from
 
 const MAX_FRAMES = 16;
 const STEP_MS = 60;
+const OPENING_MS = 400;
 const PENDING = 1;
 const MOVING = 3;
 /** The stretches of a scene a still comes from, as fractions of it: the last one shows it complete. */
@@ -31,6 +32,8 @@ export interface ReviewMoment {
   atMs: number;
   /** The caption on screen at that instant, empty when none belongs there; absent when the timing of the voice is not known. */
   caption?: string;
+  /** True for the first thing anyone sees: the cover of the video. */
+  opening?: true;
 }
 
 /** What the captions of a scene say at one of its instants. */
@@ -64,6 +67,7 @@ export function reviewMoments(plan: StudioPlan, words?: readonly (readonly Scene
     const windows = WINDOWS[(scene.durationMs > 2200 ? most : 1) as 1 | 2 | 3];
     const times = windows.map(([from, to]) => settled(Math.min(end, scene.durationMs * from), Math.min(end, scene.durationMs * to)) ?? 0);
     const speaking = times.some(caption) ? undefined : settled(0, end, (tMs) => caption(tMs) !== "");
+    if (index === 0) moments.push({ sceneId: scene.id, atMs: OPENING_MS, opening: true, ...(words ? { caption: caption(OPENING_MS) } : {}) });
     for (const t of [...times, ...(speaking === undefined ? [] : [speaking])].toSorted((a, b) => a - b)) {
       moments.push({ sceneId: scene.id, atMs: Math.round(cursor + t), ...(words ? { caption: caption(t) } : {}) });
     }

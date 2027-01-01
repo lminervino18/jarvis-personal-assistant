@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Narrator, expressiveSettings, quietSpans, sliceBounds } from "../videos/narrator.js";
+import { encodeWav, toBytes } from "../voice/pcm.js";
+import { startsOrEndsCut } from "./speech-check.js";
 import { StudioVoices } from "./voice.js";
 
 const dirs: string[] = [];
@@ -47,6 +49,17 @@ describe("the real silences of a take", () => {
 
   it("finds them against how loud the voice is", () => {
     expect(quietSpans(samples, 24000)).toEqual([{ fromMs: 0, toMs: 100 }, { fromMs: 1000, toMs: 1300 }, { fromMs: 2100, toMs: 2300 }]);
+  });
+
+  it("tells a stretch cut in the middle of a sound from one that ends in silence", () => {
+    const saved = (name: string, piece: Int16Array) => {
+      const path = join(temp(), name);
+      writeFileSync(path, encodeWav(toBytes(piece), 24000));
+      return path;
+    };
+    expect(startsOrEndsCut(saved("bien.wav", samples.slice(50 * 24, 1100 * 24)))).toBe(false);
+    expect(startsOrEndsCut(saved("cortada.wav", samples.slice(50 * 24, 900 * 24)))).toBe(true);
+    expect(startsOrEndsCut(saved("tarde.wav", samples.slice(300 * 24, 1100 * 24)))).toBe(true);
   });
 
   it("cuts there although the reported times fall on the voice", () => {

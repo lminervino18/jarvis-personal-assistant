@@ -13,6 +13,8 @@ VOZ Y GUION
 COMPOSICIÓN
 - El cuadro se usa entero: el elemento principal ocupa entre el 45 % y el 75 % de la zona libre. Un celular chico flotando en un fondo vacío, o media pantalla sin nada, está mal.
 - El primer cuadro ya está lleno: es la tapa. Un título arriba y el resto vacío está mal.
+- Cada escena arranca con su elemento principal ya en pantalla desde 0 ms, y solo los detalles entran después. Un fondo vacío entre dos escenas se ve como un parpadeo.
+- En vertical, ningún texto va en el 5 % de arriba ni en el 15 % de abajo, contando el zoom de la cámara: lo tapa la interfaz de la red.
 - Un solo foco por escena, con jerarquía clara: algo grande, algo que lo apoya y nada más. Alineaciones y márgenes iguales de una escena a otra.
 - Las escenas vecinas cambian de plano, de escala o de disposición. Dos escenas seguidas con el mismo celular centrado y un título arriba están mal.
 - Ningún texto toca el borde de su caja: la caja le deja por lo menos medio alto de letra a cada lado, también con la palabra más larga que va a mostrar.
@@ -20,9 +22,9 @@ COMPOSICIÓN
 ESTÉTICA
 - La paleta se usa con intención: fondos que cambian entre escenas dentro de la marca, un acento escaso y siempre en lo importante. Todo el video sobre el mismo fondo plano está mal.
 - Las interfaces dibujadas parecen un producto real: contenido creíble del rubro, espaciado parejo, estados y detalles. Rectángulos vacíos, renglones de relleno o un círculo suelto en una pantalla están mal.
-- Contraste de por lo menos 4.5 entre cualquier texto que haya que leer y lo que tiene justo detrás.
+- Contraste con lo que tiene justo detrás: por lo menos 4.5 en los textos chicos y 3 en los títulos grandes. Una combinación que pide el cliente o la marca no es un error si se agranda o se engrosa el texto.
 MOVIMIENTO Y SONIDO
-- Cada movimiento explica algo o marca una palabra. Entradas de 250 a 600 ms, con salida suave; nada aparece de golpe ni queda congelado más de 3 s.
+- Cada movimiento explica algo o marca una palabra. Entradas de 250 a 600 ms, con salida suave; nada aparece de golpe ni queda congelado más de 3 s (el cierre tampoco: por eso es corto).
 - La música empuja lo que se cuenta: en un reel comercial, enérgica y con percusión (105 a 128 bpm); tranquila solo si el pedido es emocional, premium o minimalista. Nunca lo-fi, para dormir ni de meditación en un aviso.
 MARCA
-- Se reconoce por colores, tipografías y tono, no por repetir el logo. El cierre queda quieto y legible.`;
+- Se reconoce por colores, tipografías y tono, no por repetir el logo. El cierre es corto, hasta 2 s después de la última palabra, y ahí queda quieto y legible: quieto ese rato no es un error.`;

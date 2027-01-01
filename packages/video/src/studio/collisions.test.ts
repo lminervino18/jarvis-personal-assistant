@@ -1,7 +1,7 @@
 import { Scene, StudioPalette } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
 import { captionColors, plateColor } from "./caption-colors.js";
-import { sceneClashes } from "./collisions.js";
+import { outsideSafeArea, sceneClashes } from "./collisions.js";
 
 const scene = (layers: unknown[]) => Scene.parse({ id: "uno", name: "Uno", durationMs: 4000, layers });
 const clashes = (layers: unknown[]) => sceneClashes(scene(layers), 1080, 1920);
@@ -26,6 +26,17 @@ describe("sceneClashes", () => {
     const other = { type: "text", id: "otro", text: "Vence hoy", size: 4, x: 0.5 };
     expect(clashes([title, { ...other, y: 0.4 }])).toEqual([]);
     expect(clashes([{ ...title, toMs: 1500 }, { ...other, y: 0.3, fromMs: 1500 }])).toEqual([]);
+  });
+});
+
+describe("outsideSafeArea", () => {
+  const text = (y: number) => ({ ...title, y });
+  it("names the texts the interface of the phone covers, with the zoom of the camera", () => {
+    expect(outsideSafeArea(scene([text(0.1)]), 1080, 1920)).toEqual([]);
+    expect(outsideSafeArea(scene([text(0.03)]), 1080, 1920)).toEqual(["Pagos pendientes"]);
+    expect(outsideSafeArea(scene([text(0.9)]), 1080, 1920)).toEqual(["Pagos pendientes"]);
+    expect(outsideSafeArea({ ...scene([text(0.1)]), camera: { zoom: 1.25 } }, 1080, 1920)).toEqual(["Pagos pendientes"]);
+    expect(outsideSafeArea(scene([text(0.03)]), 1920, 1080)).toEqual([]);
   });
 });
 

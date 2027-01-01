@@ -8,6 +8,7 @@ import { applyRequest, planIssues, PROVISIONAL_STYLE } from "./plan.js";
 import { retryable } from "./planner.js";
 import { reviewTwice, reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
+import { emptyStretches } from "./studio-render.js";
 import { directedLines } from "./voice-direction.js";
 
 const plan = StudioPlan.parse({
@@ -121,4 +122,10 @@ describe("a deploy in the middle of a video", () => {
       expect(store.stage(version.studioId, 1, "render", "x", 0.5, new Date(), 600_000)).toBe(false);
     }
   });
+});
+
+it("finds the stretches with nothing drawn, and lets an instant between scenes be", async () => {
+  const edges = [5, 0, 0, 5, 0, 0, 0, 0, 0, 0, 5];
+  const exec = async () => ({ stdout: edges.map((value) => `lavfi.signalstats.YAVG=${value}`).join("\n"), stderr: "" });
+  expect(await emptyStretches(exec, "x.mp4", 0.5)).toEqual([{ fromMs: 400, ms: 600 }]);
 });

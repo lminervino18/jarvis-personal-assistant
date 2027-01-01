@@ -7,7 +7,7 @@ import type { Exec } from "../videos/video-qa.js";
 export const STUDIO_COMPOSITION_ID = "studio-scene";
 
 /** Name of the engine that makes the frames, part of every scene's identity: a new engine re-renders everything. */
-export const RENDER_ENGINE = "remotion-4.0.549+raster-3d-6";
+export const RENDER_ENGINE = "remotion-4.0.549+raster-3d-7";
 
 export interface SceneRender {
   key: string;
@@ -198,6 +198,25 @@ export async function frozenStretches(exec: Exec, file: string, seconds: number)
     const from = Number(match[1]);
     return { fromMs: Math.round(from * 1000), ms: Math.round((lengths[index] ?? Math.max(seconds, total - from)) * 1000) };
   });
+}
+
+const EMPTY_FPS = 10;
+const EMPTY_EDGES = 0.35;
+
+/** The stretches where the picture has nothing drawn on it, only its background; the strip of the captions does not count. */
+export async function emptyStretches(exec: Exec, file: string, seconds: number): Promise<{ fromMs: number; ms: number }[]> {
+  const { stdout } = await exec("ffmpeg", ["-v", "error", "-i", file, "-vf", `fps=${EMPTY_FPS},crop=iw:ih*0.7:0:0,scale=270:-2,edgedetect=low=0.04:high=0.08,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`, "-an", "-f", "null", "-"]);
+  const edges = [...stdout.matchAll(/YAVG=([\d.]+)/g)].map((match) => Number(match[1]));
+  const found: { fromMs: number; ms: number }[] = [];
+  let from: number | undefined;
+  for (let i = 0; i <= edges.length; i += 1) {
+    if (i < edges.length && edges[i]! < EMPTY_EDGES) from ??= i;
+    else if (from !== undefined) {
+      if (i - from >= seconds * EMPTY_FPS) found.push({ fromMs: (from * 1000) / EMPTY_FPS, ms: ((i - from) * 1000) / EMPTY_FPS });
+      from = undefined;
+    }
+  }
+  return found;
 }
 
 /** MD5 of every decoded frame of a stretch, to prove two renders show the same picture. */

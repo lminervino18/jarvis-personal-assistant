@@ -1,6 +1,7 @@
 const FILLER_WORDS = new Set(["aja", "ah", "ahm", "eh", "em", "ehm", "este", "mm", "mmm", "mhm", "hm", "hmm", "uh", "um", "oh"]);
 const STOCK_PHRASES = [
   "amara org",
+  "antarctica films",
   "subtitulos realizados por",
   "subtitulos por la comunidad",
   "suscribete al canal",

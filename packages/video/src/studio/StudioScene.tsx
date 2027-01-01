@@ -89,6 +89,9 @@ function Transitions({ scene, palette, width, height, tMs, durationMs }: { scene
   );
 }
 
+/** How much a spoken word grows, over its letters: a long one scaled as much as a short one would eat the space next to it. */
+const WORD_GROWTH = 0.16;
+
 function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number; stage: Stage }) {
   if (!props.captions.enabled || props.scene.captions === false || props.words.length === 0) return null;
   const vertical = props.height > props.width;
@@ -106,10 +109,12 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
     <div
       style={{
         position: "absolute",
-        left: props.width * 0.5,
+        left: 0,
+        right: 0,
+        margin: "0 auto",
         top: props.height * lane.y,
         width: props.width * 0.86,
-        transform: `translate(-50%, -50%) translateY(${(1 - rise) * size * 0.35}px) scale(${0.92 + 0.08 * rise})`,
+        transform: `translateY(-50%) translateY(${(1 - rise) * size * 0.35}px) scale(${0.92 + 0.08 * rise})`,
         opacity: rise,
         textAlign: "center",
         fontFamily: `"${props.style.fonts.display}", sans-serif`,
@@ -117,12 +122,12 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
         fontSize: size,
         lineHeight: 1.14,
         color: colors.text,
-        ...(clean ? { background: plateColor(props.style.palette), borderRadius: size * 0.42, padding: `${size * 0.26}px ${size * 0.55}px`, width: "fit-content", maxWidth: props.width * 0.9, left: "50%" } : colors.dark ? {} : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
+        ...(clean ? { background: plateColor(props.style.palette), borderRadius: size * 0.42, padding: `${size * 0.26}px ${size * 0.55}px`, width: "fit-content", maxWidth: props.width * 0.9 } : colors.dark ? {} : { textShadow: `0 ${size * 0.05}px ${size * 0.3}px rgba(0,0,0,0.85), 0 0 ${size * 0.08}px rgba(0,0,0,0.9)`, WebkitTextStroke: `${Math.max(1.5, size * 0.035)}px rgba(0,0,0,0.55)`, paintOrder: "stroke fill" }),
       }}
     >
       {group.words.map((word, i) => {
         const on = i === active;
-        const pop = on ? 1 + 0.04 * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
+        const pop = on ? 1 + Math.min(0.04, WORD_GROWTH / word.text.length) * ease("out", Math.min(1, (tMs - word.fromMs) / 120)) : 1;
         return (
           <span key={`${word.fromMs}-${i}`} style={{ display: "inline-block", whiteSpace: "pre", marginRight: i < group.words.length - 1 ? size * 0.28 : 0, transform: `scale(${pop})`, color: props.captions.style !== "clean" && on ? colors.accent : colors.text, ...(props.captions.style === "karaoke" ? { opacity: tMs >= word.fromMs - 20 ? 1 : 0.45 } : {}) }}>
             {word.text}

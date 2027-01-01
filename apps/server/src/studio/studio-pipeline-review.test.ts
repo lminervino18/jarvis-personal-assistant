@@ -7,7 +7,7 @@ import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
 import { reviewMoments } from "./review-frames.js";
-import { bestOfEach, scenesToFix, silentGaps, StudioPipeline } from "./studio-pipeline.js";
+import { bestOfEach, scenesToFix, silentGaps, StudioPipeline, tightened } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
 
 const dirs: string[] = [];
@@ -126,11 +126,27 @@ describe("silentGaps", () => {
   });
 });
 
+describe("tightened", () => {
+  const until = (toMs: number) => [{ text: "x", fromMs: 100, toMs }];
+  const layer = (fromMs: number) => ({ id: "t", type: "text", text: "Hola", size: 10, fromMs });
+  const scenes = (...fromMs: number[]) => StudioPlan.parse({ ...plan, scenes: fromMs.map((from, index) => ({ id: `s${index}`, name: "s", durationMs: 7000, layers: [layer(from)] })) }).scenes;
+
+  it("shortens a pause between phrases and a closing that has nothing left to say", () => {
+    expect(tightened(scenes(0, 0), [until(2000), until(3000)]).map((scene) => scene.durationMs)).toEqual([3000, 4800]);
+  });
+
+  it("waits for what appears late, and leaves alone a scene that is already tight or before a silent one", () => {
+    expect(tightened(scenes(4000, 0), [until(2000), until(5000)]).map((scene) => scene.durationMs)).toEqual([5200, 7000]);
+    expect(tightened(scenes(0, 0), [until(2000), []]).map((scene) => scene.durationMs)).toEqual([7000, 7000]);
+  });
+});
+
 describe("reviewMoments", () => {
   it("shows every scene, also in a long plan, and waits for a text to finish appearing", () => {
     const text = { id: "t", type: "text", text: "Se completa sola", size: 10, reveal: "chars-rise", fromMs: 1200, staggerMs: 40, revealMs: 400 };
     const long = StudioPlan.parse({ ...plan, scenes: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, name: `s${i}`, durationMs: 3000, layers: [text] })) });
-    const moments = reviewMoments(long);
+    const [opening, ...moments] = reviewMoments(long);
+    expect(opening).toMatchObject({ sceneId: "s0", opening: true });
     expect(new Set(moments.map((moment) => moment.sceneId)).size).toBe(10);
     for (const [i, moment] of moments.entries()) expect(moment.atMs - i * 3000).toBeGreaterThanOrEqual(2200);
   });
@@ -139,7 +155,7 @@ describe("reviewMoments", () => {
     const spoken = StudioPlan.parse({ ...plan, captions: { enabled: true }, scenes: [{ id: "uno", name: "Uno", durationMs: 4000 }, { id: "dos", name: "Dos", durationMs: 4000, captions: false }] });
     const words = [{ text: "Hola", fromMs: 100, toMs: 500 }, { text: "Juan.", fromMs: 500, toMs: 900 }];
     const moments = reviewMoments(spoken, [words, words]);
-    const first = moments.filter((moment) => moment.sceneId === "uno");
+    const first = moments.filter((moment) => moment.sceneId === "uno" && !moment.opening);
     expect(first[0]).toMatchObject({ caption: "Hola Juan." });
     expect(first[0]!.atMs).toBeLessThan(1200);
     expect(first.at(-1)).toMatchObject({ caption: "" });

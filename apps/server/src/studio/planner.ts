@@ -113,7 +113,7 @@ function problemsOf(error: unknown): string[] {
 
 /** What a new try can mend although it would render: covered captions, unreadable texts and a length nobody asked for. */
 export function retryable(issues: PlanIssues): string[] {
-  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|demasiado silencio|la voz se corta demasiado|poco contraste|pasa muy rápido|se pisan|recorta los costados|queda tapado|se sale de la caja/.test(warning))];
+  return [...issues.band, ...issues.warnings.filter((warning) => /^Pediste|demasiado silencio|la voz se corta demasiado|fuera de la zona segura|poco contraste|pasa muy rápido|se pisan|recorta los costados|queda tapado|se sale de la caja/.test(warning))];
 }
 
 export class PlanFailure extends Error {
