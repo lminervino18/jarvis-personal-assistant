@@ -82,6 +82,7 @@ Decisiones del dueño: Julieta con Eleven v4 para todos los videos, un estándar
 - **Pantallas de celular:** un zoom mayor que 1,1 adentro de un celular corta los textos de los costados; el plan se devuelve y se pide agrandar el dispositivo.
 - **Quien corrige también ve:** recibe los cuadros de las escenas que tiene que arreglar, no solo la descripción del problema.
 - **Sin cupo de la IA:** el video espera donde está («Esperando cupo de la IA: sigue solo», hasta 20 horas) y sigue; nunca se rehace ni se aprueba con menos por falta de cupo.
+- **Lo que el revisor ve tarde también cuenta** (2027-01-01): un error grave descubierto en una escena que nadie tocó se suma a lo que ya se sabía de ella (`hindsight`). Antes se perdía y el corrector daba vueltas sobre otra cosa.
 - **Un detalle nunca tira un video** (2027-01-01): las notas del plan se recortan en el contrato, también las que agrega el servidor; un guion inválido vuelve a la cola y se escribe de nuevo (hasta tres vueltas); si una aplicación no se puede grabar después de dos intentos, esa pantalla se dibuja. La razón técnica queda en el registro y nunca se muestra.
 - **Silencio:** si la voz calla más del 40 % del video, el plan vuelve al guionista para que cuente algo más en vez de estirar pausas; el cierre nunca recibe aire de relleno.
 - **La misma mesa para todos:** quien escribe el video, quien lo corrige y quien lo revisa reciben la marca, los archivos adjuntos **con su imagen** (los nombres engañan: `simbolo-crema.png` es el logo oscuro sobre crema) y, los dos primeros, también las aplicaciones y el mismo oficio (`CRAFT` en `planner.ts`). Quien corrige puede tocar todo lo que podía quien creó, con el rediseño como último recurso (`materials.ts`).
@@ -131,7 +132,7 @@ Márgenes que hay que dejar libres en un anuncio vertical de 1080 × 1920, en p�
 
 Son medidas de anuncios. Instagram no publica una para reels comunes.
 
-**Regla del dueño (2027-01-01): todo reel es un posible anuncio.** Todo video vertical nuevo lleva los subtítulos arriba (`CAPTION_BAND.ad`, y 0,16 a 0,24), a modo de título; el elemento principal arranca en 0,26 y sigue hasta el borde de abajo, y lo que hay que leer va entre 0,15 y 0,65 de la altura y 0,1 y 0,9 del ancho (`AD_SAFE`). Lo fija el código (`forAds` en `planner.ts`), no el modelo, y lo leen igual quien escribe, quien corrige y quien revisa. El margen derecho de YouTube (0,82) y la columna de botones de TikTok se piden, pero no frenan un video. Los videos anteriores (`position: "bottom"`) conservan su disposición al editarlos.
+**Regla del dueño (2027-01-01): todo reel es un posible anuncio.** Todo video vertical nuevo lleva los subtítulos arriba (`CAPTION_BAND.ad`, y 0,16 a 0,24), a modo de título; el elemento principal arranca en 0,26 y sigue hasta el borde de abajo, y lo que hay que leer va entre 0,15 y 0,65 de la altura y 0,1 y 0,9 del ancho (`AD_SAFE`). Lo fija el código (`forAds` en `planner.ts`), no el modelo, y lo leen igual quien escribe, quien corrige y quien revisa. Salvo en el cierre, el dibujo sigue hasta abajo del 0,80 de la altura (`emptyFloor`). El margen derecho de YouTube (0,82) y la columna de botones de TikTok se piden, pero no frenan un video. Los videos anteriores (`position: "bottom"`) conservan su disposición al editarlos.
 
 ## Costo medido (2027-01-01)
 

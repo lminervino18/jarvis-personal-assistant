@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { layerSource, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
-import { bandConflicts, contrastRatio, layerBox, outsideSafeArea, resolveColor, sceneClashes } from "@jarvis/video/studio";
+import { bandConflicts, contrastRatio, emptyFloor, layerBox, outsideSafeArea, resolveColor, sceneClashes } from "@jarvis/video/studio";
 
 /** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
 export const PROVISIONAL_STYLE: StudioStyle = {
@@ -209,6 +209,7 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   const frame = STUDIO_SIZES[plan.format];
   for (const scene of plan.scenes) for (const clash of sceneClashes(scene, frame.width, frame.height).slice(0, 4)) warnings.push(`Escena «${scene.id}»: ${clash}.`);
   for (const scene of plan.scenes) for (const text of outsideSafeArea(scene, frame.width, frame.height, madeForAds(plan)).slice(0, 4)) warnings.push(`Escena «${scene.id}»: «${text.slice(0, 40)}» queda fuera de la zona segura (contando la cámara): la interfaz de la red lo tapa.${madeForAds(plan) ? " Lo que se lee va entre y 0.15 y 0.65 y entre x 0.1 y 0.9." : ""}`);
+  if (madeForAds(plan)) for (const scene of plan.scenes.slice(0, -1)) if (emptyFloor(scene, frame.width, frame.height)) warnings.push(`Escena «${scene.id}»: el tercio de abajo queda liso: que el dibujo siga hasta el borde (el celular o la tabla más altos, otra tarjeta o una forma grande que continúe), sin nada importante ahí.`);
   const ids = new Set<string>();
   const size = STUDIO_SIZES[plan.format];
   const captureIds = new Set<string>();

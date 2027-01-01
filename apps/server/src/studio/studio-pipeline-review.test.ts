@@ -144,6 +144,18 @@ describe("a correction", () => {
     expect(joined.plan.scenes.map((scene) => (scene.layers[0] as { text: string }).text)).toEqual(["uno viejo", "dos nuevo", "tres viejo"]);
     expect(joined.verdict.issues.map((item) => item.problem)).toEqual(["uno leve", "tres leve", "dos leve"]);
   });
+
+  it("does not forget a grave problem seen late in a scene nobody touched", () => {
+    const issue = (scene: string, severity: "grave" | "leve") => ({ scene, severity, problem: `${scene} ${severity}`, fix: "f" });
+    const before = scenes("igual");
+    const after = { ...before, scenes: before.scenes.map((scene) => (scene.id === "uno" ? scenes("nuevo").scenes[0]! : scene)) };
+    const joined = bestOfEach(
+      { plan: before, verdict: { ok: false, score: 74, issues: [issue("uno", "leve"), issue("dos", "leve")] }, frames: [] },
+      { plan: after, verdict: { ok: false, score: 82, issues: [issue("dos", "grave")] }, frames: [] },
+    );
+    expect(joined.plan.scenes[0]).toEqual(after.scenes[0]);
+    expect(scenesToFix(joined.plan, joined.verdict)).toEqual(["dos"]);
+  });
 });
 
 describe("an edit a person made by hand", () => {

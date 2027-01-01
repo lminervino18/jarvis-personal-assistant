@@ -320,8 +320,18 @@ export function scenesToFix(plan: StudioPlan, verdict: ReviewVerdict): string[] 
   return grave.length > 0 ? named : named.toSorted((a, b) => weight(verdict, b) - weight(verdict, a)).slice(0, RETOUCHED_AT_ONCE);
 }
 
+/** What is known of a look after a later one: a grave problem seen only now in a scene that is still the same was there all along. */
+export function hindsight(known: ReviewVerdict, plan: StudioPlan, later: { plan: StudioPlan; verdict: ReviewVerdict }): ReviewVerdict {
+  const changed = new Set(changedScenes(plan, later.plan));
+  const missed = later.verdict.issues.filter(
+    (issue) => issue.severity === "grave" && plan.scenes.some((scene) => scene.id === issue.scene) && !changed.has(issue.scene) && !known.issues.some((old) => old.scene === issue.scene && old.severity === "grave"),
+  );
+  return missed.length > 0 ? { ...known, ok: false, issues: [...missed, ...known.issues] } : known;
+}
+
 /** Joins a correction with what there was, scene by scene: each one stays as it looked best, so a try can only add. */
-export function bestOfEach(base: Base, tried: Base): Base {
+export function bestOfEach(before: Base, tried: Base): Base {
+  const base = { ...before, verdict: hindsight(before.verdict, before.plan, tried) };
   const same = base.plan.scenes.length === tried.plan.scenes.length && base.plan.scenes.every((scene, i) => scene.id === tried.plan.scenes[i]!.id);
   const whole = (verdict: ReviewVerdict) => verdict.issues.filter((issue) => issue.severity === "grave" && !base.plan.scenes.some((scene) => scene.id === issue.scene)).length;
   if (!same || whole(base.verdict) > 0 || whole(tried.verdict) > 0) return isBetter(tried.verdict, base.verdict) ? tried : base;
@@ -980,6 +990,7 @@ export class StudioPipeline {
       }
       const judged = { built, checks, verdict: withFailures(accepted ? editVerdict(seen.verdict, accepted) : seen.verdict, checks) };
       this.deps.log.info({ studioId: version.studioId, version: version.version, round: rounds, ok: judged.verdict.ok, score: judged.verdict.score, issues: judged.verdict.issues.map((issue) => `${issue.severity} ${issue.scene}: ${issue.problem.slice(0, 160)}`) }, "studio review");
+      if (best?.verdict) best = { ...best, verdict: hindsight(best.verdict, best.built.plan, { plan: built.plan, verdict: judged.verdict }) };
       if (!best?.verdict || isBetter(judged.verdict, best.verdict)) best = judged;
       const seenNow = { plan: built.plan, verdict: judged.verdict, frames: seen.frames };
       const before: Base | undefined = base;

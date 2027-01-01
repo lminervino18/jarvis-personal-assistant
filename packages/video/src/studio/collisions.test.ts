@@ -1,7 +1,7 @@
 import { Scene, StudioPalette } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
 import { captionColors, plateColor } from "./caption-colors.js";
-import { outsideSafeArea, sceneClashes } from "./collisions.js";
+import { emptyFloor, outsideSafeArea, sceneClashes } from "./collisions.js";
 
 const scene = (layers: unknown[]) => Scene.parse({ id: "uno", name: "Uno", durationMs: 4000, layers });
 const clashes = (layers: unknown[]) => sceneClashes(scene(layers), 1080, 1920);
@@ -62,4 +62,11 @@ describe("captionColors", () => {
     expect(plateColor(palette)).toBe("#6b1f35");
     expect(plateColor({ bg: "#ffffff", ink: "#c98a1b", accent: "#ece5d8", accent2: "#ece5d8", paper: "#ffffff" })).toBe("#1d1916");
   });
+});
+
+it("sees when the lower third of an ad is left flat", () => {
+  const shape = (h: number, w = 80) => ({ type: "shape", id: "s", shape: "rect", w, h, x: 0.5, y: 0.6 });
+  const floor = (layer: unknown) => emptyFloor(scene([title, layer]), 1080, 1920);
+  expect([floor(shape(30)), floor(shape(90)), floor({ ...shape(400, 100), y: 0.5 })]).toEqual([true, false, true]);
+  expect(emptyFloor(scene([title]), 1920, 1080)).toBe(false);
 });

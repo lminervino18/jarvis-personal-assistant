@@ -57,7 +57,7 @@ Compará también las escenas entre sí: un nombre, una hora, un precio o un ped
 Lo que NO es un problema:
 - La lista de imágenes dice, medido, qué subtítulo corresponde en cada instante. Donde dice que no lleva, que no haya subtítulo está bien: la voz ya terminó o la escena va sin subtítulos a propósito.
 - Los subtítulos muestran de a pocas palabras, sincronizadas con la voz: un cuadro con solo una parte de la frase, o con una palabra a medio aparecer, está bien.
-- En un video vertical, los subtítulos van arriba, cerca del 20 % de la altura, y hacen de título. Por encima del 15 % y por debajo del 65 % no hay nada importante a propósito: lo tapan los botones de la red cuando el video va como anuncio. Un celular que sale por el borde de abajo está bien. Los videos anteriores llevan los subtítulos cerca del 77 %, con lo de abajo libre.
+- En un video vertical, los subtítulos van arriba, cerca del 20 % de la altura, y hacen de título. Por encima del 15 % y por debajo del 65 % no hay nada importante a propósito: lo tapan los botones de la red cuando el video va como anuncio. Un celular que sale por el borde de abajo está bien. Lo que sí se marca como leve es que el tercio de abajo quede con el fondo liso, sin que el dibujo siga (menos en el cierre). Los videos anteriores llevan los subtítulos cerca del 77 %, con lo de abajo libre.
 - Todo lo que el pedido del cliente pide mostrar (cierre, usuario, rótulos, datos) va, aunque no esté en la voz.
 - Un elemento a medio entrar o salir: el video está animado, así que un texto gris o incompleto, una burbuja todavía sin su texto o una fila que falta pueden estar apareciendo. Es un problema solo si en el último cuadro de la escena sigue así.
 

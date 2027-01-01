@@ -1,5 +1,5 @@
 import type { Layer, Scene } from "@jarvis/contracts";
-import { layerBox, overlap, type Box } from "./caption-lane.js";
+import { fullBox, layerBox, overlap, type Box } from "./caption-lane.js";
 import { evalTrack } from "./track.js";
 
 /** Sizes are estimated, so a text is measured a bit smaller than it may be: only a clear clash counts. */
@@ -82,4 +82,18 @@ export function outsideSafeArea(scene: Scene, width: number, height: number, ad 
     }
   }
   return [...times].filter(([, seen]) => seen >= 2).map(([text]) => text);
+}
+
+/** Down to where the picture of an ad has to go on, although nothing that matters is there. */
+const FLOOR = 0.8;
+
+/** Whether the lower third of a vertical scene is left with only a flat background once it has settled. */
+export function emptyFloor(scene: Scene, width: number, height: number): boolean {
+  if (height <= width || scene.product3d) return false;
+  return SETTLED.every((at) =>
+    scene.layers.every((layer) => {
+      const box = (layer.type === "shape" ? layerBox : fullBox)(layer, scene.durationMs * at, width, height);
+      return !box || box.y + box.h < FLOOR * height;
+    }),
+  );
 }

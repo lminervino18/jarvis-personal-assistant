@@ -32,8 +32,8 @@ export function overlap(a: Box, b: Box): number {
   return area({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), w: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) });
 }
 
-/** The space a layer takes at one instant, estimated from its size and position; backgrounds and things that are not there yet take none. */
-export function layerBox(layer: Layer, tMs: number, width: number, height: number): Box | undefined {
+/** The space a layer takes at one instant, estimated from its size and position, whatever its size; none while it is not there. */
+export function fullBox(layer: Layer, tMs: number, width: number, height: number): Box | undefined {
   if (tMs < (layer.fromMs ?? 0) || (layer.toMs !== undefined && tMs >= layer.toMs)) return undefined;
   if (evalTrack(layer.opacity, tMs, 1) < 0.2) return undefined;
   const vmin = Math.min(width, height);
@@ -75,11 +75,16 @@ export function layerBox(layer: Layer, tMs: number, width: number, height: numbe
   }
   w *= scale;
   h *= scale;
-  if (w * h > width * height * 0.7) return undefined;
-  if (w < 2 * unit || h < 2 * unit) return undefined;
   const x = layer.orbit ? layer.orbit.cx * width : evalTrack(layer.x, tMs, 0.5) * width;
   const y = layer.orbit ? layer.orbit.cy * height : evalTrack(layer.y, tMs, 0.5) * height;
   return { x: x - w / 2, y: y - h / 2, w, h };
+}
+
+/** The same for what can stand in the way of something else: backgrounds and specks do not. */
+export function layerBox(layer: Layer, tMs: number, width: number, height: number): Box | undefined {
+  const box = fullBox(layer, tMs, width, height);
+  const speck = Math.min(width, height) / 50;
+  return box && area(box) <= width * height * 0.7 && box.w >= speck && box.h >= speck ? box : undefined;
 }
 
 /**
