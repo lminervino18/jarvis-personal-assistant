@@ -5,7 +5,7 @@ import { StudioPlan } from "@jarvis/contracts";
 import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
 import { applyRequest, planIssues, PROVISIONAL_STYLE } from "./plan.js";
-import { retryable } from "./planner.js";
+import { retryable, shortNotes } from "./planner.js";
 import { reviewTwice, reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
 import { emptyStretches } from "./studio-render.js";
@@ -128,4 +128,10 @@ it("finds the stretches with nothing drawn, and lets an instant between scenes b
   const edges = [5, 0, 0, 5, 0, 0, 0, 0, 0, 0, 5];
   const exec = async () => ({ stdout: edges.map((value) => `lavfi.signalstats.YAVG=${value}`).join("\n"), stderr: "" });
   expect(await emptyStretches(exec, "x.mp4", 0.5)).toEqual([{ fromMs: 400, ms: 600 }]);
+});
+
+it("cuts a long note of the plan instead of throwing the video away", () => {
+  const long = StudioPlan.parse(shortNotes({ ...plan, notes: Array.from({ length: 10 }, () => "n".repeat(500)) }));
+  expect(long.notes).toHaveLength(8);
+  expect(long.notes[0]).toHaveLength(200);
 });

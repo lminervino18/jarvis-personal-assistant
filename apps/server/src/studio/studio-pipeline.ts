@@ -138,7 +138,8 @@ export function takeTiming(scenes: Scene[], takes: StudioNarration[], spoken: nu
   return timing;
 }
 
-const PAUSE_MS = 1000;
+/** Low enough for the pause to stay under what the check accepts after its cut moves to the nearest beat. */
+const PAUSE_MS = 1100;
 const CLOSING_MS = 1800;
 const SETTLE_MS = 1200;
 
@@ -147,11 +148,12 @@ export function tightened(scenes: Scene[], words: readonly (readonly SceneWord[]
   return scenes.map((scene, index) => {
     const said = words[index]?.at(-1)?.toMs;
     const closing = index === scenes.length - 1;
-    if (said === undefined || (!closing && !words[index + 1]?.length)) return scene;
-    const air = scene.durationMs - said;
-    if (air <= (closing ? CLOSING_MS + 700 : MAX_GAP_MS)) return scene;
+    const next = words[index + 1]?.[0]?.fromMs;
+    if (said === undefined || (!closing && next === undefined)) return scene;
+    const pause = closing ? CLOSING_MS : PAUSE_MS - next!;
+    if (scene.durationMs - said <= pause + (closing ? 700 : 50)) return scene;
     const shown = Math.max(0, ...scene.layers.map((layer) => layer.fromMs ?? 0)) + SETTLE_MS;
-    return { ...scene, durationMs: Math.min(scene.durationMs, frameMs(Math.max(said + (closing ? CLOSING_MS : PAUSE_MS), shown))) };
+    return { ...scene, durationMs: Math.min(scene.durationMs, frameMs(Math.max(said + pause, shown))) };
   });
 }
 
@@ -221,7 +223,7 @@ const FAILURE_FIXES: Record<string, string> = {
   [HEARD_CHECK]: "bajá audio.music.level y sacá los efectos (cues) que suenan mientras se habla; si falta una palabra, regrabá esa frase",
   [CUT_CHECK]: "volvé a grabar la voz de esas frases con edit y voice",
   [SAFE_CHECK]: "acercá esos textos al centro o bajá el zoom de la cámara",
-  [FLOW_CHECK]: "bajá durationMs y narration.holdMs de esas escenas hasta que la voz calle menos de un segundo antes de la frase siguiente; no estires otras para compensar",
+  [FLOW_CHECK]: "bajá durationMs y narration.holdMs de esas escenas hasta que la voz calle menos de un segundo antes de la frase siguiente; no estires otras para compensar; si ahí entra algo tarde, adelantá su fromMs",
   "duración pedida": "si quedó largo, bajá durationMs donde sobre aire o acortá frases; si quedó corto, sumá una frase con algo concreto, salvo que el guion venga dado; nunca lo estires con silencio",
 };
 

@@ -6,6 +6,7 @@ import { StudioPlan } from "@jarvis/contracts";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
 import { PROVISIONAL_STYLE } from "./plan.js";
+import { snapToBeats } from "./music.js";
 import { reviewMoments } from "./review-frames.js";
 import { bestOfEach, scenesToFix, silentGaps, StudioPipeline, tightened } from "./studio-pipeline.js";
 import { StudioStore } from "./studio-store.js";
@@ -133,6 +134,14 @@ describe("tightened", () => {
 
   it("shortens a pause between phrases and a closing that has nothing left to say", () => {
     expect(tightened(scenes(0, 0), [until(2000), until(3000)]).map((scene) => scene.durationMs)).toEqual([3000, 4800]);
+  });
+
+  it("leaves pauses the check accepts also after the cuts move to the beats", () => {
+    const words = [until(2000), until(2390), until(3000)];
+    for (const beatMs of [469, 500, 571, 660]) {
+      const paced = tightened(scenes(0, 0, 0), words);
+      expect(silentGaps(snapToBeats({ ...plan, scenes: paced }, beatMs, [2100, 2490, 3100]).scenes, words)).toEqual([]);
+    }
   });
 
   it("waits for what appears late, and leaves alone a scene that is already tight or before a silent one", () => {
