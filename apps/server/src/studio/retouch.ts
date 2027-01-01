@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Background, Capture, Layer, Scene, StudioPlan, type StudioRequest } from "@jarvis/contracts";
 import { applyEdits, PlanEdit } from "./edits.js";
+import { parseFitting } from "./fitting.js";
 import { allowedAttachments, normalizePlan, planIssues } from "./plan.js";
 import { describeMaterials, listPictures, pictureFiles, type Materials } from "./materials.js";
 import { CRAFT, retryable, type PlannerDeps } from "./planner.js";
@@ -99,9 +100,9 @@ export function applyRetouches(plan: StudioPlan, edits: readonly Retouch[], scop
     if (!layer) throw new Error(`La escena «${edit.scene}» no tiene una capa «${edit.layer}»; tiene: ${scene.layers.map((item) => item.id).join(", ")}.`);
     if (edit.do === "remove") scene.layers.splice(position, 1);
     else if (edit.do === "shift") scene.layers[position] = { ...layer, x: shiftedTrack(layer.x, edit.dx), y: shiftedTrack(layer.y, edit.dy) };
-    else scene.layers[position] = Layer.parse({ ...merged(layer, edit.props), id: layer.id, type: layer.type });
+    else scene.layers[position] = parseFitting(Layer, { ...merged(layer, edit.props), id: layer.id, type: layer.type });
   }
-  return StudioPlan.parse(next);
+  return parseFitting(StudioPlan, next);
 }
 
 const SYSTEM = `Sos el editor senior de un estudio de video. Un video ya está terminado y el director de arte marcó qué no llega. Lo arreglás con RETOQUES: cambios puntuales sobre el plan, como un editor en su línea de tiempo. Todo lo que no nombrás queda idéntico, así que nunca devolvés el plan entero.
@@ -216,7 +217,7 @@ export async function retouchPlan(deps: PlannerDeps, input: RetouchInput): Promi
       const json: unknown = JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1));
       const replan = Replan.safeParse(json);
       if (input.asked !== undefined && replan.success) throw new NeedsReplan(replan.data.replan);
-      let edits = within(Answer.parse(json).edits, input);
+      let edits = within(parseFitting(Answer, json).edits, input);
       let fixed = normalizePlan(applyRetouches(plan, edits, input));
       let issues = check(fixed);
       if (attempt === ATTEMPTS) {

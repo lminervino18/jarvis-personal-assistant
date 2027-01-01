@@ -2,6 +2,7 @@ import { describeCaptionStyles } from "./caption-styles.js";
 import { describeCatalog } from "./music-catalog.js";
 import { z } from "zod";
 import { StudioPlan, STUDIO_SIZES, type CompletionRequest, type StudioBrand, type StudioRequest } from "@jarvis/contracts";
+import { parseFitting } from "./fitting.js";
 import { describeMaterials, listPictures, pictureFiles, type Materials } from "./materials.js";
 import { EXAM, QUALITY_STANDARD } from "./standard.js";
 import { profilesForPlanner } from "./voice-direction.js";
@@ -169,7 +170,7 @@ export async function planVideo(deps: PlannerDeps, input: PlanInput): Promise<{ 
     const answer = await deps.complete({ system: SYSTEM, prompt, ...(pictures.length > 0 ? { files: pictures } : {}), role: "planner", ...(deps.model ? { model: deps.model } : {}), effort: "medium" }, input.signal);
     try {
       const json = answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1);
-      let plan = StudioPlan.parse(JSON.parse(json));
+      let plan = parseFitting(StudioPlan, JSON.parse(json));
       plan = forAds(applyRequest(normalizePlan(plan), request), input.previous?.plan);
       if (input.previous) plan = keepScenes(input.previous.plan, plan, input.previous.keep);
       const issues = planIssues(plan, input.has ? { has: input.has } : undefined, request);

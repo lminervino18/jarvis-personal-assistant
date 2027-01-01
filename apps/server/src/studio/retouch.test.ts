@@ -48,7 +48,7 @@ describe("retouches", () => {
   it("refuse the scenes that are fine and what a layer does not take", () => {
     const layers = [{ id: "t", type: "text" as const, text: "Otra", size: 10 }] as never;
     expect(() => applyRetouches(plan(), [{ do: "remove", scene: "uno", layer: "t" }], { touched: ["dos"], redesign: [] })).toThrow("ya está bien");
-    expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", layer: "celu", props: { w: 900 } }], all)).toThrow();
+    expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", layer: "celu", props: { w: "ancho" } }], all)).toThrow();
     expect(() => applyRetouches(plan(), [{ do: "set", scene: "dos", props: { id: "tres" } }], all)).toThrow("no se puede cambiar");
     expect(applyRetouches(plan(), [{ do: "redesign", scene: "dos", layers }], { redesign: ["dos"] }).scenes[1]).toMatchObject({ narration: { text: "Reservan solos." }, durationMs: 2500 });
   });
