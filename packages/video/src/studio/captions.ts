@@ -75,6 +75,12 @@ function splitPhrase(words: CaptionWord[], { maxChars, maxWords }: CaptionLimits
   return result;
 }
 
+/** A quote that opens in one caption and closes in the next would leave a loose mark in each. */
+function withoutLooseQuotes(words: CaptionWord[]): CaptionWord[] {
+  const text = captionText(words);
+  return text.split("«").length === text.split("»").length ? words : words.map((word) => ({ ...word, text: word.text.replace(/[«»]/g, "") }));
+}
+
 /**
  * Groups timed words into captions. A sentence end or a pause always closes one; inside a phrase the
  * cuts avoid leaving an article or a preposition hanging, a lone word or a caption too brief to read.
@@ -82,7 +88,7 @@ function splitPhrase(words: CaptionWord[], { maxChars, maxWords }: CaptionLimits
 export function captionGroups(words: CaptionWord[], limits: CaptionLimits): CaptionGroup[] {
   return phrases(words)
     .flatMap((phrase) => splitPhrase(phrase, limits))
-    .map((group) => ({ fromMs: group[0]!.fromMs, toMs: group[group.length - 1]!.toMs, words: group }));
+    .map((group) => ({ fromMs: group[0]!.fromMs, toMs: group[group.length - 1]!.toMs, words: withoutLooseQuotes(group) }));
 }
 
 /** The group on screen at `tMs`, which stays until the next one starts so there is never a gap flash. */
