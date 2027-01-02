@@ -73,7 +73,7 @@ export interface HostState {
 
 const Config = z.object({ regions: z.array(z.string()).optional() });
 
-/** The region a product's `vercel.json` asks for: the deployments API ignores it there and only takes it as a project setting. */
+/** The region a product's `vercel.json` asks for: a deployment made through the API ignores it there, so it has to be a setting of the project. */
 function functionRegion(files: readonly DeployFile[]): string | undefined {
   const config = files.find(({ file }) => file === "vercel.json");
   if (!config) return undefined;
@@ -143,9 +143,8 @@ export class VercelClient {
       entries.push({ file, sha, size: data.length });
     }
     const target = options.production ? { target: "production" } : {};
-    const region = functionRegion(files);
-    const settings = region ? { projectSettings: { serverlessFunctionRegion: region } } : {};
-    const created = Deployment.parse(await this.api(token, "POST", `/v13/deployments?${scope}&skipAutoDetectionConfirmation=1`, { name, project: name, ...target, ...settings, files: entries }));
+    await this.placeFunctions(token, scope, name, functionRegion(files));
+    const created = Deployment.parse(await this.api(token, "POST", `/v13/deployments?${scope}&skipAutoDetectionConfirmation=1`, { name, project: name, ...target, files: entries }));
     const project = `/v9/projects/${encodeURIComponent(name)}`;
     if (!options.production) await this.api(token, "PATCH", `${project}?${scope}`, { ssoProtection: null });
     const host = options.production ? options.host : undefined;
@@ -159,6 +158,14 @@ export class VercelClient {
       if (Date.now() - started > DEPLOY_TIMEOUT_MS) throw new VercelBuildError(inspectorUrl, "timeout");
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     }
+  }
+
+  /** A project that does not exist yet keeps Vercel's region in its first deployment and gets its own in the next. */
+  private async placeFunctions(token: string, scope: string, name: string, region: string | undefined): Promise<void> {
+    if (!region) return;
+    await this.api(token, "PATCH", `/v9/projects/${encodeURIComponent(name)}?${scope}`, { resourceConfig: { functionDefaultRegions: [region] } }).catch((error: unknown) => {
+      if (!(error instanceof VercelError) || error.reason !== "not_found") throw error;
+    });
   }
 
   /**

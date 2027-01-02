@@ -27,15 +27,15 @@ describe("VercelClient", () => {
     expect(calls[2]?.body).toEqual({ ssoProtection: null });
   });
 
-  it("asks for the region the product's vercel.json names, and for none when it cannot be read", async () => {
-    const settings = async (config: string) => {
-      const { client, calls } = vercel();
-      await client.deploy("token", "team_1", "landing-sol", [...FILES, { file: "vercel.json", data: Buffer.from(config) }], { production: false });
-      return (calls.find(({ call }) => call === "POST /v13/deployments")?.body as { projectSettings?: unknown }).projectSettings;
+  it("puts the functions in the region the product's vercel.json names before deploying, and leaves them alone otherwise", async () => {
+    const deploy = async (config: string, routes = {}) => {
+      const { client, calls } = vercel(routes);
+      await client.deploy("token", "team_1", "landing-sol", [...FILES, { file: "vercel.json", data: Buffer.from(config) }], { production: true });
+      return calls.filter(({ call }) => !call.startsWith("POST /v2/files") && !call.startsWith("GET"));
     };
-    expect(await settings('{"regions":["gru1"]}')).toEqual({ serverlessFunctionRegion: "gru1" });
-    expect(await settings("{}")).toBeUndefined();
-    expect(await settings("no es json")).toBeUndefined();
+    expect(await deploy('{"regions":["gru1"]}')).toMatchObject([{ call: "PATCH /v9/projects/landing-sol", body: { resourceConfig: { functionDefaultRegions: ["gru1"] } } }, { call: "POST /v13/deployments" }]);
+    for (const config of ["{}", "no es json"]) expect((await deploy(config)).map(({ call }) => call)).toEqual(["POST /v13/deployments"]);
+    expect((await deploy('{"regions":["gru1"]}', { "PATCH /v9/projects": { status: 404 } })).at(-1)?.call).toBe("POST /v13/deployments");
   });
 
   it("deploys to production on the host, and accepts a host the project already has", async () => {
