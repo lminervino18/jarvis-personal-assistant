@@ -130,7 +130,16 @@ function Words({ node, tMs, c }: { node: Extract<BoardNode, { k: "text" }>; tMs:
   );
 }
 
-function Drawn({ item, tMs, c, stage }: { item: BoardTrace; tMs: number; c: (token: string) => string; stage: Stage }): ReactNode {
+/** Where a label without an anchor hangs from: its middle, unless that takes it out of the drawing. */
+function labelAnchor(item: Extract<BoardTrace, { k: "label" }>, width: number): "start" | "middle" | "end" {
+  if (item.anchor) return item.anchor;
+  const half = item.t.length * item.size * 0.28;
+  if (item.x0 >= 0 && item.x0 - half < 0 && item.x0 < width / 2) return "start";
+  if (item.x0 <= width && item.x0 + half > width && item.x0 > width / 2) return "end";
+  return "middle";
+}
+
+function Drawn({ item, tMs, c, stage, width }: { item: BoardTrace; tMs: number; c: (token: string) => string; stage: Stage; width: number }): ReactNode {
   const s = stateAt(item.moves, tMs);
   const drawn = item.in !== undefined && item.enter === "draw" ? ease("inout", clamp((tMs - ms(item.in)) / 900)) : s.draw;
   const enter = item.in === undefined ? 1 : item.enter === "draw" || item.enter === "none" ? (tMs >= ms(item.in) ? 1 : 0) : ease("out", clamp((tMs - ms(item.in)) / 300));
@@ -145,18 +154,18 @@ function Drawn({ item, tMs, c, stage }: { item: BoardTrace; tMs: number; c: (tok
         {Array.from({ length: item.n }, (_, i) => {
           const later = i * (item.stagger ?? 0);
           const copy = { ...item.item, ...(item.in !== undefined ? { in: ms(item.in) + later, enter: item.enter ?? "pop" } : {}) } as BoardTrace;
-          return <g key={i} transform={`translate(${(i % cols) * (item.dx ?? 0)} ${Math.floor(i / cols) * (item.dy ?? 0)})`}><Drawn item={copy} tMs={tMs} c={c} stage={stage} /></g>;
+          return <g key={i} transform={`translate(${(i % cols) * (item.dx ?? 0)} ${Math.floor(i / cols) * (item.dy ?? 0)})`}><Drawn item={copy} tMs={tMs} c={c} stage={stage} width={width} /></g>;
         })}
       </g>
     );
   }
   if (item.k === "g") {
     const pivot: CSSProperties = item.pivot ? { transformBox: "view-box", transformOrigin: `${item.pivot[0]}px ${item.pivot[1]}px` } : {};
-    return <g style={{ ...style, ...pivot }}>{item.items.map((child, i) => <Drawn key={i} item={child} tMs={tMs} c={c} stage={stage} />)}</g>;
+    return <g style={{ ...style, ...pivot }}>{item.items.map((child, i) => <Drawn key={i} item={child} tMs={tMs} c={c} stage={stage} width={width} />)}</g>;
   }
   const fill = fillAt("fill" in item ? item.fill : undefined, item.moves, tMs, c);
   if (item.k === "label") {
-    return <text x={item.x0} y={item.y0} fontSize={item.size} textAnchor={item.anchor ?? "middle"} fontWeight={item.weight ?? 600} fontFamily={`"${item.font === "display" ? stage.style.fonts.display : stage.style.fonts.body}"`} fill={fill ?? c("ink")} style={style}>{item.t}</text>;
+    return <text x={item.x0} y={item.y0} fontSize={item.size} textAnchor={labelAnchor(item, width)} fontWeight={item.weight ?? 600} fontFamily={`"${item.font === "display" ? stage.style.fonts.display : stage.style.fonts.body}"`} fill={fill ?? c("ink")} style={style}>{item.t}</text>;
   }
   const partial = drawn < 1;
   const paint = { fill: fill ?? "none", fillOpacity: partial ? Math.max(0, drawn * 2 - 1) : 1, stroke: item.stroke ? c(item.stroke) : "none", strokeWidth: item.width ?? 2, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, ...(partial ? { pathLength: 1, strokeDasharray: 1, strokeDashoffset: 1 - drawn } : "dash" in item && item.dash ? { strokeDasharray: item.dash } : {}), style };
@@ -175,12 +184,12 @@ function Drawn({ item, tMs, c, stage }: { item: BoardTrace; tMs: number; c: (tok
 /** The narrowest a card or a sheet is drawn, as a part of the room: below this its texts are not read. */
 const MIN_CARD = { tall: 0.8, wide: 0.42 };
 
-function View({ node, tMs, stage, room, inStack, full }: { node: BoardNode; tMs: number; stage: Stage; room: { width: number; height: number }; inStack?: boolean; full?: boolean }): ReactNode {
+function View({ node, tMs, stage, room, inStack, full, main }: { node: BoardNode; tMs: number; stage: Stage; room: { width: number; height: number }; inStack?: boolean; full?: boolean; main?: boolean }): ReactNode {
   const c = (token: string) => resolveColor(token as never, stage.style.palette);
   const s = stateAt(node.moves, tMs);
   const enter = entrance(node, tMs);
   const opacity = s.opacity * enter.opacity * leaving(node, tMs);
-  const holds = node.k !== "draw" && node.k !== "image";
+  const holds = node.k !== "draw" && node.k !== "image" && node.k !== "screen";
   const style: CSSProperties = {
     opacity,
     transform: `translate(${s.x}em, ${s.y}em) ${enter.transform} rotate(${s.rotate + (node.tilt ?? 0)}deg) scale(${s.scale})`,
@@ -209,7 +218,7 @@ function View({ node, tMs, stage, room, inStack, full }: { node: BoardNode; tMs:
       if (node.k === "grid") Object.assign(inner, { display: "grid", gridTemplateColumns: `repeat(${node.cols ?? 2}, minmax(0, 1fr))`, alignItems: FLEX[node.align ?? "stretch"] });
       else if (node.k === "stack") Object.assign(inner, { display: "grid", gridTemplate: "minmax(0, 1fr) / minmax(0, 1fr)", placeItems: FLEX[node.align ?? "center"] });
       else Object.assign(inner, { display: "flex", flexDirection: node.k === "col" ? "column" : "row", alignItems: FLEX[node.align ?? "center"], justifyContent: FLEX[node.justify ?? "center"] });
-      return <div style={inner}>{node.items.map((item, i) => <View key={i} node={item} tMs={tMs} stage={stage} room={room} inStack={node.k === "stack"} />)}</div>;
+      return <div style={inner}>{node.items.map((item, i) => <View key={i} node={item} tMs={tMs} stage={stage} room={room} inStack={node.k === "stack"} main={main && node.k === "col"} />)}</div>;
     }
     case "text": {
       const size = node.size ?? 1;
@@ -229,9 +238,9 @@ function View({ node, tMs, stage, room, inStack, full }: { node: BoardNode; tMs:
     case "draw": {
       const [w, h] = node.box;
       return (
-        <div style={{ ...style, ...(node.w === undefined && node.h === undefined && !full ? { width: "100%" } : {}), ...(full ? { width: "100%", height: "100%" } : {}), ...(node.h === undefined && !node.grow && !full ? { aspectRatio: `${w} / ${h}` } : {}) }}>
-          <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={full ? "xMidYMid slice" : "xMidYMid meet"} style={{ display: "block", overflow: "visible" }}>
-            {node.items.map((item, i) => <Drawn key={i} item={item} tMs={tMs} c={c} stage={stage} />)}
+        <div {...(main && node.grow ? { "data-main": "" } : {})} style={{ ...style, position: "relative", ...(node.w === undefined && node.h === undefined && !full ? { width: "100%" } : {}), ...(full ? { width: "100%", height: "100%" } : {}), ...(node.h === undefined && !node.grow && !full ? { aspectRatio: `${w} / ${h}` } : {}) }}>
+          <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={full ? "xMidYMid slice" : "xMidYMid meet"} style={{ position: "absolute", inset: 0, display: "block", overflow: "visible" }}>
+            {node.items.map((item, i) => <Drawn key={i} item={item} tMs={tMs} c={c} stage={stage} width={w} />)}
           </svg>
         </div>
       );
@@ -242,8 +251,8 @@ function View({ node, tMs, stage, room, inStack, full }: { node: BoardNode; tMs:
       const free = node.w === undefined && node.h === undefined && !node.grow;
       const [x, y] = node.focus ?? [0.5, 0.5];
       return (
-        <div data-image="" style={{ ...style, ...(full || free ? { width: "100%" } : {}), ...(full ? { height: "100%" } : free ? { flex: "1 1 0" } : {}), position: "relative", borderRadius: `${node.radius ?? 0}em`, overflow: "hidden" }}>
-          <Img src={`${stage.assetBase}/${asset.file}`} style={{ width: "100%", height: "100%", display: "block", objectFit: node.fit ?? "cover", objectPosition: `${x * 100}% ${y * 100}%` }} />
+        <div data-image="" {...(main && node.grow ? { "data-main": "" } : {})} style={{ ...style, ...(full || free ? { width: "100%" } : {}), ...(full ? { height: "100%" } : free ? { flex: "1 1 0" } : {}), position: "relative", borderRadius: `${node.radius ?? 0}em`, overflow: "hidden" }}>
+          <Img src={`${stage.assetBase}/${asset.file}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: node.fit ?? "cover", objectPosition: `${x * 100}% ${y * 100}%` }} />
           {node.shade ? <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${node.shade})` }} /> : null}
         </div>
       );
@@ -257,7 +266,7 @@ function View({ node, tMs, stage, room, inStack, full }: { node: BoardNode; tMs:
       const tall = fitted.height + bezel;
       const shrunk = (size: number) => `calc(${size}px * var(--shrink, 1))`;
       return (
-        <div data-screen={fitted.unit} style={{ ...style, width: shrunk(px), height: shrunk(tall), position: "relative" }}>
+        <div data-screen={fitted.unit} style={{ ...style, width: shrunk(px), height: shrunk(tall), position: "relative", margin: "0 auto" }}>
           <div style={{ width: px, height: tall, transform: "scale(var(--shrink, 1))", transformOrigin: "0 0" }}>
             <ScreenView layer={{ ...layer, x: px / 2 / stage.width, y: tall / 2 / stage.height }} stage={stage} tMs={tMs} />
           </div>
@@ -266,6 +275,12 @@ function View({ node, tMs, stage, room, inStack, full }: { node: BoardNode; tMs:
     }
   }
 }
+
+/** How far the tail of a letter hangs under its line without being cut, in units. */
+const LETTER_TAIL = 0.4;
+
+/** The part of the height a picture or a drawing keeps when it shares a column with words. */
+const MIN_MAIN = 0.5;
 
 /** Whether something drawn in front hides part of a text, looking at a few points over it. */
 function isCovered(el: Element, box: DOMRect): boolean {
@@ -331,15 +346,17 @@ export function BoardView({ board, area, stage, tMs, audit }: { board: BoardLaye
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const tight = () => el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2;
     let unit = base;
+    const tight = () => el.scrollHeight > el.clientHeight + unit * LETTER_TAIL || el.scrollWidth > el.clientWidth + 2;
+    const main = board.root.k === "col" ? [...el.querySelectorAll<HTMLElement>("[data-main]")] : [];
+    const squashed = () => unit > base * 0.6 && main.some((item) => item.clientHeight < el.clientHeight * MIN_MAIN);
     el.dataset.measuring = "";
     const resize = () => {
       el.style.fontSize = `${unit}px`;
       el.style.setProperty("--shrink", String(unit / base));
     };
     resize();
-    while (tight() && unit > base * 0.45) {
+    while ((tight() && unit > base * 0.45) || squashed()) {
       unit *= 0.95;
       resize();
     }
@@ -348,7 +365,7 @@ export function BoardView({ board, area, stage, tMs, audit }: { board: BoardLaye
     if (!audit) return;
     const faults = auditFrame(el.closest("[data-board]")!, stage.width, stage.height, stage.height > stage.width && reachesDown(board) ? LOWEST_TEXT : 1);
     if (short) faults.push("el contenido no entra en su lugar ni achicándolo: sacá algo o acortalo");
-    console.warn(`${AUDIT_MARK}${JSON.stringify(faults)}`);
+    if (faults.length > 0) console.warn(`${AUDIT_MARK}${JSON.stringify(faults)}`);
   });
   const whole: CSSProperties = { position: "absolute", left: 0, top: 0, width: stage.width, height: stage.height };
   const moved = `translate(${(evalTrack(board.x, tMs, 0.5) - 0.5 + cam.x) * 100}%, ${(evalTrack(board.y, tMs, 0.5) - 0.5 + cam.y) * 100}%) rotate(${evalTrack(board.rotate, tMs, 0) + cam.rotate}deg) scale(${evalTrack(board.scale, tMs, 1) * cam.scale})`;
@@ -358,7 +375,7 @@ export function BoardView({ board, area, stage, tMs, audit }: { board: BoardLaye
         <style>{"[data-measuring] *{transform:none!important}[data-measuring] svg,[data-measuring] [data-screen]{overflow:hidden!important}"}</style>
         {board.back ? <AbsoluteFill><View node={board.back} tMs={tMs} stage={stage} room={stage} full /></AbsoluteFill> : null}
         <div ref={ref} data-content="" style={{ position: "absolute", left: area.side * stage.width, top: area.top * stage.height, ...room, display: "grid", gridTemplate: "minmax(0, 1fr) / minmax(0, 1fr)" }}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", justifyContent: "center", minWidth: 0, minHeight: 0 }}><View node={{ ...board.root, grow: 1 }} tMs={tMs} stage={stage} room={room} /></div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", justifyContent: "center", minWidth: 0, minHeight: 0 }}><View node={{ ...board.root, grow: 1 }} tMs={tMs} stage={stage} room={room} main /></div>
         </div>
       </div>
     </div>
