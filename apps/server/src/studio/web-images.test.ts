@@ -55,7 +55,7 @@ describe("web images", () => {
     expect(readCandidates(body, "photo").map(({ title }) => title)).toEqual(["File:Cafe (Unsplash).jpg", "File:Engraving.jpg"]);
   });
 
-  it("looks in Wikimedia Commons when the first site gives nothing, and asks again if it is busy", async () => {
+  it("asks Wikimedia Commons again when it is busy and never brings the same photo twice", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jarvis-web-"));
     dirs.push(dir);
     const attachments = new AttachmentStore(openMigratedDatabase(join(dir, "a.db")), join(dir, "files"));
@@ -66,6 +66,16 @@ describe("web images", () => {
       return { url, status: 200, contentType: "image/png", headers: {}, body: Buffer.from("png-bytes"), truncated: false };
     };
     expect(await fetchWebImages([{ search: "boat", kind: "photo" }], attachments, new Date(), fetcher)).toHaveLength(1);
+  });
+
+  it("leaves out photos of people and museum pieces", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-web-"));
+    dirs.push(dir);
+    const attachments = new AttachmentStore(openMigratedDatabase(join(dir, "a.db")), join(dir, "files"));
+    const page = (title: string, index: number) => ({ title, index, imageinfo: [{ thumburl: `https://upload.wikimedia.org/${index}.jpg`, mime: "image/jpeg", extmetadata: { LicenseShortName: { value: "CC0" } } }] });
+    const body = JSON.stringify({ query: { pages: { "1": page("File:Woman with a bouquet (Unsplash).jpg", 1), "2": page("File:Paper-wrapped bouquet (Unsplash).jpg", 2), "3": page("File:Bouquet de fleurs 1878.jpg", 3) } } });
+    const fetcher: Fetcher = async (url) => ({ url, status: 200, contentType: url.includes("api.php") ? "application/json" : "image/jpeg", headers: {}, body: Buffer.from(url.includes("openverse") ? "{}" : url.includes("api.php") ? body : "jpg"), truncated: false });
+    expect((await fetchWebImages([{ search: "bouquet", kind: "photo" }], attachments, new Date(), fetcher)).map(({ title }) => title)).toEqual(["File:Paper-wrapped bouquet (Unsplash).jpg"]);
   });
 
   it("offers only free photos that are big enough and come from a known site", () => {
