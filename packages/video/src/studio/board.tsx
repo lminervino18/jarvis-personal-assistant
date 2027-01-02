@@ -184,11 +184,13 @@ function Drawn({ item, tMs, c, stage, width }: { item: BoardTrace; tMs: number; 
 /** The narrowest a card or a sheet is drawn, as a part of the room: below this its texts are not read. */
 const MIN_CARD = { tall: 0.8, wide: 0.42 };
 
-function View({ node, tMs, stage, room, inStack, full, main }: { node: BoardNode; tMs: number; stage: Stage; room: { width: number; height: number }; inStack?: boolean; full?: boolean; main?: boolean }): ReactNode {
+function View({ node, tMs, stage, room, parent, full, main }: { node: BoardNode; tMs: number; stage: Stage; room: { width: number; height: number }; parent?: "col" | "row" | "grid" | "stack"; full?: boolean; main?: boolean }): ReactNode {
   const c = (token: string) => resolveColor(token as never, stage.style.palette);
   const s = stateAt(node.moves, tMs);
   const enter = entrance(node, tMs);
   const opacity = s.opacity * enter.opacity * leaving(node, tMs);
+  const stretched = parent === "col" && node.h === undefined && Boolean(node.grow);
+  const filling: CSSProperties = stretched || full ? { position: "absolute", inset: 0 } : {};
   const holds = node.k !== "draw" && node.k !== "image" && node.k !== "screen";
   const style: CSSProperties = {
     opacity,
@@ -200,7 +202,7 @@ function View({ node, tMs, stage, room, inStack, full, main }: { node: BoardNode
     ...(node.h !== undefined ? { height: `${node.h * 100}%` } : {}),
     ...(node.grow ? { flex: `${node.grow} 1 0` } : { flexShrink: 0 }),
     ...(node.self ? { alignSelf: FLEX[node.self] } : {}),
-    ...(inStack ? { gridArea: "1 / 1" } : {}),
+    ...(parent === "stack" ? { gridArea: "1 / 1" } : {}),
   };
   switch (node.k) {
     case "col":
@@ -218,7 +220,7 @@ function View({ node, tMs, stage, room, inStack, full, main }: { node: BoardNode
       if (node.k === "grid") Object.assign(inner, { display: "grid", gridTemplateColumns: `repeat(${node.cols ?? 2}, minmax(0, 1fr))`, alignItems: FLEX[node.align ?? "stretch"] });
       else if (node.k === "stack") Object.assign(inner, { display: "grid", gridTemplate: "minmax(0, 1fr) / minmax(0, 1fr)", placeItems: FLEX[node.align ?? "center"] });
       else Object.assign(inner, { display: "flex", flexDirection: node.k === "col" ? "column" : "row", alignItems: FLEX[node.align ?? "center"], justifyContent: FLEX[node.justify ?? "center"] });
-      return <div style={inner}>{node.items.map((item, i) => <View key={i} node={item} tMs={tMs} stage={stage} room={room} inStack={node.k === "stack"} main={main && node.k === "col"} />)}</div>;
+      return <div style={inner}>{node.items.map((item, i) => <View key={i} node={item} tMs={tMs} stage={stage} room={room} parent={node.k} main={main && node.k === "col"} />)}</div>;
     }
     case "text": {
       const size = node.size ?? 1;
@@ -238,8 +240,8 @@ function View({ node, tMs, stage, room, inStack, full, main }: { node: BoardNode
     case "draw": {
       const [w, h] = node.box;
       return (
-        <div {...(main && node.grow ? { "data-main": "" } : {})} style={{ ...style, position: "relative", ...(node.w === undefined && node.h === undefined && !full ? { width: "100%" } : {}), ...(full ? { width: "100%", height: "100%" } : {}), ...(node.h === undefined && !node.grow && !full ? { aspectRatio: `${w} / ${h}` } : {}) }}>
-          <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={full ? "xMidYMid slice" : "xMidYMid meet"} style={{ position: "absolute", inset: 0, display: "block", overflow: "visible" }}>
+        <div data-seen="un dibujo" {...(main && node.grow ? { "data-main": "" } : {})} style={{ ...style, position: "relative", ...(node.w === undefined && node.h === undefined && !full ? { width: "100%" } : {}), ...(full ? { width: "100%", height: "100%" } : {}), ...(node.h === undefined && !node.grow && !full ? { aspectRatio: `${w} / ${h}` } : {}) }}>
+          <svg width="100%" height="100%" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={full ? "xMidYMid slice" : "xMidYMid meet"} style={{ ...filling, display: "block", overflow: "visible" }}>
             {node.items.map((item, i) => <Drawn key={i} item={item} tMs={tMs} c={c} stage={stage} width={w} />)}
           </svg>
         </div>
@@ -251,8 +253,8 @@ function View({ node, tMs, stage, room, inStack, full, main }: { node: BoardNode
       const free = node.w === undefined && node.h === undefined && !node.grow;
       const [x, y] = node.focus ?? [0.5, 0.5];
       return (
-        <div data-image="" {...(main && node.grow ? { "data-main": "" } : {})} style={{ ...style, ...(full || free ? { width: "100%" } : {}), ...(full ? { height: "100%" } : free ? { flex: "1 1 0" } : {}), position: "relative", borderRadius: `${node.radius ?? 0}em`, overflow: "hidden" }}>
-          <Img src={`${stage.assetBase}/${asset.file}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: node.fit ?? "cover", objectPosition: `${x * 100}% ${y * 100}%` }} />
+        <div data-image="" data-seen="una imagen" {...(main && node.grow ? { "data-main": "" } : {})} style={{ ...style, ...(full || free ? { width: "100%" } : {}), ...(full ? { height: "100%" } : free ? { flex: "1 1 0" } : {}), position: "relative", borderRadius: `${node.radius ?? 0}em`, overflow: "hidden" }}>
+          <Img src={`${stage.assetBase}/${asset.file}`} style={{ ...filling, width: "100%", height: "100%", display: "block", objectFit: node.fit ?? "cover", objectPosition: `${x * 100}% ${y * 100}%` }} />
           {node.shade ? <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${node.shade})` }} /> : null}
         </div>
       );
@@ -320,6 +322,9 @@ export function auditFrame(root: HTMLElement, width: number, height: number, low
     seen.push({ text, box, el });
     if (isCovered(el, box)) faults.push(`${name} queda tapado en parte por algo que tiene adelante: cambiá el orden o separalos`);
   }
+  for (const el of root.querySelectorAll<HTMLElement>("[data-content] [data-seen]")) {
+    if (Math.min(el.offsetWidth, el.offsetHeight) < 24) faults.push(`${el.dataset.seen} quedó sin lugar y no se ve: dale "w", "h" o "grow"`);
+  }
   for (const el of root.querySelectorAll<HTMLElement>("[data-screen]")) {
     const letters = (Number(el.dataset.screen) * el.getBoundingClientRect().width) / Math.max(1, el.offsetWidth * k);
     const shown = letters * Number(getComputedStyle(el).getPropertyValue("--shrink") || 1);
@@ -375,7 +380,7 @@ export function BoardView({ board, area, stage, tMs, audit }: { board: BoardLaye
         <style>{"[data-measuring] *{transform:none!important}[data-measuring] svg,[data-measuring] [data-screen]{overflow:hidden!important}"}</style>
         {board.back ? <AbsoluteFill><View node={board.back} tMs={tMs} stage={stage} room={stage} full /></AbsoluteFill> : null}
         <div ref={ref} data-content="" style={{ position: "absolute", left: area.side * stage.width, top: area.top * stage.height, ...room, display: "grid", gridTemplate: "minmax(0, 1fr) / minmax(0, 1fr)" }}>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", justifyContent: "center", minWidth: 0, minHeight: 0 }}><View node={{ ...board.root, grow: 1 }} tMs={tMs} stage={stage} room={room} main /></div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", justifyContent: "center", minWidth: 0, minHeight: 0 }}><View node={{ ...board.root, grow: 1 }} tMs={tMs} stage={stage} room={room} parent="col" main /></div>
         </div>
       </div>
     </div>
