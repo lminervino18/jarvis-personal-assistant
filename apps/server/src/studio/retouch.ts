@@ -116,7 +116,7 @@ Cómo trabajás:
 
 Cómo se lee el plan:
 - x e y van de 0 a 1 sobre el cuadro y son el centro de la capa. Los tamaños (size, w, h) van en % del lado corto. Los tiempos, en ms desde el inicio de la escena. Las capas se dibujan en orden: la última queda adelante. Un valor animado es una lista de claves {t, v, ease}.
-- En vertical con captions.position "top", el video tiene que servir de anuncio: lo que se lee va entre x 0.1 y 0.9 y entre y 0.15 y 0.65, la franja de y 0.16 a 0.24 es de los subtítulos, el elemento principal arranca en y 0.26 y el dibujo sigue hasta el borde de abajo. Con position "bottom" (videos anteriores), la franja libre es la de y 0.72 a 0.83. En horizontal, la de 0.82 a 0.92.
+- En vertical con captions.position "top", el video tiene que servir de anuncio: lo que se lee va entre x 0.1 y 0.9 y entre y 0.15 y 0.65, la franja de y 0.16 a 0.24 es de los subtítulos, el elemento principal arranca en y 0.26 y abajo sigue ese mismo elemento o queda el fondo limpio, nunca una franja o un bloque de relleno de otro color. Con position "bottom" (videos anteriores), la franja libre es la de y 0.72 a 0.83. En horizontal, la de 0.82 a 0.92.
 - Los colores bg, ink, accent, accent2 y paper son los de la paleta.
 
 Retoques:

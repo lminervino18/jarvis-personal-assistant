@@ -1,5 +1,5 @@
 import type { Layer, Scene } from "@jarvis/contracts";
-import { fullBox, layerBox, overlap, type Box } from "./caption-lane.js";
+import { layerBox, overlap, type Box } from "./caption-lane.js";
 import { evalTrack } from "./track.js";
 
 /** Sizes are estimated, so a text is measured a bit smaller than it may be: only a clear clash counts. */
@@ -84,16 +84,16 @@ export function outsideSafeArea(scene: Scene, width: number, height: number, ad 
   return [...times].filter(([, seen]) => seen >= 2).map(([text]) => text);
 }
 
-/** Down to where the picture of an ad has to go on, although nothing that matters is there. */
-const FLOOR = 0.8;
+const FULL_WIDTH = 0.98;
+const LOWER_PART = 0.55;
+const TO_THE_EDGE = 0.95;
 
-/** Whether the lower third of a vertical scene is left with only a flat background once it has settled. */
-export function emptyFloor(scene: Scene, width: number, height: number): boolean {
-  if (height <= width || scene.product3d) return false;
-  return SETTLED.every((at) =>
-    scene.layers.every((layer) => {
-      const box = (layer.type === "shape" ? layerBox : fullBox)(layer, scene.durationMs * at, width, height);
-      return !box || box.y + box.h < FLOOR * height;
-    }),
-  );
+/** The plain blocks from side to side at the foot of a vertical scene: they fill the space and belong to nothing. */
+export function fillerBands(scene: Scene, width: number, height: number): string[] {
+  if (height <= width) return [];
+  return scene.layers.flatMap((layer) => {
+    if (layer.type !== "shape" || layer.shape !== "rect" || layer.fill === "none") return [];
+    const box = layerBox(layer, scene.durationMs * SETTLED.at(-1)!, width, height);
+    return box && box.w >= width * FULL_WIDTH && box.y >= height * LOWER_PART && box.y + box.h >= height * TO_THE_EDGE ? [layer.id] : [];
+  });
 }

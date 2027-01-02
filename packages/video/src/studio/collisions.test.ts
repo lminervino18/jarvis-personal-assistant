@@ -1,7 +1,7 @@
 import { Scene, StudioPalette } from "@jarvis/contracts";
 import { describe, expect, it } from "vitest";
 import { captionColors, plateColor } from "./caption-colors.js";
-import { emptyFloor, outsideSafeArea, sceneClashes } from "./collisions.js";
+import { fillerBands, outsideSafeArea, sceneClashes } from "./collisions.js";
 
 const scene = (layers: unknown[]) => Scene.parse({ id: "uno", name: "Uno", durationMs: 4000, layers });
 const clashes = (layers: unknown[]) => sceneClashes(scene(layers), 1080, 1920);
@@ -64,9 +64,12 @@ describe("captionColors", () => {
   });
 });
 
-it("sees when the lower third of an ad is left flat", () => {
-  const shape = (h: number, w = 80) => ({ type: "shape", id: "s", shape: "rect", w, h, x: 0.5, y: 0.6 });
-  const floor = (layer: unknown) => emptyFloor(scene([title, layer]), 1080, 1920);
-  expect([floor(shape(30)), floor(shape(90)), floor({ ...shape(400, 100), y: 0.5 })]).toEqual([true, false, true]);
-  expect(emptyFloor(scene([title]), 1920, 1080)).toBe(false);
+it("finds the blocks that only fill the foot of the frame", () => {
+  const block = { id: "base", type: "shape", shape: "rect", x: 0.5, y: 0.95, w: 110, h: 40 };
+  const bands = (layer: object, [width, height] = [1080, 1920]) => fillerBands(scene([layer]), width!, height!);
+  expect(bands(block)).toEqual(["base"]);
+  expect(bands({ ...block, y: 0.9, h: 70 })).toEqual(["base"]);
+  expect(bands({ ...block, w: 66, y: 0.7, h: 150 })).toEqual([]);
+  expect(bands({ ...block, y: 0.5, h: 200 })).toEqual([]);
+  expect(bands(block, [1920, 1080])).toEqual([]);
 });
