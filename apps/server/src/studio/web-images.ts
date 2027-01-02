@@ -11,6 +11,8 @@ const PHOTO_HOSTS = /^https:\/\/(live\.staticflickr\.com|cdn\.stocksnap\.io|uplo
 /** Photos kept of each search, so the one who designs the video can look at them and choose. */
 const PHOTOS_PER_QUERY = 3;
 const MIN_PHOTO_SIDE = 680;
+const API_AGENT = "studio-image-search/1.0";
+const BUSY_WAIT_MS = 2500;
 const WANTS_IMAGES = /\b(png|imagen(?:es)?|foto(?:s|grafía)?|ilustraci[oó]n|[ií]cono|dibujo|sticker|clip ?art|recorte|de internet|de la web|buscá|busca)\b/i;
 const LICENSE_OK = /^(cc0|public domain|pd-(old|us|usgov|self|art|author|japan|ineligible)\b)/i;
 const TYPES = new Map([
@@ -65,8 +67,8 @@ function plain(value: unknown): string {
   return typeof value === "string" ? value.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
 }
 
-/** The files Wikimedia Commons offers for some words, free-licensed only, the ones with a clean cut-out first. */
-export function readCandidates(body: string): Candidate[] {
+/** The files Wikimedia Commons offers for some words, free-licensed only: clean cut-outs first, or modern photos first when it is a photo. */
+export function readCandidates(body: string, kind: ImageQuery["kind"] = "cutout"): Candidate[] {
   const pages = (JSON.parse(body) as { query?: { pages?: Record<string, { title?: string; index?: number; imageinfo?: { thumburl?: string; url?: string; mime?: string; extmetadata?: Record<string, { value?: unknown }> }[] }> } }).query?.pages ?? {};
   const found: Candidate[] = [];
   for (const page of Object.values(pages)) {
@@ -77,8 +79,8 @@ export function readCandidates(body: string): Candidate[] {
     const mime = info.mime === "image/svg+xml" ? "image/png" : (info.mime ?? "");
     if (!TYPES.has(mime)) continue;
     const title = plain(page.title);
-    const cutout = mime === "image/png" || info.mime === "image/svg+xml";
-    found.push({ title, url, mime, license, artist: plain(info.extmetadata?.Artist?.value), score: (cutout ? 10 : 0) - (page.index ?? 0) });
+    const preferred = kind === "photo" ? /unsplash/i.test(title) : mime === "image/png";
+    found.push({ title, url, mime, license, artist: plain(info.extmetadata?.Artist?.value), score: (preferred ? (kind === "photo" ? 50 : 10) : 0) - (page.index ?? 0) });
   }
   return found.sort((a, b) => b.score - a.score);
 }
@@ -93,7 +95,7 @@ export function readPhotos(body: string): Candidate[] {
 
 async function candidatesFor({ search, kind }: ImageQuery, fetcher: Fetcher): Promise<{ found: Candidate[]; from: string }> {
   const ask = async (url: string) => {
-    const page = await fetcher(url, { timeoutMs: 15_000, maxBytes: 2 * 1024 * 1024, accept: "application/json" });
+    const page = await fetcher(url, { timeoutMs: 15_000, maxBytes: 2 * 1024 * 1024, accept: "application/json", agent: API_AGENT });
     return page.status === 200 ? page.body.toString("utf8") : undefined;
   };
   if (kind === "photo") {
@@ -101,9 +103,14 @@ async function candidatesFor({ search, kind }: ImageQuery, fetcher: Fetcher): Pr
     const found = body ? readPhotos(body) : [];
     if (found.length > 0) return { found, from: "Openverse" };
   }
-  const params = new URLSearchParams({ action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrsearch: `${search} filetype:bitmap|drawing`, gsrlimit: "10", prop: "imageinfo", iiprop: "url|mime|extmetadata", iiurlwidth: "1280" });
-  const body = await ask(`${COMMONS}?${params}`);
-  return { found: body ? readCandidates(body).filter(({ url }) => url.startsWith("https://upload.wikimedia.org/")) : [], from: "Wikimedia Commons" };
+  const params = new URLSearchParams({ action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrsearch: kind === "photo" ? `${search} filemime:image/jpeg haslicense:unrestricted fileres:>${MIN_PHOTO_SIDE}` : `${search} filetype:bitmap|drawing`, gsrlimit: kind === "photo" ? "50" : "10", prop: "imageinfo", iiprop: "url|mime|extmetadata", iiurlwidth: "1280" });
+  const url = `${COMMONS}?${params}`;
+  let body = await ask(url);
+  if (body?.includes("too-busy")) {
+    await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
+    body = await ask(url);
+  }
+  return { found: body ? readCandidates(body, kind).filter(({ url }) => url.startsWith("https://upload.wikimedia.org/")) : [], from: "Wikimedia Commons" };
 }
 
 /** Finds and saves the pictures the video needs, each with the credit its license asks for. */

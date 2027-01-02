@@ -49,6 +49,25 @@ describe("web images", () => {
     expect(attachments.get(image!.id)?.mediaType).toBe("image/png");
   });
 
+  it("puts modern photos first when a photo is wanted", () => {
+    const page = (title: string, index: number) => ({ title, index, imageinfo: [{ thumburl: "https://upload.wikimedia.org/x.jpg", mime: "image/jpeg", extmetadata: { LicenseShortName: { value: "CC0" } } }] });
+    const body = JSON.stringify({ query: { pages: { "1": page("File:Engraving.jpg", 1), "2": page("File:Cafe (Unsplash).jpg", 9) } } });
+    expect(readCandidates(body, "photo").map(({ title }) => title)).toEqual(["File:Cafe (Unsplash).jpg", "File:Engraving.jpg"]);
+  });
+
+  it("looks in Wikimedia Commons when the first site gives nothing, and asks again if it is busy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jarvis-web-"));
+    dirs.push(dir);
+    const attachments = new AttachmentStore(openMigratedDatabase(join(dir, "a.db")), join(dir, "files"));
+    let asked = 0;
+    const fetcher: Fetcher = async (url) => {
+      if (url.includes("openverse")) return { url, status: 429, contentType: "application/json", headers: {}, body: Buffer.from("{}"), truncated: false };
+      if (url.includes("api.php")) return { url, status: 200, contentType: "application/json", headers: {}, body: Buffer.from(++asked === 1 ? '{"error":{"code":"cirrussearch-too-busy-error"}}' : search), truncated: false };
+      return { url, status: 200, contentType: "image/png", headers: {}, body: Buffer.from("png-bytes"), truncated: false };
+    };
+    expect(await fetchWebImages([{ search: "boat", kind: "photo" }], attachments, new Date(), fetcher)).toHaveLength(1);
+  });
+
   it("offers only free photos that are big enough and come from a known site", () => {
     const photo = { title: "Shop", url: "https://live.staticflickr.com/1/a_b.jpg", license: "cc0", creator: "Ana", width: 1024, height: 768 };
     const results = [photo, { ...photo, license: "by" }, { ...photo, width: 300 }, { ...photo, url: "https://otro.ejemplo/a.jpg" }, { ...photo, mature: true }];

@@ -31,6 +31,8 @@ export interface SafeFetchOptions {
   timeoutMs: number;
   maxBytes: number;
   accept?: string;
+  /** The name given to a service made for programs; pages get a browser one. */
+  agent?: string;
   maxRedirects?: number;
   /** Resolves a host to the addresses it may connect to; replaceable in tests. */
   resolve?: (host: string) => Promise<string[]>;
@@ -169,7 +171,7 @@ function once(url: URL, address: string, options: SafeFetchOptions, signal: Abor
         servername: isIP(url.hostname.replace(/^\[|\]$/g, "")) === 0 ? url.hostname : undefined,
         headers: {
           host: url.host,
-          "user-agent": BROWSER_AGENT,
+          "user-agent": options.agent ?? BROWSER_AGENT,
           accept: options.accept ?? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "accept-language": "es-AR,es;q=0.9,en;q=0.8",
           "accept-encoding": "gzip, deflate, br",
