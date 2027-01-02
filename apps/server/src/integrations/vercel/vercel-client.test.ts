@@ -27,6 +27,17 @@ describe("VercelClient", () => {
     expect(calls[2]?.body).toEqual({ ssoProtection: null });
   });
 
+  it("asks for the region the product's vercel.json names, and for none when it cannot be read", async () => {
+    const settings = async (config: string) => {
+      const { client, calls } = vercel();
+      await client.deploy("token", "team_1", "landing-sol", [...FILES, { file: "vercel.json", data: Buffer.from(config) }], { production: false });
+      return (calls.find(({ call }) => call === "POST /v13/deployments")?.body as { projectSettings?: unknown }).projectSettings;
+    };
+    expect(await settings('{"regions":["gru1"]}')).toEqual({ serverlessFunctionRegion: "gru1" });
+    expect(await settings("{}")).toBeUndefined();
+    expect(await settings("no es json")).toBeUndefined();
+  });
+
   it("deploys to production on the host, and accepts a host the project already has", async () => {
     const { client, calls } = vercel({ "POST /v10/projects/landing-sol/domains": { status: 409 } });
     const result = await client.deploy("token", undefined, "landing-sol", FILES, { production: true, host: "sol.example.test" });

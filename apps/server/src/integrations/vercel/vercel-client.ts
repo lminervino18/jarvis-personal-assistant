@@ -71,6 +71,19 @@ export interface HostState {
   records: DnsRecord[];
 }
 
+const Config = z.object({ regions: z.array(z.string()).optional() });
+
+/** The region a product's `vercel.json` asks for: the deployments API ignores it there and only takes it as a project setting. */
+function functionRegion(files: readonly DeployFile[]): string | undefined {
+  const config = files.find(({ file }) => file === "vercel.json");
+  if (!config) return undefined;
+  try {
+    return Config.parse(JSON.parse(config.data.toString("utf8"))).regions?.[0];
+  } catch {
+    return undefined;
+  }
+}
+
 const Project = z.object({ id: z.string().min(1) });
 const ProjectDomain = z.object({ verified: z.boolean(), verification: z.array(z.object({ type: z.string(), domain: z.string(), value: z.string() })).optional() });
 const Ranked = z.array(z.object({ rank: z.number(), value: z.union([z.string(), z.array(z.string())]) })).optional();
@@ -130,7 +143,9 @@ export class VercelClient {
       entries.push({ file, sha, size: data.length });
     }
     const target = options.production ? { target: "production" } : {};
-    const created = Deployment.parse(await this.api(token, "POST", `/v13/deployments?${scope}&skipAutoDetectionConfirmation=1`, { name, project: name, ...target, files: entries }));
+    const region = functionRegion(files);
+    const settings = region ? { projectSettings: { serverlessFunctionRegion: region } } : {};
+    const created = Deployment.parse(await this.api(token, "POST", `/v13/deployments?${scope}&skipAutoDetectionConfirmation=1`, { name, project: name, ...target, ...settings, files: entries }));
     const project = `/v9/projects/${encodeURIComponent(name)}`;
     if (!options.production) await this.api(token, "PATCH", `${project}?${scope}`, { ssoProtection: null });
     const host = options.production ? options.host : undefined;
