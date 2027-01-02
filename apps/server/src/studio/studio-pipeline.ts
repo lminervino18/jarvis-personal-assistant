@@ -443,6 +443,7 @@ export class StudioPipeline {
   }
 
   private readonly found = new Map<string, WebImage[]>();
+  private readonly unfound = new Set<string>();
 
   /** Makes the change a person asked for as retouches of the version they saw; only what cannot be done that way is planned again. */
   private async revise(version: StudioVersion, usage: StudioUsage, vdir: string): Promise<StudioPlan> {
@@ -520,11 +521,15 @@ export class StudioPipeline {
     const kept = this.found.get(key);
     if (kept) return kept;
     const planner = this.deps.planner && this.patient(version, this.deps.planner);
-    if (!planner) return [];
-    if (this.found.size > 50) this.found.clear();
+    if (!planner || this.isDirectEdit(version)) return [];
+    if (this.found.size > 50) {
+      this.found.clear();
+      this.unfound.clear();
+    }
     const controller = new AbortController();
-    const queries = await imageQueries(planner.complete, [this.isDirectEdit(version) ? undefined : version.instruction, version.request.request].filter(Boolean).join("\n\n"), controller.signal, planner.model);
+    const queries = await imageQueries(planner.complete, [version.instruction, version.request.request].filter(Boolean).join("\n\n"), controller.signal, planner.model);
     const images = queries.length > 0 ? await fetchWebImages(queries, this.deps.attachments, this.now()) : [];
+    if (queries.length > 0 && images.length === 0) this.unfound.add(key);
     this.found.set(key, images);
     return images;
   }
@@ -552,6 +557,7 @@ export class StudioPipeline {
       const plan = await this.checked(version, planner, written, materials, controller.signal);
       const styled = resolveStyle(plan, materials.brand, version.request.useBrand);
       for (const image of await this.webImages(version)) if (styled.scenes.some((scene) => scene.layers.some((layer) => layerSources(layer).includes(image.id)))) styled.notes = [...styled.notes, `Imagen de internet: ${image.credit}`].slice(0, 8);
+      if (this.unfound.has(`${version.studioId}:${version.version}`)) styled.notes = ["No encontré imágenes de internet de uso libre para este pedido: las escenas van dibujadas. Si tenés fotos propias, adjuntalas.", ...styled.notes].slice(0, 8);
       store.savePlan(version.studioId, version.version, styled, styled.notes, this.now());
       usage.planMs = Date.now() - started;
       usage.provider = planner.providerName ?? "claude";

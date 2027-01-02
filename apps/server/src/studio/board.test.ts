@@ -14,7 +14,7 @@ const root = {
     { k: "text", t: "Tu {agenda} llena", size: 2.5 },
     { k: "image", attachmentId: PHOTO, grow: 1 },
     { k: "draw", box: [100, 100], items: [{ k: "circle", cx: 50, cy: 50, r: 40, fill: "accent", in: "turno" }, { k: "label", x0: 50, y0: 50, t: "18:30", size: 20 }] },
-    { k: "screen", frame: "phone", blocks: [{ kind: "row", label: "Corte", value: "$ 9.000" }, { kind: "chips", options: ["18:00", "18:30"], picked: ["18:30"], on: "turno" }] },
+    { k: "screen", frame: "phone", header: "Tu barbería", blocks: [{ kind: "row", label: "Corte", value: "$ 9.000" }, { kind: "chips", options: ["18:00", "18:30"], picked: ["18:30"], on: "turno" }] },
   ],
 };
 const plan: Plan = normalizePlan(StudioPlan.parse({
@@ -31,7 +31,7 @@ const edit = (layer: string, text: string) => applyEdits(plan, [{ type: "text", 
 
 describe("changing one part of a board", () => {
   it("offers each text as a person reads it", () => {
-    expect(layerTexts(board(plan)).map(({ text }) => text)).toEqual(["Tu agenda llena", "18:30", "Corte", "$ 9.000", "18:00", "18:30"]);
+    expect(layerTexts(board(plan)).map(({ text }) => text)).toEqual(["Tu agenda llena", "18:30", "Tu barbería", "Corte", "$ 9.000", "18:00", "18:30"]);
     expect(Object.values(texts(plan)).every((address) => address.length <= 40)).toBe(true);
   });
 
@@ -46,6 +46,10 @@ describe("changing one part of a board", () => {
   it("reaches the texts inside a screen, and a picked option stays picked", () => {
     const address = layerTexts(board(plan)).find(({ layer, text }) => text === "18:30" && layer.includes("-"))!.layer;
     expect(JSON.stringify(board(edit(address, "19:00").plan))).toContain('"options":["18:00","19:00"],"picked":["19:00"]');
+  });
+
+  it("changes the header of a screen", () => {
+    expect(JSON.stringify(board(edit(texts(plan)["Tu barbería"]!, "Barbería Lucero").plan))).toContain('"header":"Barbería Lucero"');
   });
 
   it("says so when that text is not there", () => {

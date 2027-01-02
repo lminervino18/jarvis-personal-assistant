@@ -38,7 +38,9 @@ export function layerTexts(layer: Layer): LayerText[] {
     const address = `${layer.id}.${part.id}`;
     if (part.k === "text") return [{ layer: address, text: part.t.replace(MARKS, ""), put: (text: string) => void (part.t = marked(part.t, text)) }];
     if (part.k === "label") return [{ layer: address, text: part.t, put: (text: string) => void (part.t = text) }];
-    return part.k === "screen" ? part.blocks.flatMap((block, i) => blockTexts(block, `${address}.${i}`)) : [];
+    if (part.k !== "screen") return [];
+    const header = part.header ? [{ layer: `${address}.h`, text: part.header, put: (text: string) => void (part.header = text) }] : [];
+    return [...header, ...part.blocks.flatMap((block, i) => blockTexts(block, `${address}.${i}`))];
   });
 }
 
