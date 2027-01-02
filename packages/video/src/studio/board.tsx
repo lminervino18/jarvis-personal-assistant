@@ -261,7 +261,7 @@ function View({ node, tMs, stage, room, parent, full, main }: { node: BoardNode;
     }
     case "screen": {
       const wide = stage.width > stage.height;
-      const px = node.frame === "phone" ? Math.min((node.w ?? 0.8) * stage.vmin * 0.9, room.height * (wide ? 0.75 : 0.62)) : Math.max(node.w ?? 0, wide ? MIN_CARD.wide : MIN_CARD.tall) * room.width;
+      const px = node.frame === "phone" ? Math.min((node.w ?? 0.8) * stage.vmin * 0.9, room.height * (wide ? 0.75 : stage.height > stage.width ? 0.62 : 0.85)) : Math.max(node.w ?? 0, wide ? MIN_CARD.wide : MIN_CARD.tall) * room.width;
       const layer = { id: "screen", type: "screen", frame: node.frame, tone: node.tone ?? "light", header: node.header, blocks: node.blocks.map(({ in: from, on, ...block }) => ({ ...block, ...(from !== undefined ? { fromMs: ms(from) } : {}), ...(on !== undefined ? { onMs: ms(on) } : {}) })), w: (px / stage.vmin) * 100, maxH: Math.min(node.h ?? 1, 1) * (room.height / stage.height) } as ScreenLayer;
       const bezel = layer.frame === "phone" ? px * 0.056 : 0;
       const fitted = fitScreen(layer, px - bezel, layer.maxH * stage.height - bezel);
