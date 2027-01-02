@@ -6,6 +6,9 @@ const STEP_MS = 60;
 const OPENING_MS = 400;
 const PENDING = 1;
 const MOVING = 3;
+/** A still taken this close to a change of caption may show the other one. */
+const EDGE_MS = 150;
+const ON_EDGE = 10;
 /** The stretches of a scene a still comes from, as fractions of it: the last one shows it complete. */
 const WINDOWS = { 1: [[0.6, 0.95]], 2: [[0.35, 0.6], [0.7, 0.95]], 3: [[0.25, 0.45], [0.5, 0.7], [0.75, 0.95]] } as const;
 
@@ -104,7 +107,7 @@ function happenings(scene: Scene, trips: readonly Trip[]): Happening[] {
 export interface ReviewMoment {
   sceneId: string;
   atMs: number;
-  /** The caption on screen at that instant, empty when none belongs there; absent when the timing of the voice is not known. */
+  /** The caption on screen at that instant, empty when none belongs there; absent when it is not known or is changing right then. */
   caption?: string;
   /** True for the first thing anyone sees: the cover of the video. */
   opening?: true;
@@ -138,10 +141,12 @@ export function reviewMoments(plan: StudioPlan, words?: readonly (readonly Scene
     const passing = longest && halfway(longest);
     const events = happenings(scene, trips);
     const caption = captionAt(plan, scene, words?.[index] ?? []);
+    const steady = (tMs: number) => caption(tMs - EDGE_MS) === caption(tMs) && caption(tMs + EDGE_MS) === caption(tMs);
+    const captionNote = (tMs: number) => (words && steady(tMs) ? { caption: caption(tMs) } : {});
     const settled = (from: number, to: number, fits: (tMs: number) => boolean = () => true) => {
       let best: { atMs: number; cost: number } | undefined;
       for (let t = from; t <= to; t += STEP_MS) {
-        const cost = fits(t) ? unfinished(scene, t) : Infinity;
+        const cost = fits(t) ? unfinished(scene, t) + (steady(t) ? 0 : ON_EDGE) : Infinity;
         if (cost < Infinity && cost <= (best?.cost ?? Infinity)) best = { atMs: t, cost };
       }
       return best?.atMs;
@@ -150,14 +155,14 @@ export function reviewMoments(plan: StudioPlan, words?: readonly (readonly Scene
     const windows = WINDOWS[(scene.durationMs > 2200 ? most : 1) as 1 | 2 | 3];
     const times = windows.map(([from, to]) => settled(Math.min(end, scene.durationMs * from), Math.min(end, scene.durationMs * to)) ?? 0);
     const speaking = times.some(caption) ? undefined : settled(0, end, (tMs) => caption(tMs) !== "");
-    if (index === 0) moments.push({ sceneId: scene.id, atMs: OPENING_MS, opening: true, ...(words ? { caption: caption(OPENING_MS) } : {}) });
+    if (index === 0) moments.push({ sceneId: scene.id, atMs: OPENING_MS, opening: true, ...captionNote(OPENING_MS) });
     let before = 0;
     for (const t of [...new Set([...times, ...(speaking === undefined ? [] : [speaking]), ...(passing === undefined ? [] : [passing])])].toSorted((a, b) => a - b)) {
       const since = events.filter((event) => event.atMs > before && event.atMs <= t).slice(0, MAX_EVENTS).map((event) => event.what);
       moments.push({
         sceneId: scene.id,
         atMs: Math.round(cursor + t),
-        ...(words ? { caption: caption(t) } : {}),
+        ...captionNote(t),
         ...(longest && t === passing ? { moving: `${nameOf(longest.layer)}, ${longest.way}` } : {}),
         ...(since.length > 0 ? { since } : {}),
       });

@@ -240,6 +240,15 @@ describe("reviewMoments", () => {
     expect(moments.flatMap((moment) => moment.since ?? [])).toEqual(["«Pedido de clase» viajó de izquierda a derecha", "entró «¡Enviado!»"]);
   });
 
+  it("never takes a still on the edge of a caption", () => {
+    const spoken = StudioPlan.parse({ ...plan, captions: { enabled: true }, scenes: [{ id: "uno", name: "Uno", durationMs: 5000 }] });
+    for (let end = 2500; end < 4700; end += 50) {
+      const moments = reviewMoments(spoken, [[{ text: "Hola", fromMs: 100, toMs: 900 }, { text: "Juan.", fromMs: 900, toMs: end }]]);
+      for (const { atMs, caption } of moments) if (caption !== undefined) expect(caption === "" ? atMs - end - 250 : end + 250 - atMs).toBeGreaterThanOrEqual(140);
+      expect(moments.some((moment) => moment.caption)).toBe(true);
+    }
+  });
+
   it("looks at a spoken scene while its caption is on, and says where none belongs", () => {
     const spoken = StudioPlan.parse({ ...plan, captions: { enabled: true }, scenes: [{ id: "uno", name: "Uno", durationMs: 4000 }, { id: "dos", name: "Dos", durationMs: 4000, captions: false }] });
     const words = [{ text: "Hola", fromMs: 100, toMs: 500 }, { text: "Juan.", fromMs: 500, toMs: 900 }];
