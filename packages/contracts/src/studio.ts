@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BoardMove, BoardNode, boardParts } from "./studio-board.js";
 
 /** Shapes of the video studio: the plan a model writes, the owner's brand profile and the card in the chat. */
 
@@ -164,7 +165,18 @@ export const DeviceLayer = z.object({
   statusBar: z.boolean().default(true).describe("Hora y batería en los celulares"),
 });
 
-export const Layer = z.discriminatedUnion("type", [TextLayer, ShapeLayer, PathLayer, ImageLayer, ClipLayer, DeviceLayer]);
+/** A composition that arranges itself inside what is visible, whatever the format: the usual way to put words, pictures, screens and drawings together. */
+export const BoardLayer = z.object({
+  ...Common,
+  type: z.literal("board"),
+  root: BoardNode.describe("El contenido: se acomoda y se achica solo hasta entrar en la zona visible"),
+  back: BoardNode.optional().describe("Lo que llena el cuadro por detrás, de borde a borde: una foto o un draw con la caja del cuadro"),
+  camera: z.array(BoardMove).max(8).optional().describe("x e y en fracción del cuadro"),
+  reach: z.enum(["safe", "full"]).optional().describe("full deja que un dibujo o una foto siga hacia abajo en un video vertical; solo si ahí no hay nada que leer"),
+});
+export type BoardLayer = z.infer<typeof BoardLayer>;
+
+export const Layer = z.discriminatedUnion("type", [TextLayer, ShapeLayer, PathLayer, ImageLayer, ClipLayer, DeviceLayer, BoardLayer]);
 export type Layer = z.infer<typeof Layer>;
 
 export const Background = z.object({
@@ -384,9 +396,10 @@ export const StudioCard = z.object({
 });
 export type StudioCard = z.infer<typeof StudioCard>;
 
-/** The file a layer shows: an attachment id, or `capture:<id>` for a recording of the plan. */
-export function layerSource(layer: Layer): string | undefined {
-  if (layer.type === "image" || layer.type === "clip") return layer.attachmentId;
-  if (layer.type === "device") return layer.screen;
-  return undefined;
+/** The files a layer shows: attachment ids, or `capture:<id>` for a recording of the plan. */
+export function layerSources(layer: Layer): string[] {
+  if (layer.type === "image" || layer.type === "clip") return [layer.attachmentId];
+  if (layer.type === "device") return layer.screen ? [layer.screen] : [];
+  if (layer.type === "board") return boardParts(layer).flatMap((part) => (part.k === "image" ? [part.attachmentId] : []));
+  return [];
 }

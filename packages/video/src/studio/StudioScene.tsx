@@ -9,6 +9,8 @@ import { DeviceView } from "./devices.js";
 import { loadStudioFonts } from "./fonts.js";
 import { MediaView, PathView, ShapeView, TextView, type Stage } from "./layers.js";
 import { Product3d } from "./Product3d.js";
+import { BoardView, boardArea } from "./board.js";
+import { timedBoard } from "./board-time.js";
 import { ease, evalTrack, hash01, resolveColor } from "./track.js";
 import type { StudioSceneProps } from "./types.js";
 
@@ -105,7 +107,8 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
   const active = group.words.findIndex((word) => tMs >= word.fromMs && tMs < word.toMs);
   const rise = ease("out", Math.min(1, (tMs - group.fromMs + 40) / 140));
   const { style } = props.captions;
-  const plated = style === "clean" || lane.plate;
+  const overPicture = props.scene.layers.some((layer) => layer.type === "board" && layer.back?.k === "image");
+  const plated = style === "clean" || lane.plate || overPicture;
   const look: CaptionLook = {
     style,
     size,
@@ -118,6 +121,7 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
   const key = keyWord(group.words);
   return (
     <div
+      data-captions=""
       style={{
         position: "absolute",
         left: 0,
@@ -146,7 +150,13 @@ function Captions({ props, tMs, stage }: { props: StudioSceneProps; tMs: number;
   );
 }
 
-function renderLayer(layer: Layer, stage: Stage, tMs: number, durationMs: number) {
+/** The frames whose real drawing is measured: one while the scene is under way and one when it is complete. */
+function auditedFrame(frames: number, fps: number, tMs: number): boolean {
+  const frame = Math.round((tMs / 1000) * fps);
+  return frame === Math.round(frames * 0.5) || frame === Math.round(frames * 0.85);
+}
+
+function renderLayer(layer: Layer, stage: Stage, tMs: number, durationMs: number, props: StudioSceneProps) {
   const from = layer.fromMs ?? 0;
   const to = layer.toMs ?? durationMs;
   if (tMs < from || tMs >= to) return null;
@@ -162,6 +172,8 @@ function renderLayer(layer: Layer, stage: Stage, tMs: number, durationMs: number
       return <MediaView key={layer.id} layer={layer} stage={stage} tMs={tMs} />;
     case "device":
       return <DeviceView key={layer.id} layer={layer} stage={stage} tMs={tMs} />;
+    case "board":
+      return <BoardView key={layer.id} board={timedBoard(layer, props.words)} area={boardArea(layer, stage, props.captions.enabled && props.scene.captions !== false && props.words.length > 0 ? props.captions.position : undefined)} stage={stage} tMs={tMs} audit={auditedFrame(props.durationInFrames, props.fps, tMs)} />;
   }
 }
 
@@ -170,9 +182,13 @@ export function StudioScene(props: StudioSceneProps) {
   const frame = useCurrentFrame();
   const { scene, style, width, height, fps } = props;
   const [handle] = useState(() => delayRender("studio fonts"));
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    loadStudioFonts([style.fonts.display, style.fonts.body]).then(() => continueRender(handle), (error: unknown) => cancelRender(error));
-  }, [handle, style.fonts.display, style.fonts.body]);
+    loadStudioFonts([style.fonts.display, style.fonts.body]).then(() => setReady(true), (error: unknown) => cancelRender(error));
+  }, [style.fonts.display, style.fonts.body]);
+  useEffect(() => {
+    if (ready) continueRender(handle);
+  }, [ready, handle]);
   const tMs = (frame / fps) * 1000;
   const durationMs = (props.durationInFrames / fps) * 1000;
   const stage: Stage = { width, height, vmin: Math.min(width, height), style, assetBase: props.assetBase, assets: props.assets, fps };
@@ -186,7 +202,7 @@ export function StudioScene(props: StudioSceneProps) {
       <Backdrop scene={scene} palette={style.palette} width={width} height={height} tMs={tMs} />
       <AbsoluteFill style={{ transform: `translate(${panX}px, ${panY}px) rotate(${rotate}deg) scale(${zoom})`, transformOrigin: "50% 50%" }}>
         {scene.product3d ? <Product3d product={scene.product3d} style={style} tMs={tMs} width={width} height={height} /> : null}
-        {scene.layers.map((layer) => renderLayer(layer, stage, tMs, durationMs))}
+        {scene.layers.map((layer) => renderLayer(layer, stage, tMs, durationMs, props))}
       </AbsoluteFill>
       <Captions props={props} tMs={tMs} stage={stage} />
       <Transitions scene={scene} palette={style.palette} width={width} height={height} tMs={tMs} durationMs={durationMs} />

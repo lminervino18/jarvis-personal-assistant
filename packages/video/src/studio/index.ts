@@ -1,4 +1,5 @@
 export { captionGroups, captionLimits, groupAt, groupsToSrt, type CaptionGroup, type CaptionWord } from "./captions.js";
+export { AUDIT_MARK, boardTimes, lostMoments, momentMs } from "./board-time.js";
 export { contrastRatio, evalTrack, hexToRgb, resolveColor } from "./track.js";
 export type { SceneAsset, SceneWord, StudioSceneProps } from "./types.js";
 export { fillerBands, outsideSafeArea, sceneClashes } from "./collisions.js";

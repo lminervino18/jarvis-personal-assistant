@@ -11,6 +11,7 @@ import { EXTERNAL_SOURCE, type StudioStore, type StudioVersion } from "./studio-
 import { PronunciationInput, type PronunciationStore } from "./pronunciations.js";
 import { CATALOG, CATALOG_LICENSE } from "./music-catalog.js";
 import { SongTaste, SongTastes } from "./song-tastes.js";
+import { layerTexts } from "./layer-texts.js";
 import { applyEdits, DIRECT_EDIT, EditError, PlanEdit, untouchedScenes } from "./edits.js";
 
 const MAX_OPEN = 3;
@@ -174,7 +175,7 @@ export function registerExternalStudioRoutes(app: FastifyInstance, studio: Studi
     const scenes = ready.plan.scenes.map((scene) => {
       const at = startMs;
       startMs += scene.durationMs;
-      return { id: scene.id, name: scene.name, startMs: at, durationMs: scene.durationMs, narration: scene.narration?.text, texts: scene.layers.flatMap((layer) => (layer.type === "text" ? [{ layer: layer.id, text: layer.text }] : [])) };
+      return { id: scene.id, name: scene.name, startMs: at, durationMs: scene.durationMs, narration: scene.narration?.text, texts: scene.layers.flatMap((item) => layerTexts(item).map(({ layer, text }) => ({ layer, text }))) };
     });
     return { version: ready.version, title: ready.plan.title, format: ready.plan.format, notes: ready.notes, voice: ready.plan.audio.voice, profile: ready.plan.audio.profile, quality: qualityOf(ready), scenes, music: ready.plan.audio.music, captions: ready.plan.captions };
   });

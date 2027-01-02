@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { AttachmentStore } from "../attachments/attachment-store.js";
 import { openMigratedDatabase } from "../db/database.js";
-import { fetchWebImages, imageQueries, mayNeedImages, readCandidates, type Fetcher } from "./web-images.js";
+import { fetchWebImages, imageQueries, mayNeedImages, readCandidates, readPhotos, type Fetcher } from "./web-images.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -32,8 +32,8 @@ describe("web images", () => {
   });
 
   it("asks the model for searches only when it may need pictures", async () => {
-    const complete = async () => '{"queries":["boat png"]}';
-    expect(await imageQueries(complete, "usá el png de un barco", new AbortController().signal)).toEqual(["boat png"]);
+    const complete = async () => '{"queries":[{"search":"boat png","kind":"cutout"}]}';
+    expect(await imageQueries(complete, "usá el png de un barco", new AbortController().signal)).toEqual([{ search: "boat png", kind: "cutout" }]);
     expect(await imageQueries(complete, "un reel de voz", new AbortController().signal)).toEqual([]);
     expect(await imageQueries(async () => "no es json", "usá una foto de un barco", new AbortController().signal)).toEqual([]);
   });
@@ -43,9 +43,15 @@ describe("web images", () => {
     dirs.push(dir);
     const attachments = new AttachmentStore(openMigratedDatabase(join(dir, "a.db")), join(dir, "files"));
     const fetcher: Fetcher = async (url) => ({ url, status: 200, contentType: url.includes("api.php") ? "application/json" : "image/png", headers: {}, body: url.includes("api.php") ? Buffer.from(search) : Buffer.from("png-bytes"), truncated: false });
-    const [image] = await fetchWebImages(["boat png"], attachments, new Date(), fetcher);
+    const [image] = await fetchWebImages([{ search: "boat png", kind: "cutout" }], attachments, new Date(), fetcher);
     expect(image).toMatchObject({ query: "boat png", name: "web-boat-png.png" });
     expect(image!.credit).toContain("Public domain");
     expect(attachments.get(image!.id)?.mediaType).toBe("image/png");
+  });
+
+  it("offers only free photos that are big enough and come from a known site", () => {
+    const photo = { title: "Shop", url: "https://live.staticflickr.com/1/a_b.jpg", license: "cc0", creator: "Ana", width: 1024, height: 768 };
+    const results = [photo, { ...photo, license: "by" }, { ...photo, width: 300 }, { ...photo, url: "https://otro.ejemplo/a.jpg" }, { ...photo, mature: true }];
+    expect(readPhotos(JSON.stringify({ results }))).toEqual([expect.objectContaining({ title: "Shop", license: "CC0", artist: "Ana" })]);
   });
 });

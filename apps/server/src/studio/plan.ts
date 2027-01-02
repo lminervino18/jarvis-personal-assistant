@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { layerSource, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
-import { bandConflicts, contrastRatio, fillerBands, layerBox, outsideSafeArea, resolveColor, sceneClashes } from "@jarvis/video/studio";
+import { layerSources, nameParts, STUDIO_FPS, STUDIO_MAX_SECONDS, STUDIO_SIZES, type BoardLayer, type BoardNode, type Layer, type Scene, type StudioBrand, type StudioPlan, type StudioRequest, type StudioStyle } from "@jarvis/contracts";
+import { bandConflicts, boardTimes, contrastRatio, fillerBands, layerBox, lostMoments, outsideSafeArea, resolveColor, sceneClashes, type SceneWord } from "@jarvis/video/studio";
+import { isBoard, layerTexts } from "./layer-texts.js";
 
 /** The look used while a brand has no material: plain, dark and editable, with nothing claimed about the project. */
 export const PROVISIONAL_STYLE: StudioStyle = {
@@ -54,7 +55,7 @@ export function normalizePlan(plan: StudioPlan): StudioPlan {
       id,
       durationMs,
       cues: scene.cues.filter((cue) => cue.atMs < durationMs),
-      layers: scene.layers.map((layer) => ({ ...layer, ...(layer.toMs !== undefined ? { toMs: Math.min(layer.toMs, durationMs) } : {}) }) as Layer),
+      layers: scene.layers.map((layer) => ({ ...(isBoard(layer) ? nameParts(layer) : layer), ...(layer.toMs !== undefined ? { toMs: Math.min(layer.toMs, durationMs) } : {}) }) as Layer),
       ...(transitionIn ? { transitionIn } : { transitionIn: undefined }),
       ...(transitionOut ? { transitionOut } : { transitionOut: undefined }),
     } as Scene;
@@ -164,13 +165,39 @@ const spokenAt = (scene: Scene, word: string): number | undefined => {
   return at < 0 ? undefined : (scene.narration?.delayMs ?? 0) + (at / SPOKEN_CHARS_PER_SECOND) * 1000;
 };
 
+/** About when each word of a scene will be said, before it is recorded. */
+function expectedWords(scene: Scene): SceneWord[] {
+  const { text, delayMs } = scene.narration ?? { text: "", delayMs: 0 };
+  const at = (index: number) => delayMs + (index / SPOKEN_CHARS_PER_SECOND) * 1000;
+  return [...text.matchAll(/\S+/g)].map((match) => ({ text: match[0], fromMs: at(match.index), toMs: at(match.index + match[0].length) }));
+}
+
 /** The longest stretch of a scene where nothing enters, leaves, changes or moves; a slow zoom over a still picture counts as nothing. */
-export function longestIdle(scene: Scene, durationMs: number, timed: boolean): number {
+export function longestIdle(scene: Scene, durationMs: number, words?: readonly SceneWord[]): number {
   if (scene.product3d || scene.layers.some((layer) => layer.type === "clip" || (layer.type === "device" && layer.screen))) return 0;
-  const starts = scene.layers.map((layer) => (!timed && layer.atWord ? (spokenAt(scene, layer.atWord) ?? layer.fromMs) : layer.fromMs) ?? 0);
-  const events = [...starts, ...scene.layers.flatMap((layer) => [...(layer.toMs === undefined ? [] : [layer.toMs]), ...moves(layer)]), ...moves(scene.camera ?? {})];
+  const starts = scene.layers.map((layer) => (!words && layer.atWord ? (spokenAt(scene, layer.atWord) ?? layer.fromMs) : layer.fromMs) ?? 0);
+  const events = [...starts, ...scene.layers.flatMap((layer) => [...(layer.toMs === undefined ? [] : [layer.toMs]), ...moves(layer)]), ...moves(scene.camera ?? {}), ...scene.layers.filter(isBoard).flatMap((board) => boardTimes(board, words ?? expectedWords(scene)))];
   const times = [0, ...events.filter((ms) => ms > 0 && ms < durationMs).toSorted((a, b) => a - b), durationMs];
   return Math.max(...times.slice(1).map((ms, i) => ms - times[i]!));
+}
+
+/** The words of a board that do not stand out from the box that holds them; over a picture the visual review judges. */
+function faintTexts(node: BoardNode, behind: string | undefined, plan: StudioPlan): string[] {
+  const color = (token: string) => resolveColor(token, plan.style.palette);
+  const own = "bg" in node && node.bg && node.bg !== "none" ? color(node.bg) : behind;
+  if (node.k === "text" && own) return contrastRatio(color(node.color ?? "ink"), own) < MIN_CONTRAST ? [node.t] : [];
+  if (!("items" in node) || node.k === "draw") return [];
+  const painted = node.k === "stack" && node.items.some((item) => item.k === "draw" || item.k === "image");
+  return node.items.flatMap((item) => faintTexts(item, painted ? undefined : own, plan));
+}
+
+function boardWarnings(scene: Scene, board: BoardLayer, plan: StudioPlan): string[] {
+  const lost = scene.narration && plan.audio.voice !== "none" ? lostMoments(board, expectedWords(scene)) : lostMoments(board, []);
+  const base = board.back || scene.layers[0] !== board ? undefined : resolveColor(scene.background.colors[0] ?? "bg", plan.style.palette);
+  return [
+    ...lost.map((word) => `«${board.id}» espera la palabra «${word}», que no se dice en esa escena: usá una palabra exacta de su narración o milisegundos.`),
+    ...faintTexts(board.root, base, plan).map((text) => `«${text.slice(0, 40)}» tiene poco contraste con lo que tiene detrás.`),
+  ];
 }
 
 const DEMO_SHOWS = { pizzeria: ["precio", "plazo"], padel: ["precio", "horario"] } as const;
@@ -202,21 +229,22 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
   }
   for (const [index, ms] of expectedScenes(plan).entries()) {
     const scene = plan.scenes[index]!;
-    const idle = longestIdle(scene, ms, false);
-    if (idle > MAX_IDLE_MS) warnings.push(`Escena «${scene.id}»: pasan ${(idle / 1000).toFixed(1)} s sin que ocurra nada: partila en dos o hacé que algo entre, cambie o se marque con lo que se va diciendo (atWord). Un acercamiento lento no alcanza.`);
-    if (ms < MIN_READING_MS && scene.narration && scene.layers.some((layer) => layer.type === "text")) warnings.push(`Escena «${scene.id}»: pasa muy rápido (${(ms / 1000).toFixed(1)} s) para leer lo que muestra: sumale narration.holdMs o unila con otra.`);
+    const idle = longestIdle(scene, ms);
+    if (idle > MAX_IDLE_MS) warnings.push(`Escena «${scene.id}»: pasan ${(idle / 1000).toFixed(1)} s sin que ocurra nada: partila en dos o hacé que algo entre, cambie o se marque con lo que se va diciendo. Un acercamiento lento no alcanza.`);
+    if (ms < MIN_READING_MS && scene.narration && scene.layers.some((layer) => layerTexts(layer).length > 0)) warnings.push(`Escena «${scene.id}»: pasa muy rápido (${(ms / 1000).toFixed(1)} s) para leer lo que muestra: sumale narration.holdMs o unila con otra.`);
   }
   const frame = STUDIO_SIZES[plan.format];
   for (const scene of plan.scenes) for (const clash of sceneClashes(scene, frame.width, frame.height).slice(0, 4)) warnings.push(`Escena «${scene.id}»: ${clash}.`);
   for (const scene of plan.scenes) for (const text of outsideSafeArea(scene, frame.width, frame.height, madeForAds(plan)).slice(0, 4)) warnings.push(`Escena «${scene.id}»: «${text.slice(0, 40)}» queda fuera de la zona segura (contando la cámara): la interfaz de la red lo tapa.${madeForAds(plan) ? " Lo que se lee va entre y 0.15 y 0.65 y entre x 0.1 y 0.9." : ""}`);
   for (const scene of plan.scenes) for (const id of fillerBands(scene, frame.width, frame.height)) warnings.push(`Escena «${scene.id}»: «${id}» es una franja de relleno al pie: sacala. Abajo sigue el mismo elemento de la escena o queda el fondo limpio.`);
+  for (const scene of plan.scenes) for (const board of scene.layers.filter(isBoard)) warnings.push(...boardWarnings(scene, board, plan).map((problem) => `Escena «${scene.id}»: ${problem}`));
   const ids = new Set<string>();
   const size = STUDIO_SIZES[plan.format];
   const captureIds = new Set<string>();
   for (const capture of plan.captures) {
     if (captureIds.has(capture.id)) errors.push(`La captura «${capture.id}» está repetida.`);
     captureIds.add(capture.id);
-    if (!plan.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === `capture:${capture.id}`))) warnings.push(`La captura «${capture.id}» no se muestra en ninguna escena.`);
+    if (!plan.scenes.some((scene) => scene.layers.some((layer) => layerSources(layer).includes(`capture:${capture.id}`)))) warnings.push(`La captura «${capture.id}» no se muestra en ninguna escena.`);
     const banned = "demo" in capture.source ? forbiddenInDemo(capture.source.demo, request?.request ?? "") : [];
     if (banned.length > 0) warnings.push(`La captura «${capture.id}» muestra ${banned.map((word) => `${word}s`).join(" y ")}, el pedido lo prohíbe y los textos de una demo no se cambian: sacala y dibujá esa pantalla con formas y textos.`);
     if ("url" in capture.source && !request?.apps?.some((app) => sameOrigin(app.url, (capture.source as { url: string }).url))) errors.push(`La captura «${capture.id}» apunta a una dirección que el dueño no nombró en el pedido.`);
@@ -229,9 +257,10 @@ export function planIssues(plan: StudioPlan, attachments?: { has(id: string): bo
       if (layerIds.has(layer.id)) errors.push(`Escena «${scene.id}»: la capa «${layer.id}» está repetida.`);
       layerIds.add(layer.id);
       if ((layer.fromMs ?? 0) >= scene.durationMs) errors.push(`Escena «${scene.id}»: «${layer.id}» empieza después de que termina la escena.`);
-      const source = layerSource(layer);
-      if (source && !source.startsWith("capture:") && attachments && !attachments.has(source)) errors.push(`Escena «${scene.id}»: el archivo de «${layer.id}» no existe.`);
-      if (source?.startsWith("capture:") && !plan.captures.some((capture) => `capture:${capture.id}` === source)) errors.push(`Escena «${scene.id}»: «${layer.id}» muestra «${source}» y el plan no tiene esa captura.`);
+      for (const source of layerSources(layer)) {
+        if (!source.startsWith("capture:") && attachments && !attachments.has(source)) errors.push(`Escena «${scene.id}»: el archivo de «${layer.id}» no existe.`);
+        if (source.startsWith("capture:") && !plan.captures.some((capture) => `capture:${capture.id}` === source)) errors.push(`Escena «${scene.id}»: «${layer.id}» muestra «${source}» y el plan no tiene esa captura.`);
+      }
       if (layer.type === "device") {
         const zoom = highest(layer.zoom);
         if ((layer.device === "iphone" || layer.device === "android") && layer.screen && zoom > MAX_PHONE_ZOOM) warnings.push(`Escena «${scene.id}»: el zoom ${zoom} de «${layer.id}» recorta los costados de la pantalla: dejalo en 1 y agrandá w.`);
@@ -298,7 +327,7 @@ export interface SceneKeyContext {
 }
 
 function sceneAssets(scene: Scene, digests: Record<string, string>): Record<string, string> {
-  const used = scene.layers.flatMap((layer) => layerSource(layer) ?? []);
+  const used = scene.layers.flatMap(layerSources);
   return Object.fromEntries(used.flatMap((id) => (digests[id] ? [[id, digests[id]!]] : [])));
 }
 
@@ -308,11 +337,12 @@ export function allowedAttachments(request: StudioRequest, brand: StudioBrand | 
   if (brand?.logoAttachmentId) ids.add(brand.logoAttachmentId);
   for (const example of brand?.examples ?? []) if (example.attachmentId) ids.add(example.attachmentId);
   for (const scene of parent?.scenes ?? []) for (const layer of scene.layers) {
-    const source = layerSource(layer);
-    if (source && !source.startsWith("capture:")) ids.add(source);
+    for (const source of layerSources(layer)) if (!source.startsWith("capture:")) ids.add(source);
   }
   return ids;
 }
+
+const waitsForWords = (layer: Layer): boolean => isBoard(layer) && lostMoments(layer, []).length > 0;
 
 /** Identity of a rendered scene: everything that changes a pixel of it, and nothing else. */
 export function sceneKey(scene: Scene, context: SceneKeyContext): string {
@@ -320,7 +350,7 @@ export function sceneKey(scene: Scene, context: SceneKeyContext): string {
   const size = STUDIO_SIZES[plan.format];
   const captions = scene.narration && plan.captions.enabled && scene.captions !== false ? plan.captions : null;
   return createHash("sha256")
-    .update(canonical({ scene, size, fps: STUDIO_FPS, palette: plan.style.palette, fonts: plan.style.fonts, captions, words: captions ? context.words : [], assets: sceneAssets(scene, context.assetDigests), engine: context.engine }))
+    .update(canonical({ scene, size, fps: STUDIO_FPS, palette: plan.style.palette, fonts: plan.style.fonts, captions, words: captions || scene.layers.some(waitsForWords) ? context.words : [], assets: sceneAssets(scene, context.assetDigests), engine: context.engine }))
     .digest("hex")
     .slice(0, 24);
 }

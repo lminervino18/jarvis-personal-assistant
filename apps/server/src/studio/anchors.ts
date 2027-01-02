@@ -33,7 +33,7 @@ function shifted(value: unknown, delta: number): unknown {
 export function anchorToWords(scene: Scene, words: SceneWord[]): Scene {
   if (words.length === 0) return scene;
   const layers = scene.layers.map((layer): Layer => {
-    if (!layer.atWord) return layer;
+    if (!layer.atWord || layer.type === "board") return layer;
     const at = wordStart(words, layer.atWord);
     if (at === undefined) return layer;
     const start = Math.max(0, Math.min(scene.durationMs - 300, at - LEAD_MS));

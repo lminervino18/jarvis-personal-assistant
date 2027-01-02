@@ -1,6 +1,8 @@
-import { MusicKind, CaptionStyle, VoiceProfile, type StudioPlan } from "@jarvis/contracts";
+import { MusicKind, CaptionStyle, VoiceProfile, type BoardLayer, type StudioPlan } from "@jarvis/contracts";
+import { lostMoments, momentMs, type SceneWord } from "@jarvis/video/studio";
 import { z } from "zod";
 import { CAPTION_STYLES } from "./caption-styles.js";
+import { isBoard, layerTexts } from "./layer-texts.js";
 import { songNamed } from "./music-catalog.js";
 import { normalizePlan, planIssues } from "./plan.js";
 
@@ -36,6 +38,24 @@ function sceneOf(plan: StudioPlan, id: string) {
   return scene;
 }
 
+const inText = (text: string): SceneWord[] => text.split(/\s+/).filter(Boolean).map((word, i) => ({ text: word, fromMs: i * 1000, toMs: i * 1000 + 900 }));
+
+/** Ties what waited for a word that is no longer said to the one that took its place in the phrase. */
+function followWords(board: BoardLayer, before: string, after: string): BoardLayer {
+  const [old, next] = [inText(before), inText(after)];
+  if (next.length === 0) return board;
+  const moved = new Map(lostMoments(board, next).flatMap((moment) => {
+    const at = momentMs(moment.replace(/[+-]\d+$/, ""), old);
+    if (at === undefined) return [];
+    const index = Math.round((Math.round(at / 1000) / Math.max(1, old.length - 1)) * (next.length - 1));
+    const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const word = plain(next[index]!.text);
+    const turn = next.slice(0, index + 1).filter((item) => plain(item.text) === word).length;
+    return [[moment, `${word}${turn > 1 ? `#${turn}` : ""}`] as const];
+  }));
+  return JSON.parse(JSON.stringify(board), (key, value: unknown) => (["in", "on", "out", "at", "strike"].includes(key) && typeof value === "string" ? (moved.get(value) ?? value) : value)) as BoardLayer;
+}
+
 /** Applies the edits to the plan of a finished video, one part at a time, and checks the result renders. */
 export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has?: (id: string) => boolean): EditedPlan {
   let plan = structuredClone(previous);
@@ -44,11 +64,11 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
   let voiceId: string | undefined;
   for (const edit of edits) {
     if (edit.type === "text") {
-      const layer = sceneOf(plan, edit.scene).layers.find((item) => item.id === edit.layer);
-      if (!layer || layer.type !== "text") throw new EditError(`La escena «${edit.scene}» no tiene un texto «${edit.layer}».`);
-      if (layer.text !== edit.text) {
-        summary.push(`texto de «${edit.scene}»: «${layer.text}» → «${edit.text}»`);
-        layer.text = edit.text;
+      const shown = sceneOf(plan, edit.scene).layers.flatMap(layerTexts).find((item) => item.layer === edit.layer);
+      if (!shown) throw new EditError(`La escena «${edit.scene}» no tiene un texto «${edit.layer}».`);
+      if (shown.text !== edit.text) {
+        summary.push(`texto de «${edit.scene}»: «${shown.text}» → «${edit.text}»`);
+        shown.put(edit.text);
         touched.add(edit.scene);
       }
     } else if (edit.type === "narration") {
@@ -60,6 +80,7 @@ export function applyEdits(previous: StudioPlan, edits: readonly PlanEdit[], has
         touched.add(edit.scene);
       } else if (edit.text && scene.narration?.text !== edit.text) {
         summary.push(`narración de «${edit.scene}»: «${scene.narration?.text ?? ""}» → «${edit.text}»`);
+        scene.layers = scene.layers.map((layer) => (isBoard(layer) ? followWords(layer, scene.narration?.text ?? "", edit.text) : layer));
         scene.narration = { delayMs: 150, ...scene.narration, text: edit.text };
         touched.add(edit.scene);
       }

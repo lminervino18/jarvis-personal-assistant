@@ -123,7 +123,7 @@ describe("the one who retouches", () => {
     const { plan: after } = await retouchPlan({ complete: async (request) => ((asked = request), JSON.stringify({ edits })) }, input({ materials }));
     rmSync(dir, { recursive: true });
     expect(asked!.prompt).toContain("El logo va en crema sobre café.");
-    expect(asked!.prompt).toContain(`Imagen 1: archivo ${id}`);
+    expect(asked!.prompt).toContain(`Imagen 1, la que lleva escrito abajo «1»: archivo ${id}`);
     expect(asked!.files).toHaveLength(1);
     expect(asked!.system).toContain(CRAFT);
     expect(after.scenes[1]!.layers.map((layer) => layer.id)).toEqual(["celu", "logo"]);

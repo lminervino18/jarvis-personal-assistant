@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeCancelSignal, openBrowser, renderMedia, selectComposition } from "@remotion/renderer";
-import type { StudioSceneProps } from "@jarvis/video/studio";
+import { AUDIT_MARK, type StudioSceneProps } from "@jarvis/video/studio";
 import type { Exec } from "../videos/video-qa.js";
 
 export const STUDIO_COMPOSITION_ID = "studio-scene";
@@ -30,6 +30,13 @@ export function segmentPath(dir: string, key: string): string {
   return join(dir, `${key}.mp4`);
 }
 
+const auditPath = (dir: string, key: string) => join(dir, `${key}.audit.json`);
+
+/** What was wrong in the frames of a scene as they were really drawn: texts cut, covered or too small. */
+export function drawnFaults(dir: string, key: string): string[] {
+  return existsSync(auditPath(dir, key)) ? (JSON.parse(readFileSync(auditPath(dir, key), "utf8")) as string[]) : [];
+}
+
 /**
  * Renders each scene to its own silent H.264 file named by its key. A scene already rendered with
  * the same key is reused untouched, which is what lets a revision keep the rest of the video as it was.
@@ -56,6 +63,7 @@ export async function renderScenes(request: RenderScenesRequest): Promise<{ rend
       const inputProps = scene.props as unknown as Record<string, unknown>;
       const composition = await selectComposition({ serveUrl: request.bundleDir, id: STUDIO_COMPOSITION_ID, inputProps, logLevel: "warn", ...(browser ? { puppeteerInstance: browser } : {}) });
       const partial = `${target}.partial.mp4`;
+      const faults = new Set<string>();
       await renderMedia({
         composition,
         serveUrl: request.bundleDir,
@@ -69,6 +77,9 @@ export async function renderScenes(request: RenderScenesRequest): Promise<{ rend
         concurrency: request.concurrency,
         outputLocation: partial,
         inputProps,
+        onBrowserLog: ({ text }) => {
+          if (text.startsWith(AUDIT_MARK)) for (const fault of JSON.parse(text.slice(AUDIT_MARK.length)) as string[]) faults.add(fault);
+        },
         cancelSignal,
         licenseKey: "free-license",
         logLevel: "warn",
@@ -78,6 +89,7 @@ export async function renderScenes(request: RenderScenesRequest): Promise<{ rend
           if (request.shouldStop()) cancel();
         },
       });
+      if (faults.size > 0) writeFileSync(auditPath(request.segmentsDir, scene.key), JSON.stringify([...faults]));
       renameSync(partial, target);
       rendered++;
       request.onScene(index, "done", Date.now() - started);

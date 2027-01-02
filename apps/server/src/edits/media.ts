@@ -15,7 +15,7 @@ export const run: Run = async (command, args, timeoutMs = 60 * 60_000) => {
   return { stdout, stderr };
 };
 
-const FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+export const FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
 
 export interface Probed {
   kind: "video" | "audio" | "image";

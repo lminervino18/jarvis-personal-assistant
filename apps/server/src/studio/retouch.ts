@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { Background, Capture, Layer, Scene, StudioPlan, type StudioRequest } from "@jarvis/contracts";
+import { Background, BoardNode, BoardTrace, Capture, Layer, partsIn, Scene, StudioPlan, type BoardPart, type StudioRequest } from "@jarvis/contracts";
 import { applyEdits, PlanEdit } from "./edits.js";
 import { parseFitting } from "./fitting.js";
+import { isBoard, layerTexts } from "./layer-texts.js";
 import { allowedAttachments, normalizePlan, planIssues } from "./plan.js";
 import { describeMaterials, listPictures, pictureFiles, type Materials } from "./materials.js";
 import { CRAFT, retryable, type PlannerDeps } from "./planner.js";
@@ -19,6 +20,9 @@ export const Retouch = z.discriminatedUnion("do", [
   z.object({ do: z.literal("shift"), scene: Name, layer: Name, dx: z.number().min(-1).max(1).default(0), dy: z.number().min(-1).max(1).default(0) }),
   z.object({ do: z.literal("add"), scene: Name, layer: Layer, before: Name.optional().describe("Id de la capa que queda por encima; sin él, la nueva va arriba de todo") }),
   z.object({ do: z.literal("remove"), scene: Name, layer: Name }),
+  z.object({ do: z.literal("part"), scene: Name, layer: Name, part: Name, props: Props.describe("Solo los campos que cambian en esa parte; null saca un campo") }),
+  z.object({ do: z.literal("part-add"), scene: Name, layer: Name, into: Name.describe("Id del contenedor, del draw o del grupo"), before: Name.optional().describe("Sin él, va al final"), item: z.union([BoardNode, BoardTrace]) }),
+  z.object({ do: z.literal("part-remove"), scene: Name, layer: Name, part: Name }),
   z.object({ do: z.literal("capture"), capture: Capture }),
   z.object({ do: z.literal("edit"), change: PlanEdit }),
   z.object({ do: z.literal("insert"), scene: Scene, after: Name.optional().describe("Sin él, la escena nueva va primera") }),
@@ -62,6 +66,33 @@ function setScene(scene: Scene, props: Record<string, unknown>): Scene {
   return next;
 }
 
+/** Changes one part of a board and nothing else of it. */
+function retouchPart(layer: Layer, edit: Extract<Retouch, { do: "part" | "part-add" | "part-remove" }>): Layer {
+  if (!isBoard(layer)) throw new Error(`«${layer.id}» no es una composición con partes: cambiala con set.`);
+  const wanted = edit.do === "part-add" ? edit.into : edit.part;
+  let found = false;
+  const walk = (part: BoardPart): BoardPart => {
+    if (part.id === wanted && edit.do === "part") {
+      found = true;
+      return { ...merged(part, edit.props), id: part.id } as unknown as BoardPart;
+    }
+    if (part.k === "repeat") return { ...part, item: walk(part.item) as BoardTrace };
+    if (!("items" in part)) return part;
+    const inside = [...partsIn(part)];
+    if (part.id === wanted && edit.do === "part-add") {
+      found = true;
+      const at = edit.before ? inside.findIndex((item) => item.id === edit.before) : -1;
+      inside.splice(at < 0 ? inside.length : at, 0, edit.item);
+    }
+    const kept = edit.do === "part-remove" ? inside.filter((item) => item.id !== wanted) : inside;
+    found ||= kept.length < inside.length;
+    return { ...part, items: kept.map(walk) } as BoardPart;
+  };
+  const next = { ...layer, root: walk(layer.root), ...(layer.back ? { back: walk(layer.back) } : {}) };
+  if (!found) throw new Error(`«${layer.id}» no tiene una parte «${wanted}»${edit.do === "part-add" ? " donde agregar algo" : ""}.`);
+  return parseFitting(Layer, next);
+}
+
 /** Applies the retouches to a plan and leaves identical everything they do not name. */
 export function applyRetouches(plan: StudioPlan, edits: readonly Retouch[], scope: RetouchScope): StudioPlan {
   let next = structuredClone(plan);
@@ -99,6 +130,7 @@ export function applyRetouches(plan: StudioPlan, edits: readonly Retouch[], scop
     const layer = scene.layers[position];
     if (!layer) throw new Error(`La escena «${edit.scene}» no tiene una capa «${edit.layer}»; tiene: ${scene.layers.map((item) => item.id).join(", ")}.`);
     if (edit.do === "remove") scene.layers.splice(position, 1);
+    else if (edit.do === "part" || edit.do === "part-add" || edit.do === "part-remove") scene.layers[position] = retouchPart(layer, edit);
     else if (edit.do === "shift") scene.layers[position] = { ...layer, x: shiftedTrack(layer.x, edit.dx), y: shiftedTrack(layer.y, edit.dy) };
     else scene.layers[position] = parseFitting(Layer, { ...merged(layer, edit.props), id: layer.id, type: layer.type });
   }
@@ -123,6 +155,7 @@ Retoques:
 - set: cambia campos de una capa ("props" con solo lo que cambia) o, sin "layer", de la escena: background, camera, cues, transitionIn, transitionOut, captions, durationMs, narration.
 - shift: corre una capa entera, con su animación.
 - add, remove: agrega o saca una capa.
+- part, part-add, part-remove: en una capa "board", cambia, agrega o saca UNA parte por su id ("p3"); las demás quedan idénticas y todo se vuelve a acomodar solo. Es lo que usás siempre en una board: no reescribas "root" con set.
 - capture: cambia los pasos de una grabación de pantalla o agrega una.
 - redesign: escribe de nuevo todas las capas de una escena. Es el último recurso: para las que te digo que se rediseñan, o si lo que hace falta no se logra con retoques.
 - edit: la voz de una frase con "narration", regrabar con "voice", la música con "music", los subtítulos con "captions", sacar una escena con "remove". La voz y la música no las escuchás: tocalas solo si el problema o el pedido hablan de eso. Si cambiás lo que dice una frase, cambiá también el texto en pantalla que la acompaña.
@@ -188,7 +221,7 @@ function within(edits: Retouch[], scope: RetouchScope): Retouch[] {
 }
 
 const plain = (text: string): string => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const wordsIn = (plan: StudioPlan): string => plan.scenes.map((scene) => ` ${[scene.narration?.text ?? "", ...scene.layers.map((layer) => (layer.type === "text" ? layer.text : ""))].map(plain).join(" | ")} `).join("|");
+const wordsIn = (plan: StudioPlan): string => plan.scenes.map((scene) => ` ${[scene.narration?.text ?? "", ...scene.layers.flatMap((layer) => layerTexts(layer).map(({ text }) => text))].map(plain).join(" | ")} `).join("|");
 
 /** The phrases the client wrote between quotes that the video had word for word and a correction took out. */
 export function lostQuotes(request: string, before: StudioPlan, after: StudioPlan): string[] {

@@ -1,11 +1,15 @@
 import { STUDIO_SIZES, type Layer, type Scene, type StudioPlan } from "@jarvis/contracts";
-import { captionGroups, captionLimits, evalTrack, groupAt, type SceneWord } from "@jarvis/video/studio";
+import { boardParts } from "@jarvis/contracts";
+import { boardTimes, captionGroups, captionLimits, evalTrack, groupAt, momentMs, type SceneWord } from "@jarvis/video/studio";
+import { isBoard } from "./layer-texts.js";
 
 const MAX_FRAMES = 16;
 const STEP_MS = 60;
 const OPENING_MS = 400;
 const PENDING = 1;
 const MOVING = 3;
+/** What a part of a board takes to settle once its moment comes. */
+const ARRIVING_MS = 600;
 /** A still taken this close to a change of caption may show the other one. */
 const EDGE_MS = 150;
 const ON_EDGE = 10;
@@ -13,8 +17,9 @@ const ON_EDGE = 10;
 const WINDOWS = { 1: [[0.6, 0.95]], 2: [[0.35, 0.6], [0.7, 0.95]], 3: [[0.25, 0.45], [0.5, 0.7], [0.75, 0.95]] } as const;
 
 /** How unfinished a scene looks at one instant: texts still appearing or yet to come, and layers fading. */
-function unfinished(scene: Scene, tMs: number): number {
+function unfinished(scene: Scene, tMs: number, words: readonly SceneWord[]): number {
   let cost = 0;
+  for (const at of scene.layers.filter(isBoard).flatMap((board) => boardTimes(board, words))) cost += tMs < at ? PENDING : tMs < at + ARRIVING_MS ? MOVING : 0;
   for (const layer of scene.layers) {
     const from = layer.fromMs ?? 0;
     if (layer.toMs !== undefined && tMs >= layer.toMs) continue;
@@ -91,7 +96,7 @@ function halfway({ layer, fromMs, toMs }: Trip): number {
 }
 
 /** What moves, comes in and goes away in a scene, in order: what stills cannot show. */
-function happenings(scene: Scene, trips: readonly Trip[]): Happening[] {
+function happenings(scene: Scene, trips: readonly Trip[], words: readonly SceneWord[]): Happening[] {
   const named = trips.filter((trip) => trip.layer.type === "text");
   const moved = (named.length > 0 ? named : trips.slice(0, 1)).map((trip) => ({ atMs: trip.toMs, what: `${nameOf(trip.layer)} viajó ${trip.way}` }));
   const changed = scene.layers.flatMap((layer) => {
@@ -101,7 +106,13 @@ function happenings(scene: Scene, trips: readonly Trip[]): Happening[] {
       ...(layer.toMs !== undefined && layer.toMs < scene.durationMs ? [{ atMs: layer.toMs, what: `salió ${nameOf(layer)}` }] : []),
     ];
   });
-  return [...moved, ...changed].toSorted((a, b) => a.atMs - b.atMs);
+  const arranged = scene.layers.filter(isBoard).flatMap(boardParts).flatMap((part) => {
+    const name = part.k === "text" || part.k === "label" ? `«${part.t.replace(/[{}]/g, "").slice(0, 40)}»` : part.k === "image" ? "una foto" : part.k === "screen" ? "una pantalla" : undefined;
+    const at = (moment: typeof part.in) => (moment === undefined ? undefined : momentMs(moment, words));
+    const [entered, left] = [at(part.in), at(part.out)];
+    return name ? [...(entered ? [{ atMs: entered, what: `entró ${name}` }] : []), ...(left === undefined ? [] : [{ atMs: left, what: `salió ${name}` }])] : [];
+  });
+  return [...moved, ...changed, ...arranged].toSorted((a, b) => a.atMs - b.atMs);
 }
 
 export interface ReviewMoment {
@@ -139,14 +150,14 @@ export function reviewMoments(plan: StudioPlan, words?: readonly (readonly Scene
     const trips = scene.layers.flatMap((layer) => tripOf(scene, layer) ?? []).toSorted((a, b) => b.length - a.length);
     const longest = trips.find((trip) => trip.layer.type === "text") ?? trips[0];
     const passing = longest && halfway(longest);
-    const events = happenings(scene, trips);
+    const events = happenings(scene, trips, words?.[index] ?? []);
     const caption = captionAt(plan, scene, words?.[index] ?? []);
     const steady = (tMs: number) => caption(tMs - EDGE_MS) === caption(tMs) && caption(tMs + EDGE_MS) === caption(tMs);
     const captionNote = (tMs: number) => (words && steady(tMs) ? { caption: caption(tMs) } : {});
     const settled = (from: number, to: number, fits: (tMs: number) => boolean = () => true) => {
       let best: { atMs: number; cost: number } | undefined;
       for (let t = from; t <= to; t += STEP_MS) {
-        const cost = fits(t) ? unfinished(scene, t) + (steady(t) ? 0 : ON_EDGE) : Infinity;
+        const cost = fits(t) ? unfinished(scene, t, words?.[index] ?? []) + (steady(t) ? 0 : ON_EDGE) : Infinity;
         if (cost < Infinity && cost <= (best?.cost ?? Infinity)) best = { atMs: t, cost };
       }
       return best?.atMs;

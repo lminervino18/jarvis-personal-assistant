@@ -51,18 +51,17 @@ function setup(scores: (number | undefined)[], failures: number[] = [], broken: 
 
 describe("the correction loop", () => {
   it("keeps mending on its own until the video passes", async () => {
-    const { run, scopes } = setup([50, 60, 70, 82]);
-    expect(await run()).toMatchObject({ built: { tag: 3 }, score: 82 });
-    expect(scopes).toHaveLength(3);
+    const { run, scopes } = setup([50, 60, 82]);
+    expect(await run()).toMatchObject({ built: { tag: 2 }, score: 82 });
+    expect(scopes).toHaveLength(2);
   });
 
   it("retouches first, telling what was tried, and designs a scene again only when that did not help", async () => {
-    const { run, scopes } = setup([60, 55, 58, 90]);
-    expect((await run()).built.tag).toBe(3);
+    const { run, scopes } = setup([60, 55, 90]);
+    expect((await run()).built.tag).toBe(2);
     expect(scopes).toEqual([
       { touched: ["uno"], redesign: [], tried: 0 },
-      { touched: ["uno"], redesign: [], tried: 1 },
-      { touched: ["uno"], redesign: ["uno"], tried: 2 },
+      { touched: ["uno"], redesign: ["uno"], tried: 1 },
     ]);
   });
 
@@ -85,11 +84,11 @@ describe("the correction loop", () => {
   });
 
   it("stops at its limit with the best one, and never calls it approved", async () => {
-    const { run, scopes } = setup([50, 70, ...Array<number>(20).fill(60)]);
+    const { run, scopes } = setup([50, 70, 60]);
     const result = await run();
     expect(result.built.tag).toBe(1);
     expect(result.checks.at(-1)).toMatchObject({ ok: false, grave: true });
-    expect(scopes).toHaveLength(19);
+    expect(scopes).toHaveLength(2);
   });
 });
 
@@ -111,13 +110,8 @@ describe("an approval", () => {
     return { ok: result.verdict.ok, followed: prompts.map((prompt) => prompt.includes("Ya habías mirado")) };
   };
 
-  it("after a correction is confirmed by a look from scratch", async () => {
-    expect(await judged(["si", "si", "no", "no"])).toEqual({ ok: false, followed: [true, true, false, false] });
-    expect(await judged(["si", "si", "si", "si"])).toMatchObject({ ok: true });
-  });
-
-  it("is not looked at again when the video still fails", async () => {
-    expect(await judged(["no", "no"])).toEqual({ ok: false, followed: [true, true] });
+  it("takes one look, which knows what was said before", async () => {
+    expect(await judged(["si"])).toEqual({ ok: true, followed: [true] });
   });
 });
 

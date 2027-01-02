@@ -2,8 +2,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { layerSource, STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
-import { captionGroups, captionLane, captionLimits, groupsToSrt, outsideSafeArea, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
+import { layerSources, STUDIO_FPS, STUDIO_SIZES, type Scene, type StudioPlan } from "@jarvis/contracts";
+import { boardTimes, captionGroups, captionLane, captionLimits, groupsToSrt, outsideSafeArea, type SceneAsset, type SceneWord } from "@jarvis/video/studio";
 import type { AttachmentStore } from "../attachments/attachment-store.js";
 import type { Db } from "../db/database.js";
 import { NOTIFICATION_TITLE } from "../push/notification.js";
@@ -13,24 +13,24 @@ import { lightVersion, thumbnail, type Exec } from "../videos/video-qa.js";
 import { serveFolder } from "../videos/video-render.js";
 import { Outbox } from "../worker/outbox.js";
 import { CaptureError, outlineOf, recordCaptures } from "./capture.js";
-import { extractFrames, reviewTwice, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
+import { extractFrames, MIN_SCORE, reviewChecked, settledVerdict, type EarlierReview, type ReviewFrame, type ReviewVerdict } from "./review.js";
 import { NeedsReplan, retouchPlan, type Retouch, type RetouchScope } from "./retouch.js";
 import { allowedAttachments, canonical, frameCount, frameMs, normalizePlan, longestIdle, madeForAds, MAX_IDLE_MS, planIssues, totalMs, sceneKey } from "./plan.js";
-import { planVideo, resolveStyle, type PlannerDeps } from "./planner.js";
+import { planVideo, resolveStyle, retryable, type PlannerDeps } from "./planner.js";
 import { drawPictures, type Materials, type PlannerAttachment } from "./materials.js";
 import { fetchWebImages, imageQueries, type WebImage } from "./web-images.js";
 import { readOvanteBrand } from "./ovante-brand.js";
 import { anchorToWords } from "./anchors.js";
 import { DIRECT_EDIT } from "./edits.js";
+import { isBoard, layerTexts } from "./layer-texts.js";
 import { songNamed } from "./music-catalog.js";
 import { musicNote, snapToBeats, type MusicBed, type MusicLibrary } from "./music.js";
 import { readWavMono, speechGain, synthSfx, writeMix, type MixTrack } from "./sound.js";
-import { assemble, checkStudioFile, emptyStretches, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
+import { assemble, checkStudioFile, drawnFaults, emptyStretches, frozenStretches, masterMix, RENDER_ENGINE, renderScenes, sameStart, segmentPath, type QaCheck, type SceneRender } from "./studio-render.js";
 import { EXTERNAL_SOURCE, STUDIO_STAGE_STARTS, type StudioFiles, type StudioSceneState, type StudioStore, type StudioUsage, type StudioVersion } from "./studio-store.js";
 import type { StudioVoices, StudioNarration, VoiceEngine } from "./voice.js";
 import { completionFailure } from "../runtime/provider-router.js";
 import { SpeechUnavailableError } from "../voice/types.js";
-import { critiquePlan } from "./critique.js";
 import type { PronunciationStore } from "./pronunciations.js";
 import { hearNarration, hearVideo, matchSpeech, MIN_LIKENESS, startsOrEndsCut, type SpeechTranscriber } from "./speech-check.js";
 import { directedLines } from "./voice-direction.js";
@@ -41,8 +41,9 @@ const ELEVENLABS_USD_PER_CHARACTER = 0.00008;
 const CAPTURE_ENGINE = "capture-1";
 const CAPTURE_RETRIES = 2;
 const RECENT_VIDEOS = 6;
-const REVIEW_ROUNDS = 20;
-const REVIEW_BUDGET_MS = 90 * 60_000;
+/** The first look and two corrections: past that a person decides better than another try. */
+const REVIEW_ROUNDS = 3;
+const REVIEW_BUDGET_MS = 40 * 60_000;
 const WAITING_STAGE = "Esperando cupo de la IA: sigue solo";
 const QUOTA_WAIT_MS = 60_000;
 const QUOTA_PATIENCE_MS = 20 * 60 * 60_000;
@@ -154,7 +155,7 @@ export function tightened(scenes: Scene[], words: readonly (readonly SceneWord[]
     if (said === undefined || (!closing && next === undefined)) return scene;
     const pause = closing ? CLOSING_MS : PAUSE_MS - next!;
     if (scene.durationMs - said <= pause + (closing ? 700 : 50)) return scene;
-    const shown = Math.max(0, ...scene.layers.map((layer) => layer.fromMs ?? 0)) + SETTLE_MS;
+    const shown = Math.max(0, ...scene.layers.map((layer) => layer.fromMs ?? 0), ...scene.layers.filter(isBoard).flatMap((board) => boardTimes(board, words[index] ?? [])).filter((ms) => ms < scene.durationMs)) + SETTLE_MS;
     return { ...scene, durationMs: Math.min(scene.durationMs, frameMs(Math.max(said + pause, shown))) };
   });
 }
@@ -218,6 +219,8 @@ const HEARD_CHECK = "se entiende con la música";
 const CUT_CHECK = "la voz no se corta";
 const ONE_BREATH = 2;
 const SAFE_CHECK = "textos en la zona segura";
+const DRAWN_CHECK = "nada cortado ni encimado";
+const FILLED_CHECK = "lo importante se ve grande";
 const COVERED_CHECK = "subtítulos sin tapar nada";
 const LENGTH_CHECK = "duración pedida";
 const MAX_FROZEN_SECONDS = 4;
@@ -229,6 +232,8 @@ const FAILURE_FIXES: Record<string, string> = {
   [HEARD_CHECK]: "bajá audio.music.level y sacá los efectos (cues) que suenan mientras se habla; si falta una palabra, regrabá esa frase",
   [CUT_CHECK]: "volvé a grabar la voz de esas frases con edit y voice",
   [SAFE_CHECK]: "acercá esos textos al centro o bajá el zoom de la cámara",
+  [DRAWN_CHECK]: "sacá elementos, acortá el texto o agrandá su size y dale más lugar en su contenedor",
+  [FILLED_CHECK]: "agrandalo: más w o h, grow 1, o un recorte más cercano del dibujo (box más chica)",
   [FLOW_CHECK]: "bajá durationMs y narration.holdMs de esas escenas hasta que la voz calle menos de un segundo antes de la frase siguiente; no estires otras para compensar; si ahí entra algo tarde, adelantá su fromMs",
   [LENGTH_CHECK]: "si quedó largo, bajá durationMs donde sobre aire o acortá frases; si quedó corto, sumá una frase con algo concreto, salvo que el guion venga dado; nunca lo estires con silencio",
 };
@@ -247,7 +252,7 @@ interface Judged {
 }
 
 const RETOUCHED_AT_ONCE = 3;
-const RETOUCHES_BEFORE_REDESIGN = 2;
+const RETOUCHES_BEFORE_REDESIGN = 1;
 
 /** Where the next correction starts from: the best look found so far of each scene, with what is still wrong in it. */
 interface Base {
@@ -379,7 +384,7 @@ export class StudioPipeline {
     try {
       let plan = version.plan;
       if (!plan) {
-        plan = version.parentVersion ? await this.revise(version, usage, vdir) : await this.polish(version, usage, await this.plan(version, usage));
+        plan = version.parentVersion ? await this.revise(version, usage, vdir) : await this.plan(version, usage);
       }
       if (version.review) {
         if (this.deps.store.hold(studioId, version.version, this.now())) this.notifyDraft(version, plan);
@@ -488,7 +493,7 @@ export class StudioPipeline {
     const allowed = allowedAttachments(version.request, brand, parent?.plan);
     const web = await this.webImages(version);
     for (const image of web) allowed.add(image.id);
-    const credits = new Map(web.map((image) => [image.id, `${image.name} (imagen de internet para «${image.query}»)`]));
+    const credits = new Map(web.map((image) => [image.id, `«${image.title}», imagen de internet para «${image.query}»`]));
     const files = [...allowed].flatMap((id) => {
       const stored = this.deps.attachments.read(id);
       return stored ? [{ id, name: credits.get(id) ?? stored.attachment.name, kind: kindOf(stored.attachment.mediaType), data: stored.data }] : [];
@@ -524,22 +529,6 @@ export class StudioPipeline {
     return images;
   }
 
-  /** A creative director reads a new plan before anything is recorded, and the planner mends what falls short. */
-  private async polish(version: StudioVersion, usage: StudioUsage, planned: StudioPlan): Promise<StudioPlan> {
-    if (!this.deps.planner || process.env.STUDIO_REVIEW === "off") return planned;
-    if (!this.advance(version, "planning", "El director creativo revisa el guion", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
-    try {
-      const instruction = await critiquePlan(this.patient(version, this.deps.planner), { request: version.request.request, plan: planned, signal: new AbortController().signal });
-      if (!instruction) return planned;
-      if (!this.advance(version, "planning", "Mejorando el guion y el diseño", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
-      return await this.plan(version, usage, { plan: planned, instruction });
-    } catch (error) {
-      if (error instanceof Error && error.message === "cancelled") throw error;
-      this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "critique" }, "studio plan critique skipped");
-      return planned;
-    }
-  }
-
   private async plan(version: StudioVersion, usage: StudioUsage, feedback?: { plan: StudioPlan; instruction: string }): Promise<StudioPlan> {
     const planner = this.deps.planner && this.patient(version, this.deps.planner);
     if (!planner) throw new StudioError("El estudio no tiene un modelo configurado para escribir el guion.");
@@ -552,7 +541,7 @@ export class StudioPipeline {
     }, 2000);
     const started = Date.now();
     try {
-      const { plan } = await planVideo(planner, {
+      const { plan: written } = await planVideo(planner, {
         ...materials,
         request: version.request,
         recentSongs: this.recentSongs(version.studioId),
@@ -560,8 +549,9 @@ export class StudioPipeline {
         ...(feedback ? { previous: { plan: feedback.plan, instruction: feedback.instruction, keep: version.keep ?? [] } } : parent?.plan && version.instruction ? { previous: { plan: parent.plan, instruction: version.instruction, keep: version.keep ?? [] } } : {}),
         signal: controller.signal,
       });
+      const plan = await this.checked(version, planner, written, materials, controller.signal);
       const styled = resolveStyle(plan, materials.brand, version.request.useBrand);
-      for (const image of await this.webImages(version)) if (styled.scenes.some((scene) => scene.layers.some((layer) => layerSource(layer) === image.id))) styled.notes = [...styled.notes, `Imagen de internet: ${image.credit}`].slice(0, 8);
+      for (const image of await this.webImages(version)) if (styled.scenes.some((scene) => scene.layers.some((layer) => layerSources(layer).includes(image.id)))) styled.notes = [...styled.notes, `Imagen de internet: ${image.credit}`].slice(0, 8);
       store.savePlan(version.studioId, version.version, styled, styled.notes, this.now());
       usage.planMs = Date.now() - started;
       usage.provider = planner.providerName ?? "claude";
@@ -572,6 +562,22 @@ export class StudioPipeline {
       throw error;
     } finally {
       clearInterval(watch);
+    }
+  }
+
+  /** Mends with a few retouches what the checks find in a new plan, before anything is recorded or drawn. */
+  private async checked(version: StudioVersion, planner: PlannerDeps, plan: StudioPlan, materials: Materials, signal: AbortSignal): Promise<StudioPlan> {
+    const problems = retryable(planIssues(plan, materials.has ? { has: materials.has } : undefined, version.request));
+    if (problems.length === 0) return plan;
+    if (!this.advance(version, "planning", "Ajustando el guion y el diseño", STUDIO_STAGE_STARTS.planning)) throw new Error("cancelled");
+    try {
+      const issues = problems.map((problem) => ({ scene: /^Escena «([^»]+)»/.exec(problem)?.[1] ?? "todo", problem, fix: "", severity: "grave" as const }));
+      const fixed = await retouchPlan(planner, { request: version.request, plan, verdict: { ok: false, issues }, redesign: [], frames: [], materials, tried: new Map(), signal });
+      return fixed.plan;
+    } catch (error) {
+      if (signal.aborted || completionFailure(error)) throw error;
+      this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "check" }, "studio plan left as written");
+      return plan;
     }
   }
 
@@ -761,7 +767,7 @@ export class StudioPipeline {
   }
 
   private coverAt(plan: StudioPlan): number {
-    const best = plan.scenes.findLast((scene) => scene.layers.some((layer) => layer.type === "text")) ?? plan.scenes[0]!;
+    const best = plan.scenes.findLast((scene) => scene.layers.some((layer) => layerTexts(layer).length > 0)) ?? plan.scenes[0]!;
     const index = plan.scenes.indexOf(best);
     return Math.max(0, this.startOf(plan, index) + best.durationMs - 400);
   }
@@ -934,9 +940,7 @@ export class StudioPipeline {
     const digests: Record<string, string> = {};
     const ids = new Set<string>();
     for (const scene of plan.scenes) for (const layer of scene.layers) {
-      const source = layerSource(layer);
-      if (!source) continue;
-      if (source.startsWith("capture:")) {
+      for (const source of layerSources(layer)) if (source.startsWith("capture:")) {
         const recording = captured[source];
         if (!recording) throw new StudioError(`Una capa muestra «${source}» y esa captura no existe en el plan.`);
         const file = `${source.replace(":", "-")}-${recording.digest}.mp4`;
@@ -999,7 +1003,7 @@ export class StudioPipeline {
         tried.delete(id);
         misses.delete(id);
       }
-      if (best!.verdict!.ok || rounds === REVIEW_ROUNDS || expired()) break;
+      if ((best!.verdict!.ok && (best!.verdict!.score ?? 0) >= MIN_SCORE) || rounds === REVIEW_ROUNDS || expired()) break;
       const from: Base = base;
       let mended: Awaited<ReturnType<StudioPipeline["mend"]>>;
       let folder = "";
@@ -1061,7 +1065,7 @@ export class StudioPipeline {
     const { plan, audio, mix, final, size, durationMs, speech } = built;
     const file = await checkStudioFile({ exec: this.deps.exec, file: final, width: size.width, height: size.height, fps: STUDIO_FPS, durationMs, expectAudio: Boolean(mix) });
     const heard = audio.some((item) => item.narration) ? await this.heardCheck(plan, final) : undefined;
-    return [...file, await this.frozenCheck(plan, final), await this.emptyCheck(plan, final), ...this.planChecks(plan, audio, version.request), ...(speech ? [speech] : []), ...(heard ? [heard] : [])];
+    return [...file, await this.frozenCheck(plan, final), await this.emptyCheck(plan, final), ...this.planChecks(plan, audio, version.request), ...this.drawnChecks(built), ...(speech ? [speech] : []), ...(heard ? [heard] : [])];
   }
 
   /** The scene on screen at an instant of the video. */
@@ -1097,16 +1101,15 @@ export class StudioPipeline {
     return { name: FROZEN_CHECK, ok: frozen.length === 0, grave: true, ...(scenes.length ? { scenes } : {}), detail: detail || `nada queda quieto más de ${MAX_FROZEN_SECONDS} s` };
   }
 
-  /** The art director's verdict, confirmed from scratch before approving a video it has been following; when the model is not available it waits and asks again, for a video is not approved unseen. */
+  /** The art director's verdict; when the model is not available it waits and asks again, for a video is not approved unseen. */
   private async judge(version: StudioVersion, planner: PlannerDeps, built: Built, folder: string, earlier?: EarlierReview): Promise<{ verdict: ReviewVerdict; frames: ReviewFrame[] } | undefined> {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const frames = await extractFrames(this.deps.exec, built.final, folder, built.plan, built.audio.map((item) => item.words));
     for (const waitMs of [...REVIEW_WAITS_MS, 0]) {
       try {
         const look = { frames, plan: built.plan, request: version.request.request, pictures: (await this.materials(version)).pictures ?? [], signal: new AbortController().signal };
-        if (!earlier) return { verdict: await reviewTwice(planner, look), frames };
-        const verdict = settledVerdict(await reviewTwice(planner, { ...look, earlier }), earlier, built.plan.scenes.map((scene) => scene.id));
-        return { verdict: verdict.ok ? await reviewTwice(planner, look) : verdict, frames };
+        if (!earlier) return { verdict: await reviewChecked(planner, look), frames };
+        return { verdict: settledVerdict(await reviewChecked(planner, { ...look, earlier }), earlier, built.plan.scenes.map((scene) => scene.id)), frames };
       } catch (error) {
         this.deps.log.warn({ studioId: version.studioId, err: error instanceof Error ? error.message.slice(0, 200) : "review" }, "studio review not available");
       }
@@ -1175,6 +1178,13 @@ export class StudioPipeline {
     return { path };
   }
 
+  /** What the engine measured on the frames it drew, scene by scene. */
+  private drawnChecks({ plan, scenes, segmentsDir }: Built): QaCheck[] {
+    const faults = plan.scenes.flatMap((scene, index) => drawnFaults(segmentsDir, scenes[index]!.key).map((text) => ({ id: scene.id, text, small: text.startsWith("lo que importa") })));
+    const check = (name: string, found: typeof faults, grave: boolean): QaCheck => ({ name, grave, ok: found.length === 0, ...(found.length ? { scenes: [...new Set(found.map(({ id }) => id))] } : {}), detail: found.map(({ id, text }) => `«${id}»: ${text}`).join("; ") || "medido sobre los cuadros dibujados" });
+    return [check(DRAWN_CHECK, faults.filter(({ small }) => !small), true), check(FILLED_CHECK, faults.filter(({ small }) => small), false)];
+  }
+
   private planChecks(plan: StudioPlan, audio: SceneAudio[], request: StudioVersion["request"]): QaCheck[] {
     const checks: QaCheck[] = [];
     const issues = planIssues(plan, undefined, request);
@@ -1182,7 +1192,7 @@ export class StudioPipeline {
     const size = STUDIO_SIZES[plan.format];
     const hidden = plan.scenes.flatMap((scene) => outsideSafeArea(scene, size.width, size.height, madeForAds(plan)).map((text) => ({ id: scene.id, text })));
     checks.push({ name: SAFE_CHECK, ok: hidden.length === 0, ...(hidden.length ? { scenes: [...new Set(hidden.map(({ id }) => id))] } : {}), detail: hidden.map(({ id, text }) => `«${text.slice(0, 40)}» en «${id}»`).join(", ") || "nada queda debajo de la interfaz de la red" });
-    const idle = plan.scenes.map((scene) => ({ id: scene.id, ms: longestIdle(scene, scene.durationMs, true) })).filter(({ ms }) => ms > MAX_IDLE_MS);
+    const idle = plan.scenes.map((scene, index) => ({ id: scene.id, ms: longestIdle(scene, scene.durationMs, audio[index]!.words) })).filter(({ ms }) => ms > MAX_IDLE_MS);
     checks.push({ name: IDLE_CHECK, grave: true, ok: idle.length === 0, ...(idle.length ? { scenes: idle.map(({ id }) => id) } : {}), detail: idle.map(({ id, ms }) => `«${id}» pasa ${(ms / 1000).toFixed(1)} s sin que ocurra nada`).join(", ") || `nunca pasan más de ${MAX_IDLE_MS / 1000} s sin que algo cambie` });
     if (request.durationSeconds) {
       const seconds = totalMs(plan) / 1000;

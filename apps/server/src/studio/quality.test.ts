@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { openMigratedDatabase } from "../db/database.js";
 import { StudioStore } from "./studio-store.js";
 import { StudioPlan, StudioRequest } from "@jarvis/contracts";
-import { critiquePlan } from "./critique.js";
 import { pickTrack } from "./music-youtube.js";
 import { applyRequest, longestIdle, planIssues, PROVISIONAL_STYLE } from "./plan.js";
 import { planVideo, retryable } from "./planner.js";
-import { reviewTwice, reviewVideo } from "./review.js";
+import { reviewChecked, reviewVideo } from "./review.js";
 import { matchSpeech, MIN_LIKENESS } from "./speech-check.js";
 import { emptyStretches } from "./studio-render.js";
 import { directedLines } from "./voice-direction.js";
@@ -23,11 +22,11 @@ const answers = (value: object) => ({ complete: async () => JSON.stringify(value
 const review = (value: object) => reviewVideo(answers(value), { frames: [], plan, signal });
 
 describe("the art director", () => {
-  it("passes a video only with a good score and no grave problem", async () => {
+  it("stops a video for a grave problem and never for taste", async () => {
     const issue = { scene: "uno", problem: "p", fix: "f" };
     expect(await review({ answers: { g1: "si", g2: "casi", e1: "si" }, issues: [{ ...issue, severity: "leve" }] })).toMatchObject({ ok: true, score: 88, scores: { gancho: 7.5, estetica: 10 } });
     expect(await review({ answers: { g1: "si", e1: "si" }, issues: [{ ...issue, severity: "grave" }] })).toMatchObject({ ok: false, score: 100 });
-    expect(await review({ answers: { g1: "no", e1: "si" }, issues: [] })).toMatchObject({ ok: false, score: 50 });
+    expect(await review({ answers: { g1: "no", e1: "si" }, issues: [] })).toMatchObject({ ok: true, score: 50 });
   });
 
   it("shows the reviewer what the client asked for", async () => {
@@ -36,15 +35,12 @@ describe("the art director", () => {
     expect(prompt).toContain("cerrá con @estudio.ejemplo");
   });
 
-  it("averages two looks and keeps a grave problem only one saw when the pictures confirm it", async () => {
+  it("is stopped by a grave problem only when the pictures confirm it", async () => {
     const grave = { scene: "dos", problem: "falta el subtítulo", fix: "f", severity: "grave" };
-    const twice = async (check: string) => {
-      const looks = [{ answers: { g1: "casi" }, issues: [grave] }, { answers: { g1: "si" }, issues: [] }].map((look) => JSON.stringify(look));
-      return reviewTwice({ complete: async (request) => (request.system.includes("Verificás reclamos") ? check : looks.shift()!) }, { frames: [], plan, signal });
-    };
-    expect(await twice('{"ciertos": []}')).toMatchObject({ ok: true, score: 75, issues: [] });
-    expect(await twice('{"ciertos": [1]}')).toMatchObject({ ok: false, score: 75, issues: [grave] });
-    expect(await twice("no puedo")).toMatchObject({ ok: false, issues: [grave] });
+    const look = async (check: string) => reviewChecked({ complete: async (request) => (request.system.includes("Verificás reclamos") ? check : JSON.stringify({ answers: { g1: "casi" }, issues: [grave] })) }, { frames: [], plan, signal });
+    expect(await look('{"ciertos": []}')).toMatchObject({ ok: true, score: 50, issues: [] });
+    expect(await look('{"ciertos": [1]}')).toMatchObject({ ok: false, issues: [grave] });
+    expect(await look("no puedo")).toMatchObject({ ok: false, issues: [grave] });
   });
 
   it("keeps a review with many or long complaints, the grave ones first", async () => {
@@ -57,13 +53,6 @@ describe("the art director", () => {
 
   it("does not take an empty answer as an approval", async () => {
     await expect(review({ answers: {}, issues: [] })).rejects.toThrow();
-  });
-});
-
-describe("the critique of a plan", () => {
-  it("asks for changes only when it found something", async () => {
-    expect(await critiquePlan(answers({ issues: [] }), { request: "r", plan, signal })).toBeUndefined();
-    expect(await critiquePlan(answers({ issues: [{ scene: "uno", problem: "gancho flojo", fix: "otra frase" }] }), { request: "r", plan, signal })).toContain("gancho flojo");
   });
 });
 
@@ -146,10 +135,10 @@ describe("a scene where nothing happens", () => {
   const text = { id: "t", type: "text", text: "Hola", size: 9 };
 
   it("is not saved by a slow zoom", () => {
-    expect(longestIdle(scene([text], { zoom: [{ t: 0, v: 1 }, { t: 8000, v: 1.05 }] }), 9000, true)).toBe(9000);
+    expect(longestIdle(scene([text], { zoom: [{ t: 0, v: 1 }, { t: 8000, v: 1.05 }] }), 9000, [])).toBe(9000);
   });
 
   it("is fine when things enter or move along the way", () => {
-    expect(longestIdle(scene([text, { ...text, id: "b", fromMs: 4000 }, { ...text, id: "c", y: [{ t: 7000, v: 0.3 }, { t: 7500, v: 0.5 }] }]), 9000, true)).toBe(4000);
+    expect(longestIdle(scene([text, { ...text, id: "b", fromMs: 4000 }, { ...text, id: "c", y: [{ t: 7000, v: 0.3 }, { t: 7500, v: 0.5 }] }]), 9000, [])).toBe(4000);
   });
 });
