@@ -284,11 +284,19 @@ const LETTER_TAIL = 0.4;
 /** The part of the height a picture or a drawing keeps when it shares a column with words. */
 const MIN_MAIN = 0.5;
 
+/** Whether an element paints over what is behind it. A line does not: it crosses a text out or underlines it. */
+function paints(el: Element): boolean {
+  const style = getComputedStyle(el);
+  if (Number(style.opacity) <= 0.5 || el.tagName === "svg" || el.tagName === "line") return false;
+  if (el instanceof SVGElement) return style.fill !== "none";
+  return el.tagName === "IMG" || style.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor);
+}
+
 /** Whether something drawn in front hides part of a text, looking at a few points over it. */
 function isCovered(el: Element, box: DOMRect): boolean {
-  const points = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [0.3, 0.7].map((y) => document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
-  const hidden = points.filter((top) => top && !el.contains(top) && !top.contains(el) && !top.closest("[data-captions]") && Number(getComputedStyle(top).opacity) > 0.5 && Boolean(el.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING));
-  return hidden.length >= 2;
+  const points = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [0.3, 0.7].map((y) => document.elementsFromPoint(box.left + box.width * x, box.top + box.height * y)));
+  const inFront = (stack: Element[]) => stack.slice(0, Math.max(0, stack.findIndex((item) => item === el || el.contains(item) || item.contains(el))));
+  return points.filter((stack) => inFront(stack).some((item) => !item.closest("[data-captions]") && paints(item))).length >= 2;
 }
 
 /** Under this part of a vertical video the networks put their own buttons. */
